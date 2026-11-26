@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -83,7 +83,7 @@ pub fn usage(timeline_json: &str) -> BTreeMap<String, Vec<String>> {
 
 /// Media files of the project, relative to its folder: everything under it except the renders,
 /// the generation sources, the thumbnail, the project's own two files and hidden files.
-fn media_files(dir: &Path) -> Vec<String> {
+pub(crate) fn media_files(dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, rel: &Path, out: &mut Vec<String>) {
         let Ok(entries) = fs::read_dir(dir.join(rel)) else { return };
         for entry in entries.flatten() {
@@ -149,23 +149,9 @@ pub(crate) const CONVERTED_MANIFEST: &str = ".converted.json";
 /// Set by `cancel_import`: a running conversion stops.
 static IMPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
 
-/// A cheap identity of a source file: its size and its first and last MiB. Reading a camcorder
-/// file of several GB in full on every import would take longer than the import.
-pub(crate) fn quick_fingerprint(path: &Path) -> std::io::Result<String> {
-    const PART: u64 = 1 << 20;
-    let mut file = fs::File::open(path)?;
-    let len = file.metadata()?.len();
-    let mut text = format!("{len}|");
-    let mut buf = vec![0u8; PART as usize];
-    let n = read_full(&mut file, &mut buf)?;
-    text.push_str(&vimmer_media::fingerprint_bytes(&buf[..n]));
-    if len > PART {
-        file.seek(SeekFrom::Start(len.saturating_sub(PART).max(PART)))?;
-        let n = read_full(&mut file, &mut buf)?;
-        text.push_str(&vimmer_media::fingerprint_bytes(&buf[..n]));
-    }
-    Ok(vimmer_media::fingerprint_str(&text))
-}
+/// A cheap identity of a source file: its size and its first and last MiB (now in `vimmer_media`,
+/// where it also keys the media cache).
+pub(crate) use vimmer_media::quick_fingerprint;
 
 fn read_manifest(folder: &Path) -> BTreeMap<String, String> {
     fs::read_to_string(folder.join(CONVERTED_MANIFEST))
@@ -354,10 +340,15 @@ pub async fn list_assets(app: AppHandle, dir: String, timeline_json: String) -> 
     blocking(move || studio.assets(&dir, &timeline_json)).await
 }
 
+/// Also brings the project's media list up to date and queues the new files' preview files, in
+/// the background: the import does not wait for that.
 #[tauri::command]
 pub async fn import_assets(app: AppHandle, dir: String, sources: Vec<String>) -> Result<Vec<ImportedAsset>, String> {
     let studio = studio(&app)?;
-    blocking(move || studio.import_assets(&dir, &sources)).await
+    let project = dir.clone();
+    let imported = blocking(move || studio.import_assets(&dir, &sources)).await?;
+    crate::media::refresh_in_background(&app, project);
+    Ok(imported)
 }
 
 /// Stops a running video conversion of `import_assets` (the import returns an error saying so).

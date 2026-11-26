@@ -8,6 +8,7 @@ mod assistant;
 mod avatar;
 mod beats;
 mod generate;
+mod media;
 mod music;
 mod narration;
 mod paths;
@@ -26,6 +27,7 @@ fn main() {
         .manage(avatar::AvatarState::default())
         .setup(|app| {
             assets::allow_public_dir(app);
+            media::setup(app);
             studio::allow_root(app.handle());
             Ok(())
         })
@@ -65,6 +67,10 @@ fn main() {
             project_assets::cancel_import,
             project_assets::trash_asset,
             project_assets::trash_unused_assets,
+            media::media_manifest,
+            media::media_derived,
+            media::media_cache_size,
+            media::media_cache_prune,
             renders::list_renders,
             renders::trash_render,
             renders::add_existing_render,
@@ -77,6 +83,11 @@ fn main() {
             avatar::start_avatar_generate,
             avatar::cancel_avatar_generate
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Vimmer Studio");
+        .build(tauri::generate_context!())
+        .expect("error while running Vimmer Studio")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                media::shutdown(app);
+            }
+        });
 }

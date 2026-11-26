@@ -11,7 +11,18 @@ import type { GenerateArgs } from "./types";
 
 type Args = Record<string, any>;
 
-const fake = createFakeApi();
+// ?mediaFail=pip-cellauto-2s.webm (comma-separated file names) makes those files' preview proxy
+// fail; ?mediaPending=… picks the files whose proxy is "made" on first ask (default life-tone-4s.mp4).
+const query = new URLSearchParams(window.location.search);
+const names = (key: string) => (query.has(key) ? query.get(key)!.split(",").filter(Boolean) : undefined);
+// ?noMedia: an older shell without media_manifest / media_derived (the preview falls back).
+const noMedia = query.has("noMedia");
+// ?mediaMs=20000: how long the pending proxies take.
+const fake = createFakeApi({
+  mediaFail: names("mediaFail"),
+  mediaPending: names("mediaPending"),
+  mediaMs: query.has("mediaMs") ? Number(query.get("mediaMs")) : undefined,
+});
 const log: string[] = [];
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
 
@@ -45,6 +56,12 @@ const handlers: Record<string, (a: Args) => unknown> = {
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
   trash_asset: (a) => fake.trashAsset(a.dir, a.path, a.timelineJson),
   trash_unused_assets: (a) => fake.trashUnusedAssets(a.dir, a.timelineJson),
+  ...(noMedia
+    ? {}
+    : {
+        media_manifest: (a: Args) => fake.mediaManifest(a.dir),
+        media_derived: (a: Args) => fake.mediaDerived(a.file),
+      }),
   list_renders: (a) => fake.listRenders(a.dir),
   trash_render: (a) => fake.trashRender(a.dir, a.id),
   add_existing_render: (a) => fake.addExistingRender(a.dir, a.source),
@@ -117,6 +134,9 @@ void fake.onGenerate(
   (p) => void emit("generate-progress", p),
   (f) => void emit("generate-finished", f),
 );
+
+// The fake's derived-media progress, as the shell's `media-progress` event.
+void fake.onMediaProgress((p) => void emit("media-progress", p));
 
 // Only now load the app: it asks "am I in the desktop shell?" as it starts.
 void Promise.all([import("react-dom/client"), import("../App"), import("../styles.css")]).then(([dom, app]) => {

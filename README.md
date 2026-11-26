@@ -1325,6 +1325,19 @@ bytes are already in the project is not copied again; a different file with a ta
 **Remove** and **Remove n unused…** move files to the Trash, and only files that no scene, music
 or brand setting uses. The inspector's own file pickers import into the project too.
 
+**Media list and preview files.** Every media file of a project is registered in
+`<project>/media.json` with a stable id (`m_` + 8 hex digits, kept when a file is renamed or its
+content replaced), its length, upright size, rotation, frame rate, and whether it has sound or is
+HDR. After an import (and whenever a file's preview files are missing) the app prepares them in
+the background, at most two files at a time, into `remotion-renderer/public/generated/media/<key>/`
+(the key follows the file's content, so a file used by several projects is prepared once):
+`proxy.mp4` (H.264, at most 1280 on the long edge, constant 30 fps, upright, HDR tone-mapped, no
+sound), `audio.m4a` (the sound track), `strip.jpg` (thumbnails) and `wave.json` (waveform peaks).
+The folder is a cache and can be deleted at any time. The preview plays a clip from its proxy at
+normal speed instead of seeking the original file on every frame; "流畅预览（代理）" under the
+preview turns that off (the old way), and it turns itself off if the app stopped responding while
+playing a video. Renders never use the proxy. The contract is `docs/P1-接口约定.md`.
+
 **Renders** (left sidebar, Renders tab). In a project, **Render…** does not ask for a path: the
 video goes to `renders/` and is added to the project's history with its time, options, size and
 length. The list plays a render in the app, shows it in Finder or deletes it (to the Trash).

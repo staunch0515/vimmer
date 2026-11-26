@@ -16,6 +16,9 @@ import type {
   ImportedAsset,
   ImportedProject,
   ExportedTimeline,
+  MediaAsset,
+  MediaDerived,
+  MediaProgress,
   Lang,
   OpenedProject,
   Orientation,
@@ -53,6 +56,14 @@ export interface StudioApi {
   trashAsset(dir: string, path: string, timelineJson: string): Promise<void>;
   /** Moves every unused file to the Trash; resolves to their paths. */
   trashUnusedAssets(dir: string, timelineJson: string): Promise<string[]>;
+
+  // Derived media (preview proxy, preview audio, strip, waveform; docs/P1-接口约定.md section 4)
+  /** The project's media.json with each file's derived state; queues what is missing. */
+  mediaManifest(dir: string): Promise<MediaAsset[]>;
+  /** One file's (absolute path) derived files; queues them when not ready and resolves at once. */
+  mediaDerived(file: string): Promise<MediaDerived>;
+  /** `media-progress` events. Resolves to a function that stops listening. */
+  onMediaProgress(handler: (p: MediaProgress) => void): Promise<() => void>;
 
   // Renders
   listRenders(dir: string): Promise<RenderRecord[]>;
@@ -104,6 +115,10 @@ export const tauriApi: StudioApi = {
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
   trashAsset: (dir, path, timelineJson) => invoke("trash_asset", { dir, path, timelineJson }),
   trashUnusedAssets: (dir, timelineJson) => invoke("trash_unused_assets", { dir, timelineJson }),
+
+  mediaManifest: (dir) => invoke("media_manifest", { dir }),
+  mediaDerived: (file) => invoke("media_derived", { file }),
+  onMediaProgress: (handler) => listen<MediaProgress>("media-progress", (e) => handler(e.payload)),
 
   listRenders: (dir) => invoke("list_renders", { dir }),
   trashRender: (dir, id) => invoke("trash_render", { dir, id }),

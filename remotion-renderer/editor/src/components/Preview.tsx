@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Player, type PlayerRef } from "@remotion/player";
 import { Timeline } from "../../../src/compositions/Timeline";
 import type { Layer, SubtitleBox, VideoTimeline } from "../../../src/types/timeline";
@@ -6,11 +6,13 @@ import { boxOf, snapBox, type BoxSize, type Guides } from "../subtitleBox";
 import { frameCount } from "../model";
 import { outlineHeight } from "../layers";
 import { AssetUrlContext, resolveAsset, type AssetUrl } from "../../../src/assets";
-import { ClipLengthContext, type ClipLength } from "../../../src/components/ClipVideo";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { ClipLengthContext, ClipProxyContext, type ClipLength, type ClipProxy } from "../../../src/components/ClipVideo";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { assetUrlFor } from "../media";
 import { inTauri } from "../project";
-import { resolveAssetPath } from "../studio/session";
+import { useClipMedia, type ClipMedia } from "../clipMedia";
+import { clipAudioOf, fileName } from "../mediaInfo";
+import { onProxyPlayback, playProxy, proxyHungLastTime, proxyPlaybackOn, setProxyPlayback } from "../proxyPreview";
 import * as gate from "../mediaGate";
 import { usePreviewTimeline } from "../templates";
 import { withPreviewAvatars, type AvatarStatus } from "../avatarUi";
@@ -175,12 +177,17 @@ const clipSources = (timeline: VideoTimeline): string[] => {
   return [...out];
 };
 
-// File lengths of the timeline's clips, read from the browser's metadata, so the preview can loop
-// and freeze a clip without trim_end_ms the way the render does (the renderer gets every length
-// from the scheduler instead).
-const useClipLengths = (timeline: VideoTimeline, assetUrl: AssetUrl | null): ClipLength => {
+// File lengths of the timeline's clips. The import pipeline knows them (manifest, meta.json:
+// `media`); only a clip it says nothing about (an older shell, the browser, a failed probe) is
+// measured from the browser's metadata with a hidden <video>, so the preview can loop and freeze
+// a clip without trim_end_ms the way the render does (the renderer gets every length from the
+// scheduler instead).
+const useClipLengths = (timeline: VideoTimeline, assetUrl: AssetUrl | null, media: ClipMedia | null): ClipLength => {
   const [lengths, setLengths] = useState<Record<string, number>>({});
-  const sources = clipSources(timeline).join("\n");
+  const known = (src: string) => media?.get(src)?.durationMs ?? null;
+  // Measured only once the shell answered without a length ("unknown" is the moment before it answers).
+  const measure = (src: string) => !media || (known(src) == null && (media.get(src)?.state ?? "unknown") !== "unknown");
+  const sources = clipSources(timeline).filter(measure).join("\n");
   useEffect(() => {
     const videos: HTMLVideoElement[] = [];
     for (const src of sources ? sources.split("\n") : []) {
@@ -197,42 +204,22 @@ const useClipLengths = (timeline: VideoTimeline, assetUrl: AssetUrl | null): Cli
     return () => videos.forEach((v) => v.removeAttribute("src"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources, assetUrl]);
-  return (src) => lengths[src] ?? null;
+  return (src) => known(src) ?? lengths[src] ?? null;
 };
 
-// The sound of the timeline's audible clips, extracted to audio files by the desktop app (the
-// `clip_audio` command): the WebView cannot decode the sound inside a video file such as an iPhone
-// .MOV. Returns null outside the desktop app, where the video file itself is decoded.
-const useClipAudio = (timeline: VideoTimeline, assetRoot: string | null | undefined): ((src: string) => string | null | undefined) | null => {
-  const [audio, setAudio] = useState<Record<string, string | null>>({});
-  const asked = useRef(new Set<string>());
-  const sources = audibleClipSources(timeline).join("\n");
-  useEffect(() => {
-    if (!inTauri() || !assetRoot) return;
-    for (const src of sources ? sources.split("\n") : []) {
-      const file = resolveAssetPath(src, assetRoot);
-      if (asked.current.has(file)) continue;
-      asked.current.add(file);
-      invoke<string | null>("clip_audio", { file }).then(
-        (path) => setAudio((m) => ({ ...m, [file]: path ? convertFileSrc(path) : null })),
-        (e: unknown) => {
-          console.warn("clip_audio", e);
-          setAudio((m) => ({ ...m, [file]: null }));
-        },
-      );
-    }
-  }, [sources, assetRoot]);
-  if (!inTauri() || !assetRoot) return null;
-  return (src) => audio[resolveAssetPath(src, assetRoot)];
-};
-
-const audibleClipSources = (timeline: VideoTimeline): string[] => {
-  const out = new Set<string>();
-  for (const s of timeline.scenes) {
-    if (s.video?.src && (s.video.volume ?? 0) > 0) out.add(s.video.src);
-    for (const l of s.layers ?? []) if (l.kind === "video" && l.src && (l.volume ?? 0) > 0) out.add(l.src);
-  }
-  return [...out];
+// The sound of the timeline's audible clips: the preview audio the import pipeline made (`audio`
+// of the derived files; the WebView cannot decode the sound inside a video file such as an iPhone
+// .MOV). Without derived files (an older shell, or their processing failed) the old `clip_audio`
+// extraction, as before. Undefined while not known yet, null when the clip has no sound. Returns
+// null outside the desktop app, where the video file itself is decoded.
+const clipAudioLookup = (media: ClipMedia | null): ((src: string) => string | null | undefined) | null => {
+  if (!media) return null;
+  return (src) => {
+    const m = media.get(src);
+    if (m && (m.state === "unsupported" || m.state === "failed") && m.legacyAudio === undefined) media.store.legacyAudioFor(m.file);
+    const path = clipAudioOf(m ?? undefined);
+    return path ? convertFileSrc(path) : path;
+  };
 };
 
 // The preview is the real Remotion composition running in the Player, so what you see is what renders.
@@ -326,8 +313,26 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
   const shown = dragBox ? { ...expanded, subtitle_box: dragBox } : expanded;
   const { width, height } = timeline.resolution;
   const assetUrl = assetRoot ? assetUrlFor(assetRoot) : null;
-  const clipLength = useClipLengths(timeline, assetUrl);
-  const clipAudio = useClipAudio(timeline, assetRoot);
+  const media = useClipMedia(clipSources(timeline), assetRoot);
+  const clipLength = useClipLengths(timeline, assetUrl, media);
+  const clipAudio = clipAudioLookup(media);
+  const proxyOn = useSyncExternalStore(onProxyPlayback, proxyPlaybackOn, proxyPlaybackOn);
+  // Clips play from their preview proxy (ClipVideo.tsx) when it is on and the proxy is made.
+  const clipProxy = useMemo((): ClipProxy | null => {
+    if (!proxyOn || !media) return null;
+    return {
+      proxyUrl: (src) => {
+        const m = media.get(src);
+        return m?.state === "ready" && m.proxy ? convertFileSrc(m.proxy) : null;
+      },
+      play: playProxy,
+      broken: (src, error) => {
+        console.warn("preview proxy", src, error);
+        media.store.proxyBroken(media.fileOf(src), error);
+      },
+    };
+  }, [proxyOn, media]);
+  const proxyNotes = useProxyNotes(timeline, proxyOn ? media : null);
   const durationInFrames = frameCount(timeline);
   // What the composition would play, handed to the mixer (it ignores a plan that sounds the same).
   useEffect(() => {
@@ -356,6 +361,7 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
       <ClipLengthContext.Provider value={clipLength}>
       <AudioLengthsContext.Provider value={audioLengths ?? null}>
       <PreviewAudioContext.Provider value={true}>
+      <ClipProxyContext.Provider value={clipProxy}>
       <Player
         ref={playerRef}
         component={Timeline}
@@ -371,10 +377,14 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
         // otherwise play() these empty tags on every click.
         numberOfSharedAudioTags={0}
       />
+      </ClipProxyContext.Provider>
       </PreviewAudioContext.Provider>
       </AudioLengthsContext.Provider>
       </ClipLengthContext.Provider>
       </AssetUrlContext.Provider>
+      {proxyNotes.length > 0 && (
+        <div className="proxy-note" role="status" data-proxy-note>{proxyNotes.map((n) => <div key={n}>{n}</div>)}</div>
+      )}
       {soundNotes.length > 0 && (
         <div className="template-errors" role="status" data-clip-sound-note>{soundNotes.join("  ·  ")}</div>
       )}
@@ -413,5 +423,65 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
       )}
       </div>
     </div>
+  );
+};
+
+// Notes under the preview about the clips' proxies: one per clip whose proxy is being made (gone
+// when it is ready), the error of one that failed (shown once, for a while), and why proxy
+// playback is off when the last session hung in it. The preview meanwhile plays the clip as before.
+const FAILED_NOTE_MS = 10_000;
+const useProxyNotes = (timeline: VideoTimeline, media: ClipMedia | null): string[] => {
+  const shownFailures = useRef(new Set<string>());
+  const [failures, setFailures] = useState<string[]>([]);
+  const [hung, setHung] = useState(proxyHungLastTime());
+  const pending: string[] = [];
+  const failedNow: { file: string; note: string }[] = [];
+  for (const src of media ? clipSources(timeline) : []) {
+    const m = media!.get(src);
+    if (!m) continue;
+    const name = fileName(m.file);
+    if (m.state === "pending") {
+      const pct = m.progress > 0 && m.progress < 1 ? `（${Math.round(m.progress * 100)}%）` : "";
+      pending.push(`正在为 ${name} 生成预览代理…${pct}`);
+    } else if (m.state === "failed" && !shownFailures.current.has(m.file)) {
+      failedNow.push({ file: m.file, note: `${name} 的预览代理没有生成：${m.error ?? "未知错误"}。预览改用原文件。` });
+    }
+  }
+  const failedKey = failedNow.map((f) => f.file).join("\n");
+  // Each failure note hides after a while; its timer outlives the next render (only unmount clears it).
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  useEffect(() => {
+    if (!failedNow.length) return;
+    failedNow.forEach((f) => shownFailures.current.add(f.file));
+    const notes = failedNow.map((f) => f.note);
+    setFailures((old) => [...old, ...notes]);
+    timers.current.push(window.setTimeout(() => setFailures((old) => old.filter((n) => !notes.includes(n))), FAILED_NOTE_MS));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failedKey]);
+  useEffect(() => {
+    if (!hung) return;
+    const t = window.setTimeout(() => setHung(false), 20_000);
+    return () => window.clearTimeout(t);
+  }, [hung]);
+  return [
+    ...(hung ? ["上次在预览中播放视频时程序没有响应，已关闭“流畅预览（代理）”。可在预览下方重新打开。"] : []),
+    ...pending,
+    ...failures,
+  ];
+};
+
+/** The "流畅预览（代理）" switch (desktop app only): proxy playback of video clips, persisted. */
+export const ProxyToggle = () => {
+  const on = useSyncExternalStore(onProxyPlayback, proxyPlaybackOn, proxyPlaybackOn);
+  if (!inTauri()) return null;
+  return (
+    <label
+      className="proxy-toggle"
+      title="开：视频片段在预览里播放轻量代理文件，正常速度播放更流畅。关：逐帧定位原文件（与以前相同）。导出不受影响。"
+    >
+      <input type="checkbox" checked={on} onChange={(e) => setProxyPlayback(e.currentTarget.checked)} data-proxy-toggle />
+      流畅预览（代理）
+    </label>
   );
 };
