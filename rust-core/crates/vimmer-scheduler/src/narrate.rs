@@ -709,6 +709,7 @@ mod tests {
             avatar: None,
             avatar_clip: None,
             duration_mode: None,
+            auto_subtitles: None,
         }
     }
 

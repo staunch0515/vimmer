@@ -23,8 +23,10 @@ use vimmer_scheduler::{
 enum Mode {
     /// Read the caches, estimate what is not in them (no synthesis, no beat detection).
     Fast,
-    /// Synthesize missing narration and detect beats, as a render does.
+    /// Synthesize missing narration, detect beats and recognize speech, as a render does.
     Strict,
+    /// As `fast`, but recognize the speech subtitles and text pages need (no synthesis).
+    Recognize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -193,6 +195,10 @@ async fn run(cli: &ResolveCli) -> Result<(Resolution, String), (String, bool)> {
     let mode = match cli.mode {
         Mode::Fast => MeasureMode::Fast,
         Mode::Strict => MeasureMode::Strict,
+        Mode::Recognize => {
+            env.recognize_speech = true;
+            MeasureMode::Fast
+        }
     };
     resolve_without_render(&timeline, &env, mode)
         .await
@@ -363,6 +369,45 @@ fn human(r: &Resolution, engine: &str) -> String {
         "measured: {} narration(s) synthesized, {} estimated, {} from the length index; {} probe(s), {} from media.json",
         st.synthesized, st.estimated, st.index_hits, st.probes, st.manifest_hits
     );
+    if st.recognized + st.recognition_hits > 0 || tl.subtitles_pending {
+        let _ = writeln!(
+            out,
+            "speech: {} recognized now, {} from the recognition cache{}",
+            st.recognized,
+            st.recognition_hits,
+            if tl.subtitles_pending {
+                "; some subtitles wait for recognition (run --mode strict)"
+            } else {
+                ""
+            }
+        );
+    }
+    let derived: Vec<_> = tl
+        .timeline
+        .subtitles
+        .iter()
+        .filter(|c| c.auto.is_some())
+        .collect();
+    if !derived.is_empty() {
+        let _ = writeln!(out, "derived subtitles: {}", derived.len());
+        for c in derived {
+            let a = c.auto.as_ref().expect("filtered");
+            let from = match a.from {
+                vimmer_dsl::AutoFrom::Narration => "narration",
+                vimmer_dsl::AutoFrom::Voiceover => "voice-over",
+                vimmer_dsl::AutoFrom::Clip => "clip",
+            };
+            let _ = writeln!(
+                out,
+                "  {}–{}  {}  ({from} of `{}`, key {})",
+                secs(c.start_ms),
+                secs(c.end_ms),
+                c.text,
+                a.scene,
+                a.key
+            );
+        }
+    }
     if r.problems.is_empty() {
         let _ = writeln!(out, "no problems");
     } else {

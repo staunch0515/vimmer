@@ -10,17 +10,20 @@
 //! | `audio_ms` | scene audio, voice-over clips, the music, and every narration file measured above | the project's `media.json`, else a probe |
 //! | `clips` | scene background clips and video layers: length and whether they have sound | `media.json`, else `probe_video` |
 //! | `beats` | when `music.beat_sync` is on: the hand-written grid, else the beat cache, else detection | `generated/beats/` |
-//! | `words` | always empty for now (recognition is wired in step 11) | — |
+//! | `words`, `speech_sources` | the speech `resolve` derives subtitles from, recognized by whisper (`crate::recognize`): narration and recordings as they are, a voice-over clip's heard part, a video clip's own sound from the media cache's `audio.m4a` | `generated/whisper/<key>.json`, by the audio's content |
 //!
 //! Two modes ([`MeasureMode`]):
 //!
 //! - `Fast` (after every edit) never synthesizes, recognizes or decodes: narration in the cache
 //!   is measured (through the length index, so a hit costs no process), the rest is estimated with
 //!   [`estimate_speech_ms`] and marked `estimated`; beats are only taken from a hand-written grid
-//!   or the beat cache.
+//!   or the beat cache; words only from the recognition cache.
 //! - `Strict` (render, `vimmer check --synth`) synthesizes the missing narration exactly as the
-//!   render's narration step does (it calls the same `narrate::synthesize`) and detects beats
-//!   that are not cached.
+//!   render's narration step does (it calls the same `narrate::synthesize`), detects beats
+//!   that are not cached and recognizes speech that is not cached.
+//!
+//! [`recognize_speech`] is `Fast` for everything but the words, which it recognizes (the editor's
+//! "识别视频原声" and its background work).
 //!
 //! Files are looked up the way the render finds them: an asset dir first (a Studio project, see
 //! `localize.rs`), else the public dir. A missing or unreadable file is never an error here: it is
@@ -57,10 +60,6 @@ use crate::run::{SchedulerConfig, SchedulerError};
 pub const LENGTH_INDEX_FILE: &str = "lengths.json";
 const LENGTH_INDEX_VERSION: u32 = 1;
 
-/// What `words` holds today, for callers that show it.
-pub const WORDS_NOTE: &str =
-    "recognized words are not measured yet (step 11): word timing and generated subtitles stay with the render";
-
 /// How much work [`measure`] may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -86,6 +85,9 @@ pub struct MeasureEnv {
     pub project_dir: Option<PathBuf>,
     /// Asset lengths already probed; keep it between calls.
     pub memo: Arc<ProbeMemo>,
+    /// Recognize speech that is not cached even in `Fast` (the editor's "识别视频原声" and its
+    /// background work): everything else stays `Fast`.
+    pub recognize_speech: bool,
 }
 
 impl MeasureEnv {
@@ -97,6 +99,7 @@ impl MeasureEnv {
             ctx: RenderContext::silent(),
             project_dir: None,
             memo: Arc::default(),
+            recognize_speech: false,
         }
     }
 }
@@ -114,6 +117,10 @@ pub struct Measured {
     /// Worth a line: Kokoro could not be located in `Fast`, a cached clip could not be probed.
     pub notes: Vec<String>,
     pub stats: MeasureStats,
+    /// What speech recognition said (the render's warnings and notes, in their places).
+    pub recognition: crate::recognize::RecognitionReport,
+    /// The speech a render recognizes, and whether its words are known.
+    pub speech: Vec<crate::recognize::SpeechStatus>,
 }
 
 /// A file of the timeline that could not be measured.
@@ -165,16 +172,20 @@ pub struct MeasureStats {
     pub memo_hits: usize,
     /// Beat detections run (`Strict`, not cached).
     pub beat_detections: usize,
+    /// Speech sources recognized now (whisper ran for them, `Strict`).
+    pub recognized: usize,
+    /// Speech sources whose words came from the recognition cache.
+    pub recognition_hits: usize,
 }
 
 /// Size and change time of a file: unchanged stamp, unchanged content (as far as caches go).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Stamp {
+pub(crate) struct Stamp {
     bytes: u64,
     modified_ms: u64,
 }
 
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
     let modified_ms = meta
         .modified()
@@ -196,6 +207,9 @@ pub struct ProbeMemo {
     clips: Mutex<HashMap<PathBuf, (Stamp, ClipFacts)>>,
     /// Content fingerprints (the beat cache key), which read the whole file.
     fingerprints: Mutex<HashMap<PathBuf, (Stamp, String)>>,
+    /// Quick content fingerprints (`vimmer_media::quick_fingerprint`: the media cache key, the
+    /// speech sources' content).
+    contents: Mutex<HashMap<PathBuf, (Stamp, String)>>,
 }
 
 fn memo_get<T: Clone>(
@@ -345,6 +359,29 @@ pub async fn measure(
     env: &MeasureEnv,
     mode: MeasureMode,
 ) -> Result<Measured, SchedulerError> {
+    let recognize = if env.recognize_speech {
+        MeasureMode::Strict
+    } else {
+        mode
+    };
+    measure_with(timeline, env, mode, recognize).await
+}
+
+/// [`measure`] in `Fast` for everything but speech recognition, which runs for what is not
+/// cached (no narration is synthesized: unsynthesized narration has nothing to recognize yet).
+pub async fn recognize_speech(
+    timeline: &VideoTimeline,
+    env: &MeasureEnv,
+) -> Result<Measured, SchedulerError> {
+    measure_with(timeline, env, MeasureMode::Fast, MeasureMode::Strict).await
+}
+
+async fn measure_with(
+    timeline: &VideoTimeline,
+    env: &MeasureEnv,
+    mode: MeasureMode,
+    recognize: MeasureMode,
+) -> Result<Measured, SchedulerError> {
     let mut out = Measured::default();
     let mut assets = Assets::new(env);
 
@@ -423,11 +460,16 @@ pub async fn measure(
         out.stats.beat_detections += 1;
     }
 
-    // words: step 11.
     let st = assets.stats;
     out.stats.probes += st.probes;
     out.stats.manifest_hits += st.manifest_hits;
     out.stats.memo_hits += st.memo_hits;
+
+    // Words: what the speech says and when (after everything time depends on).
+    crate::recognize::measure_words(timeline, env, recognize, &mut out).await?;
+    if recognize == MeasureMode::Strict {
+        env.ctx.check()?;
+    }
     Ok(out)
 }
 
@@ -705,15 +747,15 @@ impl Problem {
 }
 
 /// Asset lookups of one [`measure`] call: file location, the project's media list, the memo.
-struct Assets<'a> {
+pub(crate) struct Assets<'a> {
     env: &'a MeasureEnv,
     /// Read on first use.
     manifest: Option<Option<Manifest>>,
-    stats: MeasureStats,
+    pub(crate) stats: MeasureStats,
 }
 
 impl<'a> Assets<'a> {
-    fn new(env: &'a MeasureEnv) -> Self {
+    pub(crate) fn new(env: &'a MeasureEnv) -> Self {
         Self {
             env,
             manifest: None,
@@ -723,7 +765,7 @@ impl<'a> Assets<'a> {
 
     /// The file `rel` names, found as the render finds it (`localize::find_in_asset_dirs`, else
     /// the public dir).
-    fn locate(&self, rel: &str) -> PathBuf {
+    pub(crate) fn locate(&self, rel: &str) -> PathBuf {
         find_in_asset_dirs(rel, &self.env.cfg).unwrap_or_else(|| self.env.cfg.public_dir.join(rel))
     }
 
@@ -811,6 +853,23 @@ impl<'a> Assets<'a> {
         };
         memo_put(&self.env.memo.clips, &file, s, facts);
         Ok(facts)
+    }
+
+    /// A quick fingerprint of the content of the file `rel` names (its length and first and
+    /// last MiB: the media cache's key), remembered by stamp. `None` when it cannot be read.
+    pub(crate) async fn content(&mut self, rel: &str) -> Option<String> {
+        let file = self.locate(rel);
+        let s = stamp(&file)?;
+        if let Some(key) = memo_get(&self.env.memo.contents, &file, s) {
+            return Some(key);
+        }
+        let path = file.clone();
+        let key = tokio::task::spawn_blocking(move || vimmer_media::quick_fingerprint(&path))
+            .await
+            .ok()?
+            .ok()?;
+        memo_put(&self.env.memo.contents, &file, s, key.clone());
+        Some(key)
     }
 
     /// The beat cache key of a file (a fingerprint of all its bytes), remembered by stamp.

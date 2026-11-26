@@ -29,7 +29,8 @@ import { ListenButton, type ListenProps } from "./ListenButton";
 import { autoPreset } from "../../../src/motion/look";
 import { VoiceoverPanel, type VoicePanelProps } from "./VoiceoverPanel";
 import { VoicePicker } from "./VoicePicker";
-import { MODE_LABEL, modeChoicePatch, spanLabel, type Span, type TimeMap } from "../timeMap";
+import { MODE_LABEL, displayToCue, modeChoicePatch, spanLabel, type Span, type TimeMap } from "../timeMap";
+import { derivedLabel, isDerived, optedOut } from "../derivedSubtitles";
 
 export type InspectorTab = "scene" | "subtitles" | "music" | "voice" | "brand" | "assistant";
 
@@ -68,6 +69,25 @@ type Props = {
   voice?: VoicePanelProps;
   /** 数字人讲解人: engine, status and job; the latest check's findings for one-click fixes. */
   avatar?: { av: AvatarController; findings: CheckFinding[]; onCheck?: () => void };
+  /** Derived subtitles (step 11): what waits for recognition, and the actions. Missing: none. */
+  derived?: DerivedProps;
+};
+
+/** The Subtitles tab's derived-subtitle state and actions (App.tsx). */
+export type DerivedProps = {
+  /** Auto-subtitles are on (`settings.subtitles.auto` not `off`). */
+  on: boolean;
+  /** Some speech would get cues once recognized ("字幕待生成"). */
+  pending: boolean;
+  /** Speech sources not recognized yet (of which the sound of video clips). */
+  waiting: { waiting: number; clips: number };
+  /** The resolution shown is of an older edit (the list may change). */
+  stale: boolean;
+  /** "识别视频原声": recognize what derived subtitles wait for. Missing: not possible here. */
+  onRecognize?: () => void;
+  recognizing: { busy: boolean; error: string | null };
+  /** Drop every derived cue (they are made again); `allow`: also where the user had deleted one. */
+  onRegenerate: (allow: boolean) => void;
 };
 
 const MOTIONS: Scene["motion"][] = ["static", "zoom_in", "zoom_out", "pan_left", "pan_right"];
@@ -411,24 +431,69 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
   );
 };
 
-const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, onAddSubtitle }: Props) => {
+const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, onAddSubtitle, timeMap, derived }: Props) => {
   const sorted = sortCues(timeline.subtitles);
   const selectedIndex = selection.kind === "subtitle" ? selection.index : -1;
   const cue: SubtitleCue | undefined = timeline.subtitles[selectedIndex];
+  // A derived cue is in video time; made the user's it is saved where it shows (timeMap.ts).
+  const toCue = timeMap ? (ms: number) => displayToCue(timeMap, ms) : undefined;
+  const patch = (p: Partial<SubtitleCue>) => {
+    const timed: Partial<SubtitleCue> = { ...p };
+    if (cue && isDerived(cue) && toCue) {
+      if (p.start_ms !== undefined) timed.start_ms = toCue(p.start_ms);
+      if (p.end_ms !== undefined) timed.end_ms = Math.max(0, p.end_ms + (toCue(cue.start_ms) - cue.start_ms));
+    }
+    dispatch({ type: "patchSubtitle", index: selectedIndex, patch: timed, toCue });
+  };
+  const derivedCount = timeline.subtitles.filter(isDerived).length;
+  const offFor = optedOut(timeline);
 
   return (
     <div className="form">
       <button className="btn primary small full" onClick={onAddSubtitle}>+ Cue at playhead ({timecode(playheadMs)})</button>
+      {derived && (derived.on || derivedCount > 0) && (
+        <div className="derived-subtitles" data-derived-subtitles>
+          <div className="section-title">自动字幕</div>
+          <p className="hint dim">
+            {derivedCount > 0 ? `${derivedCount} 条由语音生成（标"自动"）。` : ""}
+            改动其中一条（文字、时间、断行）它就成为你的字幕，之后重新生成不会覆盖；删除一条后，该场景不再自动生成。
+            {offFor.length > 0 ? ` 已关闭自动字幕的场景：${offFor.join("、")}。` : ""}
+          </p>
+          {derived.pending && (
+            <p className="hint warn" data-subtitles-pending>
+              字幕待生成：{derived.waiting.waiting > 0 ? `${derived.waiting.waiting} 段语音尚未识别` : "旁白尚未合成"}
+              {derived.waiting.clips > 0 ? `（其中 ${derived.waiting.clips} 段是视频原声）` : ""}。渲染时会识别并按识别结果出字幕。
+            </p>
+          )}
+          {derived.stale && <p className="hint dim">时间更新中，列表可能还会变。</p>}
+          <div className="row">
+            {derived.onRecognize && (
+              <button className="btn small" data-recognize-speech disabled={derived.recognizing.busy} onClick={derived.onRecognize}>
+                {derived.recognizing.busy ? "识别中…" : "识别视频原声"}
+              </button>
+            )}
+            <button className="btn ghost small" data-regenerate-subtitles disabled={derivedCount === 0 && offFor.length === 0} onClick={() => derived.onRegenerate(false)}>
+              重新生成
+            </button>
+            {offFor.length > 0 && (
+              <button className="btn ghost small" onClick={() => derived.onRegenerate(true)}>重新生成（含已删除的场景）</button>
+            )}
+          </div>
+          {derived.recognizing.error && <p className="hint error">识别失败：{derived.recognizing.error.slice(0, 200)}</p>}
+        </div>
+      )}
       <div className="section-title">Cues</div>
       {sorted.length === 0 && <Empty title="No subtitles yet" hint="Add a cue at the playhead, or import an SRT from the CLI." />}
       <ul className="cue-list">
         {sorted.map((c) => {
           const i = timeline.subtitles.indexOf(c);
+          const tag = derivedLabel(c);
           return (
             <li key={i}>
-              <button className={i === selectedIndex ? "cue active" : "cue"} onClick={() => onSelect({ kind: "subtitle", index: i })}>
+              <button className={[i === selectedIndex ? "cue active" : "cue", tag ? "auto" : ""].join(" ").trim()} onClick={() => onSelect({ kind: "subtitle", index: i })} title={tag ? `${tag}：由语音生成，改动后成为你的字幕` : undefined}>
                 <span className="mono dim">{timecode(c.start_ms)}</span>
                 <span className="cue-text">{c.text}</span>
+                {tag && <span className="badge auto" data-derived-cue>{tag}</span>}
               </button>
             </li>
           );
@@ -436,19 +501,20 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
       </ul>
       {cue && (
         <>
-          <div className="section-title">Selected cue</div>
+          <div className="section-title">Selected cue{isDerived(cue) ? `（${derivedLabel(cue)}）` : ""}</div>
+          {isDerived(cue) && <p className="hint dim">这条由语音生成。改动后它成为你的字幕；删除后该场景不再自动生成字幕。</p>}
           <Field label="Text">
-            <textarea rows={2} value={cue.text} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { text: e.target.value } })} />
+            <textarea rows={2} value={cue.text} onChange={(e) => patch({ text: e.target.value })} />
           </Field>
           <div className="two-col">
             <Field label="Start" suffix="ms">
-              <input type="number" min={0} step={10} value={cue.start_ms} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { start_ms: Math.max(0, Number(e.target.value) || 0) } })} />
+              <input type="number" min={0} step={10} value={cue.start_ms} onChange={(e) => patch({ start_ms: Math.max(0, Number(e.target.value) || 0) })} />
             </Field>
             <Field label="End" suffix="ms">
-              <input type="number" min={0} step={10} value={cue.end_ms} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { end_ms: Math.max(0, Number(e.target.value) || 0) } })} />
+              <input type="number" min={0} step={10} value={cue.end_ms} onChange={(e) => patch({ end_ms: Math.max(0, Number(e.target.value) || 0) })} />
             </Field>
           </div>
-          <button className="btn danger small" onClick={() => dispatch({ type: "deleteSubtitle", index: selectedIndex })}>Delete cue</button>
+          <button className="btn danger small" onClick={() => dispatch({ type: "deleteSubtitle", index: selectedIndex, toCue })}>Delete cue</button>
         </>
       )}
       <SubtitlePosition timeline={timeline} dispatch={dispatch} />

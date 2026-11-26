@@ -14,6 +14,7 @@ pub mod narrate;
 pub mod options;
 pub mod pages;
 pub mod plan;
+pub mod recognize;
 pub mod resolution;
 pub mod run;
 pub mod shadow;
@@ -24,7 +25,7 @@ pub use align_scenes::{align_to_voiceover, Alignment, SceneChange};
 pub use avatar::{AvatarConfig, AvatarMode, RunStatus as AvatarRunStatus};
 pub use control::{CancelHandle, Progress, ProgressFn, RenderContext};
 pub use measure::{
-    measure as measure_timeline, speech_key, BeatsStatus, FileProblem, MeasureEnv, MeasureMode,
+    measure as measure_timeline, recognize_speech, speech_key, BeatsStatus, FileProblem, MeasureEnv, MeasureMode,
     MeasureStats, Measured, ProbeMemo, LENGTH_INDEX_FILE,
 };
 pub use narrate::{
@@ -40,4 +41,5 @@ pub use run::{
     render_timeline, render_timeline_with, resolve_music, RunReport, SchedulerConfig,
     SchedulerError, TimePath, RESOLVE_ENV,
 };
+pub use recognize::{RecognitionReport, SpeechStatus, RECOGNITION_DIR};
 pub use wordsubs::{AutoSubtitles, WordSubtitleConfig};

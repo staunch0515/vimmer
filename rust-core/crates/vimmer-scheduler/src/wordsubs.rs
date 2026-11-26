@@ -1,24 +1,34 @@
-//! Word-by-word subtitles: recognize each synthesized narration clip again with a local
-//! speech recognizer, align the result to the scene text, and attach per-word timing to the
-//! subtitle cues that cover the clip (or create cues when there are none).
+//! Word-by-word subtitles on the render's OLD path (`VIMMER_RESOLVE=off`, kept until P1 step
+//! 12): recognize each speech clip again with a local speech recognizer, align the result to the
+//! scene text, and attach per-word timing to the subtitle cues that cover the clip (or create
+//! cues when there are none).
+//!
+//! Since step 11 the rules themselves (which speech gets cues, on-screen detection, line
+//! building, holds and joins, matching cues to speech) are pure code in
+//! [`vimmer_dsl::subtitles_auto`], run by `resolve` on the default path; this module only drives
+//! them for the old path, and keeps the recognition helpers (`plan_batches`, `split_tokens`,
+//! `recognize_batch`, `recognition_timeout`) that `crate::measure` uses on the default path.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vimmer_dsl::{LayerContent, Scene, SubtitleCue, VideoTimeline, WordTiming};
+use vimmer_dsl::subtitles_auto::{self as auto, SpeechSource};
+use vimmer_dsl::{VideoTimeline, Word};
 use vimmer_media::{
-    align_words, guess_language, split_units, AlignedWord, AudioProbe, Limits, MediaError,
-    RecognizedToken, TranscribeRequest, Transcriber, WhisperCli,
+    align_words, guess_language, AlignedWord, AudioProbe, Limits, MediaError, RecognizedToken,
+    TranscribeRequest, Transcriber, WhisperCli,
 };
 
 use crate::control::{Progress, RenderContext};
 use crate::run::{SchedulerConfig, SchedulerError};
 
-/// How long a generated line stays up after its last word, unless the next line comes sooner.
-const LINE_HOLD_MS: u64 = 600;
-/// Gaps shorter than this between two generated lines are closed, so the band does not blink.
-const LINE_JOIN_MS: u64 = 1_000;
+pub use vimmer_dsl::subtitles_auto::{
+    is_recording_path, join_scripts, recorded_scenes, script_of, words_match_text, AutoSubtitles,
+    SourceKind as ClipKind,
+};
+#[cfg(test)]
+pub(crate) use vimmer_dsl::subtitles_auto::drop_stale_words;
 
 /// Settings for word-by-word subtitles.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,31 +52,6 @@ pub struct WordSubtitleConfig {
     pub recorded_scenes: Vec<usize>,
 }
 
-/// Which narrated scenes get generated subtitle cues (only where no cue covers the narration;
-/// cues already in the timeline are never removed and always get word timing).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AutoSubtitles {
-    /// None.
-    #[default]
-    Off,
-    /// Only narration that is not already on screen as text: a scene whose scene text or text
-    /// layers show the whole narration gets no cue, so the sentence is not shown twice.
-    On,
-    /// Every narrated scene, even when the narration is on screen (captions for accessibility).
-    All,
-}
-
-impl AutoSubtitles {
-    /// Whether cues may be generated for `clip`.
-    pub(crate) fn generates(self, clip: &NarrationClip) -> bool {
-        match self {
-            AutoSubtitles::Off => false,
-            AutoSubtitles::On => !clip.on_screen,
-            AutoSubtitles::All => true,
-        }
-    }
-}
-
 impl Default for WordSubtitleConfig {
     fn default() -> Self {
         Self {
@@ -80,7 +65,24 @@ impl Default for WordSubtitleConfig {
     }
 }
 
-/// A synthesized narration clip on the global timeline.
+impl WordSubtitleConfig {
+    /// The recognizer these settings name (`cfg.child_path` is the PATH to search), with the
+    /// render's ffmpeg.
+    pub(crate) fn engine(&self, cfg: &SchedulerConfig) -> Result<WhisperCli, MediaError> {
+        WhisperCli::locate(
+            self.whisper_cli.as_deref(),
+            self.model.as_deref(),
+            cfg.child_path.as_deref(),
+        )
+        .map(|mut engine| {
+            engine.ffmpeg = cfg.ffmpeg.clone();
+            engine
+        })
+    }
+}
+
+/// A speech clip on the global timeline, with the file it is recognized from (the old path's
+/// view of a [`SpeechSource`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NarrationClip {
     pub scene_index: usize,
@@ -93,120 +95,51 @@ pub(crate) struct NarrationClip {
     /// The latest a cue for this clip may end: the end of its scene (a voice-over clip: its own
     /// end, or the end of the video).
     pub scene_end_ms: u64,
-    /// The whole narration is shown as text while it plays (see [`narration_on_screen`]).
+    /// The whole narration is shown as text while it plays.
     pub on_screen: bool,
     pub kind: ClipKind,
-}
-
-/// Where a clip's speech comes from.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum ClipKind {
-    /// Synthesized narration (`generated/tts/`), as before recordings existed.
-    #[default]
-    Narration,
-    /// A recording that is a scene's own audio (`scene.audio` under a `recordings/` folder).
-    Recording,
-    /// A clip of the voice-over track, by id.
-    Voiceover(String),
-    /// The own sound of a video clip that is heard (`volume` above 0): speech in outside footage.
-    /// It has no script, so the recognized text is shown.
-    ClipSound,
 }
 
 impl NarrationClip {
     /// How messages name the clip: its scene, or the voice-over clip.
     pub(crate) fn who(&self, timeline: &VideoTimeline) -> String {
-        match &self.kind {
-            ClipKind::Voiceover(id) => format!("voice-over clip `{id}`"),
-            _ => format!("scene `{}`", timeline.scenes[self.scene_index].id),
+        self.source().who(timeline)
+    }
+
+    /// The dsl's view of it, for the pure rules.
+    pub(crate) fn source(&self) -> SpeechSource {
+        SpeechSource {
+            text: self.text.clone(),
+            on_screen: self.on_screen,
+            kind: self.kind.clone(),
+            audio: self.wav.display().to_string(),
+            ..SpeechSource::at(self.scene_index, self.start_ms, self.scene_end_ms)
+        }
+    }
+
+    fn of(source: SpeechSource, wav: PathBuf) -> Self {
+        Self {
+            scene_index: source.scene_index,
+            text: source.text,
+            wav,
+            start_ms: source.start_ms,
+            scene_end_ms: source.scene_end_ms,
+            on_screen: source.on_screen,
+            kind: source.kind,
         }
     }
 }
 
-/// True for a recording made in the editor (or put next to them): a file in a `recordings`
-/// folder. Only these count as speech among scene audio files, so a scene whose audio is music or
-/// a sound gets no subtitles from it.
-pub fn is_recording_path(path: &str) -> bool {
-    path.split(['/', '\\']).rev().skip(1).any(|part| part == "recordings")
-}
-
-/// Scenes whose own audio is a recording, by index. Read before assets are staged (staging
-/// renames the files); the render keeps the answer in [`WordSubtitleConfig::recorded_scenes`].
-pub fn recorded_scenes(timeline: &VideoTimeline) -> Vec<usize> {
-    timeline
-        .scenes
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.audio.as_ref().is_some_and(|a| is_recording_path(&a.source)))
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// What a speaker reads in a scene: its spoken line (台词) when set, else its text (whether or
-/// not narration is on). Empty when the scene has neither.
-pub(crate) fn script_of(scene: &Scene) -> &str {
-    scene
-        .narration
-        .as_ref()
-        .and_then(|n| n.spoken_line())
-        .or(scene.text.as_deref().filter(|t| !t.trim().is_empty()))
-        .unwrap_or("")
-        .trim()
-}
-
-/// Joins scripts in order: a space between them, nothing between two CJK characters.
-pub(crate) fn join_scripts<'a>(scripts: impl IntoIterator<Item = &'a str>) -> String {
-    let mut out = String::new();
-    for s in scripts.into_iter().map(str::trim).filter(|s| !s.is_empty()) {
-        let cjk = |c: Option<char>| c.is_some_and(vimmer_media::is_cjk);
-        if !out.is_empty() && !(cjk(out.chars().last()) && cjk(s.chars().next())) {
-            out.push(' ');
-        }
-        out.push_str(s);
-    }
-    out
-}
-
-/// Frame-rounded ms of a scene boundary or a clip start, as the renderer places them.
-fn frame_ms(timeline: &VideoTimeline, frame: u64) -> u64 {
-    let fps = u64::from(timeline.fps);
-    (frame * 1000 + fps / 2) / fps
-}
-
-/// The end of scene `i` as cues must respect it: the frame-rounded end, and never past the sum of
-/// `duration_ms` (what validation measures).
-fn scene_end(timeline: &VideoTimeline, starts: &[u32], i: usize) -> u64 {
-    let ms_end: u64 = timeline.scenes[..=i].iter().map(|s| s.duration_ms).sum();
-    frame_ms(
-        timeline,
-        u64::from(starts[i] + timeline.scenes[i].duration_frames(timeline.fps)),
-    )
-    .min(ms_end)
-}
-
-/// Recordings that are scene audio ([`recorded_scenes`]): the scene's script, or none (the
-/// recognized text is then used). Cues stay inside the scene, where the recording is cut.
+/// Recordings that are scene audio ([`WordSubtitleConfig::recorded_scenes`]).
 pub(crate) fn recording_clips(
     timeline: &VideoTimeline,
     cfg: &SchedulerConfig,
 ) -> Vec<NarrationClip> {
-    let starts = timeline.scene_start_frames();
-    cfg.word_subtitles
-        .recorded_scenes
-        .iter()
-        .filter_map(|&i| {
-            let scene = timeline.scenes.get(i)?;
-            let audio = scene.audio.as_ref()?;
-            let text = script_of(scene).to_string();
-            Some(NarrationClip {
-                scene_index: i,
-                on_screen: !text.is_empty() && narration_on_screen(scene, &text, audio.offset_ms),
-                text,
-                wav: cfg.public_dir.join(&audio.source),
-                start_ms: frame_ms(timeline, u64::from(starts[i])) + audio.offset_ms,
-                scene_end_ms: scene_end(timeline, &starts, i),
-                kind: ClipKind::Recording,
-            })
+    auto::recording_sources(timeline, &cfg.word_subtitles.recorded_scenes)
+        .into_iter()
+        .map(|s| {
+            let wav = cfg.public_dir.join(&s.audio);
+            NarrationClip::of(s, wav)
         })
         .collect()
 }
@@ -224,76 +157,69 @@ pub(crate) async fn voiceover_clips(
     if timeline.voiceover.is_empty() {
         return Ok(out);
     }
-    let starts = timeline.scene_start_frames();
-    let total = timeline.total_duration_ms();
+    let mut lengths = std::collections::HashMap::new();
     for clip in &timeline.voiceover {
         let src = cfg.public_dir.join(&clip.source);
         let p = probe.clone();
-        let path = src.clone();
-        let file_ms = tokio::task::spawn_blocking(move || p.duration_ms(&path))
+        let file_ms = tokio::task::spawn_blocking(move || p.duration_ms(&src))
             .await
             .map_err(|e| SchedulerError::Join(e.to_string()))??;
-        let played = clip.played_ms(file_ms);
-        let fps = u64::from(timeline.fps);
-        let start = frame_ms(timeline, (clip.start_ms * fps + 500) / 1000);
-        if played == 0 || start >= total {
-            continue;
-        }
-        let end = (start + played).min(total);
-        let covered = scenes_between(timeline, &starts, start, end);
-        let text = join_scripts(covered.iter().map(|&i| script_of(&timeline.scenes[i])));
-        let on_screen = !text.is_empty()
-            && covered.iter().all(|&i| {
-                let scene = &timeline.scenes[i];
-                let s = script_of(scene);
-                s.is_empty() || narration_on_screen(scene, s, 0)
-            });
-        let wav = if clip.trim_start_ms > 0 || clip.trim_end_ms > 0 {
-            trimmed_copy(cfg, &src, clip.trim_start_ms, played, ctx).await?
-        } else {
-            src
+        lengths.insert(clip.source.clone(), file_ms);
+    }
+    for source in auto::voiceover_sources(timeline, &|src| lengths.get(src).copied()) {
+        let src = cfg.public_dir.join(&source.audio);
+        let wav = match source.cut {
+            Some((skip, played)) if skip > 0 || source_trimmed_end(timeline, &source) => {
+                trimmed_copy(cfg, &src, skip, played, ctx).await?
+            }
+            _ => src,
         };
-        out.push(NarrationClip {
-            scene_index: covered.first().copied().unwrap_or(timeline.scenes.len() - 1),
-            text,
-            wav,
-            start_ms: start,
-            scene_end_ms: end,
-            on_screen,
-            kind: ClipKind::Voiceover(clip.id.clone()),
-        });
+        out.push(NarrationClip::of(source, wav));
     }
     Ok(out)
 }
 
-/// Scenes whose time overlaps [start, end), in order.
-fn scenes_between(timeline: &VideoTimeline, starts: &[u32], start: u64, end: u64) -> Vec<usize> {
-    (0..timeline.scenes.len())
-        .filter(|&i| {
-            let from = frame_ms(timeline, u64::from(starts[i]));
-            from < end && scene_end(timeline, starts, i) > start
-        })
-        .collect()
+/// Whether the voice-over clip of `source` has its end trimmed.
+fn source_trimmed_end(timeline: &VideoTimeline, source: &SpeechSource) -> bool {
+    matches!(&source.kind, ClipKind::Voiceover(id)
+        if timeline.voiceover.iter().any(|c| &c.id == id && c.trim_end_ms > 0))
 }
 
 /// A copy of `src` from `skip_ms`, `len_ms` long, as 48 kHz mono WAV under
 /// `generated/voiceover/` (named by the source, its size and the cut, so it is made once).
-async fn trimmed_copy(
+/// Where [`trimmed_copy`] puts the copy (it may not be there yet).
+pub(crate) fn trimmed_copy_path(
+    cfg: &SchedulerConfig,
+    src: &std::path::Path,
+    skip_ms: u64,
+    len_ms: u64,
+) -> PathBuf {
+    let size = std::fs::metadata(src).map(|m| m.len()).unwrap_or(0);
+    let key = fnv1a(&format!("{}\n{size}\n{skip_ms}\n{len_ms}", src.display()));
+    cfg.public_dir
+        .join("generated")
+        .join("voiceover")
+        .join(format!("trim-{key:016x}.wav"))
+}
+
+pub(crate) async fn trimmed_copy(
     cfg: &SchedulerConfig,
     src: &std::path::Path,
     skip_ms: u64,
     len_ms: u64,
     ctx: &RenderContext,
 ) -> Result<PathBuf, SchedulerError> {
-    let size = tokio::fs::metadata(src).await.map(|m| m.len()).unwrap_or(0);
+    let out = trimmed_copy_path(cfg, src, skip_ms, len_ms);
     let dir = cfg.public_dir.join("generated").join("voiceover");
     tokio::fs::create_dir_all(&dir).await?;
-    let key = fnv1a(&format!("{}\n{size}\n{skip_ms}\n{len_ms}", src.display()));
-    let out = dir.join(format!("trim-{key:016x}.wav"));
     if out.is_file() {
         return Ok(out);
     }
-    let part = dir.join(format!("trim-{key:016x}.part{}.wav", std::process::id()));
+    let key = out
+        .file_stem()
+        .map(|s| s.to_string_lossy().trim_start_matches("trim-").to_string())
+        .unwrap_or_default();
+    let part = dir.join(format!("trim-{key}.part{}.wav", std::process::id()));
     let mut cmd = tokio::process::Command::new(&cfg.ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"])
         .args(["-ss", &format!("{:.3}", skip_ms as f64 / 1000.0)])
@@ -319,89 +245,13 @@ pub(crate) fn narration_clips(
     timeline: &VideoTimeline,
     cfg: &SchedulerConfig,
 ) -> Vec<NarrationClip> {
-    let fps = u64::from(timeline.fps);
-    let frame_ms = |frame: u32| (u64::from(frame) * 1000 + fps / 2) / fps;
-    let starts = timeline.scene_start_frames();
-    timeline
-        .scenes
-        .iter()
-        .enumerate()
-        .filter_map(|(i, scene)| {
-            let audio = scene.audio.as_ref()?;
-            if !audio.source.starts_with("generated/tts/") {
-                return None;
-            }
-            // What the clip says: the spoken line when set, else the scene text.
-            let text = scene.spoken_text()?.to_string();
-            let scene_start = frame_ms(starts[i]);
-            // Validation measures the timeline as the sum of `duration_ms`, which can be a few
-            // ms shorter than the frame-rounded end, so cues must stay inside both.
-            let ms_end: u64 = timeline.scenes[..=i].iter().map(|s| s.duration_ms).sum();
-            let scene_end = frame_ms(starts[i] + scene.duration_frames(timeline.fps)).min(ms_end);
-            Some(NarrationClip {
-                scene_index: i,
-                on_screen: narration_on_screen(scene, &text, audio.offset_ms),
-                text,
-                wav: cfg.public_dir.join(&audio.source),
-                start_ms: scene_start + audio.offset_ms,
-                scene_end_ms: scene_end,
-                kind: ClipKind::Narration,
-            })
-        })
-        .collect()
-}
-
-/// Text for comparing what is said with what is shown: letters and digits only, lowercased,
-/// full-width forms folded to ASCII (`ＡＢＣ１` → `abc1`). Case, punctuation (ASCII or CJK),
-/// whitespace and character width therefore never decide whether two texts match.
-pub(crate) fn visible_key(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
-            _ => c,
-        })
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-/// The text a scene shows while its narration plays, in drawing order: text layers under the
-/// scene text, the scene text, text layers over it. A layer counts when it is on screen at any
-/// time from `from_ms` (scene-relative, where the narration starts) to the scene end.
-fn visible_texts(scene: &Scene, from_ms: u64) -> Vec<&str> {
-    let layer_texts = |above: bool| {
-        scene
-            .layers
-            .iter()
-            .filter(move |l| {
-                (l.z >= 0) == above
-                    && l.opacity > 0.0
-                    && l.start_ms < scene.duration_ms
-                    && l.end_ms_in(scene.duration_ms) > from_ms
-            })
-            .flat_map(|l| match &l.content {
-                LayerContent::Text(t) => vec![t.text.as_str()],
-                LayerContent::LowerThird(lt) => std::iter::once(lt.title.as_str())
-                    .chain(lt.subtitle.as_deref())
-                    .collect(),
-                _ => vec![],
-            })
-    };
-    let mut texts: Vec<&str> = layer_texts(false).collect();
-    texts.extend(scene.text.as_deref());
-    texts.extend(layer_texts(true));
-    texts
-}
-
-/// Whether the whole narration `spoken` (starting `offset_ms` into the scene) is already on
-/// screen as text: its [`visible_key`] is part of the scene's visible text, read in drawing
-/// order. Narration that only partly appears (a longer sentence under a short headline) is not.
-pub(crate) fn narration_on_screen(scene: &Scene, spoken: &str, offset_ms: u64) -> bool {
-    let shown: String = visible_texts(scene, offset_ms)
+    auto::narration_sources(timeline)
         .into_iter()
-        .map(visible_key)
-        .collect();
-    shown.contains(&visible_key(spoken))
+        .map(|s| {
+            let wav = cfg.public_dir.join(&s.audio);
+            NarrationClip::of(s, wav)
+        })
+        .collect()
 }
 
 /// Runs recognition and alignment for every synthesized narration clip. Returns the number of
@@ -426,13 +276,7 @@ pub type PageWords = std::collections::HashMap<usize, Vec<(String, u64, u64)>>;
 /// Whether a narration clip is worth recognizing for text paging: its scene shows its text in
 /// pages and the narration speaks that same text.
 pub(crate) fn pages_follow_clip(timeline: &VideoTimeline, clip: &NarrationClip) -> bool {
-    let scene = &timeline.scenes[clip.scene_index];
-    clip.kind == ClipKind::Narration
-        && scene.text.as_deref() == Some(clip.text.as_str())
-        && scene
-            .text_page_texts(timeline.brand.as_ref(), timeline.resolution)
-            .len()
-            > 1
+    auto::pages_follow(timeline, &clip.source())
 }
 
 /// [`add_word_subtitles`] that also recognizes the narration of paged scenes (even without
@@ -450,7 +294,7 @@ pub async fn add_word_subtitles_with(
     if !cfg.word_subtitles.enabled {
         return Ok(0);
     }
-    drop_stale_words(&mut timeline.subtitles, warnings);
+    auto::drop_stale_words(&mut timeline.subtitles, warnings);
     let mut all = narration_clips(timeline, cfg);
     // Recorded speech: scene recordings, then the voice-over track. A timeline without either
     // times exactly what it did before.
@@ -465,7 +309,7 @@ pub async fn add_word_subtitles_with(
     if cfg.word_subtitles.auto_subtitles == AutoSubtitles::On {
         let shown: Vec<&str> = all
             .iter()
-            .filter(|c| c.on_screen && !has_cue_to_fill(&timeline.subtitles, c))
+            .filter(|c| c.on_screen && !auto::has_cue_to_fill(&timeline.subtitles, &c.source()))
             .map(|c| timeline.scenes[c.scene_index].id.as_str())
             .collect();
         if !shown.is_empty() {
@@ -493,16 +337,7 @@ pub async fn add_word_subtitles_with(
         return Ok(0);
     }
     let ws = &cfg.word_subtitles;
-    let engine = WhisperCli::locate(
-        ws.whisper_cli.as_deref(),
-        ws.model.as_deref(),
-        cfg.child_path.as_deref(),
-    )
-    .map(|mut engine| {
-        engine.ffmpeg = cfg.ffmpeg.clone();
-        engine
-    });
-    let engine: Arc<dyn Transcriber> = match engine {
+    let engine: Arc<dyn Transcriber> = match ws.engine(cfg) {
         Ok(engine) => Arc::new(engine),
         Err(e) => {
             if for_subtitles > 0 {
@@ -532,50 +367,45 @@ pub async fn add_word_subtitles_with(
     .await
 }
 
-/// The sounds of video clips as speech to subtitle: one clip per sound, without a script (the
-/// recognized text is shown), from the sound's first frame to the end of its clip or scene.
-/// Left out, because their speech is already subtitled from another source or would overlap it:
-/// scenes with their own audio (narration or a file), and every clip when the timeline has a
-/// voice-over track.
+/// The sounds of video clips as speech to subtitle ([`auto::clip_sound_sources`]), recognized
+/// from each clip's prepared sound file.
 pub(crate) fn clip_sound_clips(
     timeline: &VideoTimeline,
     cfg: &SchedulerConfig,
     sounds: &[crate::audio::ClipSound],
 ) -> Vec<NarrationClip> {
-    if !timeline.voiceover.is_empty() {
-        return Vec::new();
-    }
-    let starts = timeline.scene_start_frames();
-    let mut out: Vec<NarrationClip> = sounds
+    let heard: Vec<auto::HeardClip> = sounds
         .iter()
-        .filter(|s| timeline.scenes.get(s.scene).is_some_and(|scene| scene.audio.is_none()))
-        .filter_map(|s| {
-            let first = u64::from(starts[s.scene]);
-            let start_ms = frame_ms(timeline, first + s.from_frame);
-            let end_ms = frame_ms(timeline, first + s.to_frame).min(scene_end(timeline, &starts, s.scene));
-            (end_ms > start_ms).then(|| NarrationClip {
-                scene_index: s.scene,
-                text: String::new(),
-                wav: cfg.public_dir.join(&s.source),
-                start_ms,
-                scene_end_ms: end_ms,
-                on_screen: false,
-                kind: ClipKind::ClipSound,
-            })
+        .map(|s| auto::HeardClip {
+            scene: s.scene,
+            from_frame: s.from_frame,
+            to_frame: s.to_frame,
+            audio: s.source.clone(),
+            clip: None,
         })
         .collect();
-    // Two sounds at once (a background clip and a picture-in-picture) would give overlapping
-    // cues: the earlier one keeps the time, a sound that starts before it ends is left out.
-    out.sort_by_key(|c| c.start_ms);
-    let mut end = 0;
-    out.retain(|c| {
-        let keep = c.start_ms >= end;
-        if keep {
-            end = c.scene_end_ms;
-        }
-        keep
-    });
-    out
+    auto::clip_sound_sources(timeline, &heard)
+        .into_iter()
+        .map(|s| {
+            let wav = cfg.public_dir.join(&s.audio);
+            NarrationClip::of(s, wav)
+        })
+        .collect()
+}
+
+/// The clips worth recognizing: those cues may be generated for, and those with a cue to fill.
+pub(crate) fn clips_to_time(
+    subtitles: &[vimmer_dsl::SubtitleCue],
+    clips: Vec<NarrationClip>,
+    auto_subtitles: AutoSubtitles,
+) -> Vec<NarrationClip> {
+    clips
+        .into_iter()
+        .filter(|clip| {
+            let source = clip.source();
+            auto_subtitles.generates(&source) || auto::has_cue_to_fill(subtitles, &source)
+        })
+        .collect()
 }
 
 /// Subtitles for speech in video clips that are heard ([`clip_sound_clips`]), after the clips
@@ -603,16 +433,7 @@ pub async fn add_clip_speech_subtitles(
     if clips.is_empty() {
         return Ok(0);
     }
-    let engine = WhisperCli::locate(
-        ws.whisper_cli.as_deref(),
-        ws.model.as_deref(),
-        cfg.child_path.as_deref(),
-    )
-    .map(|mut engine| {
-        engine.ffmpeg = cfg.ffmpeg.clone();
-        engine
-    });
-    let engine: Arc<dyn Transcriber> = match engine {
+    let engine: Arc<dyn Transcriber> = match ws.engine(cfg) {
         Ok(engine) => Arc::new(engine),
         Err(e) => {
             warnings.push(format!("no subtitles for the speech in video clips: {e}"));
@@ -640,7 +461,7 @@ const TIMEOUT_BASE: Duration = Duration::from_secs(180);
 const TIMEOUT_PER_AUDIO: u32 = 30;
 
 /// Time budget for recognizing `audio_ms` of audio.
-pub(crate) fn recognition_timeout(audio_ms: u64) -> Duration {
+pub fn recognition_timeout(audio_ms: u64) -> Duration {
     TIMEOUT_BASE + Duration::from_millis(audio_ms) * TIMEOUT_PER_AUDIO
 }
 
@@ -648,11 +469,11 @@ pub(crate) fn recognition_timeout(audio_ms: u64) -> Duration {
 /// however short the audio is.
 const BATCH_MAX_MS: u64 = 28_000;
 /// Silence between clips joined into one batch, so words cannot run from one clip into the next.
-const BATCH_GAP_MS: u64 = 1_000;
+pub(crate) const BATCH_GAP_MS: u64 = 1_000;
 
 /// Clips recognized in one whisper call: same language, joined with silence in between.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Batch {
+pub struct Batch {
     pub language: Option<String>,
     /// `(clip index, offset of the clip in the joined audio, clip length)`, in ms.
     pub members: Vec<(usize, u64, u64)>,
@@ -660,7 +481,7 @@ pub(crate) struct Batch {
 
 /// Groups clips by language, in timeline order, into batches of at most `BATCH_MAX_MS` of audio
 /// (gaps included). A clip longer than that gets a batch of its own.
-pub(crate) fn plan_batches(languages: &[Option<String>], durations: &[u64]) -> Vec<Batch> {
+pub fn plan_batches(languages: &[Option<String>], durations: &[u64]) -> Vec<Batch> {
     let mut batches: Vec<Batch> = Vec::new();
     let mut open: Vec<(Option<String>, usize, u64)> = Vec::new(); // (language, batch, end ms)
     for (clip, (language, &ms)) in languages.iter().zip(durations).enumerate() {
@@ -686,7 +507,7 @@ pub(crate) fn plan_batches(languages: &[Option<String>], durations: &[u64]) -> V
 
 /// Hands each recognized token of a joined batch back to the clip whose span (plus half the
 /// surrounding gaps) holds the token's midpoint, with times made relative to that clip.
-pub(crate) fn split_tokens(
+pub fn split_tokens(
     tokens: &[RecognizedToken],
     members: &[(usize, u64, u64)],
 ) -> Vec<Vec<RecognizedToken>> {
@@ -709,7 +530,7 @@ pub(crate) fn split_tokens(
 }
 
 /// Recognizes one batch: a lone clip directly, several clips joined into one file first.
-fn recognize_batch(
+pub(crate) fn recognize_batch(
     engine: &dyn Transcriber,
     batch: &Batch,
     clips: &[NarrationClip],
@@ -769,54 +590,13 @@ fn recognize_batch(
     Ok(split_tokens(&result?, &batch.members))
 }
 
-fn fnv1a(s: &str) -> u64 {
+pub(crate) fn fnv1a(s: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in s.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     hash
-}
-
-/// Whether a cue's words still spell its text, ignoring whitespace. Same rule as `wordsMatchText`
-/// in remotion-renderer/src/subtitles/words.ts, which draws a failing cue as one plain line.
-pub(crate) fn words_match_text(text: &str, words: &[WordTiming]) -> bool {
-    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    squash(&words.iter().map(|w| w.text.as_str()).collect::<String>()) == squash(text)
-}
-
-/// Clears the words of cues whose text was changed after the words were timed (an edited JSON),
-/// so they are timed again like a cue that never had words.
-pub(crate) fn drop_stale_words(subtitles: &mut [SubtitleCue], warnings: &mut Vec<String>) {
-    for (i, cue) in subtitles.iter_mut().enumerate() {
-        if !cue.words.is_empty() && !words_match_text(&cue.text, &cue.words) {
-            cue.words.clear();
-            warnings.push(format!(
-                "subtitle {}: its words no longer match its text; timing it again",
-                i + 1
-            ));
-        }
-    }
-}
-
-/// Whether a clip's scene has a subtitle cue without words that overlaps it.
-fn has_cue_to_fill(subtitles: &[SubtitleCue], clip: &NarrationClip) -> bool {
-    subtitles
-        .iter()
-        .any(|c| c.words.is_empty() && c.start_ms < clip.scene_end_ms && c.end_ms > clip.start_ms)
-}
-
-/// The clips worth recognizing: those cues may be generated for, and those with a cue to fill.
-/// Skipping the others saves a whisper call each.
-pub(crate) fn clips_to_time(
-    subtitles: &[SubtitleCue],
-    clips: Vec<NarrationClip>,
-    auto_subtitles: AutoSubtitles,
-) -> Vec<NarrationClip> {
-    clips
-        .into_iter()
-        .filter(|clip| auto_subtitles.generates(clip) || has_cue_to_fill(subtitles, clip))
-        .collect()
 }
 
 #[cfg(test)]
@@ -934,11 +714,7 @@ pub(crate) async fn apply_word_subtitles_with(
         }
     }
 
-    let max_cols = if timeline.resolution.width >= timeline.resolution.height {
-        42
-    } else {
-        28
-    };
+    let max_cols = auto::max_cols(timeline);
     // A recording without a script shows what was recognized.
     let mut owned = clips.to_vec();
     for (clip, tokens) in owned.iter_mut().zip(&recognized) {
@@ -988,8 +764,13 @@ pub(crate) async fn apply_word_subtitles_with(
         }
     }
     let (clips, clip_words) = (&clips[..for_subtitles], &clip_words[..for_subtitles]);
+    let sources: Vec<SpeechSource> = clips.iter().map(NarrationClip::source).collect();
+    let clip_words: Vec<Option<Vec<Word>>> = clip_words
+        .iter()
+        .map(|w| w.as_ref().map(|w| dsl_words(w)))
+        .collect();
     // Each cue is timed from the one clip whose narration its text matches best.
-    let owners = assign_cues(&timeline.subtitles, clips, clip_words);
+    let owners = auto::assign_cues(&timeline.subtitles, &sources, &clip_words);
     let mut timed = 0;
     for (k, clip) in clips.iter().enumerate() {
         let Some(words) = &clip_words[k] else {
@@ -1001,12 +782,12 @@ pub(crate) async fn apply_word_subtitles_with(
                 "{id}: speech recognition heard nothing; word timing is estimated from text length"
             ));
         }
-        if merge_clip_words(
+        if auto::merge_clip_words(
             &mut timeline.subtitles,
-            clip,
+            &sources[k],
             words,
             max_cols,
-            ws.auto_subtitles.generates(clip),
+            ws.auto_subtitles.generates(&sources[k]),
             &|i| owners[i] == Some(k),
         ) {
             timed += 1;
@@ -1020,323 +801,19 @@ pub(crate) async fn apply_word_subtitles_with(
     Ok(timed)
 }
 
-/// The text whisper heard, for a recording without a script: its tokens joined, trimmed.
-pub(crate) fn recognized_text(tokens: &[RecognizedToken]) -> String {
+/// The text whisper heard, for speech without a script: its tokens joined, trimmed.
+pub fn recognized_text(tokens: &[RecognizedToken]) -> String {
     let joined: String = tokens.iter().map(|t| t.text.as_str()).collect();
     joined.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The span of the timeline a clip's words may be shown in: from the clip start to the end of
-/// its scene, or of its last word when that is later. `None` without words.
-fn clip_window(clip: &NarrationClip, words: &[AlignedWord]) -> Option<(u64, u64)> {
-    let clip_end = words.last()?.end_ms.max(clip.start_ms);
-    Some((clip.start_ms, clip.scene_end_ms.max(clip_end)))
-}
 
-/// Picks, for every cue without words, the clip to time it from: among the clips whose window it
-/// overlaps, the one whose narration contains the largest share of the cue's text (in order),
-/// then the one it overlaps longest, then the earliest. A cue imported from an SRT that starts a
-/// little before a scene ends but carries the next scene's text therefore goes to the next
-/// scene's clip instead of being squeezed into the first one. `None` for cues with words or
-/// outside every clip.
-pub(crate) fn assign_cues(
-    subtitles: &[SubtitleCue],
-    clips: &[NarrationClip],
-    clip_words: &[Option<Vec<AlignedWord>>],
-) -> Vec<Option<usize>> {
-    let script_keys: Vec<Option<Vec<String>>> = clip_words
+/// Aligned words as the dsl's [`Word`]s (scripted: never `joined`).
+pub(crate) fn dsl_words(words: &[AlignedWord]) -> Vec<Word> {
+    words
         .iter()
-        .map(|w| {
-            w.as_ref()
-                .map(|w| w.iter().map(|x| unit_key(&x.text)).collect())
-        })
-        .collect();
-    subtitles
-        .iter()
-        .map(|cue| {
-            if !cue.words.is_empty() {
-                return None;
-            }
-            let candidates: Vec<(usize, u64)> = clips
-                .iter()
-                .enumerate()
-                .filter_map(|(k, clip)| {
-                    let (start, end) = clip_window(clip, clip_words[k].as_deref()?)?;
-                    let overlap = cue.end_ms.min(end).saturating_sub(cue.start_ms.max(start));
-                    (overlap > 0).then_some((k, overlap))
-                })
-                .collect();
-            if candidates.len() < 2 {
-                return candidates.first().map(|&(k, _)| k);
-            }
-            let cue_keys: Vec<String> = split_units(&cue.text)
-                .iter()
-                .map(|u| unit_key(u))
-                .filter(|k| !k.is_empty())
-                .collect();
-            candidates
-                .into_iter()
-                .max_by_key(|&(k, overlap)| {
-                    let script = script_keys[k].as_deref().unwrap_or_default();
-                    (
-                        common_units(&cue_keys, script),
-                        overlap,
-                        std::cmp::Reverse(k),
-                    )
-                })
-                .map(|(k, _)| k)
-        })
+        .map(|w| Word::new(w.text.clone(), w.start_ms, w.end_ms))
         .collect()
-}
-
-/// How many of `a` appear in `b` in the same order (longest common subsequence).
-fn common_units(a: &[String], b: &[String]) -> usize {
-    let mut row = vec![0usize; b.len() + 1];
-    for x in a {
-        let mut diag = 0;
-        for (j, y) in b.iter().enumerate() {
-            let up = row[j + 1];
-            row[j + 1] = if x == y { diag + 1 } else { up.max(row[j]) };
-            diag = up;
-        }
-    }
-    row[b.len()]
-}
-
-/// Puts a clip's aligned words (absolute times) into the subtitle track. Cues overlapping the
-/// clip that have no words and that `claims` (see `assign_cues`) get the words of their own
-/// text; with no overlapping cues at all, new cues are made from the words. Cues that already
-/// carry words are left alone, and so is a cue whose words would mostly be zero-length (most of
-/// its text is not in this narration): it stays plain rather than showing a line that never
-/// lights up. Returns false when existing cues could not be matched to the narration.
-pub(crate) fn merge_clip_words(
-    subtitles: &mut Vec<SubtitleCue>,
-    clip: &NarrationClip,
-    words: &[AlignedWord],
-    max_cols: usize,
-    generate: bool,
-    claims: &dyn Fn(usize) -> bool,
-) -> bool {
-    let Some((window_start, window_end)) = clip_window(clip, words) else {
-        return true;
-    };
-    let overlapping: Vec<usize> = subtitles
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.start_ms < window_end && c.end_ms > window_start)
-        .map(|(i, _)| i)
-        .collect();
-
-    if overlapping.is_empty() {
-        if !generate {
-            return true;
-        }
-        // The next cue after this clip bounds how long generated lines may stay up.
-        let limit = subtitles
-            .iter()
-            .map(|c| c.start_ms)
-            .filter(|&s| s >= clip.start_ms)
-            .min()
-            .unwrap_or(u64::MAX)
-            .min(window_end);
-        subtitles.extend(cues_from_words(words, max_cols, limit));
-        return true;
-    }
-
-    let targets: Vec<usize> = overlapping
-        .into_iter()
-        .filter(|&i| subtitles[i].words.is_empty() && claims(i))
-        .collect();
-    if targets.is_empty() {
-        return true;
-    }
-    // The cues split the narration into lines: match their units, in order, to the clip's.
-    let script_keys: Vec<String> = words.iter().map(|w| unit_key(&w.text)).collect();
-    let mut cue_units: Vec<Vec<String>> = Vec::new();
-    for &i in &targets {
-        cue_units.push(split_units(&subtitles[i].text));
-    }
-    let cue_keys: Vec<String> = cue_units.iter().flatten().map(|u| unit_key(u)).collect();
-    let Some(mapping) = map_units(&cue_keys, &script_keys) else {
-        return false;
-    };
-
-    let mut next = 0;
-    for (k, &i) in targets.iter().enumerate() {
-        let cue = &mut subtitles[i];
-        let mut floor = cue.start_ms;
-        let mut timed = Vec::with_capacity(cue_units[k].len());
-        for unit in &cue_units[k] {
-            let (s, e) = match mapping[next] {
-                Some(j) => (words[j].start_ms, words[j].end_ms),
-                None => (floor, floor),
-            };
-            next += 1;
-            let start = s.clamp(floor, cue.end_ms);
-            let end = e.clamp(start, cue.end_ms);
-            floor = end;
-            timed.push(WordTiming {
-                text: unit.clone(),
-                start_ms: start,
-                end_ms: end,
-            });
-        }
-        let zero = timed.iter().filter(|w| w.start_ms == w.end_ms).count();
-        if zero * 2 > timed.len() {
-            continue;
-        }
-        cue.words = timed;
-    }
-    true
-}
-
-fn unit_key(unit: &str) -> String {
-    unit.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-/// Maps cue units onto narration units by exact key, in order (a monotone greedy walk with a
-/// small lookahead). `None` when fewer than half of the cue units are found.
-fn map_units(cue_keys: &[String], script_keys: &[String]) -> Option<Vec<Option<usize>>> {
-    const LOOKAHEAD: usize = 8;
-    let mut out = Vec::with_capacity(cue_keys.len());
-    let mut j = 0;
-    let mut found = 0;
-    for key in cue_keys {
-        let hit = (j..script_keys.len().min(j + LOOKAHEAD)).find(|&k| &script_keys[k] == key);
-        match hit {
-            Some(k) => {
-                out.push(Some(k));
-                found += 1;
-                j = k + 1;
-            }
-            None => out.push(None),
-        }
-    }
-    (found * 2 >= cue_keys.len()).then_some(out)
-}
-
-/// Display width: CJK characters count double.
-fn width(text: &str) -> usize {
-    text.trim()
-        .chars()
-        .map(|c| {
-            if vimmer_media::is_cjk(c)
-                || ('\u{3000}'..='\u{303F}').contains(&c)
-                || ('\u{FF00}'..='\u{FFEF}').contains(&c)
-            {
-                2
-            } else {
-                1
-            }
-        })
-        .sum()
-}
-
-fn ends_sentence(text: &str) -> bool {
-    text.trim_end()
-        .ends_with(['。', '！', '？', '.', '!', '?', '；', ';', '…'])
-}
-
-fn ends_clause(text: &str) -> bool {
-    text.trim_end().ends_with([',', '，', '、', ':', '：'])
-}
-
-/// Groups words into subtitle lines: a sentence end always closes a line, and a line longer than
-/// `max_cols` is broken at its last comma when that is past a third of the line, else before the
-/// word that overflows.
-pub(crate) fn line_breaks(words: &[AlignedWord], max_cols: usize) -> Vec<std::ops::Range<usize>> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let mut cols = 0;
-    let mut last_comma: Option<usize> = None;
-    let mut i = 0;
-    while i < words.len() {
-        let w = width(&words[i].text);
-        if i > start && cols + w > max_cols {
-            let cut = match last_comma {
-                Some(c) if width_of(&words[start..=c]) * 3 >= max_cols => c + 1,
-                _ => i,
-            };
-            lines.push(start..cut);
-            start = cut;
-            cols = width_of(&words[start..i]);
-            last_comma = None;
-            continue;
-        }
-        cols += w;
-        if ends_sentence(&words[i].text) {
-            lines.push(start..i + 1);
-            start = i + 1;
-            cols = 0;
-            last_comma = None;
-        } else if ends_clause(&words[i].text) {
-            last_comma = Some(i);
-        }
-        i += 1;
-    }
-    if start < words.len() {
-        lines.push(start..words.len());
-    }
-    lines
-}
-
-fn width_of(words: &[AlignedWord]) -> usize {
-    words.iter().map(|w| width(&w.text)).sum()
-}
-
-/// Builds cues from aligned words (absolute times). A line shows from its first word until the
-/// next line starts (when that is soon) or briefly after its last word, never past `limit`.
-pub(crate) fn cues_from_words(
-    words: &[AlignedWord],
-    max_cols: usize,
-    limit: u64,
-) -> Vec<SubtitleCue> {
-    let lines = line_breaks(words, max_cols);
-    let mut cues = Vec::new();
-    for (n, range) in lines.iter().enumerate() {
-        let line = &words[range.clone()];
-        let start = line[0].start_ms;
-        let last_end = line.last().expect("lines are non-empty").end_ms;
-        let next_start = lines.get(n + 1).map(|r| words[r.start].start_ms);
-        let end = match next_start {
-            Some(next) if next <= last_end + LINE_JOIN_MS => next,
-            _ => last_end + LINE_HOLD_MS,
-        }
-        .min(limit)
-        .max(last_end.min(limit));
-        if end <= start {
-            continue;
-        }
-        let count = line.len();
-        let words: Vec<WordTiming> = line
-            .iter()
-            .enumerate()
-            .map(|(k, w)| {
-                let mut text = w.text.clone();
-                if k == 0 {
-                    text = text.trim_start().to_string();
-                }
-                if k + 1 == count {
-                    text = text.trim_end().to_string();
-                }
-                WordTiming {
-                    text,
-                    start_ms: w.start_ms.clamp(start, end),
-                    end_ms: w.end_ms.clamp(start, end),
-                }
-            })
-            .collect();
-        cues.push(SubtitleCue {
-            start_ms: start,
-            end_ms: end,
-            text: words.iter().map(|w| w.text.as_str()).collect(),
-            words,
-        });
-    }
-    cues
 }
 
 #[cfg(test)]
@@ -1344,301 +821,21 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use vimmer_dsl::{validate, AudioMapping, MotionType, Narration, Resolution, Scene};
+    use vimmer_dsl::{validate, AudioMapping, MotionType, Narration, Resolution, Scene, SubtitleCue, WordTiming};
     use vimmer_media::MediaError;
 
     use super::*;
 
-    fn w(text: &str, start_ms: u64, end_ms: u64) -> AlignedWord {
-        AlignedWord {
-            text: text.into(),
-            start_ms,
-            end_ms,
-        }
-    }
-
-    fn clip(start_ms: u64, scene_end_ms: u64) -> NarrationClip {
-        NarrationClip {
-            scene_index: 0,
-            text: String::new(),
-            wav: PathBuf::from("x.wav"),
-            start_ms,
-            scene_end_ms,
-            on_screen: false,
-            kind: ClipKind::Narration,
-        }
-    }
-
     /// The old `--auto-subtitles on`: cues for every narrated scene.
+    fn spans(cue: &SubtitleCue) -> Vec<(u64, u64)> {
+        cue.words.iter().map(|x| (x.start_ms, x.end_ms)).collect()
+    }
+
     fn auto() -> WordSubtitleConfig {
         WordSubtitleConfig {
             auto_subtitles: AutoSubtitles::All,
             ..WordSubtitleConfig::default()
         }
-    }
-
-    #[test]
-    fn sentences_and_long_lines_are_broken() {
-        let words = vec![
-            w("Hello ", 0, 100),
-            w("there. ", 100, 200),
-            w("This ", 300, 400),
-            w("line, ", 400, 500),
-            w("is ", 500, 600),
-            w("long", 600, 700),
-        ];
-        assert_eq!(line_breaks(&words, 80), vec![0..2, 2..6]);
-        // 11 columns: "This line, is" fits, adding "long" overflows, so the line is cut at
-        // the comma and "is long" moves on.
-        assert_eq!(line_breaks(&words, 11), vec![0..2, 2..4, 4..6]);
-    }
-
-    #[test]
-    fn cjk_counts_double_and_breaks_at_commas() {
-        let text = "我们在西安，看钟楼和鼓楼。";
-        let units = split_units(text);
-        let words: Vec<AlignedWord> = units
-            .iter()
-            .enumerate()
-            .map(|(i, u)| w(u, i as u64 * 100, i as u64 * 100 + 100))
-            .collect();
-        // 11 characters = 22 columns. With 16 columns the line breaks after the comma.
-        let lines = line_breaks(&words, 16);
-        assert_eq!(lines, vec![0..5, 5..11]);
-    }
-
-    #[test]
-    fn generated_cues_hold_join_and_respect_the_limit() {
-        let words = vec![
-            w(" One. ", 0, 400),
-            w("Two. ", 900, 1300),
-            w("Three.", 4000, 4500),
-        ];
-        let cues = cues_from_words(&words, 42, 4800);
-        assert_eq!(cues.len(), 3);
-        assert_eq!(
-            (cues[0].start_ms, cues[0].end_ms),
-            (0, 900),
-            "joined to the next line"
-        );
-        assert_eq!(
-            (cues[1].start_ms, cues[1].end_ms),
-            (900, 1900),
-            "held 600 ms"
-        );
-        assert_eq!(
-            (cues[2].start_ms, cues[2].end_ms),
-            (4000, 4800),
-            "cut at the limit"
-        );
-        assert_eq!(cues[0].text, "One.");
-        assert_eq!(cues[0].words[0].text, "One.");
-        assert_eq!(cues[2].words[0].end_ms, 4500);
-    }
-
-    #[test]
-    fn fills_words_into_existing_cues_and_clamps_to_them() {
-        let mut subs = vec![
-            SubtitleCue::new(0, 1000, "Hello world"),
-            SubtitleCue::new(1000, 3000, "again"),
-            SubtitleCue::new(5000, 6000, "elsewhere"),
-        ];
-        let words = vec![
-            w("Hello ", 100, 400),
-            w("world ", 400, 1100),
-            w("again", 1200, 1500),
-        ];
-        assert!(merge_clip_words(
-            &mut subs,
-            &clip(100, 3000),
-            &words,
-            42,
-            true,
-            &|_| true
-        ));
-        assert_eq!(subs.len(), 3);
-        let spans: Vec<(u64, u64)> = subs[0]
-            .words
-            .iter()
-            .map(|x| (x.start_ms, x.end_ms))
-            .collect();
-        assert_eq!(
-            spans,
-            vec![(100, 400), (400, 1000)],
-            "clamped to the cue end"
-        );
-        assert_eq!(subs[1].words[0].start_ms, 1200);
-        assert!(subs[2].words.is_empty(), "cue outside the clip untouched");
-    }
-
-    /// Two narrated scenes, 0-3 s and 3-6 s, and an imported cue that starts 300 ms before the
-    /// first scene ends but carries the second scene's text.
-    fn cross_scene_setup() -> (Vec<SubtitleCue>, Vec<NarrationClip>, Vec<Vec<AlignedWord>>) {
-        let subs = vec![
-            SubtitleCue::new(0, 2600, "Hello big world."),
-            SubtitleCue::new(2700, 5500, "Bye now friends."),
-        ];
-        let mut b = clip(3000, 6000);
-        b.scene_index = 1;
-        let clips = vec![clip(0, 3000), b];
-        let words = vec![
-            vec![
-                w("Hello ", 100, 500),
-                w("big ", 500, 900),
-                w("world.", 900, 2000),
-            ],
-            vec![
-                w("Bye ", 3100, 3500),
-                w("now ", 3500, 4000),
-                w("friends.", 4000, 5000),
-            ],
-        ];
-        (subs, clips, words)
-    }
-
-    fn spans(cue: &SubtitleCue) -> Vec<(u64, u64)> {
-        cue.words.iter().map(|x| (x.start_ms, x.end_ms)).collect()
-    }
-
-    #[test]
-    fn a_cue_crossing_into_the_next_scene_is_timed_from_the_narration_it_matches() {
-        let (mut subs, clips, words) = cross_scene_setup();
-        let clip_words: Vec<Option<Vec<AlignedWord>>> = words.iter().cloned().map(Some).collect();
-        let owners = assign_cues(&subs, &clips, &clip_words);
-        assert_eq!(
-            owners,
-            vec![Some(0), Some(1)],
-            "assigned by text, not by first overlap"
-        );
-        for (k, clip) in clips.iter().enumerate() {
-            assert!(merge_clip_words(
-                &mut subs,
-                clip,
-                &words[k],
-                42,
-                false,
-                &|i| owners[i] == Some(k)
-            ));
-        }
-        assert_eq!(spans(&subs[0]), vec![(100, 500), (500, 900), (900, 2000)]);
-        assert_eq!(
-            spans(&subs[1]),
-            vec![(3100, 3500), (3500, 4000), (4000, 5000)],
-            "real timing from the second scene, not zero-length words at the cue start"
-        );
-    }
-
-    #[test]
-    fn mostly_zero_length_words_are_not_written_and_a_later_clip_fills_them() {
-        // Without the assignment (every overlapping cue claimed), the first clip still matches
-        // more than half of all cue text, which used to stamp the second cue with zero-length
-        // words at 2700 ms and stop the second clip from fixing it.
-        let (mut subs, clips, words) = cross_scene_setup();
-        assert!(merge_clip_words(
-            &mut subs,
-            &clips[0],
-            &words[0],
-            42,
-            false,
-            &|_| true
-        ));
-        assert_eq!(spans(&subs[0]), vec![(100, 500), (500, 900), (900, 2000)]);
-        assert!(subs[1].words.is_empty(), "left for a later clip");
-        assert!(merge_clip_words(
-            &mut subs,
-            &clips[1],
-            &words[1],
-            42,
-            false,
-            &|_| true
-        ));
-        assert_eq!(
-            spans(&subs[1]),
-            vec![(3100, 3500), (3500, 4000), (4000, 5000)]
-        );
-    }
-
-    #[test]
-    fn a_cue_inside_one_clip_still_goes_to_that_clip() {
-        let (subs, clips, words) = cross_scene_setup();
-        // Only the first clip was recognized: the second cue has no other candidate.
-        let clip_words = vec![Some(words[0].clone()), None];
-        assert_eq!(
-            assign_cues(&subs, &clips, &clip_words),
-            vec![Some(0), Some(0)]
-        );
-        // A cue that already has words is never reassigned.
-        let mut filled = subs.clone();
-        filled[0].words = vec![WordTiming {
-            text: "Hello big world.".into(),
-            start_ms: 0,
-            end_ms: 2000,
-        }];
-        let clip_words: Vec<Option<Vec<AlignedWord>>> = words.into_iter().map(Some).collect();
-        assert_eq!(
-            assign_cues(&filled, &clips, &clip_words),
-            vec![None, Some(1)]
-        );
-    }
-
-    #[test]
-    fn words_that_no_longer_spell_the_text_are_dropped() {
-        let word = |text: &str, start_ms: u64, end_ms: u64| WordTiming {
-            text: text.into(),
-            start_ms,
-            end_ms,
-        };
-        let mut a = SubtitleCue::new(0, 1000, "Hello there");
-        a.words = vec![word("Hello ", 0, 400), word("world", 400, 900)];
-        let mut b = SubtitleCue::new(1000, 2000, " Hello  world ");
-        b.words = vec![word("Hello ", 1000, 1400), word("world", 1400, 1900)];
-        let mut subs = vec![a, b.clone()];
-        let mut warnings = vec![];
-        drop_stale_words(&mut subs, &mut warnings);
-        assert!(subs[0].words.is_empty(), "edited text: timed again");
-        assert_eq!(subs[1], b, "whitespace-only difference keeps the words");
-        assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].starts_with("subtitle 1:"), "{warnings:?}");
-        assert!(words_match_text(
-            "你好",
-            &[word("你", 0, 1), word("好", 1, 2)]
-        ));
-        assert!(!words_match_text(
-            "你好！",
-            &[word("你", 0, 1), word("好", 1, 2)]
-        ));
-    }
-
-    #[test]
-    fn unrelated_existing_cues_are_reported_and_left_alone() {
-        let mut subs = vec![SubtitleCue::new(0, 1000, "完全不同")];
-        let words = vec![w("Hello ", 100, 400), w("world", 400, 900)];
-        assert!(!merge_clip_words(
-            &mut subs,
-            &clip(0, 1000),
-            &words,
-            42,
-            true,
-            &|_| true
-        ));
-        assert!(subs[0].words.is_empty());
-    }
-
-    #[test]
-    fn generates_cues_when_none_cover_the_clip() {
-        let mut subs = vec![SubtitleCue::new(9000, 9500, "later")];
-        let words = vec![w("你", 1000, 1200), w("好。", 1200, 1500)];
-        assert!(merge_clip_words(
-            &mut subs,
-            &clip(1000, 3000),
-            &words,
-            42,
-            true,
-            &|_| true
-        ));
-        assert_eq!(subs.len(), 2);
-        assert_eq!(subs[1].text, "你好。");
-        assert_eq!((subs[1].start_ms, subs[1].end_ms), (1000, 2100));
     }
 
     #[test]
@@ -1741,6 +938,7 @@ mod tests {
             avatar: None,
             avatar_clip: None,
             duration_mode: None,
+            auto_subtitles: None,
         }
     }
 
@@ -1933,52 +1131,6 @@ mod tests {
         .await
         .unwrap();
         assert!(warnings.is_empty(), "disabled: not even a warning");
-    }
-
-    #[test]
-    fn clip_end_never_passes_the_validated_timeline_length() {
-        // 4920 ms and 4650 ms round up to 148 and 140 frames: frame time 9600 ms, sum 9570 ms.
-        let t = VideoTimeline {
-            brand: None,
-            fps: 30,
-            resolution: Resolution {
-                width: 1920,
-                height: 1080,
-            },
-            scenes: vec![
-                narrated("zh", 4920, "你好。"),
-                narrated("ja", 4650, "こんにちは。"),
-            ],
-            subtitles: vec![],
-            music: None,
-            subtitle_box: None,
-            look: None,
-            voiceover: vec![],
-            avatar: None,
-            settings: None,
-        };
-        let cfg = SchedulerConfig::new(
-            PathBuf::from("w"),
-            PathBuf::from("o.mp4"),
-            PathBuf::from("r"),
-        );
-        let clips = narration_clips(&t, &cfg);
-        assert_eq!(clips[1].scene_end_ms, 9_570);
-        assert_eq!(t.total_duration_ms(), 9_570);
-        let mut subs = vec![];
-        let words = vec![w("こん", 4_950, 6_000), w("にちは。", 6_000, 9_500)];
-        assert!(merge_clip_words(
-            &mut subs,
-            &clips[1],
-            &words,
-            42,
-            true,
-            &|_| true
-        ));
-        assert_eq!(
-            subs[0].end_ms, 9_570,
-            "held line is cut at the validated end"
-        );
     }
 
     struct JoiningTranscriber {
@@ -2183,51 +1335,6 @@ mod tests {
         assert_eq!(recognition_timeout(28_000), Duration::from_secs(180 + 840));
     }
 
-    #[test]
-    fn by_default_only_clips_with_cues_are_timed() {
-        let (t, clips) = three_languages();
-        // Only the English scene has a cue.
-        let kept = clips_to_time(&t.subtitles, clips.clone(), AutoSubtitles::Off);
-        assert_eq!(kept.len(), 1);
-        assert_eq!(t.scenes[kept[0].scene_index].id, "en");
-        assert_eq!(
-            clips_to_time(&t.subtitles, clips.clone(), AutoSubtitles::All).len(),
-            3
-        );
-        // A cue that already has words needs nothing.
-        let mut filled = t.subtitles.clone();
-        filled[0].words = vec![WordTiming {
-            text: "Hello.".into(),
-            start_ms: 0,
-            end_ms: 500,
-        }];
-        assert!(clips_to_time(&filled, clips, AutoSubtitles::Off).is_empty());
-    }
-
-    #[test]
-    fn by_default_no_cue_is_generated_for_narration_without_cues() {
-        let mut subs = vec![SubtitleCue::new(9000, 9500, "later")];
-        let words = vec![w("你", 1000, 1200), w("好。", 1200, 1500)];
-        assert!(merge_clip_words(
-            &mut subs,
-            &clip(1000, 3000),
-            &words,
-            42,
-            false,
-            &|_| true
-        ));
-        assert_eq!(subs, vec![SubtitleCue::new(9000, 9500, "later")]);
-        assert!(merge_clip_words(
-            &mut subs,
-            &clip(1000, 3000),
-            &words,
-            42,
-            true,
-            &|_| true
-        ));
-        assert_eq!(subs.len(), 2, "generated when switched on");
-    }
-
     #[tokio::test]
     async fn default_config_leaves_a_timeline_without_cues_untouched() {
         let mut t = VideoTimeline {
@@ -2364,143 +1471,6 @@ mod tests {
         .unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(notes.iter().any(|n| n.starts_with("text pages follow the narration by length")), "{notes:?}");
-    }
-
-    fn layer(json: &str) -> vimmer_dsl::Layer {
-        serde_json::from_str(json).unwrap()
-    }
-
-    fn shown(text: &str) -> Scene {
-        narrated("s", 4000, text)
-    }
-
-    #[test]
-    fn visible_key_ignores_case_punctuation_spacing_and_width() {
-        assert_eq!(visible_key("Hello, World!"), "helloworld");
-        assert_eq!(visible_key("Ｈｅｌｌｏ，　Ｗｏｒｌｄ！"), "helloworld");
-        assert_eq!(visible_key("  hello\nworld... "), "helloworld");
-        assert_eq!(visible_key("你好，世界。"), visible_key("你好 世界!"));
-        assert_eq!(visible_key("「ＡＩ」で変わる、未来。"), "aiで変わる未来");
-        assert_eq!(visible_key("Tip 1: don't"), "tip1dont");
-    }
-
-    #[test]
-    fn narration_matching_the_scene_text_is_on_screen() {
-        // English: punctuation, case and spacing differ.
-        let s = shown("Tip one: grind your beans right before brewing.");
-        assert!(narration_on_screen(
-            &s,
-            "tip one — Grind your beans  right before brewing",
-            0
-        ));
-        // Chinese: full-width punctuation on screen, half-width in the narration.
-        let s = shown("在西安的钟楼下，每一个字都会亮起来。");
-        assert!(narration_on_screen(
-            &s,
-            "在西安的钟楼下,每一个字都会亮起来.",
-            0
-        ));
-        // Japanese with full-width Latin letters on screen.
-        let s = shown("ＡＩで、未来が変わる！");
-        assert!(narration_on_screen(&s, "AIで未来が変わる。", 0));
-        // The narration is a part of a longer on-screen text: every spoken word is shown.
-        let s = shown("Small changes, big flavor. Try it tomorrow.");
-        assert!(narration_on_screen(&s, "Small changes, big flavor.", 0));
-    }
-
-    #[test]
-    fn narration_longer_than_the_on_screen_text_is_not() {
-        let s = shown("Grind fresh");
-        assert!(!narration_on_screen(
-            &s,
-            "Tip one: grind your beans right before brewing.",
-            0
-        ));
-        let s = shown("西安钟楼");
-        assert!(!narration_on_screen(&s, "西安钟楼，古城的中心。", 0));
-        let s = shown("桜");
-        assert!(!narration_on_screen(&s, "桜の季節がやってきました。", 0));
-        // Same words in another order are not the same sentence.
-        let s = shown("big flavor, small changes");
-        assert!(!narration_on_screen(&s, "Small changes, big flavor.", 0));
-        // A different word.
-        let s = shown("Use water just off the boil.");
-        assert!(!narration_on_screen(
-            &s,
-            "Use water just below the boil.",
-            0
-        ));
-    }
-
-    #[test]
-    fn text_layers_on_screen_during_the_narration_count() {
-        let mut s = shown("Coffee");
-        s.layers = vec![layer(
-            r#"{"id":"t","kind":"text","x":0,"y":0,"width":1,"text":"Grind your beans right before brewing!"}"#,
-        )];
-        assert!(narration_on_screen(
-            &s,
-            "Grind your beans right before brewing.",
-            0
-        ));
-        // Split between a layer under the scene text and the scene text itself, in drawing
-        // order.
-        let mut s = shown("right before brewing.");
-        s.layers = vec![layer(
-            r#"{"id":"t","kind":"text","x":0,"y":0,"width":1,"z":-1,"text":"Grind your beans"}"#,
-        )];
-        assert!(narration_on_screen(
-            &s,
-            "Grind your beans right before brewing.",
-            0
-        ));
-        // A lower third's title and subtitle.
-        let mut s = shown("Coffee");
-        s.layers = vec![layer(
-            r#"{"id":"l","kind":"lower_third","x":0,"y":0.7,"width":0.6,"height":0.15,"title":"Ada Lovelace","subtitle":"First programmer"}"#,
-        )];
-        assert!(narration_on_screen(
-            &s,
-            "Ada Lovelace, first programmer.",
-            0
-        ));
-        // A layer that is gone before the narration starts, or invisible, does not count.
-        let mut s = shown("Coffee");
-        s.layers = vec![
-            layer(
-                r#"{"id":"a","kind":"text","x":0,"y":0,"width":1,"end_ms":500,"text":"Grind your beans."}"#,
-            ),
-            layer(
-                r#"{"id":"b","kind":"text","x":0,"y":0,"width":1,"opacity":0,"text":"Grind your beans."}"#,
-            ),
-        ];
-        assert!(!narration_on_screen(&s, "Grind your beans.", 800));
-        assert!(narration_on_screen(&s, "Grind your beans.", 200));
-    }
-
-    #[test]
-    fn auto_subtitles_on_skips_only_narration_already_on_screen() {
-        let (t, mut clips) = three_languages();
-        // Every narration in these scenes is their scene text.
-        assert!(clips.iter().all(|c| c.on_screen));
-        // `on`: the English clip still has a cue to fill; the others are on screen.
-        let kept = clips_to_time(&t.subtitles, clips.clone(), AutoSubtitles::On);
-        assert_eq!(
-            kept,
-            clips_to_time(&t.subtitles, clips.clone(), AutoSubtitles::Off)
-        );
-        // Narration that is not on screen is still subtitled.
-        clips[2].on_screen = false;
-        let kept = clips_to_time(&t.subtitles, clips.clone(), AutoSubtitles::On);
-        let ids: Vec<&str> = kept
-            .iter()
-            .map(|c| t.scenes[c.scene_index].id.as_str())
-            .collect();
-        assert_eq!(ids, ["en", "ja"]);
-        assert!(!AutoSubtitles::On.generates(&clips[1]));
-        assert!(AutoSubtitles::On.generates(&clips[2]));
-        assert!(AutoSubtitles::All.generates(&clips[1]));
-        assert!(!AutoSubtitles::Off.generates(&clips[2]));
     }
 
     async fn run_auto(
@@ -2738,119 +1708,6 @@ mod tests {
 
     fn cfg() -> SchedulerConfig {
         SchedulerConfig::new(PathBuf::from("w"), PathBuf::from("o.mp4"), PathBuf::from("r"))
-    }
-
-    #[test]
-    fn heard_video_clips_are_speech_without_a_script() {
-        let sound = |scene: usize, from: u64, to: u64| crate::audio::ClipSound {
-            scene,
-            source: format!("generated/videos/s{scene}-{from}.wav"),
-            from_frame: from,
-            to_frame: to,
-            gain: 1.0,
-            samples: 48_000,
-        };
-        let t = timeline_of(vec![
-            plain("a", 2000, None, None),
-            plain("b", 3000, Some("Shown."), None),
-            plain("c", 2000, Some("Read."), Some("assets/recordings/c-1.wav")),
-        ]);
-        // Scene b: a background clip and, starting inside it, a picture-in-picture; scene c has
-        // its own audio.
-        let sounds = [sound(0, 0, 45), sound(1, 0, 90), sound(1, 30, 60), sound(2, 0, 60)];
-        let clips = clip_sound_clips(&t, &cfg(), &sounds);
-        let spans: Vec<(usize, u64, u64)> = clips.iter().map(|c| (c.scene_index, c.start_ms, c.scene_end_ms)).collect();
-        assert_eq!(spans, vec![(0, 0, 1500), (1, 2000, 5000)]);
-        assert!(clips.iter().all(|c| c.kind == ClipKind::ClipSound && c.text.is_empty() && !c.on_screen));
-        assert!(clips[0].wav.ends_with("generated/videos/s0-0.wav"));
-        // Cues are made with auto-subtitles on, not when it is off and no cue waits for timing.
-        assert_eq!(clips_to_time(&[], clips.clone(), AutoSubtitles::Off).len(), 0);
-        assert_eq!(clips_to_time(&[], clips, AutoSubtitles::On).len(), 2);
-        // A voice-over track carries the speech: clip sounds are left alone.
-        let mut with_vo = t.clone();
-        with_vo.voiceover = serde_json::from_value(serde_json::json!([{"id":"vo","source":"assets/recordings/vo.wav","start_ms":0}])).unwrap();
-        assert!(clip_sound_clips(&with_vo, &cfg(), &sounds).is_empty());
-    }
-
-    #[test]
-    fn only_recordings_count_among_scene_audio() {
-        assert!(is_recording_path("assets/recordings/intro-1.wav"));
-        assert!(is_recording_path("recordings/a.wav"));
-        assert!(!is_recording_path("assets/music/recordings.wav"));
-        assert!(!is_recording_path("assets/voice.wav"));
-        let t = timeline_of(vec![
-            plain("a", 2000, Some("Hello there."), Some("assets/recordings/a-1.wav")),
-            plain("b", 2000, Some("Music."), Some("assets/music/loop.m4a")),
-            narrated("c", 2000, "Synth."),
-        ]);
-        assert_eq!(recorded_scenes(&t), vec![0]);
-        let mut cfg = cfg();
-        // Without the render's list (old callers): no recording is timed.
-        assert!(recording_clips(&t, &cfg).is_empty());
-        cfg.word_subtitles.recorded_scenes = recorded_scenes(&t);
-        let clips = recording_clips(&t, &cfg);
-        assert_eq!(clips.len(), 1);
-        assert_eq!(clips[0].kind, ClipKind::Recording);
-        assert_eq!(clips[0].text, "Hello there.");
-        assert_eq!((clips[0].start_ms, clips[0].scene_end_ms), (0, 2000));
-        assert!(clips[0].on_screen);
-        // Synthesized narration is found as before, and only it.
-        let narr = narration_clips(&t, &cfg);
-        assert_eq!(narr.len(), 1);
-        assert_eq!(narr[0].kind, ClipKind::Narration);
-    }
-
-    #[test]
-    fn scripts_join_with_a_space_except_between_cjk() {
-        assert_eq!(join_scripts(["Hello.", " World. "]), "Hello. World.");
-        assert_eq!(join_scripts(["你好。", "世界"]), "你好。 世界", "punctuation is not CJK");
-        assert_eq!(join_scripts(["你好", "世界"]), "你好世界");
-        assert_eq!(join_scripts(["", "a"]), "a");
-        let mut s = plain("s", 1000, Some("Shown"), None);
-        assert_eq!(script_of(&s), "Shown");
-        s.narration = Some(Narration {
-            voice: None,
-            text: Some(" Said ".into()),
-        });
-        assert_eq!(script_of(&s), "Said");
-        s.text = None;
-        s.narration = None;
-        assert_eq!(script_of(&s), "");
-    }
-
-    #[tokio::test]
-    async fn voiceover_clips_speak_the_scenes_they_cover() {
-        let mut t = timeline_of(vec![
-            plain("intro", 2000, Some("Title"), None),
-            plain("a", 3000, Some("Every morning."), None),
-            plain("b", 3000, Some("Grind the beans."), None),
-            plain("c", 2000, Some("Enjoy."), None),
-        ]);
-        t.voiceover = vec![vimmer_dsl::VoiceoverClip {
-            id: "vo".into(),
-            source: "rec/vo.wav".into(),
-            start_ms: 2010,
-            trim_start_ms: 0,
-            trim_end_ms: 0,
-            gain: 1.0,
-        }];
-        // 5 s of file: plays 2000..7000 (start on frame 60), over a and b.
-        let clips = voiceover_clips(&t, &cfg(), Arc::new(FixedProbe(5000)), &RenderContext::silent())
-            .await
-            .unwrap();
-        assert_eq!(clips.len(), 1);
-        let c = &clips[0];
-        assert_eq!(c.kind, ClipKind::Voiceover("vo".into()));
-        assert_eq!(c.text, "Every morning. Grind the beans.");
-        assert_eq!((c.start_ms, c.scene_end_ms, c.scene_index), (2000, 7000, 1));
-        assert!(c.on_screen);
-        assert_eq!(c.who(&t), "voice-over clip `vo`");
-        // A file longer than the video: cues stop at the end of the video.
-        let long = voiceover_clips(&t, &cfg(), Arc::new(FixedProbe(60_000)), &RenderContext::silent())
-            .await
-            .unwrap();
-        assert_eq!(long[0].scene_end_ms, 10_000);
-        assert_eq!(long[0].text, "Every morning. Grind the beans. Enjoy.");
     }
 
     #[tokio::test]

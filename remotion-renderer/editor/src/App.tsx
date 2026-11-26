@@ -57,7 +57,8 @@ import { resolveAutoGrades } from "../../src/motion/look";
 import { loadMusicLibrary, musicForBeats, pickKey, pickMusic, resolvedMusic, type MusicLibrary, type PickedTrack } from "./music";
 import type { BeatStatus } from "./components/SoundPanel";
 import { listenKey, rememberClips, type HeardClips, type ListenClip, type TtsChoice } from "./narration";
-import { speechCounts, useResolved } from "./resolve";
+import { sendRecognize, speechCounts, speechWaiting, useResolved } from "./resolve";
+import { hasHeardClips } from "./derivedSubtitles";
 import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneIndexAt } from "./timeMap";
 import { blocksRender, isNote, mergeProblems } from "./problems";
 import { templateInfo } from "./templates";
@@ -358,6 +359,36 @@ export const App = () => {
     () => beatMarks(musicForBeats(timeline.music, pickedTrack), beats, timeMap.totalMs),
     [timeline, beats, pickedTrack, timeMap.totalMs],
   );
+  // Derived subtitles (design B.5, step 11): a resolution of this very document brings its derived
+  // cues (made, kept or dropped by the resolver) into the document, so the Subtitles tab and the
+  // timeline show what renders and the saved file renders the same. Not an undo step
+  // (derivedSubtitles.ts); the document becomes unsaved.
+  useEffect(() => {
+    if (resolved.current && good) dispatch({ type: "syncDerivedSubtitles", resolved: good.json.resolved.timeline });
+  }, [resolved.current, good]);
+  // "识别视频原声": recognize the speech derived subtitles wait for, then resolve again (the
+  // recognition is cached, so the next `fast` resolution has the words).
+  const [recognizing, setRecognizing] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const doRecognize = async () => {
+    setRecognizing({ busy: true, error: null });
+    const answer = await sendRecognize(resolveRequest);
+    const error = "unavailable" in answer ? answer.unavailable : answer.ok ? null : answer.errors.join("; ");
+    setRecognizing({ busy: false, error });
+    setResolveRefresh((n) => n + 1);
+  };
+  const autoOn = (timeline.settings?.subtitles?.auto ?? "off") !== "off";
+  const derived = {
+    on: autoOn,
+    pending: Boolean(good?.json.resolved.subtitles_pending),
+    waiting: good ? speechWaiting(good.json) : { waiting: 0, clips: 0 },
+    stale: !resolved.current,
+    onRecognize: autoOn && hasHeardClips(timeline) ? () => void doRecognize() : undefined,
+    recognizing,
+    onRegenerate: (allow: boolean) => {
+      dispatch({ type: "regenerateSubtitles", allow });
+      setResolveRefresh((n) => n + 1);
+    },
+  };
   // The problems strip: the editor's instant checks and the resolution's, each thing once.
   const problems = useMemo(
     () => mergeProblems(localProblems, good ? good.json.problems : null, resolved.current),
@@ -993,6 +1024,7 @@ export const App = () => {
           }}
           voice={voice}
           avatar={{ av: avatar, findings: avatarFindings, onCheck: inTauri() ? () => setAvatarCheck(true) : undefined }}
+          derived={derived}
         />
         </div>
         }

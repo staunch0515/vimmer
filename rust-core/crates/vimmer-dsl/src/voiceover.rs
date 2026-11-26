@@ -49,6 +49,10 @@ pub struct VoiceoverClip {
     /// Linear gain, 0 to [`MAX_VOICEOVER_GAIN`]; 1.0 (the default) plays the file as it is.
     #[serde(default = "unit_gain", skip_serializing_if = "is_unit")]
     pub gain: f32,
+    /// `false`: no subtitle cues are derived from this clip (the user deleted one of them; design
+    /// B.5). Absent: derived as `settings.subtitles.auto` says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_subtitles: Option<bool>,
 }
 
 impl VoiceoverClip {
@@ -119,6 +123,7 @@ mod tests {
             trim_start_ms: 0,
             trim_end_ms: 0,
             gain: 1.0,
+            auto_subtitles: None,
         }
     }
 

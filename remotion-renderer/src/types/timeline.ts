@@ -119,6 +119,10 @@ export type Scene = {
   avatar?: SceneAvatar | null;
   // Render-only: the generated talking-head clip this scene shows, set by the scheduler.
   avatar_clip?: AvatarClip | null;
+  // false: no subtitles are derived from this scene's speech (narration, recording, clip sound),
+  // written when the user deletes one of its derived cues so it does not come back (design B.5).
+  // Absent: as `settings.subtitles.auto` says.
+  auto_subtitles?: boolean;
 };
 
 // ---- Avatar (数字人讲解人). Mirrors rust-core/crates/vimmer-dsl/src/avatar.rs; drawing in
@@ -384,6 +388,19 @@ export type SubtitleCue = {
   // Absent or empty: the cue is shown as one line, as before. Present: shown word by word,
   // with the word being spoken highlighted.
   words?: WordTiming[];
+  // Present on a cue derived from speech (design B.5, P1 step 11): what made it. Kept by the
+  // resolver while `key` matches its inputs, replaced when they change. Absent: the user's cue,
+  // never replaced. The editor drops it when the user edits the cue. The renderer never reads it.
+  // A derived cue's times are video times (resolved), not saved times: beat sync does not move it.
+  auto?: AutoCue;
+};
+
+// Mirrors `AutoCue` in vimmer-dsl/src/model.rs.
+export type AutoCue = {
+  from: "narration" | "voiceover" | "clip";
+  // The scene whose speech it shows; for the voice-over track, the voice-over clip's id.
+  scene: string;
+  key: string;
 };
 
 // Ducking: the music drops under each scene's audio (narration or `audio`) and comes back up
@@ -522,6 +539,8 @@ export type VoiceoverClip = {
   trim_start_ms?: number; // skipped at the start of the file (default 0)
   trim_end_ms?: number; // cut off the end of the file (default 0)
   gain?: number; // linear, 0..4 (default 1)
+  // false: no subtitles are derived from this clip (the user deleted one). Absent: as settings say.
+  auto_subtitles?: boolean;
 };
 
 export type SubtitleBox = {

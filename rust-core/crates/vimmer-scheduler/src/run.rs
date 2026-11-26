@@ -558,45 +558,44 @@ pub async fn plan_render_via(
         }
     };
 
-    // Recognize the narration again to time subtitles word by word. Without an engine this
-    // only warns, and subtitles stay as they were.
-    let plain_subtitles = timeline.subtitles.clone();
     let mut page_words = PageWords::new();
-    let timed = add_word_subtitles_with(
-        &mut timeline,
-        &cfg,
-        probe.clone(),
-        &ctx,
-        &mut warnings,
-        &mut notes,
-        &mut page_words,
-    )
-    .await?;
-    if timed > 0 {
-        // A word-timing bug must never fail the render: fall back to the plain subtitles.
-        if let Err(errors) = validate(&timeline) {
-            warnings.push(format!(
-                "word-by-word subtitles dropped, they did not validate: {}",
-                join(&errors)
-            ));
-            timeline.subtitles = plain_subtitles;
-        }
-    }
-
-    // Paged scene texts: when each page starts, from the final scene lengths and the words.
     match &resolution {
-        // INTERIM (until step 11): recognized words exist only after the word-subtitle stage
-        // above, and `measure` does not supply them yet (`measure::WORDS_NOTE`), so the pages are
-        // timed here, after it, by the same pure rule `resolve` uses (`vimmer_dsl::page_timing`)
-        // with the real words and the measured narration lengths; `resolve`'s own pages (timed
-        // without words) are not what the render uses. Step 11 caches the recognition per clip so
-        // that `measure` can supply the words and `resolve`'s pages become the render's.
-        Some(r) => notes.extend(crate::pages::measured_text_pages(
-            &mut timeline,
-            &page_words,
-            &r.measured.measurements,
-        )?),
+        // Word timing, derived subtitles and text pages are `resolve`'s (step 11): the timeline
+        // already has them, from the words `measure` recognized (or found cached). The render
+        // only says what they said, where the old stages said it.
+        Some(r) => {
+            warnings.extend(issue_messages(&r.resolved, "subtitles.stale_words"));
+            warnings.extend(r.measured.recognition.speech_warnings.iter().cloned());
+            notes.extend(issue_messages(&r.resolved, "subtitles.on_screen"));
+            notes.extend(r.measured.recognition.speech_notes.iter().cloned());
+            warnings.extend(issues_of(&r.resolved, &["subtitles.heard_nothing", "subtitles.no_match"]));
+            warnings.extend(issue_messages(&r.resolved, "subtitles.dropped"));
+            notes.extend(r.resolved.scenes.iter().filter_map(|s| s.pages_note.clone()));
+        }
+        // The old path: recognize the narration again to time subtitles word by word (without an
+        // engine this only warns, and subtitles stay as they were), then time the pages.
         None => {
+            let plain_subtitles = timeline.subtitles.clone();
+            let timed = add_word_subtitles_with(
+                &mut timeline,
+                &cfg,
+                probe.clone(),
+                &ctx,
+                &mut warnings,
+                &mut notes,
+                &mut page_words,
+            )
+            .await?;
+            if timed > 0 {
+                // A word-timing bug must never fail the render: fall back to the plain subtitles.
+                if let Err(errors) = validate(&timeline) {
+                    warnings.push(format!(
+                        "word-by-word subtitles dropped, they did not validate: {}",
+                        join(&errors)
+                    ));
+                    timeline.subtitles = plain_subtitles;
+                }
+            }
             crate::pages::add_text_pages(
                 &mut timeline,
                 &page_words,
@@ -643,24 +642,37 @@ pub async fn plan_render_via(
     };
 
     // Speech in the clips themselves (outside footage with someone talking): subtitled like
-    // narration, now that the clips' sound files exist. As above, a bug here never fails the render.
-    let before_clip_speech = timeline.subtitles.clone();
-    let clip_cues = crate::wordsubs::add_clip_speech_subtitles(
-        &mut timeline,
-        &cfg,
-        &clip_sounds,
-        probe.clone(),
-        &ctx,
-        &mut warnings,
-    )
-    .await?;
-    if clip_cues > 0 {
-        if let Err(errors) = validate(&timeline) {
-            warnings.push(format!(
-                "subtitles for the speech in video clips dropped, they did not validate: {}",
-                join(&errors)
+    // narration. On the resolved path `resolve` did it (from the clips' own sound, mapped through
+    // their plans); the render reports it here, where the old path does it, now that the clips'
+    // fitted sound files exist. As above, a bug here never fails the render.
+    match &resolution {
+        Some(r) => {
+            warnings.extend(r.measured.recognition.clip_warnings.iter().cloned());
+            warnings.extend(issues_of(
+                &r.resolved,
+                &["clip_speech.heard_nothing", "clip_speech.no_match", "clip_speech.dropped"],
             ));
-            timeline.subtitles = before_clip_speech;
+        }
+        None => {
+            let before_clip_speech = timeline.subtitles.clone();
+            let clip_cues = crate::wordsubs::add_clip_speech_subtitles(
+                &mut timeline,
+                &cfg,
+                &clip_sounds,
+                probe.clone(),
+                &ctx,
+                &mut warnings,
+            )
+            .await?;
+            if clip_cues > 0 {
+                if let Err(errors) = validate(&timeline) {
+                    warnings.push(format!(
+                        "subtitles for the speech in video clips dropped, they did not validate: {}",
+                        join(&errors)
+                    ));
+                    timeline.subtitles = before_clip_speech;
+                }
+            }
         }
     }
 
@@ -805,6 +817,7 @@ async fn resolve_time(
         // Staged paths are under the public dir: the project's media list never matches them.
         project_dir: None,
         memo: Arc::default(),
+        recognize_speech: false,
     };
     // The same function every caller outside the render resolves with (`crate::resolution`).
     let (measured, resolved) =
@@ -913,19 +926,26 @@ async fn resolve_time(
         notes.extend(report.lines(resolved.timeline.fps));
     }
 
-    // From here on the render works on the resolved timeline. Its text pages are timed later,
-    // after the word subtitles (see `plan_render_via`); until then each scene keeps the pages it
-    // came with, as on the old path.
-    let mut next = resolved.timeline.clone();
-    for (scene, before) in next.scenes.iter_mut().zip(&timeline.scenes) {
-        scene.text_pages = before.text_pages.clone();
-    }
-    *timeline = next;
+    // From here on the render works on the resolved timeline: lengths, cuts, clip plans, text
+    // pages, word timing and derived subtitles, all as `resolve` decided them.
+    *timeline = resolved.timeline.clone();
     Ok(Resolution {
         measured,
         resolved,
         time_changes,
     })
+}
+
+/// The messages of `resolved`'s issues with any of these codes, in order.
+fn issues_of<'a>(
+    resolved: &'a vimmer_dsl::resolve::ResolvedTimeline,
+    codes: &'a [&'a str],
+) -> impl Iterator<Item = String> + 'a {
+    resolved
+        .issues
+        .iter()
+        .filter(move |i| codes.contains(&i.code.as_str()))
+        .map(|i| i.message.clone())
 }
 
 /// The messages of `resolved`'s issues with this code, in order.

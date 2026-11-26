@@ -21,10 +21,11 @@
 //! | clip plans | each `ClipPlan` of `preprocess_videos` (not the rewritten clips) | `scenes[i].clip`, `layer_clips` |
 //! | trim-past-the-end warnings | the warnings of `plan_clip` | issues `clip.trim_past_end` |
 //!
-//! Recognized words are not measured yet (`measure::WORDS_NOTE`), but the old path times text pages
-//! from them when it has them. So `resolve` is given exactly the words the old path obtained in
-//! this run (the word-subtitle stage's `PageWords`, made relative to their narration file again),
-//! and pages are compared like for like.
+//! Since step 11 `measure` recognizes the speech itself (`crate::recognize`), but pages are compared
+//! like for like: `resolve` is given, over `measure`'s words, exactly the words the old path
+//! obtained in this run (the word-subtitle stage's `PageWords`, made relative to their narration
+//! file again). Subtitles are compared as beat sync left the user's cues; derived cues and word
+//! timing come later on the old path.
 //!
 //! Every difference becomes one line starting with [`MISMATCH`], naming the scene (or cut, cue,
 //! clip) and the field with the old and the new value. The lines go to the render's notes, last;
@@ -158,6 +159,7 @@ pub(crate) async fn run(
         },
         project_dir: None,
         memo: Arc::default(),
+        recognize_speech: false,
     };
     let mut out = ShadowReport::default();
     let measured = match measure(&old.prepared, &env, MeasureMode::Strict).await {
@@ -173,11 +175,16 @@ pub(crate) async fn run(
     ctx.check()?;
     out.stats = measured.stats;
     let mut m = measured.measurements.clone();
-    m.words = words_of(old, &mut out.mismatches);
+    // The page words of the old path stand in for the narration's (since step 11 `measure`
+    // recognizes them too; they agree, but the comparison is of time, not of recognition).
+    m.words.extend(words_of(old, &mut out.mismatches));
     out.compared.worded_scenes = old.page_words.len();
     // A bug in `resolve` or in the comparison must not fail the render either.
     let compared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let resolved = resolve(&old.prepared, &m);
+        let resolved = resolve(
+            &crate::recognize::with_subtitle_settings(&old.prepared, &env),
+            &m,
+        );
         let mut report = ShadowReport::default();
         compare(old, &measured, &resolved, &mut report);
         report
@@ -237,6 +244,7 @@ fn words_of(
                     text: text.clone(),
                     start_ms,
                     end_ms,
+                    joined: false,
                 }),
                 _ => mismatches.push(format!(
                     "{MISMATCH} scene `{}` page words: `{text}` at {start} ms is before its clip starts ({at} ms)",
@@ -348,10 +356,23 @@ fn compare(old: &OldPath, measured: &Measured, r: &ResolvedTimeline, report: &mu
     );
     report.compared.scenes = a.scenes.len();
 
-    // User subtitles, moved by beat sync (resolve derives no subtitles yet).
-    let (os, ns) = (&a.subtitles, &r.timeline.subtitles);
+    // User subtitles, moved by beat sync. Since step 11 `resolve` also derives cues and times
+    // words (the old path does that after this point): only the user's cues are compared, as
+    // beat sync left them (without the words either side gave them since).
+    let plain = |c: &vimmer_dsl::SubtitleCue| vimmer_dsl::SubtitleCue {
+        words: Vec::new(),
+        ..c.clone()
+    };
+    let os: Vec<_> = a.subtitles.iter().map(plain).collect();
+    let ns: Vec<_> = r
+        .timeline
+        .subtitles
+        .iter()
+        .filter(|c| c.auto.is_none())
+        .map(plain)
+        .collect();
     check(out, "subtitles", "count", os.len(), ns.len());
-    for (k, (o, n)) in os.iter().zip(ns).enumerate() {
+    for (k, (o, n)) in os.iter().zip(&ns).enumerate() {
         let place = format!("subtitle {}", k + 1);
         check(out, &place, "start_ms", o.start_ms, n.start_ms);
         check(out, &place, "end_ms", o.end_ms, n.end_ms);
@@ -769,11 +790,13 @@ mod tests {
                     text: "Hello".into(),
                     start_ms: 100,
                     end_ms: 400,
+                    joined: false,
                 },
                 Word {
                     text: "there".into(),
                     start_ms: 400,
                     end_ms: 900,
+                    joined: false,
                 },
             ],
         )]);

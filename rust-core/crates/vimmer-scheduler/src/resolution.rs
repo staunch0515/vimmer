@@ -38,7 +38,13 @@ pub async fn measure_and_resolve(
 ) -> Result<(Measured, ResolvedTimeline), SchedulerError> {
     let measured = measure(timeline, env, mode).await?;
     env.ctx.check()?;
-    let resolved = resolve(timeline, &measured.measurements);
+    // The subtitle settings in effect (CLI flags over the timeline's) are written into the
+    // timeline `resolve` sees, and the resolved timeline keeps the settings it came with.
+    let mut resolved = resolve(
+        &crate::recognize::with_subtitle_settings(timeline, env),
+        &measured.measurements,
+    );
+    resolved.timeline.settings = timeline.settings.clone();
     Ok((measured, resolved))
 }
 
@@ -94,6 +100,9 @@ pub struct Resolution {
     /// What `resolve` was given.
     pub measurements: Measurements,
     pub stats: MeasureStats,
+    /// The speech a render recognizes for subtitles and text pages, and whether its words are
+    /// known (`recognized`); the editor's background work recognizes the rest.
+    pub speech: Vec<crate::recognize::SpeechStatus>,
 }
 
 /// The JSON of a resolution that could not be made: the timeline does not parse, narration
@@ -202,6 +211,22 @@ pub async fn resolve_without_render(
             .iter()
             .map(|n| measure("measure.note", Severity::Info, n)),
     );
+    // What speech recognition said (`Strict`): as the render says it, in its words.
+    problems.extend(
+        measured
+            .recognition
+            .speech_warnings
+            .iter()
+            .chain(&measured.recognition.clip_warnings)
+            .map(|w| measure("recognize.warning", Severity::Warning, w)),
+    );
+    problems.extend(
+        measured
+            .recognition
+            .speech_notes
+            .iter()
+            .map(|n| measure("recognize.note", Severity::Info, n)),
+    );
     problems.extend(resolved.issues.iter().map(|i| Problem {
         code: i.code.clone(),
         severity: i.severity,
@@ -223,6 +248,7 @@ pub async fn resolve_without_render(
         beats: measured.beats,
         measurements: measured.measurements,
         stats: measured.stats,
+        speech: measured.speech,
     })
 }
 
@@ -269,6 +295,19 @@ pub struct SeenDigest {
     #[serde(default)]
     pub beats_pending: bool,
     pub scenes: Vec<SeenScene>,
+    /// The subtitle track shown (step 11): `resolved.subtitles_digest` and
+    /// `resolved.subtitles_pending`. Absent in digests of older editors: not compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitles: Option<SeenSubtitles>,
+}
+
+/// The subtitles as shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SeenSubtitles {
+    pub digest: String,
+    /// Some speech was still waiting for recognition: its cues were not shown yet.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// One scene as shown.
@@ -303,6 +342,10 @@ impl SeenDigest {
                     key: s.driver.as_ref().map(|d| d.key.clone()),
                 })
                 .collect(),
+            subtitles: Some(SeenSubtitles {
+                digest: resolved.subtitles_digest.clone(),
+                pending: resolved.subtitles_pending,
+            }),
         }
     }
 
@@ -368,11 +411,28 @@ pub struct TimeChanges {
     pub seen_total_ms: u64,
     pub total_ms: u64,
     pub scenes: Vec<SceneChange>,
+    /// The subtitles differ from the ones shown, which were still waiting for recognition: what
+    /// the render shows instead (its derived cues).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitles: Option<String>,
 }
 
 impl TimeChanges {
     /// One line for the render's notes and the CLI.
     pub fn note(&self) -> String {
+        let subtitles = self.subtitles.clone().unwrap_or_default();
+        if self.scenes.is_empty() && self.total_frames == self.seen_total_frames {
+            return subtitles;
+        }
+        let time = self.time_note();
+        if subtitles.is_empty() {
+            time
+        } else {
+            format!("{time}; {subtitles}")
+        }
+    }
+
+    fn time_note(&self) -> String {
         let scenes = self
             .scenes
             .iter()
@@ -404,6 +464,9 @@ pub enum ReviewReason {
     Errors { messages: Vec<String> },
     /// The digest is not of this timeline (other scenes, another frame rate).
     ScenesDiffer { detail: String },
+    /// The subtitles differ from the ones shown, which were not waiting for recognition (a
+    /// recognition cache lost, another model, a file replaced).
+    SubtitlesChanged,
 }
 
 /// The render stopped before rendering: the measured time needs the user's look.
@@ -433,6 +496,9 @@ impl std::fmt::Display for TimeReview {
                 }
                 ReviewReason::ScenesDiffer { detail } => {
                     format!("the expected time is of another timeline: {detail}")
+                }
+                ReviewReason::SubtitlesChanged => {
+                    "the subtitles differ from the ones shown".to_string()
                 }
             })
             .collect::<Vec<_>>()
@@ -467,6 +533,7 @@ pub fn compare_seen(seen: &SeenDigest, now: &ResolvedTimeline) -> SeenVerdict {
         seen_total_ms: frames_ms(seen.total_frames, seen.fps),
         total_ms: frames_ms(now.total_frames, fps),
         scenes: Vec::new(),
+        subtitles: None,
     };
     let ids = |v: Vec<&str>| v.join(", ");
     let differ = if seen.fps != fps {
@@ -514,11 +581,35 @@ pub fn compare_seen(seen: &SeenDigest, now: &ResolvedTimeline) -> SeenVerdict {
             });
         }
     }
-    if changes.scenes.is_empty() && seen.total_frames == now.total_frames {
+    // Subtitles (step 11): cues shown as waiting may appear (as estimated scenes may move); a
+    // track shown complete must not change.
+    if let Some(shown) = &seen.subtitles {
+        if shown.digest != now.subtitles_digest {
+            if shown.pending {
+                let derived = now
+                    .timeline
+                    .subtitles
+                    .iter()
+                    .filter(|c| c.auto.is_some())
+                    .count();
+                changes.subtitles = Some(format!(
+                    "subtitles were recognized for the render: {derived} derived cue(s), not shown before"
+                ));
+            } else {
+                reasons.push(ReviewReason::SubtitlesChanged);
+            }
+        }
+    }
+    if changes.scenes.is_empty()
+        && seen.total_frames == now.total_frames
+        && changes.subtitles.is_none()
+        && reasons.is_empty()
+    {
         return SeenVerdict::Same;
     }
     let delta = i64::from(now.total_frames) - i64::from(seen.total_frames);
     let total_tolerance = total_tolerance_frames(fps);
+    let time_same = changes.scenes.is_empty() && delta == 0;
     if delta.unsigned_abs() > u64::from(total_tolerance) {
         reasons.push(ReviewReason::TotalBeyondTolerance {
             delta_frames: delta,
@@ -533,7 +624,7 @@ pub fn compare_seen(seen: &SeenDigest, now: &ResolvedTimeline) -> SeenVerdict {
         .filter(|i| i.severity == Severity::Error && !i.estimated)
         .map(|i| i.message.clone())
         .collect();
-    if !errors.is_empty() {
+    if !errors.is_empty() && !time_same {
         reasons.push(ReviewReason::Errors { messages: errors });
     }
     if reasons.is_empty() {

@@ -274,6 +274,13 @@ textarea { resize: vertical; width: 100%; }
 .cue:hover { background: var(--hover); }
 .cue.active { border-color: rgba(99, 102, 241, 0.4); background: var(--accent-soft); }
 .cue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cue.auto { border-style: dashed; }
+.badge.auto { margin-left: auto; flex: none; font-size: 10px; padding: 1px 6px; border-radius: 8px; color: #34d399; border: 1px solid rgba(52, 211, 153, 0.4); }
+.derived-subtitles { display: flex; flex-direction: column; gap: 6px; }
+.derived-subtitles .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.derived-subtitles .hint { font-size: 11px; line-height: 1.4; margin: 0; }
+.derived-subtitles .hint.warn { color: #fbbf24; }
+.derived-subtitles .hint.error { color: #f87171; }
 
 /* Timeline */
 .timeline { display: flex; flex-direction: column; min-height: 0; position: relative; }
@@ -327,6 +334,9 @@ textarea { resize: vertical; width: 100%; }
 .block.scene.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-soft); }
 .block.cue { top: 10px; bottom: 10px; background: linear-gradient(180deg, #0f3a44, #0c2a33); border-color: rgba(34, 211, 238, 0.2); }
 .block.cue.active { border-color: var(--cyan); box-shadow: 0 0 16px rgba(34, 211, 238, 0.25); }
+/* Derived subtitles (step 11): made from speech; dashed until the user edits one. */
+.block.cue.auto { background: repeating-linear-gradient(135deg, #133a2c 0 6px, #0f3024 6px 12px); border-style: dashed; border-color: rgba(52, 211, 153, 0.45); }
+.block.cue.auto.active { border-color: #34d399; box-shadow: 0 0 16px rgba(52, 211, 153, 0.25); }
 .block.audio { top: 14px; bottom: 14px; background: linear-gradient(180deg, #13402f, #0e2e22); border-color: rgba(52, 211, 153, 0.2); }
 .resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 /* Resolved lengths (timeMap.ts): an estimated length has a dashed right edge; a block longer than

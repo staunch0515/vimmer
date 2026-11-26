@@ -1261,9 +1261,12 @@ are machine settings, so the app takes them from `$VIMMER_WHISPER_CLI`, `$VIMMER
 starts from Finder, like `$VIMMER_TTS`). `--work-dir` and `--remotion-dir` are the app's own;
 `--subtitles` and `--brand` replace parts of the timeline, which the editor edits directly.
 
-The choices are remembered per project file in the app's local storage (key
-`vimmer-render-options:<path>`), not in the timeline: they describe this machine's render (is
-Kokoro installed, how many cores), while the timeline JSON is what the CLI and other tools read.
+The voice engine, default voices, auto-subtitles, word timing and recognition language are part of
+the timeline (`settings`, see [Time is resolved once](#time-is-resolved-once)), so a project renders
+the same on another machine; the panel edits the timeline and the change can be undone. Chunk
+length and job counts describe this machine and stay in the app's local storage (key
+`vimmer-render-options:<path>`). Choices stored there by earlier versions are shown as the initial
+values and written into the timeline on the first change.
 
 **Pre-render check.** While the panel is open it runs the `vimmer check` rules (the
 `vimmer-check` crate, as `vimmer check --tts <engine>`) on the timeline as edited, again after
@@ -1401,6 +1404,59 @@ pretend render, no API calls), and `/src/studio/dev.html` shows the Studio scree
 `/src/studio/selftest.html` is the opposite: opened inside the real desktop window (see the
 comment at the top of `editor/src/studio/selftest.tsx`), it runs every Studio command for real
 in a projects folder you name and writes the outcome to a file.
+
+## Time is resolved once
+
+The render no longer changes time while it runs. Before anything is drawn, `measure` gathers what
+is known about the media (narration lengths, clip and audio lengths, beats, recognized words) and
+the pure function `resolve` (`vimmer-dsl/src/resolve.rs`) turns the saved timeline into the one
+that is rendered: template lengths and layers, scene lengths, cuts moved onto beats, text page
+times, clip plans and derived subtitles. The render, `vimmer check` and the editor all use that
+one result, so the editor's preview and ruler show the lengths the video will have. Design and
+contracts: `docs/P1-时间解析设计.md`, `docs/P1-解析接口.md`.
+
+```bash
+# What the render will do with a timeline, without rendering (from rust-core/)
+cargo run -p vimmer-cli -- resolve ../fixtures/beats-sfx-demo.json            # fast: caches and estimates only
+cargo run -p vimmer-cli -- resolve ../fixtures/beats-sfx-demo.json --mode strict --json
+```
+
+- **Modes.** `fast` starts no synthesis, recognizer or beat detection: narration that has not been
+  synthesized is estimated and marked as an estimate. `strict` synthesizes, detects and recognizes
+  what is missing, as a render does. `recognize` only recognizes speech. The desktop app runs
+  `fast` after each edit and, when Kokoro is installed, synthesizes pending narration in the
+  background so estimates turn into measured lengths (switch in the app's preferences).
+- **In the editor.** A scene block is as long as it will render; when that differs from the saved
+  length a line marks where the saved length ends. Estimated lengths carry "≈", a cut moved by beat
+  sync carries ♪. Editing still addresses the saved timeline.
+- **Scene length policy** (`scene.duration_mode`): `fixed` (the scene is `duration_ms`; longer
+  speech is cut and reported), `speech` (narration or the scene's own audio, plus a 300 ms tail),
+  `clip` (the background clip after trim and speed). In `speech` and `clip`, `duration_ms` is the
+  minimum length. Absent: as before — a scene whose narration is synthesized follows its speech,
+  any other is fixed. Giving a scene without speech a background clip sets `clip`.
+- **Settings in the timeline** (`settings`): `tts.engine`, `tts.voices` per language,
+  `subtitles.auto` (`off`/`on`/`all`), `subtitles.word_timing`, `subtitles.language`. A CLI flag
+  wins over the timeline, the timeline over `$VIMMER_TTS`, that over the built-in default. An
+  engine the timeline asks for and this machine lacks is an error that shows the one-off override
+  (`--tts say`); it is never replaced silently.
+- **Derived subtitles.** Auto-subtitles and subtitles for speech in video clips are resolved before
+  the render and written into `subtitles` with an `auto` marker (`from`, `scene`, `key`). They show
+  in the Subtitles tab and on the timeline, marked as automatic; editing one makes it yours and it
+  is never regenerated; deleting one sets `auto_subtitles: false` on its scene (or voice-over clip).
+  "识别视频原声" recognizes a clip's speech on request, "重新生成" rebuilds the automatic cues.
+  Recognition results are cached per speech source in `public/generated/whisper/`; a clip is
+  recognized from its extracted sound in the media cache. Lines of unscripted speech break at
+  recognizer tokens, preferring punctuation and pauses, so a word is not split when the speaker
+  pauses around it.
+- **What the editor showed vs. what the render measures.** A render compares the two: small
+  differences on scenes shown as estimates continue and are reported afterwards; a change on a
+  scene shown as measured, in the subtitles, or beyond tolerance stops before rendering and asks
+  (`--expect <file>` on the CLI). A stage that would change a scene's frame count after `resolve`
+  is an error naming the scene.
+- **Regression baseline.** `vimmer-scheduler/tests/golden.rs` runs every fixture through the real
+  pipeline with fixed fakes up to the Remotion render and compares the renderer's input byte for
+  byte (`VIMMER_BLESS=1` rewrites; about ten minutes in a debug build). The pre-resolve path stays
+  behind `VIMMER_RESOLVE=off` until it is removed.
 
 ## Background music
 

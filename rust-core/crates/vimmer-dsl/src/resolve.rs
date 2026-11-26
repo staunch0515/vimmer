@@ -18,7 +18,10 @@
 //! 5. beat sync: the cuts move onto the music's beats ([`snap_to_beats`], the render's code),
 //!    each scene held at least as long as its sound and `freeze` clip need ([`sound_need`], from
 //!    `measurements`); user subtitle cues move with their scenes;
-//! 6. derived subtitles — **not yet** (step 11; see the `EXTENSION POINT` in [`resolve`]);
+//! 6. derived subtitles ([`crate::subtitles_auto::derive`], B.5): word timing for the user's
+//!    cues, derived cues (marked, kept while current), `subtitles.pending` where speech is not
+//!    recognized yet. It needs the clip plans (a clip's sound), so it runs after stage 8;
+//!    nothing before it reads the subtitles it changes;
 //! 7. text page timing ([`time_text_pages`], the render's code), clocks from `measurements`;
 //! 8. clip planning ([`plan_clip_timing`], the render's code), from `measurements.clips`;
 //! 9. validation, once, of the result of all of the above (B.1 numbers it 4; it moved last so it
@@ -86,11 +89,31 @@ pub struct Measurements {
     /// ([`ResolvedTimeline::beats_pending`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beats: Option<Beats>,
-    /// Recognized words, aligned to the script, in ms from the start of their audio file, by
-    /// that file's path (`scene.audio.source`, `generated/tts/…`). Read for text page timing
-    /// (step 11: derived subtitles). Only present when the render would recognize that file.
+    /// Recognized words, aligned to the script (unscripted speech: to what was recognized), in
+    /// ms from the start of their audio, by speech source key
+    /// ([`crate::subtitles_auto::SpeechSource::key`]): a narration file's path
+    /// (`scene.audio.source`, `generated/tts/…`), `recording:<scene>`, `voiceover:<clip>` (from
+    /// the clip's first heard ms) or `clip:<src>` (the video file's own sound, from its start).
+    /// Read for text page timing and derived subtitles. Only present where the render would
+    /// recognize that speech and the recognition is known (`Fast`: cached).
     #[serde(default)]
     pub words: BTreeMap<String, Vec<Word>>,
+    /// Every speech source of the timeline that subtitles may be derived from, by the same key as
+    /// `words`, whether recognized or not: what its content is, for the derived cues' marker key
+    /// ([`crate::model::AutoCue::key`]). Empty when word timing is off.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub speech_sources: BTreeMap<String, SpeechFacts>,
+}
+
+/// What is known about one speech source ([`Measurements::speech_sources`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpeechFacts {
+    /// A fingerprint of the audio's content (`quick_fingerprint`), or of the video file for a
+    /// clip's sound.
+    pub content: String,
+    /// Recognition ran and heard nothing (the words, if any, are spread over the script).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heard_nothing: bool,
 }
 
 /// One measured (or estimated) length.
@@ -134,6 +157,22 @@ pub struct Word {
     pub text: String,
     pub start_ms: u64,
     pub end_ms: u64,
+    /// Unscripted speech only: this unit is part of the same recognized token as the one before
+    /// it (a CJK character of a multi-character token, the rest of a split word), so a subtitle
+    /// line is never broken before it. `false` (and absent) for scripted speech.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
+}
+
+impl Word {
+    pub fn new(text: impl Into<String>, start_ms: u64, end_ms: u64) -> Self {
+        Self {
+            text: text.into(),
+            start_ms,
+            end_ms,
+            joined: false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -160,6 +199,14 @@ pub struct ResolvedTimeline {
     /// measured): the cuts have not been snapped, so they may still move. Implies `estimated`.
     #[serde(default)]
     pub beats_pending: bool,
+    /// Digest of the subtitle track as drawn (`subtitles_auto::subtitles_digest`): what the
+    /// editor showed is compared with what a render resolves.
+    #[serde(default)]
+    pub subtitles_digest: String,
+    /// Some speech would get derived subtitle cues once it is recognized (or synthesized): see
+    /// [`ResolvedScene::subtitles_pending`]. No placeholder cues are shown meanwhile.
+    #[serde(default)]
+    pub subtitles_pending: bool,
 }
 
 impl ResolvedTimeline {
@@ -220,6 +267,13 @@ pub struct ResolvedScene {
     /// scenes.
     #[serde(default)]
     pub pages_estimated: bool,
+    /// The render log's line for a paged scene ("scene `a`: text in 3 pages, changing …").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages_note: Option<String>,
+    /// Speech of this scene (its narration, recording, voice-over or clip sound) would get
+    /// derived subtitle cues but is not recognized yet (or its narration not synthesized).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtitles_pending: bool,
 }
 
 /// The shortest a scene may be for what is timed inside it, and why.
@@ -624,6 +678,18 @@ fn auto_length(
 /// what would stop a render is an error-level [`Issue`] (see [`ResolvedTimeline::has_errors`]).
 pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> ResolvedTimeline {
     let mut tl = timeline.clone();
+    // Derived subtitle cues (B.5) are in video time already and are kept or made again by
+    // stage 6: they take no part in the stages before it (beat sync moves only the user's cues).
+    let mut saved_derived = Vec::new();
+    let mut user_index = Vec::new();
+    for (i, cue) in std::mem::take(&mut tl.subtitles).into_iter().enumerate() {
+        if cue.auto.is_some() {
+            saved_derived.push(cue);
+        } else {
+            user_index.push(i);
+            tl.subtitles.push(cue);
+        }
+    }
     let stored: Vec<u64> = tl.scenes.iter().map(|s| s.duration_ms).collect();
 
     // Stage 1: template default lengths.
@@ -686,15 +752,26 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
     // Explicit `fixed` and `clip`: speech longer than the scene is cut (B.3).
     speech_cuts(&tl, &lengths, &mut cx);
 
-    // EXTENSION POINT (step 11): derived subtitles from `measurements.words`.
-
     // Stage 7: text page timing, on the final lengths and start frames.
-    let pages_estimated = text_pages(&mut tl, &lengths, &mut cx);
+    let (pages_estimated, mut pages_notes) = text_pages(&mut tl, &lengths, &mut cx);
 
     // Stage 8: clip planning, on the final frames.
     let (mut backgrounds, mut layer_clips) = plan_clips(&tl, &mut cx);
 
+    // Stage 6 (B.5), run after the clip plans it needs for the sound of clips; it changes only
+    // `subtitles`, which nothing in stages 7 and 8 reads: derived subtitles and word timing from
+    // `measurements.words`.
+    let derived = crate::subtitles_auto::derive(
+        &mut tl,
+        saved_derived,
+        &user_index,
+        &backgrounds,
+        &layer_clips,
+        measurements,
+    );
+
     let Cx { mut issues, .. } = cx;
+    issues.extend(derived.issues);
 
     // Stage 9: validation, once, of the final timeline (beat sync, pages and clips included),
     // plus the `auto` checks against the saved length; then the length cap with its estimate
@@ -746,11 +823,15 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
             clip: backgrounds[i].take(),
             layer_clips: std::mem::take(&mut layer_clips[i]),
             pages_estimated: pages_estimated[i],
+            pages_note: pages_notes[i].take(),
+            subtitles_pending: derived.pending.contains(&i),
         });
         start_frame = start_frame.saturating_add(frames);
     }
 
     ResolvedTimeline {
+        subtitles_digest: crate::subtitles_auto::subtitles_digest(&tl.subtitles),
+        subtitles_pending: !derived.pending.is_empty(),
         total_frames: tl.total_frames(),
         estimated: beats_pending || scenes.iter().any(|s| s.estimated),
         fingerprint: fingerprint(&scenes),
@@ -974,7 +1055,11 @@ fn beat_sync(
 /// Stage 7, text page timing, as `vimmer-scheduler/src/pages.rs` `add_text_pages` does it with
 /// probed clip lengths and recognized words: returns, per scene, whether its pages rest on
 /// something that may still change.
-fn text_pages(tl: &mut VideoTimeline, lengths: &[PolicyLength], cx: &mut Cx<'_>) -> Vec<bool> {
+fn text_pages(
+    tl: &mut VideoTimeline,
+    lengths: &[PolicyLength],
+    cx: &mut Cx<'_>,
+) -> (Vec<bool>, Vec<Option<String>>) {
     let fps = u64::from(tl.fps);
     let starts = tl.scene_start_frames();
     let (brand, res) = (tl.brand.clone(), tl.resolution);
@@ -1023,11 +1108,13 @@ fn text_pages(tl: &mut VideoTimeline, lengths: &[PolicyLength], cx: &mut Cx<'_>)
         }
     }
     let mut out = vec![false; tl.scenes.len()];
+    let mut notes = vec![None; tl.scenes.len()];
     for paged in time_text_pages(tl, &words, &narration) {
         let i = paged.scene;
         out[i] = unsure[i] || (paged.timing != PageTiming::Words && no_words[i]);
+        notes[i] = Some(paged.note);
     }
-    out
+    (out, notes)
 }
 
 /// Stage 8, clip planning, as `vimmer-scheduler/src/video.rs` `preprocess_videos` /

@@ -56,48 +56,6 @@ pub async fn add_text_pages(
     Ok(())
 }
 
-/// [`resolve_text_pages`] with the narration clip lengths `measure(Strict)` took (the render's
-/// resolved path; nothing is probed again). Returns one note per paged scene, as
-/// [`add_text_pages`] does.
-///
-/// INTERIM (until step 11): this runs after the word-subtitle stage, with the words it
-/// recognized, because `measure` cannot supply recognized words yet; it is the same pure rule as
-/// `vimmer_dsl::resolve`'s page stage, only with the words.
-pub(crate) fn measured_text_pages(
-    timeline: &mut VideoTimeline,
-    page_words: &PageWords,
-    m: &vimmer_dsl::resolve::Measurements,
-) -> Result<Vec<String>, SchedulerError> {
-    let (brand, res) = (timeline.brand.as_ref(), timeline.resolution);
-    let mut clip_ms = HashMap::new();
-    for (i, scene) in timeline.scenes.iter().enumerate() {
-        if scene.text_page_texts(brand, res).len() <= 1 {
-            continue;
-        }
-        let Some((source, _)) = own_narration(scene) else {
-            continue;
-        };
-        let measured = m.audio_ms.get(source).copied().or_else(|| {
-            m.speech
-                .get(&scene.id)
-                .filter(|s| !s.estimated && s.source.as_deref() == Some(source))
-                .map(|s| s.ms)
-        });
-        match measured {
-            Some(ms) => {
-                clip_ms.insert(i, ms);
-            }
-            None => {
-                return Err(SchedulerError::Measure(format!(
-                    "scene `{}`: the length of its narration `{source}` was not measured, so its text pages cannot be timed",
-                    scene.id
-                )))
-            }
-        }
-    }
-    Ok(resolve_text_pages(timeline, page_words, &clip_ms))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +211,7 @@ mod tests {
                 text: w.to_string(),
                 start_ms: k as u64 * ms / n,
                 end_ms: (k as u64 + 1) * ms / n,
+                joined: false,
             })
             .collect();
         // The scene's first frame in ms (`wordsubs.rs` `narration_clips`), offset 0.

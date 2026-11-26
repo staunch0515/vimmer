@@ -404,6 +404,7 @@ mod tests {
             avatar: None,
             avatar_clip: None,
             duration_mode: None,
+            auto_subtitles: None,
         }
     }
 
@@ -639,6 +640,7 @@ mod tests {
             trim_start_ms: trim_start,
             trim_end_ms: trim_end,
             gain,
+            auto_subtitles: None,
         }
     }
 

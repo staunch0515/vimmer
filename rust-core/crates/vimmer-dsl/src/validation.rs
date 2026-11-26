@@ -1182,6 +1182,7 @@ mod tests {
             look: None,
             avatar: None,
             avatar_clip: None,
+            auto_subtitles: None,
         }
     }
 
@@ -1308,18 +1309,21 @@ mod tests {
                 end_ms: 1_000,
                 text: "backwards".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 4_000,
                 end_ms: 6_000,
                 text: "too late".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 0,
                 end_ms: 1_000,
                 text: "  ".into(),
                 words: Vec::new(),
+                auto: None,
             },
         ];
         let errs = validate(&t).unwrap_err();

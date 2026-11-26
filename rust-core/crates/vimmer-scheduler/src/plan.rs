@@ -94,6 +94,7 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
                 end_ms,
                 text: cue.text.clone(),
                 words,
+                auto: None,
             })
         })
         .collect();
@@ -156,7 +157,11 @@ pub fn chunk_props(timeline: &VideoTimeline, chunk: &Chunk) -> ChunkProps {
         .filter(|cue| {
             to_frame(cue.start_ms).max(chunk.start_frame) < to_frame(cue.end_ms).min(chunk_end)
         })
-        .cloned()
+        // The renderer never reads a derived cue's marker: props are the same with or without.
+        .map(|cue| SubtitleCue {
+            auto: None,
+            ..cue.clone()
+        })
         .collect();
     ChunkProps {
         timeline: chunk_timeline(timeline, chunk),
@@ -214,6 +219,7 @@ mod tests {
             avatar: None,
             avatar_clip: None,
             duration_mode: None,
+            auto_subtitles: None,
         }
     }
 
@@ -317,18 +323,21 @@ mod tests {
                 end_ms: 2_000,
                 text: "first".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 9_000,
                 end_ms: 11_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 15_000,
                 end_ms: 16_000,
                 text: "second".into(),
                 words: Vec::new(),
+                auto: None,
             },
         ];
         let chunks = plan_chunks(&t, 10_000);
@@ -342,6 +351,7 @@ mod tests {
                 end_ms: 10_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(b.subtitles.len(), 2);
@@ -352,6 +362,7 @@ mod tests {
                 end_ms: 1_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(
@@ -361,6 +372,7 @@ mod tests {
                 end_ms: 6_000,
                 text: "second".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(b.total_duration_ms(), 10_000);
@@ -385,6 +397,7 @@ mod tests {
                     end_ms,
                 },
             ],
+            auto: None,
         };
         let first = cue(1_000, 2_000, "first");
         let straddles = cue(9_000, 11_000, "straddles");

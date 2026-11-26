@@ -115,7 +115,10 @@ pub async fn resolve_timeline(
     });
     let reply = resolve_in(&state, args, project, public_dir.clone()).await;
     if let Some(request) = request.filter(|_| reply["ok"] == true) {
-        crate::synth::observe(&app, request, public_dir);
+        // The speech a render would recognize and whether it is (background recognition).
+        let speech: Vec<crate::synth::SpeechItem> =
+            serde_json::from_value(reply["speech"].clone()).unwrap_or_default();
+        crate::synth::observe(&app, request, public_dir, speech);
     }
     Ok(reply)
 }
@@ -164,17 +167,22 @@ pub async fn resolve_in(
     project: Option<PathBuf>,
     public_dir: PathBuf,
 ) -> serde_json::Value {
-    let mode = match args.mode.as_deref() {
-        None | Some("fast") => MeasureMode::Fast,
-        Some("strict") => MeasureMode::Strict,
-        Some(other) => return resolve_failure_json(&[format!("Unknown mode `{other}` (fast or strict).")], false),
+    // `recognize`: `fast`, but the speech subtitles need is recognized (the editor's
+    // "识别视频原声"); it takes the strict lane, as background work does.
+    let (mode, recognize) = match args.mode.as_deref() {
+        None | Some("fast") => (MeasureMode::Fast, false),
+        Some("strict") => (MeasureMode::Strict, false),
+        Some("recognize") => (MeasureMode::Fast, true),
+        Some(other) => {
+            return resolve_failure_json(&[format!("Unknown mode `{other}` (fast, strict or recognize).")], false)
+        }
     };
-    let lane = match mode {
-        MeasureMode::Fast => &state.fast,
-        MeasureMode::Strict => &state.strict,
+    let lane = match (mode, recognize) {
+        (MeasureMode::Fast, false) => &state.fast,
+        _ => &state.strict,
     };
     let ticket = lane.begin();
-    let reply = run(state, &args, project, public_dir, mode, ticket.cancel.clone()).await;
+    let reply = run(state, &args, project, public_dir, mode, recognize, ticket.cancel.clone()).await;
     if !lane.is_current(&ticket) {
         return superseded();
     }
@@ -187,6 +195,7 @@ async fn run(
     project: Option<PathBuf>,
     public_dir: PathBuf,
     mode: MeasureMode,
+    recognize: bool,
     cancel: Arc<CancelHandle>,
 ) -> serde_json::Value {
     let fail = |e: String| resolve_failure_json(&[e], false);
@@ -199,6 +208,7 @@ async fn run(
         Err(e) => return fail(e),
     };
     env.ctx = RenderContext { cancel, progress: Arc::new(|_| {}) };
+    env.recognize_speech = recognize;
     match resolve_without_render(&timeline, &env, mode).await {
         // Through the text: the f32 fields keep their short form (`to_value` would widen them).
         Ok(r) => match serde_json::to_string(&r).map(|s| serde_json::from_str(&s)) {
@@ -296,7 +306,7 @@ mod tests {
         let public = public_in(&root);
         let cancel = Arc::new(CancelHandle::default());
         cancel.cancel();
-        let v = block(run(&state, &args(&fixture("spoken-lines-demo"), Some("strict")), None, public, MeasureMode::Strict, cancel));
+        let v = block(run(&state, &args(&fixture("spoken-lines-demo"), Some("strict")), None, public, MeasureMode::Strict, false, cancel));
         assert_eq!(v["ok"], false, "{v}");
         assert_eq!(v["cancelled"], true);
         assert_eq!(superseded()["superseded"], true);

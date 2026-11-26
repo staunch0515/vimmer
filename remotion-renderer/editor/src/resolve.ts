@@ -62,6 +62,10 @@ export type ResolvedScene = {
   clip?: ClipFit;
   layer_clips?: ClipFit[];
   pages_estimated: boolean;
+  /** The render log's line for a paged scene. */
+  pages_note?: string;
+  /** Speech of this scene would get derived subtitles but is not recognized (or synthesized) yet. */
+  subtitles_pending?: boolean;
 };
 
 export type ResolvedTimeline = {
@@ -71,6 +75,19 @@ export type ResolvedTimeline = {
   estimated: boolean;
   fingerprint: string;
   beats_pending: boolean;
+  /** Digest of the subtitle track as drawn (step 11): part of `seen`. */
+  subtitles_digest?: string;
+  /** Some derived subtitles wait for recognition: "字幕待生成". */
+  subtitles_pending?: boolean;
+};
+
+/** One speech source a render recognizes (`vimmer_scheduler::SpeechStatus`). */
+export type SpeechStatus = {
+  key: string;
+  scene: string;
+  kind: "narration" | "recording" | "voiceover" | "clip";
+  recognized: boolean;
+  cache_file?: string;
 };
 
 export type BeatsState = { state: "off" | "grid" | "cached" | "detected" | "pending" } | { state: "failed"; detail: string };
@@ -85,6 +102,8 @@ export type ResolveOk = {
   beats: BeatsState;
   measurements: { speech: Record<string, { ms: number; estimated: boolean; key: string; source?: string }> } & Record<string, unknown>;
   stats?: Record<string, number>;
+  /** The speech a render recognizes and whether its words are known (step 11). */
+  speech?: SpeechStatus[];
 };
 
 export type ResolveFailed = { schema: "vimmer-resolve/1"; ok: false; errors: string[]; cancelled?: true; superseded?: true };
@@ -123,6 +142,8 @@ export type SeenDigest = {
   total_frames: number;
   beats_pending: boolean;
   scenes: { id: string; frames: number; estimated: boolean; key?: string }[];
+  /** The subtitles shown (step 11); absent from older resolutions. */
+  subtitles?: { digest: string; pending: boolean };
 };
 
 /** The digest of a resolution: per scene its frames, whether shown with "≈", and its measurement key. */
@@ -133,7 +154,16 @@ export const seenDigest = (r: ResolveOk): SeenDigest => ({
   total_frames: r.resolved.total_frames,
   beats_pending: r.resolved.beats_pending,
   scenes: r.resolved.scenes.map((s) => ({ id: s.id, frames: s.frames, estimated: s.estimated, ...(s.driver ? { key: s.driver.key } : {}) })),
+  ...(r.resolved.subtitles_digest !== undefined
+    ? { subtitles: { digest: r.resolved.subtitles_digest, pending: r.resolved.subtitles_pending ?? false } }
+    : {}),
 });
+
+/** Speech whose subtitles wait for recognition: (to recognize, of which clip sound). */
+export const speechWaiting = (r: ResolveOk): { waiting: number; clips: number } => {
+  const waiting = (r.speech ?? []).filter((s) => !s.recognized);
+  return { waiting: waiting.length, clips: waiting.filter((s) => s.kind === "clip").length };
+};
 
 /** The resolution on screen: recorded by `useResolved` whenever it is the current timeline's. */
 export type Shown = { timelineJson: string; projectDir: string | null; json: ResolveOk };
@@ -251,6 +281,34 @@ export const backgroundText = (s: BackgroundStatus | null): { text: string; tone
 
 const ROUTE = "/__vimmer/resolve";
 export const STATIC_NOTE = "这个版本没有时间解析服务（需要桌面应用或 npm run editor）：预览和时间线按保存的时长显示，不含旁白拉长、踩点和模板展开。";
+
+/**
+ * "识别视频原声" (step 11): a resolution that recognizes the speech derived subtitles and text pages
+ * need (the clips' own sound, narration, recordings), without synthesizing. Desktop: the strict
+ * lane; dev server: `vimmer resolve --mode recognize`.
+ */
+export const sendRecognize = async (req: ResolveRequest): Promise<Answer> => {
+  if (inTauri()) {
+    try {
+      return await invoke<ResolveJson>("resolve_timeline", {
+        args: { timelineJson: req.timelineJson, projectDir: req.projectDir ?? undefined, mode: "recognize", options: req.options ?? { tts: req.tts } },
+      });
+    } catch (e) {
+      return { schema: "vimmer-resolve/1", ok: false, errors: [String(e)] };
+    }
+  }
+  try {
+    const res = await fetch(ROUTE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ timelineJson: req.timelineJson, mode: "recognize", ...(req.tts ? { tts: req.tts } : {}) }),
+    });
+    if (res.status === 404 || !(res.headers.get("content-type") ?? "").includes("json")) return { unavailable: STATIC_NOTE };
+    return (await res.json()) as ResolveJson;
+  } catch (e) {
+    return { schema: "vimmer-resolve/1", ok: false, errors: [String(e)] };
+  }
+};
 
 /** Asks the desktop shell, else the dev server, for a `fast` resolution. */
 export const sendResolve = async (req: ResolveRequest): Promise<Answer> => {

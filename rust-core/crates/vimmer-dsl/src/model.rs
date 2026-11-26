@@ -278,6 +278,13 @@ pub struct Scene {
     /// Render-only: the generated avatar clip this scene shows, set by the scheduler.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_clip: Option<crate::avatar::AvatarClip>,
+    /// `false`: no subtitle cues are derived from this scene's speech (its narration, its
+    /// recording, the sound of its video clips), whatever `settings.subtitles.auto` says. Written
+    /// by the editor when the user deletes a derived cue of the scene, so it does not come back
+    /// (design B.5, C.4 decision 5). Absent (never written otherwise): derived as the setting says.
+    /// Cues already in `subtitles` and word timing of hand-written cues are not affected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_subtitles: Option<bool>,
 }
 
 impl Scene {
@@ -345,6 +352,36 @@ pub struct SubtitleCue {
     /// When present, the concatenated word texts are what the renderer shows for this cue.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<WordTiming>,
+    /// Present on a cue derived from speech (design B.5): what it was made from. `resolve` keeps
+    /// it while [`AutoCue::key`] still matches its inputs and replaces it when they changed. A
+    /// cue without it is the user's: never replaced or removed by regeneration. The editor drops
+    /// the marker when the user edits the cue. The renderer never reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoCue>,
+}
+
+/// Where a derived subtitle cue comes from ([`SubtitleCue::auto`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoCue {
+    pub from: AutoFrom,
+    /// The scene whose speech it shows; for the voice-over track, the voice-over clip's id.
+    pub scene: String,
+    /// Digest of what made it: the speech source's content, its script, where it plays, how lines
+    /// are cut (`crate::subtitles_auto::source_key`).
+    pub key: String,
+}
+
+/// The kind of speech a derived cue shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoFrom {
+    /// Synthesized narration, or a recording that is the scene's own audio.
+    Narration,
+    /// A clip of the voice-over track.
+    Voiceover,
+    /// The heard sound of a video clip (unscripted: what was recognized).
+    Clip,
 }
 
 impl SubtitleCue {
@@ -355,6 +392,7 @@ impl SubtitleCue {
             end_ms,
             text: text.into(),
             words: Vec::new(),
+            auto: None,
         }
     }
 }

@@ -88,6 +88,7 @@ mod tests {
                 end_ms: 3500,
                 text: "Hello there".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(cues[1].text, "Line one line two");

@@ -229,8 +229,9 @@ export const displayToCue = (map: TimeMap, ms: number): number => {
   return best;
 };
 
-/** Where a saved cue shows. */
-export const cueSpan = (map: TimeMap, c: Pick<SubtitleCue, "start_ms" | "end_ms">): { start: number; end: number } => {
+/** Where a saved cue shows. A derived cue (`auto`, derivedSubtitles.ts) is in video time already. */
+export const cueSpan = (map: TimeMap, c: Pick<SubtitleCue, "start_ms" | "end_ms" | "auto">): { start: number; end: number } => {
+  if (c.auto) return { start: c.start_ms, end: Math.max(c.end_ms, c.start_ms + 1) };
   // Both ends move by the shift of the scene the cue starts in (as the render does).
   const start = cueToDisplay(map, c.start_ms);
   const end = Math.min(Math.max(0, c.end_ms + (start - c.start_ms)), map.totalMs);

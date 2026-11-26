@@ -183,7 +183,9 @@ printf '{"streams":[{"codec_type":"video","codec_name":"h264","width":%s,"height
 
 /// A stand-in ffmpeg. Joining clips (whisper batches) concatenates the inputs with a
 /// `FAKE-GAP <ms>` line after each; resampling copies the input; a clip's picture is a placeholder
-/// and its sound a `FAKE-CLIP` record. Decoding to stdout (beat detection) is not faked: the beat
+/// and its sound a `FAKE-CLIP` record: the fitted sound the render mixes (`.wav`) and the whole
+/// file's sound in the media cache (`audio.m4a`, which speech recognition hears since step 11)
+/// alike, so the clip's speech is in its first `CLIP_SOUND_MS` either way. Decoding to stdout (beat detection) is not faked: the beat
 /// cache is filled beforehand.
 const FAKE_FFMPEG: &str = r#"#!/bin/sh
 [ "$1" = "-filters" ] && exit 0
@@ -220,7 +222,7 @@ if [ "$resample" = 1 ]; then
 fi
 case "$last" in
   *.mp4) printf 'FAKE-VIDEO\n' > "$last";;
-  *.wav) printf 'FAKE-CLIP @CLIP_MS@\nspeech heard in the clip\n' > "$last";;
+  *.wav|*.m4a) printf 'FAKE-CLIP @CLIP_MS@\nspeech heard in the clip\n' > "$last";;
   *) printf 'FAKE\n' > "$last";;
 esac
 "#;

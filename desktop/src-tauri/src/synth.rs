@@ -23,6 +23,12 @@
 //! - **Preference**: `backgroundNarration` in `<app config>/preferences.json`, on by default
 //!   (commands `background_narration`, `set_background_narration`).
 //!
+//! - **Speech recognition** (P1 step 11): with auto-subtitles on (`settings.subtitles.auto`
+//!   not `off`), the speech whose derived subtitles wait for recognition (`speech` of the `fast`
+//!   resolution: not `recognized`, with a cache file to go to) is pending too, as
+//!   `speech:<cache file>`; a run recognizes it after synthesizing (`vimmer_scheduler::recognize_speech`,
+//!   which never synthesizes), so the derived cues appear before the render.
+//!
 //! [`Machine`] is the whole policy, pure (no clock, no threads, no app): tested below. The driver
 //! ([`Synth`]) feeds it events, ticks it every 250 ms and carries out its [`Action`]s.
 
@@ -59,7 +65,34 @@ pub struct Spoken {
     pub available: bool,
 }
 
+/// One speech source of a `fast` resolution (`vimmer_scheduler::SpeechStatus`, its JSON).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct SpeechItem {
+    pub key: String,
+    #[serde(default)]
+    pub scene: String,
+    #[serde(default)]
+    pub recognized: bool,
+    #[serde(default)]
+    pub cache_file: Option<PathBuf>,
+}
+
+/// The prefix of a pending recognition's id (the rest is its cache file).
+pub const SPEECH_PREFIX: &str = "speech:";
+
 impl Spoken {
+    /// Speech to recognize in the background: what has a cache file to go to (a recognizer is
+    /// installed and the audio is there). Its id and key are its cache file.
+    pub fn from_speech(items: &[SpeechItem]) -> Vec<Spoken> {
+        items
+            .iter()
+            .filter_map(|i| {
+                let file = i.cache_file.as_ref()?.display().to_string();
+                Some(Spoken { id: format!("{SPEECH_PREFIX}{file}"), key: file, measured: i.recognized, available: true })
+            })
+            .collect()
+    }
+
     pub fn from_files(files: &[NarrationFile]) -> Vec<Spoken> {
         files
             .iter()
@@ -396,14 +429,18 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Called by `resolve_timeline` after a successful `fast` resolution.
-pub fn observe(app: &AppHandle, request: Request, public_dir: PathBuf) {
+pub fn observe(app: &AppHandle, request: Request, public_dir: PathBuf, speech: Vec<SpeechItem>) {
     let Some(state) = synth(app) else { return };
     let Ok(timeline) = serde_json::from_str::<VideoTimeline>(&request.timeline_json) else { return };
     let Ok(env) = crate::resolve::measure_env(&request.options, timeline.settings.as_ref(), request.project.clone(), public_dir, Arc::default()) else {
         return;
     };
     let (files, reason) = narration_files(&timeline, &env);
-    let actions = lock(&state.machine).observe(request, &Spoken::from_files(&files), reason, now_ms());
+    let mut spoken = Spoken::from_files(&files);
+    if env.cfg.word_subtitles.auto_subtitles != vimmer_scheduler::AutoSubtitles::Off {
+        spoken.extend(Spoken::from_speech(&speech));
+    }
+    let actions = lock(&state.machine).observe(request, &spoken, reason, now_ms());
     apply(app, &state, actions);
     start_ticker(app, &state);
 }
@@ -491,11 +528,13 @@ async fn run(app: &AppHandle, generation: u64, request: Request, scenes: Vec<Str
         Err(e) => return Outcome::Failed(e),
     };
     let (files, _) = narration_files(&timeline, &env);
-    let watched: Vec<PathBuf> = files
+    let (speech, scenes): (Vec<String>, Vec<String>) = scenes.into_iter().partition(|s| s.starts_with(SPEECH_PREFIX));
+    let mut watched: Vec<PathBuf> = files
         .iter()
         .filter(|f| scenes.contains(&f.scene))
         .filter_map(|f| f.public_rel.as_ref().map(|r| public_dir.join(r)))
         .collect();
+    watched.extend(speech.iter().map(|s| PathBuf::from(&s[SPEECH_PREFIX.len()..])));
     *lock(&state.watch) = Some((generation, watched));
     // Kokoro writes its batch file into the work dir: one of its own.
     let work = match app.path().app_cache_dir() {
@@ -505,13 +544,23 @@ async fn run(app: &AppHandle, generation: u64, request: Request, scenes: Vec<Str
     env.cfg.work_dir = work.clone();
     let _ = std::fs::create_dir_all(&work);
     let ctx = RenderContext { cancel: ticket.cancel.clone(), progress: Arc::new(|_| {}) };
-    let result = preview_narration(&timeline, Some(&scenes), &env.cfg, env.speech.clone(), env.probe.clone(), &ctx).await;
+    let mut result = Ok(());
+    if !scenes.is_empty() {
+        result = preview_narration(&timeline, Some(&scenes), &env.cfg, env.speech.clone(), env.probe.clone(), &ctx)
+            .await
+            .map(|_| ());
+    }
     let _ = std::fs::remove_dir_all(&work);
+    if result.is_ok() && !speech.is_empty() {
+        // Recognition (step 11): what derived subtitles wait for; never synthesizes.
+        env.ctx = ctx.clone();
+        result = vimmer_scheduler::recognize_speech(&timeline, &env).await.map(|_| ()).map_err(|e| e.to_string());
+    }
     if ticket.cancel.is_cancelled() {
         return Outcome::Cancelled;
     }
     match result {
-        Ok(_) => Outcome::Synthesized,
+        Ok(()) => Outcome::Synthesized,
         Err(e) => Outcome::Failed(e),
     }
 }

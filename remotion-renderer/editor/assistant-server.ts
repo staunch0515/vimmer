@@ -418,9 +418,10 @@ const runCli = (bin: string, args: string[], stdin: string, timeoutMs: number): 
 // same mode supersedes an older one: its process is stopped and it answers
 // {ok: false, cancelled: true, superseded: true}.
 const RESOLVE_ENDPOINT = "/__vimmer/resolve";
-const RESOLVE_TIMEOUT_MS = { fast: 20_000, strict: 10 * 60 * 1000 } as const;
+const RESOLVE_TIMEOUT_MS = { fast: 20_000, strict: 10 * 60 * 1000, recognize: 10 * 60 * 1000 } as const;
 
-export type ResolveArgs = { timelineJson: string; mode: "fast" | "strict"; tts: "say" | "kokoro" | null; projectDir: string | null };
+// `recognize` (step 11): fast, but the speech derived subtitles need is recognized (strict lane).
+export type ResolveArgs = { timelineJson: string; mode: "fast" | "strict" | "recognize"; tts: "say" | "kokoro" | null; projectDir: string | null };
 
 /** Checks a resolve request: the timeline, optional mode, engine and project folder. */
 export const parseResolveArgs = (raw: string): ResolveArgs | string => {
@@ -432,7 +433,7 @@ export const parseResolveArgs = (raw: string): ResolveArgs | string => {
   }
   if (!v || typeof v !== "object") return "the request is not an object";
   if (typeof v.timelineJson !== "string") return "timelineJson must be a string";
-  if (v.mode != null && v.mode !== "fast" && v.mode !== "strict") return "mode must be fast or strict";
+  if (v.mode != null && v.mode !== "fast" && v.mode !== "strict" && v.mode !== "recognize") return "mode must be fast, strict or recognize";
   if (v.tts != null && v.tts !== "say" && v.tts !== "kokoro") return "tts must be say or kokoro";
   let projectDir: string | null = null;
   if (v.projectDir != null) {
@@ -704,7 +705,7 @@ export const assistantPlugin = (repo: string, publicDir: string): Plugin => ({
         if (!bin) return send(res, 200, resolveFailure(`Build the CLI to resolve the timeline: ${BUILD_CLI}`));
         const stale = await checkResolveCli(bin);
         if (stale) return send(res, 200, resolveFailure(stale));
-        const lane = resolveLanes[args.mode];
+        const lane = resolveLanes[args.mode === "fast" ? "fast" : "strict"];
         lane.stop?.();
         const generation = ++lane.generation;
         const run = runCliStoppable(bin, resolveCliArgs(args, publicDir), args.timelineJson, RESOLVE_TIMEOUT_MS[args.mode]);

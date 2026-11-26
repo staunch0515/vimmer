@@ -337,10 +337,11 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
               return (
                 <div
                   key={i}
-                  className={active ? "block cue active" : "block cue"}
+                  className={["block cue", c.auto ? "auto" : "", active ? "active" : ""].filter(Boolean).join(" ")}
                   style={{ left: (at.start / 1000) * pps, width: Math.max(4, ((at.end - at.start) / 1000) * pps) }}
                   onPointerDown={() => onSelect({ kind: "subtitle", index: i })}
-                  title={c.text}
+                  title={c.auto ? `自动生成（${c.auto.from === "clip" ? "视频原声" : c.auto.from === "voiceover" ? "旁白音轨" : "旁白"}）：${c.text}` : c.text}
+                  data-derived-cue={c.auto ? c.auto.from : undefined}
                 >
                   <span className="block-title">{c.text}</span>
                 </div>

@@ -115,6 +115,7 @@ fn fake_words(text: &str, ms: u64) -> Vec<Word> {
             text: w.to_string(),
             start_ms: i as u64 * ms / n,
             end_ms: (i as u64 + 1) * ms / n,
+            joined: false,
         })
         .collect()
 }

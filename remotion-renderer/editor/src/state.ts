@@ -9,6 +9,7 @@ import { endMerge, record, redo, undo, type Merge } from "./history";
 import * as vo from "./voiceover";
 import { withAvatar, withSceneAvatar } from "./avatarUi";
 import { withBackground, withoutCarriedTrims } from "./background";
+import { allowAll, deleteCue, ownCue, regenerate, syncDerived } from "./derivedSubtitles";
 
 export type EditorState = {
   timeline: VideoTimeline;
@@ -45,9 +46,17 @@ export type Action =
   | { type: "moveLayerKeyframe"; sceneIndex: number; index: number; keyframe: number; atMs: number }
   | { type: "deleteLayerKeyframe"; sceneIndex: number; index: number; keyframe: number }
   | { type: "moveLayer"; sceneIndex: number; index: number; delta: -1 | 1 }
-  | { type: "patchSubtitle"; index: number; patch: Partial<SubtitleCue> }
+  // A derived cue (`auto`, derivedSubtitles.ts) becomes the user's when patched or when a sibling
+  // is deleted; `toCue` converts its video time to saved cue time (timeMap.ts displayToCue).
+  | { type: "patchSubtitle"; index: number; patch: Partial<SubtitleCue>; toCue?: (ms: number) => number }
   | { type: "addSubtitle"; startMs: number }
-  | { type: "deleteSubtitle"; index: number }
+  | { type: "deleteSubtitle"; index: number; toCue?: (ms: number) => number }
+  // The derived cues of a resolution of the current document (`resolved`: its resolved timeline)
+  // written into the document. Not an undo step (derivedSubtitles.ts says why).
+  | { type: "syncDerivedSubtitles"; resolved: VideoTimeline }
+  // Every derived cue dropped, so the next resolution makes them again (`allow`: also turn them
+  // back on where the user had deleted one). One undo step.
+  | { type: "regenerateSubtitles"; allow?: boolean }
   | { type: "setResolution"; width: number; height: number }
   | { type: "setMusic"; music: Music | null }
   | { type: "patchMusic"; patch: Partial<Music> }
@@ -109,6 +118,12 @@ export const reducer = (state: EditorState, action: Action): EditorState => {
     }
     case "endMerge":
       return endMerge(state);
+    case "syncDerivedSubtitles": {
+      const next = syncDerived(state.timeline, action.resolved);
+      if (!next) return state;
+      const selection = keptSelection(state.selection, next);
+      return { ...state, timeline: next, selection };
+    }
     case "coalesce":
       return record(state, edit(state, action.action), { key: action.key, at: action.at }, sameTimeline);
     default:
@@ -211,6 +226,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "redo":
     case "coalesce":
     case "endMerge":
+    case "syncDerivedSubtitles":
       return state;
     case "patchScene": {
       const scenes = t.scenes.map((s, i) => {
@@ -359,7 +375,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
       return commit(state, { ...t, scenes: normalizeScenes(scenes) }, { kind: "scene", index: target });
     }
     case "patchSubtitle": {
-      const subtitles = t.subtitles.map((c, i) => (i === action.index ? patchCue(c, action.patch) : c));
+      const subtitles = t.subtitles.map((c, i) => (i === action.index ? patchCue(ownCue(c, action.toCue), action.patch) : c));
       return commit(state, { ...t, subtitles });
     }
     case "addSubtitle": {
@@ -367,9 +383,11 @@ const edit = (state: EditorState, action: Action): EditorState => {
       const subtitles = [...t.subtitles, cue];
       return commit(state, { ...t, subtitles }, { kind: "subtitle", index: subtitles.length - 1 });
     }
-    case "deleteSubtitle": {
-      const subtitles = t.subtitles.filter((_, i) => i !== action.index);
-      return commit(state, { ...t, subtitles }, { kind: "none" });
+    case "deleteSubtitle":
+      return commit(state, deleteCue(t, action.index, action.toCue), { kind: "none" });
+    case "regenerateSubtitles": {
+      const next = regenerate(action.allow ? allowAll(t) : t);
+      return commit(state, next, state.selection.kind === "subtitle" ? { kind: "none" } : state.selection);
     }
     case "setResolution":
       return commit(state, { ...t, resolution: { width: action.width, height: action.height } });
