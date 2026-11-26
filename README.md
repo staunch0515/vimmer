@@ -1802,6 +1802,13 @@ whisper path as synthesized narration:
   text is shown. Cues stay inside their clip: words after a recording's scene cut, or after a
   voice-over clip's end or the end of the video, get no cue.
 - Synthesized narration is timed exactly as before.
+- **Speech in video clips**: a clip that is heard (`volume` above 0) in a scene without its own
+  audio is recognized too, after the clips are prepared. It has no script, so the recognized text
+  is shown, with word timing. As with narration, cues are made with `--auto-subtitles on` (or
+  `all`; Auto-subtitles in the render panel), and cues the timeline already has over the clip get
+  word timing. Not when the timeline has a voice-over track (it carries the speech), and of two
+  clips sounding at once only the earlier one. A clip with music or noise and no speech can get
+  wrong cues from the recognizer: mute it, or leave auto-subtitles off.
 
 ### Align scene cuts to the voice-over (按旁白对齐场景)
 

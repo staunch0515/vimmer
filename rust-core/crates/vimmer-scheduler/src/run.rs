@@ -330,6 +330,28 @@ pub async fn render_timeline_with(
     let (encoded_videos, clip_sounds) =
         crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings).await?;
 
+    // Speech in the clips themselves (outside footage with someone talking): subtitled like
+    // narration, now that the clips' sound files exist. As above, a bug here never fails the render.
+    let before_clip_speech = timeline.subtitles.clone();
+    let clip_cues = crate::wordsubs::add_clip_speech_subtitles(
+        &mut timeline,
+        &cfg,
+        &clip_sounds,
+        probe.clone(),
+        &ctx,
+        &mut warnings,
+    )
+    .await?;
+    if clip_cues > 0 {
+        if let Err(errors) = validate(&timeline) {
+            warnings.push(format!(
+                "subtitles for the speech in video clips dropped, they did not validate: {}",
+                join(&errors)
+            ));
+            timeline.subtitles = before_clip_speech;
+        }
+    }
+
     ctx.emit(Progress::Stage {
         name: "Checking audio".into(),
     });
