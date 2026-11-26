@@ -218,7 +218,7 @@ pub struct GenerateFinished {
     pub scenes: usize,
     pub illustrated: usize,
     pub warnings: Vec<String>,
-    /// `no_api_key`, `helper`, `api`, `invalid`, `timed_out`, `project`; `None` when ok.
+    /// `no_api_key`, `auth` (the key was rejected), `helper`, `api`, `invalid`, `timed_out`, `project`; `None` when ok.
     pub error_kind: Option<String>,
     pub error: Option<String>,
 }
@@ -305,13 +305,21 @@ fn run(
             let kind = match &failure.kind {
                 FailureKind::NoApiKey => "no_api_key",
                 FailureKind::Helper => "helper",
-                FailureKind::Api(kind) if kind == "auth" => "no_api_key",
+                // A key that exists but was rejected is not a missing key: its own kind, its own help.
+                FailureKind::Api(kind) if kind == "auth" => "auth",
                 FailureKind::Api(_) => "api",
                 FailureKind::Invalid => "invalid",
                 FailureKind::TimedOut => "timed_out",
                 FailureKind::Cancelled => "cancelled",
             };
-            return GenerateFinished::failed(kind, failure.message.clone(), &failure.usage);
+            let message = match &failure.kind {
+                FailureKind::Api(k) if k == "connection" => {
+                    crate::api_key::with_endpoint_note(&failure.message, &crate::api_key::endpoint_report())
+                }
+                FailureKind::Api(k) if k == "auth" => crate::api_key::with_key_note(&failure.message, &crate::api_key::endpoint_report()),
+                _ => failure.message.clone(),
+            };
+            return GenerateFinished::failed(kind, message, &failure.usage);
         }
     };
     let mut usage = generated.usage;
@@ -494,7 +502,8 @@ pub fn start_generate(app: AppHandle, state: State<'_, GenerateState>, args: Gen
                 Ok(h) => h,
                 Err(e) => return GenerateFinished::failed("helper", e, &none),
             };
-            key.give_to(&mut helper);
+            // Key and endpoint preference; the same helper also draws the illustrations.
+            crate::api_key::prepare_helper(&key, &mut helper);
             let remotion_dir = crate::render::default_remotion_dir();
             let work_dir = cache.join(format!("generate-{}", crate::render::unix_millis()));
             let env = GenerateEnv {

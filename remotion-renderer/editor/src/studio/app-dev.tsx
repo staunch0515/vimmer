@@ -3,11 +3,13 @@
 // (./fake.ts), the editor's own commands by small stand-ins, dialogs by canned answers. Nothing
 // touches the disk and nothing calls an API. Use it to click through Home, a project, the
 // sidebar, saving and a (pretend) render without building the desktop app.
+import type { EndpointReport } from "../endpoint";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
 import { createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
 import type { GenerateArgs } from "./types";
+import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
 
 type Args = Record<string, any>;
 
@@ -18,10 +20,47 @@ const names = (key: string) => (query.has(key) ? query.get(key)!.split(",").filt
 // ?noMedia: an older shell without media_manifest / media_derived (the preview falls back).
 const noMedia = query.has("noMedia");
 // ?mediaMs=20000: how long the pending proxies take.
+// ?customEndpoint[=host:port]: the environment routes the SDK to a local server with an auth token
+// (ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN); with 接口地址 = Anthropic (the default) they are
+// ignored, with 跟随环境变量 they are used. ?keyNotAnthropic: the key lacks the sk-ant- prefix.
+// ?endpointState=refused|timedOut: the 测试连接 result.
+const customEndpoint = query.has("customEndpoint");
+const customAddress = query.get("customEndpoint") || "localhost:11434";
+const keyLooksWrong = query.has("keyNotAnthropic") && !query.has("noApiKey");
+const fakeEndpoint = (): EndpointReport => {
+  const mode = prefs.get().stored.apiEndpoint === "environment" ? "environment" : "anthropic";
+  const key = {
+    credentialPresent: !query.has("noApiKey"),
+    credentialOrigin: query.has("noApiKey") ? "default" : "environment",
+    apiKeyPresent: !query.has("noApiKey"),
+  } as const;
+  if (mode === "environment" && customEndpoint) {
+    return {
+      mode, custom: true, endpoint: customAddress, malformed: false, baseUrlOrigin: "environment",
+      credentialVar: "ANTHROPIC_AUTH_TOKEN", credentialPresent: true, credentialOrigin: "environment", apiKeyPresent: true,
+      shellOnly: [], ignored: [], note: null, keyLooksWrong: false,
+    };
+  }
+  const ignored = mode === "anthropic" && customEndpoint ? ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"] : [];
+  return {
+    mode, custom: false, endpoint: null, malformed: false, baseUrlOrigin: "default",
+    credentialVar: "ANTHROPIC_API_KEY", ...key, shellOnly: [], ignored,
+    note: ignored.length
+      ? `已忽略环境里的 ANTHROPIC_BASE_URL（${customAddress}）和 ANTHROPIC_AUTH_TOKEN，请求发送到 Anthropic 官方接口（api.anthropic.com），使用 ANTHROPIC_API_KEY。`
+      : null,
+    keyLooksWrong,
+  };
+};
 const fake = createFakeApi({
   mediaFail: names("mediaFail"),
   mediaPending: names("mediaPending"),
   mediaMs: query.has("mediaMs") ? Number(query.get("mediaMs")) : undefined,
+  // P3: the model chosen in 偏好设置; ?noApiKey: the analyze dialog explains the missing key;
+  // ?describeMs=4000: how long one fake description takes.
+  understandingModel: () => prefs.get().stored.understandingModel as string | undefined,
+  noApiKey: query.has("noApiKey"),
+  endpoint: fakeEndpoint,
+  describeMs: query.has("describeMs") ? Number(query.get("describeMs")) : undefined,
 });
 // ?resolveMs=600: how long the fake `resolve_timeline` takes (a newer call supersedes an older
 // one, as the shell's lane does); ?resolveFail: it answers ok: false; ?noResolve: an older shell
@@ -157,6 +196,11 @@ const dialogOpen = (options: Args) => {
   return "/assets/design.png";
 };
 
+// P3-2 / P3-3: the assistant's pretend answers and 按素材出片, canned (./fakeCut.ts). `?cutMs=`:
+// the time of each step of a pretend cut; `?noAssistant`: the old "needs the desktop app" answer.
+const cutRunner = fakeCutRunner((event, payload) => void emit(event, payload), query.has("cutMs") ? Number(query.get("cutMs")) : 700);
+const projectFiles = (a: Args) => fake.listAssets(a.dir ?? a.args?.projectDir, "{}");
+
 const handlers: Record<string, (a: Args) => unknown> = {
   // Studio
   studio_settings: () => fake.settings(),
@@ -185,6 +229,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
     ? {}
     : {
         media_manifest: (a: Args) => fake.mediaManifest(a.dir),
+        // P3 (docs/P3-接口约定.md section 3), canned.
+        understanding_estimate: (a: Args) => fake.understandingEstimate(a.dir, a.ids),
+        understanding_start: (a: Args) => fake.understandingStart(a.dir, a.ids),
+        understanding_cancel: (a: Args) => fake.understandingCancel(a.job),
+        transcribe_assets: (a: Args) => fake.transcribeAssets(a.dir, a.ids),
         media_derived: (a: Args) => fake.mediaDerived(a.file),
       }),
   list_renders: (a) => fake.listRenders(a.dir),
@@ -208,7 +257,22 @@ const handlers: Record<string, (a: Args) => unknown> = {
           if (view.stored.backgroundNarration !== before) background.setEnabled(view.stored.backgroundNarration);
           return view;
         },
-        preferences_status: () => prefs.status(),
+        preferences_status: async () => {
+          const rows = await prefs.status();
+          const e = fakeEndpoint();
+          return rows.map((r: { id: string; hint: string | null }) =>
+            r.id === "apiKey"
+              ? { ...r, label: e.credentialVar, found: e.credentialPresent, origin: e.credentialOrigin, hint: e.credentialPresent ? null : r.hint }
+              : r,
+          );
+        },
+        endpoint_report: () => fakeEndpoint(),
+        endpoint_check: async () => {
+          await new Promise((r) => window.setTimeout(r, 400));
+          const state = query.get("endpointState") ?? "reachable";
+          const endpoint = fakeEndpoint().endpoint ?? "api.anthropic.com:443";
+          return { state, endpoint, detail: "" };
+        },
       }),
 
   // The editor's own commands
@@ -224,7 +288,17 @@ const handlers: Record<string, (a: Args) => unknown> = {
   detect_beats: () => ({ ok: false, error: "Beat detection needs the desktop app." }),
   music_library: () => ({ ok: false, error: "The music library needs the desktop app." }),
   music_pick: () => ({ ok: false, error: "The music library needs the desktop app." }),
-  propose_edit: () => ({ ok: false, error: { kind: "helper", message: "The assistant needs the desktop app." } }),
+  propose_edit: async (a) => {
+    if (query.has("noAssistant") || !a.args.projectDir) return { ok: false, error: { kind: "helper", message: "The assistant needs the desktop app." } };
+    await new Promise((r) => window.setTimeout(r, 600));
+    return fakeProposeEdit(a.args, await projectFiles(a));
+  },
+  cut_from_media_estimate: async (a) => fakeCutEstimate(await projectFiles(a), a.args, query.has("noApiKey"), fakeEndpoint()),
+  cut_from_media_start: async (a) => {
+    if (!a.args.confirmed) throw new Error("This sends the files' descriptions to Claude and costs money: confirm the estimate first.");
+    return cutRunner.start(await projectFiles(a), a.args);
+  },
+  cut_from_media_cancel: (a) => cutRunner.cancel(a.job),
   ...(query.has("noBackground")
     ? {}
     : {
@@ -303,6 +377,9 @@ void fake.onGenerate(
 
 // The fake's derived-media progress, as the shell's `media-progress` event.
 void fake.onMediaProgress((p) => void emit("media-progress", p));
+// P3: description progress and finished transcripts, as the shell's events.
+void fake.onUnderstandingProgress((p) => void emit("understanding-progress", p));
+void fake.onTranscriptProgress((p) => void emit("transcript-progress", p));
 
 // Only now load the app: it asks "am I in the desktop shell?" as it starts.
 void Promise.all([import("react-dom/client"), import("../App"), import("../styles.css")]).then(([dom, app]) => {

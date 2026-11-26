@@ -105,6 +105,11 @@ import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./s
 import { mediaStore } from "./clipMedia";
 import { useTimelineMedia } from "./timelineMedia";
 import { consecutive, spreadClip } from "./clipTrim";
+import { TalkEditor } from "./components/TalkEditor";
+import { closeTalkEditor, openTalkEditor, subscribeTalk, talkRequest, type TalkRequest } from "./talkOpen";
+import type { ApplyResult as TalkApplied } from "./talkCut";
+import { CutFromMediaDialog } from "./components/CutFromMediaDialog";
+import { closeCutFromMedia, cutRequest, subscribeCut, type CutRequest } from "./cutOpen";
 
 // Unsaved work is mirrored here so a crash or reload does not lose it. Cleared on save.
 const DRAFT_KEY = "vimmer-studio-draft";
@@ -864,6 +869,18 @@ export const App = () => {
   const audioAssetUrl = useMemo(() => (assetRoot ? assetUrlFor(assetRoot) : null), [assetRoot]);
   const [audioVersion, setAudioVersion] = useState(0);
   const [prompter, setPrompter] = useState(false);
+  // 口播剪辑 (P3-4): the transcript editor, opened from the timeline's button or by the asset
+  // panel through talkOpen.ts. Applying is one undo step (commitTimeline).
+  const [talk, setTalk] = useState<TalkRequest | null>(talkRequest);
+  useEffect(() => subscribeTalk(setTalk), []);
+  const onTalkApplied = (r: TalkApplied) => {
+    dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(Array.from({ length: r.count }, (_, k) => r.first + k), r.first) });
+    say([...r.warnings, ...r.notes], r.warnings.length > 0);
+  };
+  // 按素材出片 (P3-3): opened by the asset panel or the Home screen through cutOpen.ts; shown
+  // when its project is the open one. Applying is one undo step (commitTimeline).
+  const [cut, setCut] = useState<CutRequest | null>(cutRequest);
+  useEffect(() => subscribeCut(setCut), []);
   const audioLengths = useAudioLengths(timeline, audioAssetUrl, audioVersion);
   const addVoiceoverClip = (source: string, atMs: number): string | null => {
     const made = vo.addClip(timeline, source, atMs, audioLengths);
@@ -1174,7 +1191,7 @@ export const App = () => {
         return;
     }
   };
-  actions.current = { run: runCommand, covered: prompter || leave !== null, copyText, cutSelected, pasteText: (t) => void pasteText(t) };
+  actions.current = { run: runCommand, covered: prompter || leave !== null || talk !== null || (cut !== null && screen === "editor"), copyText, cutSelected, pasteText: (t) => void pasteText(t) };
 
   const onAssetDrag = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return;
@@ -1421,11 +1438,43 @@ export const App = () => {
         onTrimPeek={onTrimPeek}
         onSpread={(indices, src) => void doSpread(indices, src)}
         onDropAsset={onDropAsset}
+        onTalkEdit={(index, src) => openTalkEditor(src, index)}
       />
         }
       />
     </div>
     {helpOpen && screen === "editor" && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
+    {talk && screen === "editor" && (
+      <TalkEditor
+        key={`${talk.src}@${talk.at}`}
+        request={talk}
+        timeline={timeline}
+        settingsTimeline={{ ...timeline, settings }}
+        projectDir={project?.dir ?? null}
+        assetRoot={assetRoot}
+        spans={timeMap.spans}
+        playheadMs={frameToMs(frame, fps)}
+        insertAfter={talk.scene ?? (state.selection.kind === "scene" ? state.selection.index : timeline.scenes.length - 1)}
+        fileMsHint={timelineMedia.fileMs(talk.src)}
+        waveHint={timelineMedia.wave(talk.src)}
+        onApply={onTalkApplied}
+        onSeekVideoMs={(ms) => seek(msToFrames(ms, fps))}
+        onClose={closeTalkEditor}
+      />
+    )}
+    {cut && screen === "editor" && project?.dir === cut.dir && (
+      <CutFromMediaDialog
+        key={cut.at}
+        request={cut}
+        timeline={timeline}
+        onApply={(r) => {
+          dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(Array.from({ length: r.count }, (_, k) => r.first + k), r.first) });
+          say(["已按素材出片，⌘Z 撤销", ...r.notes]);
+          closeCutFromMedia();
+        }}
+        onClose={closeCutFromMedia}
+      />
+    )}
     {prompter && (
       <Teleprompter
         timeline={timeline}

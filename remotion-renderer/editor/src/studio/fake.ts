@@ -2,6 +2,7 @@
 // ./dev.tsx and screenshots. Nothing is read from or written to disk, and "generate" calls no
 // API: it plays canned progress and makes a demo project. File "paths" are URLs the dev server
 // serves from remotion-renderer/public.
+import type { EndpointReport } from "../endpoint";
 import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
 import { msToFrames } from "../../../src/layout";
@@ -18,6 +19,8 @@ import type {
   MediaProgress,
   ProjectSummary,
   RenderRecord,
+  UnderstandingEstimate,
+  UnderstandingProgress,
 } from "./types";
 
 type FakeProject = {
@@ -67,6 +70,10 @@ const asset = (path: string, bytes: number, extra: Partial<AssetInfo> = {}): Ass
   usedBy: [],
   // The dev server serves the renderer's public folder at "/".
   file: `/${path}`,
+  understandingState: "none",
+  // Sound files and clips with sound have a local transcript (the fakes: no speech).
+  transcriptState: /\.(m4a|mp3|wav)$/.test(path) ? "done" : "none",
+  transcript: /\.(m4a|mp3|wav)$/.test(path) ? { version: 1, key: `fake-${path}`, language: null, text: "", segments: [] } : null,
   ...extra,
 });
 
@@ -174,6 +181,36 @@ export type FakeOptions = {
   mediaPending?: string[];
   mediaFail?: string[];
   mediaMs?: number;
+  /** P3: the model of 偏好设置 (read at each estimate); missing: Haiku. */
+  understandingModel?: () => string | null | undefined;
+  /** P3: no ANTHROPIC_API_KEY (the analyze dialog explains, nothing starts). */
+  noApiKey?: boolean;
+  /** P3: the endpoint report the analyze confirmation shows (default: Anthropic's own); a
+   * function is asked at each estimate (it follows the 接口地址 preference). */
+  endpoint?: EndpointReport | (() => EndpointReport);
+  /** P3: milliseconds one fake description takes. */
+  describeMs?: number;
+};
+
+// ---- P3: canned descriptions and transcripts (docs/P3-接口约定.md) ----
+
+const CANNED: Record<string, { summary: string; tags: string[]; shots?: { startMs: number; endMs: number; text: string }[]; notes?: string }> = {
+  "sample.jpeg": { summary: "城市黄昏的街景，远处有高楼，路灯刚亮。", tags: ["城市", "黄昏", "街景", "远景"] },
+  "design.png": { summary: "深色背景上的产品界面设计稿，中间是一张数据卡片。", tags: ["界面", "设计稿", "产品", "深色"] },
+  "sample.png": { summary: "浅色背景上的示意插图，一个人坐在书桌前。", tags: ["插图", "人物", "书桌", "室内"] },
+  "quizbuks-taker-cover-center.png": { summary: "答题应用的封面图，标题居中，周围是彩色几何图形。", tags: ["封面", "应用", "标题", "彩色"] },
+  "counter-6s.mp4": {
+    summary: "彩色测试图上一个不断增加的计数器，画面没有切换。",
+    tags: ["测试图", "计数器", "彩条", "静态机位"],
+    shots: [{ startMs: 0, endMs: 6000, text: "测试图与计数器，固定画面" }],
+  },
+};
+
+const fakeFrames = (durationMs: number) => Math.min(12, 6 + Math.floor(Math.max(0, durationMs - 30_000) / 30_000));
+const fakePrices: Record<string, [number, number]> = {
+  "claude-haiku-5-5": [0.1, 0.5],
+  "claude-sonnet-5-5": [2, 10],
+  "claude-opus-5-5": [4, 20],
 };
 
 // The dev server's test clips (public/assets/clips/README.md): length, size, sound.
@@ -205,6 +242,10 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
   const generateListeners = new Set<{ progress: (p: GenerateProgress) => void; finished: (f: GenerateFinished) => void }>();
   let running: { cancelled: boolean } | null = null;
   const stepMs = options.stepMs ?? 900;
+  const understandingListeners = new Set<(p: UnderstandingProgress) => void>();
+  const transcriptListeners = new Set<(p: { dir: string; id: string }) => void>();
+  const describeJobs = new Map<string, { cancelled: boolean }>();
+  let describeSeq = 0;
 
   const find = (dir: string): FakeProject => {
     const p = projects.find((x) => x.summary.dir === dir);
@@ -240,6 +281,53 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     };
     projects = [p, ...projects];
     return p;
+  };
+  const understandingModel = () => options.understandingModel?.() || "claude-haiku-5-5";
+  /** The Rust estimate's rules (understand.rs), with the fake's facts. */
+  const understandingEstimate = (dir: string, ids: string[]): UnderstandingEstimate => {
+    const p = find(dir);
+    const model = understandingModel();
+    const [pIn, pOut] = fakePrices[model] ?? fakePrices["claude-haiku-5-5"];
+    const items: UnderstandingEstimate["items"] = [];
+    const skipped: UnderstandingEstimate["skipped"] = [];
+    let total = 0;
+    for (const id of ids) {
+      const a = p.assets.find((x) => x.id === id);
+      if (!a) {
+        skipped.push({ id, reason: "素材清单里没有这个文件" });
+        continue;
+      }
+      const facts = CLIP_FACTS[baseName(a.path)];
+      const durationMs = facts?.durationMs ?? a.durationMs ?? 0;
+      let images = 0;
+      let edge = 0;
+      if (a.kind === "video") [images, edge] = [fakeFrames(durationMs), 768];
+      else if (a.kind === "image") [images, edge] = [1, 1024];
+      else if (a.kind === "audio") {
+        if (!a.transcript?.text) {
+          skipped.push({ id, reason: a.transcript ? "没有语音，音频只按转写文字分析" : "还没有本机转写（音频只按转写文字分析）" });
+          continue;
+        }
+      } else {
+        skipped.push({ id, reason: a.kind === "icon" ? "SVG 图标不分析" : "字体不分析" });
+        continue;
+      }
+      const w = facts?.width ?? a.width ?? 1280;
+      const h = facts?.height ?? a.height ?? 720;
+      const scale = Math.min(1, edge / Math.max(w, h, 1));
+      const perImage = Math.ceil((Math.round(w * scale) * Math.round(h * scale)) / 750);
+      const inputTokens = 1100 + 80 + images * (perImage + 12) + (a.transcript?.text.length ?? 0);
+      total += ((inputTokens + 275) * pIn + (a.kind === "video" ? 900 : 500) * pOut) / 1e6;
+      items.push({ id, images, inputTokens, transcript: !!a.transcript?.text });
+    }
+    return {
+      model, items, totalUsd: Math.round(total * 1e6) / 1e6, skipped,
+      problem: options.noApiKey ? "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again." : null,
+      ...(options.endpoint ? { endpoint: typeof options.endpoint === "function" ? options.endpoint() : options.endpoint } : {}),
+    };
+  };
+  const setAsset = (p: FakeProject, id: string, change: Partial<AssetInfo>) => {
+    p.assets = p.assets.map((a) => (a.id === id ? { ...a, ...change } : a));
   };
   const withUsage = (p: FakeProject, timelineJson: string): AssetInfo[] =>
     p.assets.map((a) => ({ ...a, usedBy: usedBy(timelineJson, a.path, a.id) }));
@@ -479,6 +567,106 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     onMediaProgress: async (handler) => {
       mediaListeners.add(handler);
       return () => void mediaListeners.delete(handler);
+    },
+
+    understandingEstimate: async (dir, ids) => {
+      await wait(150);
+      return understandingEstimate(dir, ids);
+    },
+    understandingStart: async (dir, ids) => {
+      const e = understandingEstimate(dir, ids);
+      if (e.problem) throw new Error(e.problem);
+      const p = find(dir);
+      const job = `fake-job-${++describeSeq}`;
+      const state = { cancelled: false };
+      describeJobs.set(job, state);
+      const emit = (v: UnderstandingProgress) => understandingListeners.forEach((l) => l(v));
+      const waiting = e.items.map((i) => i.id);
+      const model = e.model;
+      for (const id of waiting) {
+        setAsset(p, id, { understandingState: "analyzing", understandingError: null });
+        emit({ job, id, state: "pending", error: null, usd: 0 });
+      }
+      const totals = { done: 0, failed: 0, cancelled: 0, usd: 0 };
+      const perFile = (id: string) => {
+        const item = e.items.find((i) => i.id === id)!;
+        const [pIn, pOut] = fakePrices[model] ?? fakePrices["claude-haiku-5-5"];
+        // The real input is a little below the estimate (no cache write on the 2nd+ file, fewer output tokens).
+        return Math.round(((item.inputTokens * 0.95) * pIn + 600 * pOut)) / 1e6;
+      };
+      const worker = async () => {
+        for (let id = waiting.shift(); id; id = waiting.shift()) {
+          if (state.cancelled) {
+            setAsset(p, id, { understandingState: p.assets.find((a) => a.id === id)?.understanding ? "done" : "none" });
+            totals.cancelled += 1;
+            emit({ job, id, state: "cancelled", error: null, usd: 0 });
+            continue;
+          }
+          emit({ job, id, state: "running", error: null, usd: 0 });
+          await wait(options.describeMs ?? 1500);
+          const a = p.assets.find((x) => x.id === id)!;
+          if (state.cancelled) {
+            setAsset(p, id, { understandingState: a.understanding ? "done" : "none" });
+            totals.cancelled += 1;
+            emit({ job, id, state: "cancelled", error: null, usd: 0 });
+            continue;
+          }
+          // `fail` in the name: a canned failure.
+          if (a.name.includes("fail")) {
+            setAsset(p, id, { understandingState: "failed", understandingError: "rate limited (429) after retries: mocked shell" });
+            totals.failed += 1;
+            emit({ job, id, state: "failed", error: "rate limited (429) after retries: mocked shell", usd: 0 });
+            continue;
+          }
+          const canned = CANNED[a.name] ?? {
+            summary: a.kind === "audio" ? `一段${a.transcript?.text ? "讲话" : "声音"}：${a.transcript?.text.slice(0, 30) ?? ""}` : `${a.name} 的画面（模拟描述）。`,
+            tags: [a.kind === "video" ? "视频" : a.kind === "audio" ? "音频" : "图片", "模拟"],
+          };
+          const facts = CLIP_FACTS[a.name];
+          const durationMs = facts?.durationMs ?? a.durationMs ?? 0;
+          const shots = a.kind === "video" ? canned.shots ?? [{ startMs: 0, endMs: durationMs, text: canned.summary }] : [];
+          const usd = perFile(id);
+          setAsset(p, id, {
+            understandingState: "done",
+            understandingError: null,
+            understanding: {
+              version: 1, key: `fake-${a.path}`, model, atMs: Date.now(), summary: canned.summary, tags: canned.tags, shots,
+              quality: { usable: true, notes: canned.notes ?? "" },
+            },
+          });
+          totals.done += 1;
+          totals.usd += usd;
+          emit({ job, id, state: "done", error: null, usd });
+        }
+      };
+      void Promise.all([worker(), worker(), worker()]).then(() => {
+        describeJobs.delete(job);
+        emit({ job, state: "finished", done: totals.done, failed: totals.failed, cancelled: totals.cancelled, usd: Math.round(totals.usd * 1e6) / 1e6 });
+      });
+      return { job };
+    },
+    understandingCancel: async (job) => {
+      const j = describeJobs.get(job);
+      if (j) j.cancelled = true;
+    },
+    onUnderstandingProgress: async (handler) => {
+      understandingListeners.add(handler);
+      return () => void understandingListeners.delete(handler);
+    },
+    transcribeAssets: async (dir, ids) => {
+      const p = find(dir);
+      for (const id of ids) setAsset(p, id, { transcriptState: "pending", transcriptError: null });
+      await wait(400);
+      for (const id of ids) {
+        const a = p.assets.find((x) => x.id === id);
+        if (!a) continue;
+        setAsset(p, id, { transcriptState: "done", transcript: a.transcript ?? { version: 1, key: `fake-${a.path}`, language: null, text: "", segments: [] } });
+        transcriptListeners.forEach((l) => l({ dir, id }));
+      }
+    },
+    onTranscriptProgress: async (handler) => {
+      transcriptListeners.add(handler);
+      return () => void transcriptListeners.delete(handler);
     },
 
     listRenders: async (dir) => [...find(dir).renders].reverse(),
@@ -745,6 +933,12 @@ export const createFakePreferences = (shell: Record<string, string> = { VIMMER_K
         throw new Error(`Unknown voice engine \`${clean.newProjectEngine}\` (kokoro or say).`);
       }
       if (typeof clean.chunkMs === "number" && clean.chunkMs < 1000) throw new Error("The chunk length must be at least 1000 ms.");
+      if (clean.apiEndpoint && !["anthropic", "environment"].includes(String(clean.apiEndpoint))) {
+        throw new Error(`Unknown API endpoint \`${clean.apiEndpoint}\` (anthropic or environment).`);
+      }
+      if (clean.understandingModel && !["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].includes(String(clean.understandingModel))) {
+        throw new Error(`Unknown model \`${clean.understandingModel}\` for describing media.`);
+      }
       for (const k of ["imageJobs", "renderJobs"]) {
         const n = clean[k];
         if (typeof n === "number" && (n < 1 || n > 32)) throw new Error(`The number of ${k === "imageJobs" ? "image" : "render"} jobs must be 1 to 32.`);

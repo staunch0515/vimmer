@@ -1,0 +1,24 @@
+/* P3-2 / P3-3: files chosen by the assistant and the 按素材出片 dialog. */
+.mc-thumb { width: 64px; height: 36px; object-fit: cover; border-radius: 4px; background: var(--elevated); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.mc-thumb-none { color: var(--text-3); font-size: 14px; }
+.mc-choices { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mc-choice { display: flex; gap: 8px; align-items: flex-start; }
+.mc-choice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mc-choice-name { font-weight: 600; overflow-wrap: anywhere; }
+.mc-choice-reason { color: var(--text-2); }
+.assistant-hint { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-2); padding: 6px 8px; border-radius: 6px; background: var(--elevated); }
+.cut-dialog .cut-files { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border, rgba(255,255,255,0.08)); border-radius: 6px; padding: 6px; }
+.cut-file { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 12px; }
+.cut-file input { width: auto; }
+.cut-file .mc-thumb { width: 48px; height: 27px; }
+.cut-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cut-tag { font-size: 11px; padding: 0 5px; border-radius: 4px; background: var(--elevated); color: var(--text-3); flex: none; }
+.cut-tag.warn { color: #f5c400; }
+.cut-scenes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow: auto; }
+.cut-scene { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; }
+.cut-scene .mc-thumb { width: 96px; height: 54px; }
+.cut-scene-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cut-scene-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.cut-total { font-weight: 600; }
+.cut-warning { color: #f5c400; font-size: 12px; }
+.cut-statement { line-height: 1.5; }

@@ -36,6 +36,8 @@ export const guessLang = (text: string): Lang => {
   return "en";
 };
 
+const REJECTED_KEY_HELP =
+  "接口拒绝了这个密钥。请确认 ~/.zshrc 里的 ANTHROPIC_API_KEY 是在 Anthropic Console 创建的密钥（以 sk-ant- 开头）且账户有额度；偏好设置里可以看到当前使用的接口和凭据状态。改好后直接重试，不用重启应用。";
 const NO_KEY_HELP = "Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when a generation starts and is never stored by the app.";
 
 export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
@@ -389,6 +391,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
             <div className="st-result-title">{result?.cancelled ? "Cancelled" : "The video was not generated"}</div>
             <div>{startError ?? result?.error ?? "Something went wrong."}</div>
             {result?.errorKind === "no_api_key" && <div className="dim">{NO_KEY_HELP}</div>}
+            {result?.errorKind === "auth" && <div className="dim">{REJECTED_KEY_HELP}</div>}
             <div className="dim">
               {result && result.costUsd > 0
                 ? `The calls made before this cost ${formatUsd(result.costUsd)}.`

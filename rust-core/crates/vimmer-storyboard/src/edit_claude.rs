@@ -26,6 +26,7 @@ use serde_json::Value;
 use vimmer_media::{run_limited, AudioProbe, Limits, MediaError};
 
 use crate::edit::{apply_edit, parse_patch, patch_to_json, EditCheck, EditOutcome};
+use crate::media_catalog::{fit, secs, Caps, Fitted, MediaInsight};
 use crate::generate::{
     api_key_present, tail, Attempt, FailureKind, GenerateFailure, LlmHelper, Usage, ENV_API_KEY,
 };
@@ -135,6 +136,14 @@ pub struct AssetEntry {
     pub width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// What is known about the content (P3: description, transcript), from the project's media
+    /// list. Not sent as such: [`describe_assets`] turns it into [`AssetEntry::about`].
+    #[serde(skip)]
+    pub insight: Option<MediaInsight>,
+    /// Description lines shown under the file's line of the asset list (summary, tags, shots,
+    /// quality, speech), written by [`describe_assets`] under the request's budget.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<String>,
 }
 
 impl AssetEntry {
@@ -148,8 +157,33 @@ impl AssetEntry {
             duration_ms: None,
             width: None,
             height: None,
+            insight: None,
+            about: Vec::new(),
         }
     }
+
+    /// The file's name (the last part of its path).
+    pub fn name(&self) -> &str {
+        self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path)
+    }
+}
+
+/// Fills the `about` lines of the project files that have an insight (videos, pictures, sound
+/// files), every file at full detail and terser ones while the lines pass `caps.budget` (see
+/// [`crate::media_catalog`]). Returns what was done (its note is sent with the list).
+pub fn describe_assets(assets: &mut [AssetEntry], caps: Caps) -> Fitted {
+    let described = |a: &AssetEntry| {
+        a.origin == AssetOrigin::Project && matches!(a.kind.as_str(), "video" | "image" | "audio")
+    };
+    let items: Vec<(&str, Option<&MediaInsight>)> = assets
+        .iter()
+        .map(|a| (a.kind.as_str(), a.insight.as_ref().filter(|_| described(a))))
+        .collect();
+    let fitted = fit(&items, caps);
+    for (a, lines) in assets.iter_mut().zip(&fitted.lines) {
+        a.about = lines.clone();
+    }
+    fitted
 }
 
 /// The kind of a media file by its extension; `None` for anything a timeline cannot use.
@@ -213,10 +247,11 @@ pub fn list_project_assets(project_dir: &Path, ffmpeg: &Path) -> Vec<AssetEntry>
     files.truncate(MAX_LISTED_ASSETS);
     // The ids of the project's media list (read, not changed: `vimmer assets scan` or the app
     // registers new files).
-    let index = match vimmer_media::read_manifest(project_dir) {
-        vimmer_media::ManifestRead::Read(m) => Some(m.index(Some(project_dir))),
+    let manifest = match vimmer_media::read_manifest(project_dir) {
+        vimmer_media::ManifestRead::Read(m) => Some(m),
         _ => None,
     };
+    let index = manifest.as_ref().map(|m| m.index(Some(project_dir)));
     files
         .into_iter()
         .filter_map(|rel| {
@@ -224,6 +259,11 @@ pub fn list_project_assets(project_dir: &Path, ffmpeg: &Path) -> Vec<AssetEntry>
             let kind = asset_kind(&file)?;
             let id = index.as_ref().and_then(|i| i.id_of(&rel)).map(String::from);
             let mut e = AssetEntry::new(rel, kind, AssetOrigin::Project);
+            // What the media list knows about the content (P3), for the description lines.
+            e.insight = id
+                .as_deref()
+                .and_then(|id| manifest.as_ref()?.entry(id))
+                .map(MediaInsight::of);
             e.id = id;
             e.bytes = std::fs::metadata(&file).ok().map(|m| m.len());
             match kind {
@@ -332,6 +372,8 @@ pub struct Proposal {
     pub patch: Value,
     /// The patched timeline, the change summary and warnings.
     pub outcome: EditOutcome,
+    /// The scenes whose picture changes, with the file each now shows and the reason given.
+    pub media: Vec<MediaChoice>,
     pub attempts: Vec<Attempt>,
     pub usage: Usage,
 }
@@ -363,6 +405,9 @@ struct HelperRequest<'a> {
     /// Earlier chat turns; absent (not `null`) without one, so such requests stay as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     conversation: Option<&'a Conversation>,
+    /// A note under the project files: descriptions shortened, files not analyzed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_note: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -400,6 +445,188 @@ struct ClaudeEdit {
     status: EditStatus,
     explanation: String,
     patch: Vec<Value>,
+    /// The files chosen for scenes, with the reason (absent in replies of older helpers).
+    #[serde(default)]
+    media: Vec<ReplyMedia>,
+}
+
+/// One entry of the reply's `media`: which file the patch puts in a scene, and why.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyMedia {
+    scene_id: String,
+    asset: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// A scene whose picture the proposal changes: the file it now shows and why (for the panel).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MediaChoice {
+    pub scene_id: String,
+    /// The reference as the timeline writes it (`asset:m_…` or a path).
+    pub asset: String,
+    /// `image`, `video` (the scene's background) or `layer <id>`.
+    pub field: String,
+    /// The file's name, path and kind when it is a listed project file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// A clip: its trim (ms of the file).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trim_start_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trim_end_ms: Option<u64>,
+    /// The assistant's reason; `None` when it gave none.
+    pub reason: Option<String>,
+}
+
+/// A clip may end this much past the file's length (the list shows lengths to 0.1 s; the render
+/// stops at the file's end anyway).
+pub const TRIM_SLACK_MS: u64 = 100;
+
+/// What is known about the listed project files, by how a timeline names them (`asset:<id>` and
+/// the path), for checking a reply's choices.
+#[derive(Debug, Clone, Default)]
+pub struct MediaFacts {
+    files: Vec<FileFacts>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileFacts {
+    pub id: Option<String>,
+    pub path: String,
+    pub name: String,
+    pub kind: String,
+    pub duration_ms: Option<u64>,
+}
+
+impl MediaFacts {
+    /// The project files of an asset list.
+    pub fn from_assets(assets: &[AssetEntry]) -> Self {
+        let files = assets
+            .iter()
+            .filter(|a| a.origin == AssetOrigin::Project)
+            .map(|a| FileFacts {
+                id: a.id.clone(),
+                path: a.path.clone(),
+                name: a.name().to_string(),
+                kind: a.kind.clone(),
+                duration_ms: a.duration_ms,
+            })
+            .collect();
+        Self { files }
+    }
+
+    /// The file a reference names (`asset:<id>` or its path).
+    pub fn get(&self, reference: &str) -> Option<&FileFacts> {
+        match vimmer_dsl::media_ref::asset_id(reference) {
+            Some(id) => self.files.iter().find(|f| f.id.as_deref() == Some(id)),
+            None => self.files.iter().find(|f| f.path == reference),
+        }
+    }
+
+    /// `asset:m_a (beach.mp4), asset:m_b (pic.png), …`: the ids a reply may use.
+    pub fn ids_hint(&self) -> String {
+        let named: Vec<String> = self
+            .files
+            .iter()
+            .filter_map(|f| f.id.as_ref().map(|id| format!("asset:{id} ({})", f.name)))
+            .collect();
+        let mut out: Vec<String> = named.iter().take(12).cloned().collect();
+        if named.len() > 12 {
+            out.push(format!("… {} more in the asset list", named.len() - 12));
+        }
+        out.join(", ")
+    }
+}
+
+/// One media reference of a scene (its background image or clip, an image or video layer).
+#[derive(Debug, Clone, PartialEq)]
+struct SceneMedia {
+    field: String,
+    src: String,
+    trim: Option<(u64, Option<u64>)>,
+}
+
+fn scene_media(s: &vimmer_dsl::Scene) -> Vec<SceneMedia> {
+    let mut out = Vec::new();
+    if let Some(src) = &s.image {
+        out.push(SceneMedia { field: "image".into(), src: src.clone(), trim: None });
+    }
+    if let Some(v) = &s.video {
+        out.push(SceneMedia { field: "video".into(), src: v.src.clone(), trim: Some((v.trim_start_ms, v.trim_end_ms)) });
+    }
+    for l in &s.layers {
+        match &l.content {
+            vimmer_dsl::LayerContent::Image(i) => {
+                out.push(SceneMedia { field: format!("layer {}", l.id), src: i.src.clone(), trim: None })
+            }
+            vimmer_dsl::LayerContent::Video(v) => out.push(SceneMedia {
+                field: format!("layer {}", l.id),
+                src: v.src.clone(),
+                trim: Some((v.trim_start_ms, v.trim_end_ms)),
+            }),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The scene media of `after` that `before` does not have in the same scene and place.
+fn media_changes(before: &vimmer_dsl::VideoTimeline, after: &vimmer_dsl::VideoTimeline) -> Vec<(String, SceneMedia)> {
+    let mut out = Vec::new();
+    for s in &after.scenes {
+        let old = before.scenes.iter().find(|b| b.id == s.id).map(scene_media).unwrap_or_default();
+        for m in scene_media(s) {
+            if !old.contains(&m) {
+                out.push((s.id.clone(), m));
+            }
+        }
+    }
+    out
+}
+
+/// Problems with the clips a patch sets: a trim outside the file's length (the length the asset
+/// list gave). Messages say what the file's length is, so the model can fix the numbers.
+fn trim_problems(changes: &[(String, SceneMedia)], facts: &MediaFacts) -> Vec<String> {
+    let mut out = Vec::new();
+    for (scene, m) in changes {
+        let (Some((start, end)), Some(f)) = (m.trim, facts.get(&m.src)) else { continue };
+        let Some(len) = f.duration_ms else { continue };
+        let place = format!("scene `{scene}` {}", m.field);
+        if start >= len {
+            out.push(format!(
+                "{place}: trim_start_ms {start} is at or past the end of `{}` ({}, {len} ms = {} s long); start the clip before {len}",
+                m.src, f.name, secs(len)
+            ));
+        }
+        if let Some(e) = end {
+            if e > len + TRIM_SLACK_MS {
+                out.push(format!(
+                    "{place}: trim_end_ms {e} is past the end of `{}` ({}, {len} ms = {} s long); use at most {len}, or leave trim_end_ms out to play to the end",
+                    m.src, f.name, secs(len)
+                ));
+            }
+            if e <= start {
+                out.push(format!("{place}: trim_end_ms {e} must be after trim_start_ms {start}"));
+            }
+        }
+    }
+    out
+}
+
+/// An accepted reply.
+#[derive(Debug, Clone)]
+pub struct Checked {
+    pub status: EditStatus,
+    pub explanation: String,
+    pub patch: Value,
+    pub outcome: EditOutcome,
+    pub media: Vec<MediaChoice>,
 }
 
 /// Checks one reply from Claude against the timeline. The error is the feedback for a retry.
@@ -408,6 +635,14 @@ pub fn check_reply(
     timeline: &Value,
     check: &EditCheck,
 ) -> Result<(EditStatus, String, Value, EditOutcome), String> {
+    check_reply_with(raw, timeline, check, &MediaFacts::default())
+        .map(|c| (c.status, c.explanation, c.patch, c.outcome))
+}
+
+/// [`check_reply`] knowing the listed project files: clips must stay inside their file's
+/// length, an unknown id is answered with the ids there are, and the reply's `media` must name
+/// listed files the patch really puts in those scenes.
+pub fn check_reply_with(raw: &str, timeline: &Value, check: &EditCheck, facts: &MediaFacts) -> Result<Checked, String> {
     let reply: ClaudeEdit = serde_json::from_str(raw)
         .map_err(|e| format!("the reply is not valid JSON in the required shape: {e}"))?;
     let explanation = reply.explanation.trim().to_string();
@@ -432,16 +667,74 @@ pub fn check_reply(
             }
         }
     }
-    let ops = parse_patch(&Value::Array(reply.patch)).map_err(|e| e.to_string())?;
-    let outcome = apply_edit(timeline, &patch_to_json(&ops), check).map_err(|e| e.to_string())?;
+    let unknown_id = |text: String| {
+        if text.contains("is not a file of this project") && !facts.files.is_empty() {
+            format!("{text}\nNever invent an id. The project's files are: {}", facts.ids_hint())
+        } else {
+            text
+        }
+    };
+    let ops = parse_patch(&Value::Array(reply.patch)).map_err(|e| unknown_id(e.to_string()))?;
+    let outcome = apply_edit(timeline, &patch_to_json(&ops), check).map_err(|e| unknown_id(e.to_string()))?;
     if reply.status == EditStatus::Edited && !outcome.changed {
         return Err(
             "the patch changes nothing (the values are already like that); if nothing needs to change, use `clarify` and say so"
                 .into(),
         );
     }
+    let before: Option<vimmer_dsl::VideoTimeline> = serde_json::from_value(timeline.clone()).ok();
+    let after: Option<vimmer_dsl::VideoTimeline> = serde_json::from_value(outcome.timeline.clone()).ok();
+    let changes = match (&before, &after) {
+        (Some(b), Some(a)) => media_changes(b, a),
+        _ => Vec::new(),
+    };
+    let mut problems = trim_problems(&changes, facts);
+    for (i, m) in reply.media.iter().enumerate() {
+        if reply.status != EditStatus::Edited {
+            problems.push(format!("`media` must be empty unless status is `edited` (entry {i})"));
+            break;
+        }
+        if facts.get(&m.asset).is_none() && !changes.iter().any(|(_, c)| c.src == m.asset) {
+            problems.push(format!(
+                "`media[{i}].asset` `{}` is not a file in the asset list; write it exactly as listed{}",
+                m.asset,
+                if facts.files.is_empty() { String::new() } else { format!(" ({})", facts.ids_hint()) }
+            ));
+        } else if !changes.iter().any(|(s, c)| *s == m.scene_id && c.src == m.asset) {
+            problems.push(format!(
+                "`media[{i}]` says scene `{}` gets `{}`, but the patch does not put that file in that scene; list only the scenes whose picture you change, with the file you put there",
+                m.scene_id, m.asset
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let media = changes
+        .iter()
+        .map(|(scene, c)| {
+            let f = facts.get(&c.src);
+            let reason = reply
+                .media
+                .iter()
+                .find(|m| m.scene_id == *scene && m.asset == c.src)
+                .map(|m| m.reason.trim().to_string())
+                .filter(|r| !r.is_empty());
+            MediaChoice {
+                scene_id: scene.clone(),
+                asset: c.src.clone(),
+                field: c.field.clone(),
+                name: f.map(|f| f.name.clone()),
+                path: f.map(|f| f.path.clone()),
+                kind: f.map(|f| f.kind.clone()),
+                trim_start_ms: c.trim.map(|t| t.0),
+                trim_end_ms: c.trim.and_then(|t| t.1),
+                reason,
+            }
+        })
+        .collect();
     let patch = outcome.patch.clone();
-    Ok((reply.status, explanation, patch, outcome))
+    Ok(Checked { status: reply.status, explanation, patch, outcome, media })
 }
 
 /// Media files under the public dir, relative and sorted, for Claude to choose from.
@@ -577,13 +870,17 @@ pub fn propose_edit_with_key_check(
     if let Some(dir) = &opts.record_dir {
         fs::create_dir_all(dir).map_err(setup)?;
     }
-    let assets = combine_assets(
+    let mut assets = combine_assets(
         &opts.project_assets,
         opts.public_dir
             .as_deref()
             .map(|d| list_library_assets(d, MAX_LISTED_ASSETS))
             .unwrap_or_default(),
     );
+    // What is known about each project file's content, under the request's budget (P3-2).
+    let fitted = describe_assets(&mut assets, Caps::EDIT);
+    let media_note = fitted.note();
+    let facts = MediaFacts::from_assets(&assets);
     let library = opts
         .public_dir
         .as_deref()
@@ -633,6 +930,7 @@ pub fn propose_edit_with_key_check(
             music_tracks: &music_tracks,
             music_now: music_now.as_deref(),
             conversation: opts.conversation.as_ref().filter(|c| !c.is_empty()),
+            media_note: media_note.as_deref(),
         };
         let request_file =
             work_dir.join(format!("edit-request-{}-{number}.json", std::process::id()));
@@ -731,14 +1029,15 @@ pub fn propose_edit_with_key_check(
             return Err(fail(kind, message, &attempts, usage));
         }
         let raw = reply.reply_json.unwrap_or_default();
-        match check_reply(&raw, timeline, &check) {
-            Ok((status, explanation, patch, outcome)) => {
+        match check_reply_with(&raw, timeline, &check, &facts) {
+            Ok(c) => {
                 attempts.push(attempt);
                 return Ok(Proposal {
-                    status,
-                    explanation,
-                    patch,
-                    outcome,
+                    status: c.status,
+                    explanation: c.explanation,
+                    patch: c.patch,
+                    outcome: c.outcome,
+                    media: c.media,
                     attempts,
                     usage,
                 });

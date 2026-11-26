@@ -17,6 +17,7 @@ pub mod project_media;
 pub mod speech;
 pub mod svg;
 pub mod transcribe;
+pub mod understanding;
 pub mod video_import;
 pub mod video_norm;
 pub mod video_probe;
@@ -47,7 +48,7 @@ pub use media_cache::{
     WAVE_FILE,
 };
 pub use media_manifest::{
-    read_manifest, reconcile, write_manifest, FileFacts, Manifest, ManifestEntry, ManifestRead,
+    read_manifest, reconcile, update_entry, write_manifest, FileFacts, Manifest, ManifestEntry, ManifestRead,
     Probed, MANIFEST_FILE,
 };
 pub use process::{run_limited, Limits};
@@ -59,6 +60,11 @@ pub use speech::{default_voice_for, SaySpeech, Speech};
 pub use svg::{
     check_png, find_chrome, preflight_chrome, rasterize_svg, rasterize_svg_with, sanitize_svg,
     RasterMethod, SanitizedSvg, SvgError, ENV_CHROME, MAX_SVG_BYTES,
+};
+pub use understanding::{
+    fit_long_edge, frame_args, frame_count, frame_times, project_language, project_recognition_language,
+    rough_tokens, segments_from_words, transcript_from_words, transcription_timeline, Freshness, Quality, Span,
+    TimedWord, Transcript, Understanding, FRAME_LONG_EDGE, IMAGE_LONG_EDGE, MAX_TAGS,
 };
 pub use transcribe::{
     guess_language, TranscribeRequest, Transcriber, WhisperCli, DEFAULT_MODEL_IN_HOME,

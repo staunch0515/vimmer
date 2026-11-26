@@ -2088,6 +2088,42 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
   and shows which tools were found; a preference wins over the environment variable of the same
   purpose and takes effect without a restart.
 
+### AI and your media
+
+- **Transcripts (local).** After import, media with sound is transcribed on this machine with
+  whisper (never sent anywhere); the sentences go into `media.json` (`transcript`), the word times
+  stay in the recognition cache the render also uses.
+- **分析素材… (sent only when you ask).** The asset panel sends a few down-scaled frames of each
+  chosen file (6, up to 12 for long clips; one for an image) with its transcript and basic facts
+  to the API, after a confirmation that lists the files, the number of images, the model, the
+  estimated cost and the address the request goes to. No original files, absolute paths, project
+  name or other assets are sent. The result (`understanding`: summary, tags, shots with times,
+  quality notes) is stored in `media.json`; a file whose content changed is marked as needing
+  analysis again. The model is chosen in 偏好设置 (Haiku 5.5 by default). The panel shows and
+  searches summaries, tags and transcripts.
+- **The assistant picks by content.** Its asset list carries those descriptions and transcript
+  sentences (within a size budget: long ones are shortened, no file is dropped; un-analyzed files
+  are marked). It chooses a file by what it shows or says, sets trims from shot and sentence
+  times, and asks instead of guessing when nothing matches.
+- **按素材出片.** Choose files and write one sentence of intent (optionally a length and format):
+  the model proposes an ordered cut using those files, converted by fixed rules into scenes
+  (speech keeps its sound and gets no narration; silent footage with narration is muted and
+  follows the narration; images get a slow move). Only stored text is sent, no pictures. The
+  proposal replaces the scenes or is appended, as one undo step.
+- **口播剪辑 (local).** For a video with speech: its recognized words as editable text. Deleting
+  words removes that span from the cut; one click removes long silences or filler words; repeated
+  takes are marked for you to choose. The kept spans become scenes over the same file.
+- **Where requests go.** The desktop app sends its model requests to Anthropic with
+  `ANTHROPIC_API_KEY`: by default (偏好设置 → 接口地址 → Anthropic) it starts its helpers
+  without `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, so a shell that routes other tools
+  elsewhere does not affect it, however the app was launched. "跟随环境" keeps the SDK's own
+  behaviour (follow the base URL, prefer the auth token). 偏好设置 shows the effective address,
+  which credential is present (never its value), what is being ignored, a hint when the key does
+  not look like an Anthropic key, and 测试连接. The `vimmer` command line always follows the
+  environment.
+- Command line: `vimmer assets transcribe | understand <project> [--ids …] [--estimate]`,
+  `vimmer generate-from-media <project> --intent "…" [--ids …] [--seconds N] [--estimate]`.
+
 ## Quality check
 
 `vimmer check` finds quality problems in a timeline before rendering, and in its MP4 after.

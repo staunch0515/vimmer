@@ -487,3 +487,59 @@ fn the_cli_helper_gets_no_extra_environment_and_values_never_reach_a_debug_print
     assert!(shown.contains(ENV_API_KEY), "{shown}");
     assert!(!shown.contains("fake-value"), "{shown}");
 }
+
+#[test]
+fn removed_variables_are_taken_out_of_the_childs_environment() {
+    let fx = Fixture::new("env-remove");
+    let mut helper = LlmHelper::locate(Some(&fx.helper.python)).unwrap();
+    helper.env.remove("ANTHROPIC_BASE_URL");
+    helper.env.remove("ANTHROPIC_BASE_URL"); // twice: one entry
+    helper.env.set("ANTHROPIC_AUTH_TOKEN", "fake-token-value");
+    helper.env.remove("ANTHROPIC_AUTH_TOKEN"); // a removed name drops a value set before
+    helper.env.set(ENV_API_KEY, "fake-key-value");
+    assert!(!helper.env.is_empty());
+    assert_eq!(helper.env.names(), [ENV_API_KEY]);
+    assert_eq!(helper.env.removed(), ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
+    let request = Path::new("request.json");
+    for cmd in [
+        helper.command(request, None),
+        helper.edit_command(request, None),
+        helper.illustrate_command(request, None),
+        helper.cut_command(request, None),
+        helper.understand_command(request, None),
+    ] {
+        let mut envs: Vec<(String, Option<String>)> = cmd
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        envs.sort();
+        assert_eq!(
+            envs,
+            [
+                (ENV_API_KEY.to_string(), Some("fake-key-value".to_string())),
+                ("ANTHROPIC_AUTH_TOKEN".to_string(), None),
+                ("ANTHROPIC_BASE_URL".to_string(), None),
+            ]
+        );
+    }
+    // Setting a removed name un-removes it.
+    helper.env.set("ANTHROPIC_BASE_URL", "http://example.invalid");
+    assert_eq!(helper.env.removed(), ["ANTHROPIC_AUTH_TOKEN"]);
+    let shown = format!("{helper:?}");
+    assert!(shown.contains("ANTHROPIC_AUTH_TOKEN") && !shown.contains("fake-"), "{shown}");
+}
+
+#[test]
+fn a_removed_variable_does_not_reach_a_real_child() {
+    // `env_remove` beats inheritance: the child is `/usr/bin/env`, which prints what it got.
+    let mut cmd = std::process::Command::new("/usr/bin/env");
+    cmd.env("VIMMER_TEST_INHERITED", "x"); // stands for a variable of this process
+    let mut env = crate::generate::HelperEnv::default();
+    env.remove("VIMMER_TEST_INHERITED");
+    env.remove("PATH");
+    env.apply_to(&mut cmd);
+    let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+    let names: Vec<&str> = out.lines().filter_map(|l| l.split_once('=').map(|(n, _)| n)).collect();
+    assert!(!names.contains(&"VIMMER_TEST_INHERITED") && !names.contains(&"PATH"), "{names:?}");
+    assert!(names.contains(&"HOME") || std::env::var_os("HOME").is_none());
+}

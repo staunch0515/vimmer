@@ -1,6 +1,7 @@
 // 偏好设置 (application preferences, desktop app only): the shapes of desktop/src-tauri/src/prefs.rs
 // and its three commands. Machine settings only — nothing here is in a timeline.
 import { invoke } from "@tauri-apps/api/core";
+import type { EndpointMode, EndpointReport, Reachability } from "./endpoint";
 
 /** Where an effective value comes from: 偏好设置 > environment variable > login shell > built-in. */
 export type Origin = "preference" | "environment" | "loginShell" | "default";
@@ -20,6 +21,10 @@ export type Preferences = {
   chunkMs?: number | null;
   imageJobs?: number | null;
   renderJobs?: number | null;
+  /** The model "分析素材" uses (P3); missing: claude-haiku-5-5. */
+  understandingModel?: string | null;
+  /** 接口地址: `anthropic` (missing) or `environment` (desktop/src-tauri/src/api_key.rs `EndpointMode`). */
+  apiEndpoint?: EndpointMode | null;
 };
 
 export type ToolKey = "ffmpeg" | "whisperCli" | "whisperModel" | "kokoroPython" | "kokoroModels" | "llmPython";
@@ -77,3 +82,8 @@ export const originText = (origin: Origin, env: string | null): string =>
 export const getPreferences = (): Promise<PreferencesView> => invoke("get_preferences");
 export const setPreferences = (preferences: Preferences): Promise<PreferencesView> => invoke("set_preferences", { preferences });
 export const preferencesStatus = (): Promise<ToolStatus[]> => invoke("preferences_status");
+
+/** Where the Claude helpers send requests, and which credential they use (presence only). */
+export const endpointReport = (): Promise<EndpointReport> => invoke("endpoint_report");
+/** "测试连接": a TCP connect to the endpoint's host and port; nothing is sent. */
+export const endpointCheck = (): Promise<Reachability> => invoke("endpoint_check");

@@ -1,6 +1,8 @@
 // Shapes shared by the Studio screens. They mirror the Rust structs in
 // desktop/src-tauri/src/{studio,project_assets,renders,generate}.rs (serde camelCase).
 
+import type { EndpointReport } from "../endpoint";
+
 export type Lang = "zh" | "ja" | "en";
 export type Orientation = "landscape" | "portrait";
 export type Origin = "blank" | "generated" | "imported";
@@ -89,7 +91,57 @@ export type AssetInfo = {
   usedBy: string[];
   /** Absolute path, for the preview. */
   file: string;
+  // P3 (docs/P3-接口约定.md): absent from an older shell.
+  understanding?: Understanding | null;
+  transcript?: Transcript | null;
+  understandingState?: UnderstandingState;
+  understandingError?: string | null;
+  transcriptState?: TranscriptState;
+  transcriptError?: string | null;
 };
+
+// ---- P3: what the AI knows about a file (docs/P3-接口约定.md) ----
+
+/** A shot of a video, or a transcript segment; times in the file's own milliseconds. */
+export type TimeSpan = { startMs: number; endMs: number; text: string };
+
+/** A model's description (`media.json` `understanding`); stale when `key` is not the file's key. */
+export type Understanding = {
+  version: number;
+  key: string;
+  model: string;
+  atMs: number;
+  summary: string;
+  tags: string[];
+  shots: TimeSpan[];
+  quality?: { usable: boolean; notes: string } | null;
+};
+
+/** Local recognition (`media.json` `transcript`); empty text: recognized, no speech. */
+export type Transcript = { version: number; key: string; language?: string | null; text: string; segments: TimeSpan[] };
+
+export type UnderstandingState = "none" | "analyzing" | "done" | "stale" | "failed";
+/** `none`: no sound; `unavailable`: whisper was not found. */
+export type TranscriptState = "none" | "pending" | "done" | "stale" | "unavailable" | "failed";
+
+export type UnderstandingModel = "claude-haiku-5-5" | "claude-sonnet-5-5" | "claude-opus-5-5";
+
+/** `understanding_estimate`: what would be sent, at what cost. Nothing is sent to compute it. */
+export type UnderstandingEstimate = {
+  model: string;
+  items: { id: string; images: number; inputTokens: number; transcript: boolean }[];
+  totalUsd: number;
+  skipped: { id: string; reason: string }[];
+  /** What stops a start (no API key, no Python helper); null when it can start. */
+  problem: string | null;
+  /** Where the requests go (no secret); missing from an older shell: Anthropic's own. */
+  endpoint?: EndpointReport;
+};
+
+/** `understanding-progress`: one file's state, or (`finished`) the job's totals. */
+export type UnderstandingProgress =
+  | { job: string; id: string; state: "pending" | "running" | "done" | "failed" | "cancelled"; error: string | null; usd: number }
+  | { job: string; state: "finished"; done: number; failed: number; cancelled?: number; usd: number };
 
 /** `id`: the file's id in the project's media list (the timeline names it `asset:<id>`); null when it could not be registered. */
 export type ImportedAsset = { source: string; path: string; id?: string | null; reused: boolean };
@@ -185,6 +237,8 @@ export type MediaAsset = {
   /** Absolute path. */
   file: string;
   derived: MediaDerived;
+  understanding?: Understanding;
+  transcript?: Transcript;
 };
 
 /** The `media-progress` event: a file's derived files changed state. */

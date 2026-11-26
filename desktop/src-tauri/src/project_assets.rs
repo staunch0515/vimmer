@@ -48,6 +48,9 @@ pub struct AssetInfo {
     pub used_by: Vec<String>,
     /// Absolute path, for the preview.
     pub file: String,
+    /// P3: description, transcript and their states (`understanding.rs`); absent without an id.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub insight: Option<crate::understanding::AssetInsight>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -240,6 +243,9 @@ impl Studio {
                     has_audio,
                     used_by: users.get(&rel).cloned().unwrap_or_default(),
                     file: file.display().to_string(),
+                    insight: id_of(&rel)
+                        .and_then(|id| manifest.as_ref().and_then(|m| m.entry(&id)))
+                        .map(|e| crate::understanding::insight(e, false, None, None)),
                     id: id_of(&rel),
                     path: rel,
                 })
@@ -402,7 +408,20 @@ pub async fn asset_ids(app: AppHandle, dir: String, paths: Vec<String>) -> Resul
 #[tauri::command]
 pub async fn list_assets(app: AppHandle, dir: String, timeline_json: String) -> Result<Vec<AssetInfo>, String> {
     let studio = studio(&app)?;
-    blocking(move || studio.assets(&dir, &timeline_json)).await
+    blocking(move || {
+        let mut list = studio.assets(&dir, &timeline_json)?;
+        // P3: what the queues say (analyzing, transcribing), and missing transcripts queued.
+        if let Ok(m) = studio.project(&dir).and_then(|p| studio.project_manifest(&p)) {
+            let mut by_id = crate::understanding::insights(&app, &dir, &m.assets);
+            for a in &mut list {
+                if let Some(i) = a.id.as_ref().and_then(|id| by_id.remove(id)) {
+                    a.insight = Some(i);
+                }
+            }
+        }
+        Ok(list)
+    })
+    .await
 }
 
 /// Also brings the project's media list up to date and queues the new files' preview files, in

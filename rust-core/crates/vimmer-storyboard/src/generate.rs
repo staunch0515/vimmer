@@ -42,8 +42,14 @@ pub const ILLUSTRATE_SCRIPT: &str = include_str!("../scripts/illustrate.py");
 pub const PROMPT_TEMPLATE: &str = include_str!("../prompts/storyboard.md");
 /// Timeline editing helper (JSON Patch from an instruction); imports the storyboard helper.
 pub const EDIT_SCRIPT: &str = include_str!("../scripts/edit_timeline.py");
+/// Media description helper ("分析素材"); imports the storyboard helper.
+pub const UNDERSTAND_SCRIPT: &str = include_str!("../scripts/understand_media.py");
 /// System prompt for timeline editing, with the field reference.
 pub const EDIT_PROMPT: &str = include_str!("../prompts/edit.md");
+/// "按素材出片" helper (a storyboard over the project's own files); imports the storyboard helper.
+pub const CUT_SCRIPT: &str = include_str!("../scripts/cut_from_media.py");
+/// System prompt of "按素材出片".
+pub const CUT_PROMPT: &str = include_str!("../prompts/cut.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
 /// (`music`, `voice`, `image`), which this flow never fills.
 pub const STORYBOARD_SCHEMA: &str = include_str!("../schema/storyboard.schema.json");
@@ -206,23 +212,51 @@ pub struct LlmHelper {
 
 /// Environment variables given to the helper process. `Debug` shows the names only, so a value
 /// (an API key) cannot reach a log through a debug print.
+///
+/// Besides variables to set, it can name variables to REMOVE from what the child would
+/// otherwise inherit from this process (`Command::env_remove`), so an inherited value cannot
+/// leak through. Setting a removed name un-removes it, and removing a set name drops the value.
 #[derive(Clone, Default)]
-pub struct HelperEnv(Vec<(String, String)>);
+pub struct HelperEnv {
+    set: Vec<(String, String)>,
+    removed: Vec<String>,
+}
 
 impl HelperEnv {
     pub fn set(&mut self, name: impl Into<String>, value: impl Into<String>) {
         let name = name.into();
-        self.0.retain(|(n, _)| *n != name);
-        self.0.push((name, value.into()));
+        self.set.retain(|(n, _)| *n != name);
+        self.removed.retain(|n| *n != name);
+        self.set.push((name, value.into()));
     }
+    /// The child process will not have `name`, even when this process has it.
+    pub fn remove(&mut self, name: impl Into<String>) {
+        let name = name.into();
+        self.set.retain(|(n, _)| *n != name);
+        if !self.removed.contains(&name) {
+            self.removed.push(name);
+        }
+    }
+    /// No variable set and none removed: the child inherits exactly this process's environment.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.set.is_empty() && self.removed.is_empty()
     }
+    /// Names of the variables set (not the removed ones).
     pub fn names(&self) -> Vec<&str> {
-        self.0.iter().map(|(n, _)| n.as_str()).collect()
+        self.set.iter().map(|(n, _)| n.as_str()).collect()
+    }
+    /// Names of the variables removed from the child's environment.
+    pub fn removed(&self) -> Vec<&str> {
+        self.removed.iter().map(String::as_str).collect()
+    }
+    pub(crate) fn apply_to(&self, cmd: &mut Command) {
+        self.apply(cmd);
     }
     fn apply(&self, cmd: &mut Command) {
-        for (name, value) in &self.0 {
+        for name in &self.removed {
+            cmd.env_remove(name);
+        }
+        for (name, value) in &self.set {
             cmd.env(name, value);
         }
     }
@@ -230,7 +264,11 @@ impl HelperEnv {
 
 impl fmt::Debug for HelperEnv {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.names()).finish()
+        if self.removed.is_empty() {
+            f.debug_list().entries(self.names()).finish()
+        } else {
+            f.debug_struct("HelperEnv").field("set", &self.names()).field("removed", &self.removed).finish()
+        }
     }
 }
 
@@ -283,6 +321,15 @@ impl LlmHelper {
     pub fn edit_prompt_path(&self) -> PathBuf {
         self.dir.join("edit.md")
     }
+    pub fn understand_script_path(&self) -> PathBuf {
+        self.dir.join("understand_media.py")
+    }
+    pub fn cut_script_path(&self) -> PathBuf {
+        self.dir.join("cut_from_media.py")
+    }
+    pub fn cut_prompt_path(&self) -> PathBuf {
+        self.dir.join("cut.md")
+    }
 
     /// Writes the embedded helper files unless identical copies are already there.
     pub fn install_files(&self) -> std::io::Result<()> {
@@ -294,6 +341,9 @@ impl LlmHelper {
             (self.illustrate_script_path(), ILLUSTRATE_SCRIPT),
             (self.edit_script_path(), EDIT_SCRIPT),
             (self.edit_prompt_path(), EDIT_PROMPT),
+            (self.understand_script_path(), UNDERSTAND_SCRIPT),
+            (self.cut_script_path(), CUT_SCRIPT),
+            (self.cut_prompt_path(), CUT_PROMPT),
         ] {
             if fs::read_to_string(&path).is_ok_and(|s| s == body) {
                 continue;
@@ -340,6 +390,22 @@ impl LlmHelper {
         cmd
     }
 
+    /// The "按素材出片" helper invocation (see [`crate::cut`]).
+    pub fn cut_command(&self, request: &Path, record: Option<&Path>) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I")
+            .arg(self.cut_script_path())
+            .arg("--request")
+            .arg(request)
+            .arg("--prompt-file")
+            .arg(self.cut_prompt_path());
+        if let Some(path) = record {
+            cmd.arg("--record").arg(path);
+        }
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
     /// The illustration helper invocation (see [`crate::illustrate`]).
     pub fn illustrate_command(&self, request: &Path, record: Option<&Path>) -> Command {
         let mut cmd = Command::new(&self.python);
@@ -357,7 +423,7 @@ impl LlmHelper {
 
 fn default_helper_dir() -> PathBuf {
     let key = format!(
-        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}"
+        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}\0{CUT_SCRIPT}\0{CUT_PROMPT}"
     );
     std::env::temp_dir().join(format!("vimmer-llm-{:016x}", fnv1a(&key)))
 }
