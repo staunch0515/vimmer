@@ -216,6 +216,7 @@ pub async fn render_timeline_with(
         notes,
         avatar,
         stopped_early,
+        shadow: _,
     } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
     if stopped_early {
         return Ok(RunReport {
@@ -296,16 +297,33 @@ pub struct RenderPlan {
     /// The avatar mode stops before rendering (see `AvatarMode::stops_early`): `chunks` is empty
     /// and the voice-over and sound effects are not planned.
     pub stopped_early: bool,
+    /// The shadow comparison with `measure` + `resolve` (`crate::shadow`); `None` when it is
+    /// switched off (`VIMMER_RESOLVE_SHADOW=off`). Its mismatch lines are also the last notes.
+    pub shadow: Option<crate::shadow::ShadowReport>,
 }
 
 /// The part of [`render_timeline_with`] before the chunks are rendered. `cfg` must be
-/// absolutized ([`SchedulerConfig::absolutized`]).
+/// absolutized ([`SchedulerConfig::absolutized`]). Runs the shadow comparison with
+/// `measure` + `resolve` unless `VIMMER_RESOLVE_SHADOW=off` (see `crate::shadow`).
 pub async fn plan_render(
+    timeline: VideoTimeline,
+    cfg: &SchedulerConfig,
+    probe: Arc<dyn AudioProbe>,
+    speech: Arc<dyn Speech>,
+    ctx: &RenderContext,
+) -> Result<RenderPlan, SchedulerError> {
+    plan_render_shadowed(timeline, cfg, probe, speech, ctx, crate::shadow::enabled()).await
+}
+
+/// [`plan_render`] with the shadow comparison on or off regardless of the environment. What it
+/// returns is the same either way, but for [`RenderPlan::shadow`] and its mismatch notes.
+pub async fn plan_render_shadowed(
     mut timeline: VideoTimeline,
     cfg: &SchedulerConfig,
     probe: Arc<dyn AudioProbe>,
     speech: Arc<dyn Speech>,
     ctx: &RenderContext,
+    shadow: bool,
 ) -> Result<RenderPlan, SchedulerError> {
     let (mut cfg, ctx) = (cfg.clone(), ctx.clone());
     // Which scene audio files are recordings is read from their paths, before staging renames
@@ -373,7 +391,13 @@ pub async fn plan_render(
     check_sfx_files(&timeline, &cfg.public_dir)?;
     check_voiceover_files(&timeline, &cfg.public_dir)?;
 
+    // Shadow mode: what the stages below decide is kept, to compare with `measure` + `resolve`
+    // of this prepared timeline once they are done (`crate::shadow`). Changes nothing here.
+    let mut old = shadow.then(|| crate::shadow::OldPath::new(timeline.clone()));
+    let shadow_speech = speech.clone();
+
     // Narration can stretch scenes, so the timeline is validated again afterwards.
+    let before = warnings.len();
     let narrated = narrate_scenes(
         &mut timeline,
         &cfg,
@@ -383,18 +407,27 @@ pub async fn plan_render(
         &mut warnings,
     )
     .await?;
+    if let Some(old) = &mut old {
+        old.narrate_warnings = warnings[before..].to_vec();
+    }
     if narrated > 0 {
         validate(&timeline).map_err(SchedulerError::Invalid)?;
     }
 
     // Scene lengths are final now: move the cuts onto the music's beats before anything reads
     // scene start times (word subtitles, clip fitting, audio placement, chunks).
-    if let Some(report) =
+    let before = warnings.len();
+    let beat_report =
         crate::beatsync::apply_beat_sync(&mut timeline, &cfg, probe.clone(), &ctx, &mut warnings)
-            .await?
-    {
+            .await?;
+    if let Some(report) = &beat_report {
         notes.push(report.summary(timeline.fps));
         notes.extend(report.lines(timeline.fps));
+    }
+    if let Some(old) = &mut old {
+        old.beat_warnings = warnings[before..].to_vec();
+        old.beat_report = beat_report;
+        old.after_beats = timeline.clone();
     }
 
     // Recognize the narration again to time subtitles word by word. Without an engine this
@@ -425,14 +458,33 @@ pub async fn plan_render(
     // Paged scene texts: when each page starts, from the final scene lengths and the words.
     crate::pages::add_text_pages(&mut timeline, &page_words, &cfg, probe.clone(), &mut notes)
         .await?;
+    if let Some(old) = &mut old {
+        old.page_words = page_words;
+        old.text_pages = timeline
+            .scenes
+            .iter()
+            .map(|s| s.text_pages.clone())
+            .collect();
+    }
 
     ctx.emit(Progress::Stage {
         name: "Preparing images".into(),
     });
     let normalized_images = preprocess_images(&mut timeline, &cfg, &ctx).await?;
     // After narration, which can lengthen scenes: clips are fitted to their final length.
+    let mut planned = Vec::new();
     let (encoded_videos, clip_sounds) =
-        crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings).await?;
+        crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings, &mut planned)
+            .await?;
+    // Every time-deciding stage of the old path is done: compare it with `resolve`. Only a
+    // cancel stops the render here; a difference is a note (added last, below).
+    let shadow = match old {
+        Some(mut old) => {
+            old.clips = planned;
+            Some(crate::shadow::run(&old, &cfg, probe.clone(), shadow_speech, &ctx).await?)
+        }
+        None => None,
+    };
 
     // Speech in the clips themselves (outside footage with someone talking): subtitled like
     // narration, now that the clips' sound files exist. As above, a bug here never fails the render.
@@ -492,6 +544,7 @@ pub async fn plan_render(
     )
     .await?;
     if cfg.avatar.mode.stops_early() {
+        notes.extend(shadow.iter().flat_map(|s| s.mismatches.iter().cloned()));
         return Ok(RenderPlan {
             timeline,
             chunks: Vec::new(),
@@ -504,6 +557,7 @@ pub async fn plan_render(
             notes,
             avatar,
             stopped_early: true,
+            shadow,
         });
     }
     placements.extend(voiceover);
@@ -526,6 +580,7 @@ pub async fn plan_render(
     }
 
     let chunks = plan_chunks(&timeline, cfg.chunk_ms);
+    notes.extend(shadow.iter().flat_map(|s| s.mismatches.iter().cloned()));
     Ok(RenderPlan {
         timeline,
         chunks,
@@ -538,6 +593,7 @@ pub async fn plan_render(
         notes,
         avatar,
         stopped_early: false,
+        shadow,
     })
 }
 

@@ -22,17 +22,22 @@
 //! and which time-changing stages fired). `tests/golden/frames.md` lists the total frame counts.
 //!
 //! `VIMMER_BLESS=1 cargo test -p vimmer-scheduler --test golden` rewrites the files.
+//!
+//! Every fixture also runs the shadow comparison with `measure` + `resolve`
+//! (`vimmer_scheduler::shadow`, step 4a): any `resolve mismatch` fails the test, blessing or not,
+//! and so does a second synthesis (each narrated scene is synthesized exactly once).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use serde_json::{json, Value};
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{AudioProbe, MediaError, Speech, TtsEngine};
 use vimmer_scheduler::plan::chunk_props;
-use vimmer_scheduler::run::{plan_render, RenderPlan, SchedulerConfig};
+use vimmer_scheduler::run::{plan_render_shadowed, RenderPlan, SchedulerConfig};
 use vimmer_scheduler::{AutoSubtitles, RenderContext};
 
 /// One fixture and how it is rendered.
@@ -261,10 +266,13 @@ printf '{"transcription":[{"offsets":{"from":0,"to":%s},"tokens":[%s]}]}\n' "$t"
 struct FakeSpeech {
     /// Length by spoken text.
     by_text: BTreeMap<String, u64>,
+    /// Calls so far.
+    calls: AtomicUsize,
 }
 
 impl Speech for FakeSpeech {
     fn synthesize(&self, text: &str, _voice: &str, out: &Path) -> Result<(), MediaError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let ms = self
             .by_text
@@ -327,6 +335,11 @@ fn executable(path: &Path, body: &str) {
 
 /// The fake beat grid in the cache format, for a file of `ms`.
 fn beat_cache_text(ms: u64) -> String {
+    beat_cache_text_at(ms, 0.9)
+}
+
+/// [`beat_cache_text`] with the given detection confidence.
+fn beat_cache_text_at(ms: u64, confidence: f64) -> String {
     let mut beats = Vec::new();
     let mut t = BEAT_FIRST_MS;
     while t < ms as f64 {
@@ -335,7 +348,7 @@ fn beat_cache_text(ms: u64) -> String {
     }
     vimmer_media::BeatAnalysis {
         bpm: 60_000.0 / BEAT_PERIOD_MS,
-        confidence: 0.9,
+        confidence,
         beats_ms: beats,
         downbeat: 0,
         duration_ms: ms as f64,
@@ -436,16 +449,44 @@ impl Drop for Sandbox {
 /// The golden files of one fixture: (file name, bytes).
 type Files = Vec<(String, Vec<u8>)>;
 
-fn run_fixture(f: &Fixture) -> Files {
-    let path = repo().join(format!("fixtures/{}.json", f.name));
-    let text = std::fs::read_to_string(&path).unwrap();
-    let input: VideoTimeline = serde_json::from_str(&text).unwrap();
+fn load_fixture(name: &str) -> VideoTimeline {
+    let path = repo().join(format!("fixtures/{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+/// The golden files of a fixture and what its shadow comparison found wrong.
+fn run_fixture(f: &Fixture) -> (Files, Vec<String>) {
+    let run = run_timeline(f, f.name, &load_fixture(f.name), true, &|_, _| {});
+    (run.files, run.wrong)
+}
+
+/// One run of [`run_timeline`].
+struct Run {
+    files: Files,
+    /// Shadow mismatches and synthesis counts that are off, as `<tag>: …` lines.
+    wrong: Vec<String>,
+    /// Synthesis calls.
+    calls: usize,
+    shadow: Option<vimmer_scheduler::shadow::ShadowReport>,
+}
+
+/// Plans `input` as fixture `f` in a sandbox of its own (`tag`), with the shadow comparison on
+/// or off; `tweak` may change the config or the sandbox before the run.
+fn run_timeline(
+    f: &Fixture,
+    tag: &str,
+    input: &VideoTimeline,
+    shadow: bool,
+    tweak: &dyn Fn(&mut SchedulerConfig, &Sandbox),
+) -> Run {
+    let input = input.clone();
     let beats = input
         .music
         .as_ref()
         .is_some_and(|m| m.beat_sync_on().is_some());
-    let sandbox = Sandbox::new(f.name, beats);
-    let cfg = sandbox.config(f).absolutized().unwrap();
+    let sandbox = Sandbox::new(tag, beats);
+    let mut cfg = sandbox.config(f).absolutized().unwrap();
+    tweak(&mut cfg, &sandbox);
 
     let by_text = f
         .speech_ms
@@ -462,7 +503,10 @@ fn run_fixture(f: &Fixture) -> Files {
             (text.to_string(), ms)
         })
         .collect();
-    let speech = Arc::new(FakeSpeech { by_text });
+    let speech = Arc::new(FakeSpeech {
+        by_text,
+        calls: AtomicUsize::new(0),
+    });
     let probe = Arc::new(FakeProbe {
         public: sandbox.public.clone(),
     });
@@ -471,22 +515,66 @@ fn run_fixture(f: &Fixture) -> Files {
         .enable_all()
         .build()
         .unwrap();
-    let result = runtime.block_on(plan_render(
+    let result = runtime.block_on(plan_render_shadowed(
         input.clone(),
         &cfg,
         probe,
-        speech,
+        speech.clone(),
         &RenderContext::silent(),
+        shadow,
     ));
     let mut files = Vec::new();
+    let calls = speech.calls.load(Ordering::SeqCst);
     let plan = match result {
         Ok(plan) => plan,
         Err(e) => {
             let doc = json!({ "fixture": f.name, "error": sandbox.scrub(&e.to_string()) });
             files.push(("plan.json".into(), pretty(&doc)));
-            return files;
+            return Run {
+                files,
+                wrong: Vec::new(),
+                calls,
+                shadow: None,
+            };
         }
     };
+    let mut wrong: Vec<String> = Vec::new();
+    match &plan.shadow {
+        None if shadow => wrong.push("the shadow comparison did not run".into()),
+        None => {}
+        Some(_) if !shadow => wrong.push("the shadow comparison ran while off".into()),
+        Some(shadow) => {
+            wrong.extend(shadow.mismatches.iter().map(|m| sandbox.scrub(m)));
+            if shadow.stats.synthesized != 0 {
+                wrong.push(format!(
+                    "the shadow measure synthesized {} clip(s) again",
+                    shadow.stats.synthesized
+                ));
+            }
+        }
+    }
+    let narrated = input
+        .scenes
+        .iter()
+        .filter(|s| vimmer_dsl::resolve::will_be_narrated(s))
+        .count();
+    if calls != narrated {
+        wrong.push(format!(
+            "{calls} synthesis call(s) for {narrated} narrated scene(s): each must be synthesized once"
+        ));
+    }
+    // The mismatch lines are notes; they must never reach the snapshot (assert, never bless).
+    if let Some(n) = plan
+        .notes
+        .iter()
+        .find(|n| n.starts_with(vimmer_scheduler::shadow::MISMATCH))
+    {
+        assert!(
+            !wrong.is_empty(),
+            "{tag}: mismatch note without a report: {n}"
+        );
+    }
+    let wrong = wrong.into_iter().map(|w| format!("{tag}: {w}")).collect();
     for chunk in &plan.chunks {
         // Exactly what `render_chunks` writes for Remotion.
         let props = serde_json::to_vec_pretty(&chunk_props(&plan.timeline, chunk)).unwrap();
@@ -497,7 +585,12 @@ fn run_fixture(f: &Fixture) -> Files {
     }
     let doc = plan_doc(f, &input, &plan, &sandbox);
     files.push(("plan.json".into(), pretty(&doc)));
-    files
+    Run {
+        files,
+        wrong,
+        calls,
+        shadow: plan.shadow,
+    }
 }
 
 fn pretty(v: &Value) -> Vec<u8> {
@@ -700,7 +793,7 @@ fn frames_table(all: &[(&Fixture, Files)]) -> Vec<u8> {
 fn golden_render_plans() {
     let bless = std::env::var("VIMMER_BLESS").is_ok_and(|v| v == "1");
     // Fixtures are independent: run them on a few threads (image normalization is slow in debug).
-    let results: Vec<(&Fixture, Files)> = std::thread::scope(|s| {
+    let runs: Vec<(&Fixture, (Files, Vec<String>))> = std::thread::scope(|s| {
         let handles: Vec<_> = FIXTURES
             .iter()
             .map(|f| (f, s.spawn(move || run_fixture(f))))
@@ -715,6 +808,21 @@ fn golden_render_plans() {
             })
             .collect()
     });
+    // Shadow mode (step 4a): `resolve` must agree with the old path on every fixture. Checked
+    // first, and also when blessing: a mismatch is never blessed into the goldens.
+    let mismatches: Vec<&String> = runs.iter().flat_map(|(_, (_, w))| w).collect();
+    assert!(
+        mismatches.is_empty(),
+        "shadow comparison with measure + resolve failed ({} line(s)):\n{}",
+        mismatches.len(),
+        mismatches
+            .iter()
+            .map(|m| m.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let results: Vec<(&Fixture, Files)> =
+        runs.into_iter().map(|(f, (files, _))| (f, files)).collect();
 
     let root = golden_dir();
     let mut failures = Vec::new();
@@ -767,4 +875,160 @@ fn golden_render_plans() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// Shadow mode (step 4a), beyond the goldens: the fixtures' time-changing stages combined in ways
+/// no single fixture has (text pages and clips after beat sync moved their scenes, pages without
+/// recognized words, a hand-written beat grid, unclear beats, the `later` snap mode with
+/// subtitles across the cuts). Each variant runs with the shadow comparison on and off: on, it
+/// must find no mismatch and synthesize each narrated scene once; off, the plan must be byte for
+/// byte the same as on. Images are left out (they do not decide time, and are slow in debug).
+#[test]
+fn shadow_agrees_on_combined_stages() {
+    type Edit = fn(&mut Value);
+    type Tweak = fn(&mut SchedulerConfig, &Sandbox);
+    type Expect = fn(&vimmer_scheduler::shadow::Compared) -> bool;
+    fn beat_music(t: &mut Value) {
+        t["music"] = json!({
+            "source": "assets/music/beat-120bpm.m4a", "volume": 0.5,
+            "beat_sync": {"enabled": true, "every": 1, "max_shift_ms": 250, "mode": "nearest"}
+        });
+    }
+    fn no_tweak(_: &mut SchedulerConfig, _: &Sandbox) {}
+    let variants: &[(&str, &str, Edit, Tweak, Expect)] = &[
+        (
+            "pages-on-beats",
+            "text-layout-demo",
+            |t| {
+                beat_music(t);
+                t["subtitles"] = json!([
+                    {"start_ms": 100, "end_ms": 2000, "text": "first"},
+                    {"start_ms": 7600, "end_ms": 9000, "text": "across a cut"}
+                ]);
+            },
+            no_tweak,
+            |c| c.cuts > 0 && c.worded_scenes == 1 && c.paged_scenes >= 2 && c.subtitles == 2,
+        ),
+        (
+            "clips-on-beats",
+            "video-narration-demo",
+            beat_music,
+            no_tweak,
+            |c| c.cuts > 0 && c.clips == 3,
+        ),
+        (
+            "pages-without-words",
+            "text-layout-demo",
+            |_| {},
+            |cfg, sb| cfg.word_subtitles.whisper_cli = Some(sb.root.join("no-whisper-cli")),
+            |c| c.worded_scenes == 0 && c.paged_scenes >= 2,
+        ),
+        (
+            "beats-grid",
+            "beats-sfx-demo",
+            |t| t["music"]["beats"] = json!({"bpm": 128, "offset_ms": 60}),
+            no_tweak,
+            |c| c.cuts > 0,
+        ),
+        (
+            "beats-unclear",
+            "beats-sfx-demo",
+            |_| {},
+            |_, sb| {
+                let dir = sb.public.join("generated/beats");
+                for ((file, _), &(_, ms)) in beat_cache().iter().zip(
+                    ASSET_MS
+                        .iter()
+                        .filter(|(p, _)| p.starts_with("assets/music/")),
+                ) {
+                    std::fs::write(dir.join(file), beat_cache_text_at(ms, 0.3)).unwrap();
+                }
+            },
+            |c| c.cuts == 0 && c.beat_warnings == 1,
+        ),
+        (
+            "later-with-subtitles",
+            "beats-sfx-demo",
+            |t| {
+                t["music"]["beat_sync"]["mode"] = json!("later");
+                t["subtitles"] = json!([
+                    {"start_ms": 2000, "end_ms": 3000, "text": "over the first cut"},
+                    {"start_ms": 5200, "end_ms": 7000, "text": "into the narration"}
+                ]);
+            },
+            no_tweak,
+            |c| c.cuts > 0 && c.subtitles == 2,
+        ),
+        (
+            "word-subtitles-off",
+            "word-subtitles-demo",
+            |_| {},
+            |cfg, _| cfg.word_subtitles.enabled = false,
+            |c| c.scenes > 0,
+        ),
+    ];
+    let failures: Vec<String> = std::thread::scope(|s| {
+        let handles: Vec<_> = variants
+            .iter()
+            .map(|&(tag, name, edit, tweak, expect)| {
+                s.spawn(move || {
+                    let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
+                    let mut raw = serde_json::to_value(load_fixture(name)).unwrap();
+                    edit(&mut raw);
+                    for scene in raw["scenes"].as_array_mut().unwrap() {
+                        let shown = scene.get("text").is_some_and(|t| t.is_string())
+                            || scene.get("video").is_some_and(|v| !v.is_null())
+                            || scene
+                                .get("layers")
+                                .is_some_and(|l| l.as_array().is_some_and(|l| !l.is_empty()));
+                        if shown {
+                            scene.as_object_mut().unwrap().remove("image");
+                        }
+                    }
+                    let input: VideoTimeline = serde_json::from_value(raw).unwrap();
+                    let on = run_timeline(f, &format!("shadow-{tag}-on"), &input, true, &tweak);
+                    let off = run_timeline(f, &format!("shadow-{tag}-off"), &input, false, &tweak);
+                    let mut wrong = on.wrong;
+                    wrong.extend(off.wrong);
+                    match &on.shadow {
+                        Some(shadow) if !expect(&shadow.compared) => wrong.push(format!(
+                            "{tag}: compared less than the variant is for: {:?}",
+                            shadow.compared
+                        )),
+                        Some(_) => {}
+                        None => wrong.push(format!("{tag}: the render failed: {:?}", on.files)),
+                    }
+                    if on.calls != off.calls {
+                        wrong.push(format!(
+                            "{tag}: {} synthesis call(s) with the shadow on, {} off",
+                            on.calls, off.calls
+                        ));
+                    }
+                    // The sandbox paths are scrubbed, but they name the sandbox: compare without.
+                    let strip = |files: &Files, label: &str| -> Files {
+                        files
+                            .iter()
+                            .map(|(n, b)| {
+                                let text = String::from_utf8_lossy(b).replace(label, "<tag>");
+                                (n.clone(), text.into_bytes())
+                            })
+                            .collect()
+                    };
+                    if strip(&on.files, &format!("shadow-{tag}-on"))
+                        != strip(&off.files, &format!("shadow-{tag}-off"))
+                    {
+                        wrong.push(format!(
+                            "{tag}: the plan differs with the shadow comparison on and off"
+                        ));
+                    }
+                    wrong
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("variant panicked"))
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

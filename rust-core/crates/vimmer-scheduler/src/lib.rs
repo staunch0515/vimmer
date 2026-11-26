@@ -14,6 +14,7 @@ pub mod options;
 pub mod pages;
 pub mod plan;
 pub mod run;
+pub mod shadow;
 pub mod video;
 pub mod wordsubs;
 

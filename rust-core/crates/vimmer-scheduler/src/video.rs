@@ -196,14 +196,33 @@ async fn run_ffmpeg(
     Ok(())
 }
 
+/// One clip as [`preprocess_videos`] planned it, kept for the shadow comparison with
+/// `vimmer_dsl::resolve` (`crate::shadow`). Recording it changes nothing the render does.
+#[derive(Debug, Clone)]
+pub(crate) struct PlannedClip {
+    pub scene: usize,
+    /// The video layer's id; `None` for the scene background.
+    pub layer: Option<String>,
+    /// The clip's `src` in the timeline, before it is rewritten to the normalized file.
+    pub src: String,
+    pub from: u64,
+    pub to: u64,
+    pub plan: ClipPlan,
+    /// The clip's sound is mixed in (`volume > 0` and the file has sound).
+    pub heard: bool,
+    /// The warnings [`plan_clip`] gave for it (trim past the file end, HDR), in order.
+    pub warnings: Vec<String>,
+}
+
 /// Normalizes every clip of the timeline (see the module docs) and rewrites the clips in place to
 /// the normalized files. Returns how many clip files were encoded (not cached) and the clip sounds
-/// to mix.
+/// to mix. Each clip's plan is appended to `planned` (for `crate::shadow`).
 pub(crate) async fn preprocess_videos(
     timeline: &mut VideoTimeline,
     cfg: &SchedulerConfig,
     ctx: &RenderContext,
     warnings: &mut Vec<String>,
+    planned: &mut Vec<PlannedClip>,
 ) -> Result<(usize, Vec<ClipSound>), SchedulerError> {
     let occ = occurrences(timeline);
     if occ.is_empty() {
@@ -265,6 +284,7 @@ pub(crate) async fn preprocess_videos(
             target: o.target,
             tone_mapper,
         };
+        let warned = warnings.len();
         let mut plan =
             plan_clip(&clip, &info, &src, place, timeline, warnings, &what).map_err(|message| {
                 SchedulerError::Video {
@@ -272,6 +292,7 @@ pub(crate) async fn preprocess_videos(
                     message,
                 }
             })?;
+        let plan_warnings = warnings[warned..].to_vec();
         let key = fingerprint_str(&format!("{src_fp}|{}", plan.job.key()));
         let file = format!("{key}.mp4");
         let dst = out_dir.join(&file);
@@ -315,6 +336,18 @@ pub(crate) async fn preprocess_videos(
                 });
             }
         }
+        planned.push(PlannedClip {
+            scene: o.scene,
+            layer: o
+                .layer
+                .map(|li| timeline.scenes[o.scene].layers[li].id.clone()),
+            src: clip.src.clone(),
+            from: o.from,
+            to: o.to,
+            plan: plan.clone(),
+            heard: clip.volume > 0.0 && info.has_audio,
+            warnings: plan_warnings,
+        });
         *clip_mut(timeline, o) = plan.normalized;
     }
     Ok((encoded, sounds))
