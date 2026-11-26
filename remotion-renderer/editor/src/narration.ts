@@ -1,6 +1,6 @@
 // The spoken line (台词) of a scene's narration. Pure (type imports only), so it is unit-tested
 // with Node (test/editor-narration.test.ts). Mirrors `Scene::spoken_text` in vimmer-dsl/src/model.rs.
-import type { Narration, Scene, TextPage } from "../../src/types/timeline";
+import type { Narration, Scene } from "../../src/types/timeline";
 import type { TtsName } from "./renderOptions";
 
 const said = (t: string | null | undefined): string | null => (t && t.trim() ? t : null);
@@ -50,7 +50,11 @@ export type ListenResult =
   | { ok: true; engine: TtsChoice; clips: ListenClip[]; warnings: string[] }
   | { ok: false; error: string };
 
-/** The pause a render leaves after the speech before a scene may end (`TAIL_MS` in narrate.rs). */
+/**
+ * The pause a render leaves after the speech before a scene may end: `SPEECH_TAIL_MS` in
+ * vimmer-dsl/src/resolve.rs. The editor's one copy (the recorder, the listen hint and the fake
+ * resolver import it).
+ */
 export const TAIL_MS = 300;
 
 const voiceOf = (s: Pick<Scene, "narration">): string | null => {
@@ -104,84 +108,5 @@ export const lengthHint = (sceneMs: number, speechMs: number): { text: string; s
     : { text: `念完需 ${secs(speechMs)} 秒，本场景 ${secs(sceneMs)} 秒，时长够用`, stretched: false };
 };
 
-/** The preview with narration: each heard scene plays its clip and is as long as in the render. */
-export type NarratedPreview<T extends { scenes: Scene[] }> = {
-  timeline: T;
-  /** Scenes the render will stretch: id, saved length, render length. */
-  stretched: { id: string; from: number; to: number }[];
-  /** Narrated scenes without a current clip (never heard, or edited since). */
-  missing: string[];
-  /** Start of each scene in the saved timeline and in the preview, in ms. */
-  savedStarts: number[];
-  previewStarts: number[];
-  savedLengths: number[];
-};
-
-/**
- * The timeline as a render will play it: each narrated scene with a current clip gets that clip as
- * its audio and the render's length. The saved timeline is not touched (this is a copy for the
- * Player); scenes with their own audio keep it, exactly as a render does.
- */
-export const withNarration = <T extends { scenes: Scene[] }>(
-  t: T,
-  heard: HeardClips,
-  engine: TtsChoice,
-  // Pages of a heard scene that speaks its own text, timed over its clip (src/textPages.ts
-  // `heardPages`); empty for an unpaged scene. Missing: no pages are set.
-  pager?: (scene: Scene, speechMs: number) => TextPage[],
-): NarratedPreview<T> => {
-  const stretched: NarratedPreview<T>["stretched"] = [];
-  const missing: string[] = [];
-  const savedStarts: number[] = [];
-  const previewStarts: number[] = [];
-  const savedLengths: number[] = [];
-  let saved = 0;
-  let preview = 0;
-  const scenes = t.scenes.map((s) => {
-    savedStarts.push(saved);
-    previewStarts.push(preview);
-    savedLengths.push(s.duration_ms);
-    saved += s.duration_ms;
-    const key = listenKey(s, engine);
-    const clip = key ? heard[key] : undefined;
-    if (key && !clip) missing.push(s.id);
-    if (!clip) {
-      preview += s.duration_ms;
-      return s;
-    }
-    const to = renderLength(s.duration_ms, clip.speech_ms);
-    if (to > s.duration_ms) stretched.push({ id: s.id, from: s.duration_ms, to });
-    preview += to;
-    const pages = pager && spokenText(s) === s.text ? pager(s, clip.speech_ms) : [];
-    return {
-      ...s,
-      duration_ms: to,
-      audio: { source: clip.source, offset_ms: 0 },
-      ...(pages.length > 1 ? { text_pages: pages } : {}),
-    };
-  });
-  return { timeline: { ...t, scenes }, stretched, missing, savedStarts, previewStarts, savedLengths };
-};
-
-const sceneAt = (starts: number[], ms: number): number => {
-  let i = 0;
-  while (i + 1 < starts.length && starts[i + 1] <= ms) i += 1;
-  return i;
-};
-
-type TimeMap = { savedStarts: number[]; previewStarts: number[]; savedLengths: number[] };
-
-/** A time of the saved timeline in the narrated preview (same place in the same scene). */
-export const toPreviewMs = (p: TimeMap, ms: number): number => {
-  if (!p.savedStarts.length) return ms;
-  const i = sceneAt(p.savedStarts, ms);
-  return p.previewStarts[i] + (ms - p.savedStarts[i]);
-};
-
-/** A time of the narrated preview in the saved timeline; the stretched tail of a scene maps to its end. */
-export const toSavedMs = (p: TimeMap, ms: number): number => {
-  if (!p.previewStarts.length) return ms;
-  const i = sceneAt(p.previewStarts, ms);
-  const into = Math.min(ms - p.previewStarts[i], Math.max(0, p.savedLengths[i] - 1));
-  return p.savedStarts[i] + into;
-};
+// The preview no longer stretches heard scenes itself: the resolved timeline (resolve.ts,
+// timeMap.ts) has every scene as long as the render makes it, measured narration attached.

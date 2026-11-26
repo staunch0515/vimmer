@@ -1054,6 +1054,7 @@ mod tests {
                         look: None,
                         voiceover: vec![],
                         avatar: None,
+                        settings: None,
                     };
                     validate(&t).unwrap_or_else(|e| panic!("{case}: {e:?}"));
                     // Everything stays inside the frame.
@@ -1159,6 +1160,7 @@ mod tests {
                 look: None,
                 voiceover: vec![],
                 avatar: None,
+                settings: None,
             };
             validate(&t).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         }

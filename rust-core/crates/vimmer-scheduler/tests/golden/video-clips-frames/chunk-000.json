@@ -1,0 +1,94 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "trim-speed-freeze",
+      "duration_ms": 3000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/4e95220969e1ca111cef4579eb091cb5.mp4",
+        "trim_end_ms": 1500
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "loop-and-pip",
+      "duration_ms": 3000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/6b09d80765c6ce67d038bfb3b603624a.mp4",
+        "trim_end_ms": 1000,
+        "fit_time": "loop"
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "pip",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.5,
+          "height": 0.5,
+          "start_ms": 500,
+          "end_ms": 2500,
+          "kind": "video",
+          "src": "generated/videos/fa7e8608a8cf34d7c677c8d0c3d95ec2.mp4",
+          "trim_end_ms": 2000
+        }
+      ]
+    },
+    {
+      "id": "stretch",
+      "duration_ms": 2000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/c9f01a435f0fdcea1a52ea8f7f24c16c.mp4",
+        "trim_end_ms": 2000
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "slow",
+      "duration_ms": 2000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/73c628e96bba40e5025e1023720ed962.mp4",
+        "trim_end_ms": 2000
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

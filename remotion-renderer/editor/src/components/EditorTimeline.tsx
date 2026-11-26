@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent } from "react";
 import type { VideoTimeline } from "../../../src/types/timeline";
+import { msToFrames } from "../../../src/layout";
 import { timecode, type Selection } from "../model";
 import type { Action } from "../state";
 import type { BeatMark } from "../beats";
@@ -8,6 +9,7 @@ import { ResizeHandle, usePersistedSize } from "./layout/Split";
 import { clamp, restore } from "./layout/layout";
 import * as vo from "../voiceover";
 import { ASSET_DRAG_TYPE } from "../studio/AssetPanel";
+import { ROUNDING_MS, cueSpan, dragOutcome, dragPatch, draggedSavedMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, type TimeMap } from "../timeMap";
 
 // The track-label column: resizable, remembered like the studio's dividers.
 const LABEL_W = 116;
@@ -19,6 +21,9 @@ const MIN_DURATION_MS = 100;
 
 type Props = {
   timeline: VideoTimeline;
+  // Display time (timeMap.ts): where each saved scene and cue is in the resolved timeline. The
+  // frame, the ruler and every block are in this time; edits still address `timeline`.
+  map: TimeMap;
   selection: Selection;
   frame: number;
   onSeek: (frame: number) => void;
@@ -37,7 +42,9 @@ type Drag =
   | { kind: "keyframe"; sceneIndex: number; index: number; atMs: number; moved: boolean }
   // A keyframe of layer `index`: `keyframe` is its index in the layer's list.
   | { kind: "layerKeyframe"; sceneIndex: number; index: number; keyframe: number; atMs: number; moved: boolean }
-  | { kind: "resize"; index: number; sceneStartMs: number; startX: number; startDuration: number; duration: number }
+  // A scene's right edge: `duration` is the SAVED length the drop will set (a minimum for a scene
+  // that follows its speech or clip; below what drives it the drop makes the scene fixed, timeMap.ts dragOutcome).
+  | { kind: "resize"; index: number; startDuration: number; duration: number }
   // A voice-over clip: moved by its body, trimmed by its edges. Committed once, when the drag ends.
   | { kind: "voMove"; index: number; startX: number; startMs: number; atMs: number }
   | { kind: "voTrim"; index: number; edge: "start" | "end"; startX: number; startTrim: number; trim: number };
@@ -55,7 +62,7 @@ const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide:
 
 const NO_LENGTHS: vo.Lengths = {};
 
-export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover }: Props) => {
+export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover }: Props) => {
   const [pps, setPps] = useState(60);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [guide, setGuide] = useState<number | null>(null);
@@ -72,28 +79,15 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
   const labelW = labelLive ?? clamp(Math.round(labelStored.size), LABEL_MIN, LABEL_MAX);
   const keepLabel = (w: number) => saveLabel({ size: clamp(Math.round(w), LABEL_MIN, LABEL_MAX), basis: null, collapsed: false });
 
-  const starts = useMemo(() => {
-    let acc = 0;
-    return timeline.scenes.map((s) => {
-      const start = acc;
-      acc += s.duration_ms;
-      return start;
-    });
-  }, [timeline.scenes]);
+  // While a scene's edge is dragged, the blocks after it move (the drop re-resolves).
+  const shown = drag?.kind === "resize" ? withDraggedLength(map, drag.index, drag.duration) : map;
+  const starts = useMemo(() => shown.spans.map((sp) => sp.startMs), [shown]);
+  const sceneLen = (i: number) => (shown.spans[i] ? shown.spans[i].endMs - shown.spans[i].startMs : 0);
 
-  const totalMs = timeline.scenes.reduce((sum, s) => sum + s.duration_ms, 0);
+  const totalMs = shown.totalMs;
   const contentW = Math.max(totalMs, 30_000) * (pps / 1000) + 240;
-  const snapPoints = useMemo(() => {
-    const pts = new Set<number>([0, totalMs]);
-    starts.forEach((s, i) => pts.add(s + timeline.scenes[i].duration_ms));
-    timeline.subtitles.forEach((c) => {
-      pts.add(c.start_ms);
-      pts.add(c.end_ms);
-    });
-    // Beats pull scene edges too, so a cut can be dragged onto one.
-    beatMarks.forEach((b) => pts.add(Math.round(b.ms)));
-    return [...pts];
-  }, [starts, timeline.scenes, timeline.subtitles, totalMs, beatMarks]);
+  // Scene ends, cue ends and beats (so a cut can be dragged onto one), all in display time.
+  const snapPoints = useMemo(() => mapSnapPoints(map, timeline.subtitles, beatMarks.map((b) => b.ms)), [map, timeline.subtitles, beatMarks]);
 
   const msFromClientX = (clientX: number): number => {
     const rect = rulerRef.current!.getBoundingClientRect();
@@ -109,7 +103,7 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
   const scrubTo = (clientX: number) => {
     const snapped = snapTo(msFromClientX(clientX), snapPoints, pps);
     setGuide(snapped.guide);
-    onSeek(Math.round((snapped.ms * fps) / 1000));
+    onSeek(msToFrames(snapped.ms, fps));
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -151,17 +145,22 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
       setDrag({ ...drag, trim });
       return;
     }
-    const dxMs = ((e.clientX - drag.startX) / pps) * 1000;
-    const wanted = drag.sceneStartMs + drag.startDuration + dxMs;
-    const snapped = snapTo(wanted, snapPoints, pps);
-    const duration = Math.max(MIN_DURATION_MS, Math.round((snapped.ms - drag.sceneStartMs) / 10) * 10);
+    // The edge follows the pointer: the saved length becomes "pointer − scene start" (display
+    // time). A scene that follows its speech or clip becomes fixed below it (shown on the block).
+    const span = map.spans[drag.index];
+    if (!span) return;
+    const snapped = snapTo(msFromClientX(e.clientX), snapPoints, pps);
     setGuide(snapped.guide);
-    setDrag({ ...drag, duration });
+    setDrag({ ...drag, duration: draggedSavedMs(span, snapped.ms, MIN_DURATION_MS) });
   };
 
   const onPointerUp = () => {
-    if (drag?.kind === "resize" && drag.duration !== drag.startDuration) {
-      dispatch({ type: "patchScene", index: drag.index, patch: { duration_ms: drag.duration } });
+    if (drag?.kind === "resize") {
+      const span = map.spans[drag.index];
+      const patch = span ? dragPatch(span, drag.duration) : { duration_ms: drag.duration };
+      if (drag.duration !== drag.startDuration || "duration_mode" in patch) {
+        dispatch({ type: "patchScene", index: drag.index, patch });
+      }
     }
     if (drag?.kind === "layerKeyframe" && drag.moved) {
       // One dispatch when the drag ends: a drag is one undo step.
@@ -189,14 +188,16 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
       : drag?.kind === "voTrim"
         ? vo.trimClip(timeline, drag.index, drag.edge, drag.trim, lengths)
         : timeline;
-  const sceneDuration = (i: number) =>
-    drag?.kind === "resize" && drag.index === i ? drag.duration : timeline.scenes[i].duration_ms;
 
   return (
     <section className="timeline panel" aria-label="Timeline">
       <div className="timeline-head">
         <span className="section-label">Timeline</span>
-        <span className="dim mono">{timecode(totalMs)} total</span>
+        <span className="dim mono" data-timeline-total title={map.estimated ? "≈：含估算的长度（未合成的旁白、待检测的节拍或正在更新的解析），渲染时可能变" : "成片时长"}>
+          {map.estimated ? "≈" : ""}{timecode(totalMs)} total
+        </span>
+        {Math.abs(map.savedTotalMs - map.totalMs) > ROUNDING_MS && <span className="dim mono" data-saved-total>（已保存 {timecode(map.savedTotalMs)}）</span>}
+        {map.beatsPending && <span className="warn" data-beats-pending title="节拍还没检测：切点还没踩拍，渲染时可能会移动">节拍待检测</span>}
         <span className="spacer" />
         <label className="zoom">
           <span className="dim">Zoom</span>
@@ -227,32 +228,58 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
 
           <Track label="Scenes" height={TRACK_H + 6}>
             {timeline.scenes.map((scene, i) => {
-              const left = (starts[i] / 1000) * pps;
-              const width = Math.max(4, (sceneDuration(i) / 1000) * pps - 2);
+              const sp = shown.spans[i];
+              if (!sp) return null;
+              const left = (sp.startMs / 1000) * pps;
+              const len = sp.endMs - sp.startMs;
+              const width = Math.max(4, (len / 1000) * pps - 2);
               const active = selection.kind === "scene" && selection.index === i;
+              const resizing = drag?.kind === "resize" && drag.index === i;
+              const label = spanLabel(sp);
+              // Where the saved length ends, when the block is longer (narration, beat sync, template default).
+              const savedEnd = resizing ? drag.duration : sp.baseMs;
+              const marker = savedEnd < len - ROUNDING_MS ? (savedEnd / 1000) * pps : null;
+              const classes = ["block", "scene", active && "active", sp.estimated && "estimated", sp.stale && "stale", label.differs && "differs"].filter(Boolean).join(" ");
               return (
                 <div
                   key={`${scene.id}-${i}`}
-                  className={active ? "block scene active" : "block scene"}
+                  className={classes}
                   style={{ left, width }}
                   onPointerDown={() => onSelect({ kind: "scene", index: i })}
-                  title={`${scene.id} · ${scene.duration_ms} ms`}
+                  title={label.title}
+                  data-scene-block={scene.id}
+                  data-resolved-ms={len}
+                  data-saved-ms={scene.duration_ms}
                 >
                   <span className="block-title">{scene.id}</span>
-                  <span className="block-sub mono">{(sceneDuration(i) / 1000).toFixed(2)} s</span>
+                  <span className="block-sub mono">{label.short}</span>
+                  {marker !== null && <div className="saved-end" style={{ left: marker }} data-saved-end aria-hidden />}
+                  {sp.snap && (
+                    <span className="snap-badge" data-snapped={sp.snap.deltaMs} aria-label={`切点踩拍 ${sp.snap.deltaMs} ms`}>
+                      ♪
+                    </span>
+                  )}
+                  {resizing && dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && (
+                    <span className="resize-note fixes" data-resize-note="fixed">
+                      松开后改为固定 {(drag.duration / 1000).toFixed(1)} 秒 · {sp.driverKind === "clip" ? "素材播放" : "旁白需"} {(sp.floorMs / 1000).toFixed(1)} 秒，{sp.driverKind === "clip" ? "之后不再播放" : "会被切掉"}
+                    </span>
+                  )}
+                  {resizing && !dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && sp.flexible && (
+                    <span className="resize-note" data-resize-note="minimum">
+                      最短 {(drag.duration / 1000).toFixed(1)} 秒 · 仍{sp.driverKind === "clip" ? "随素材" : "随旁白"}
+                    </span>
+                  )}
                   <div
                     className="resize-handle"
+                    title={
+                      sp.flexible && sp.floorMs > 0
+                        ? `拖动改最短时长（仍${sp.driverKind === "clip" ? "随素材" : "随旁白"}）；拖到 ${(sp.floorMs / 1000).toFixed(1)} 秒以下会改成固定时长（${sp.driverKind === "clip" ? "素材之后不再播放" : "旁白被切掉"}）`
+                        : "拖动改场景时长"
+                    }
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       e.currentTarget.setPointerCapture(e.pointerId);
-                      setDrag({
-                        kind: "resize",
-                        index: i,
-                        sceneStartMs: starts[i],
-                        startX: e.clientX,
-                        startDuration: scene.duration_ms,
-                        duration: scene.duration_ms,
-                      });
+                      setDrag({ kind: "resize", index: i, startDuration: scene.duration_ms, duration: scene.duration_ms });
                     }}
                     aria-label={`Resize ${scene.id}`}
                   />
@@ -295,6 +322,7 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
             timeline={timeline}
             selection={selection}
             starts={starts}
+            lengthOf={sceneLen}
             pps={pps}
             drag={drag}
             onSelect={onSelect}
@@ -305,13 +333,16 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
           <Track label="Subtitles" height={TRACK_H}>
             {timeline.subtitles.map((c, i) => {
               const active = selection.kind === "subtitle" && selection.index === i;
+              // Where the render shows it (beat sync moves cues with their scene).
+              const at = cueSpan(map, c);
               return (
                 <div
                   key={i}
-                  className={active ? "block cue active" : "block cue"}
-                  style={{ left: (c.start_ms / 1000) * pps, width: Math.max(4, ((c.end_ms - c.start_ms) / 1000) * pps) }}
+                  className={["block cue", c.auto ? "auto" : "", active ? "active" : ""].filter(Boolean).join(" ")}
+                  style={{ left: (at.start / 1000) * pps, width: Math.max(4, ((at.end - at.start) / 1000) * pps) }}
                   onPointerDown={() => onSelect({ kind: "subtitle", index: i })}
-                  title={c.text}
+                  title={c.auto ? `自动生成（${c.auto.from === "clip" ? "视频原声" : c.auto.from === "voiceover" ? "旁白音轨" : "旁白"}）：${c.text}` : c.text}
+                  data-derived-cue={c.auto ? c.auto.from : undefined}
                 >
                   <span className="block-title">{c.text}</span>
                 </div>
@@ -416,7 +447,7 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
                   className="block audio"
                   style={{
                     left: ((starts[i] + scene.audio.offset_ms) / 1000) * pps,
-                    width: Math.max(4, ((scene.duration_ms - scene.audio.offset_ms) / 1000) * pps - 2),
+                    width: Math.max(4, ((sceneLen(i) - scene.audio.offset_ms) / 1000) * pps - 2),
                   }}
                   onPointerDown={() => onSelect({ kind: "scene", index: i })}
                   title={scene.audio.source}
@@ -465,9 +496,9 @@ export const EditorTimeline = ({ timeline, selection, frame, onSeek, onSelect, d
 
 // The selected layer's time in its scene, with its keyframes as draggable markers.
 const LayerTrack = ({
-  timeline, selection, starts, pps, drag, onSelect, dispatch, onStartDrag,
+  timeline, selection, starts, lengthOf, pps, drag, onSelect, dispatch, onStartDrag,
 }: {
-  timeline: VideoTimeline; selection: Selection; starts: number[]; pps: number; drag: Drag | null;
+  timeline: VideoTimeline; selection: Selection; starts: number[]; lengthOf: (sceneIndex: number) => number; pps: number; drag: Drag | null;
   onSelect: (s: Selection) => void; dispatch: Dispatch<Action>; onStartDrag: (d: Drag) => void;
 }) => {
   const sel = selection.kind === "layer" ? selection : null;
@@ -481,7 +512,8 @@ const LayerTrack = ({
     );
   }
   const { sceneIndex, index } = sel;
-  const span = layerSpan(layer, scene.duration_ms);
+  // The layer as it plays: over the scene's resolved length.
+  const span = layerSpan(layer, lengthOf(sceneIndex));
   const base = starts[sceneIndex];
   return (
     <Track label={layer.id.length > 12 ? `${layer.id.slice(0, 11)}…` : layer.id} height={30} title={`Layer “${layer.id}” in ${scene.id}`}>

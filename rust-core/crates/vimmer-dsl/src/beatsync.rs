@@ -11,11 +11,92 @@
 //! The grid is in video time: the music starts with the video and loops, so the file's beats
 //! repeat every file length.
 
+use crate::layer::{FitTime, VideoClip};
 use crate::model::{BeatGrid, BeatSync, Scene, SnapMode, VideoTimeline};
+use crate::resolve::SPEECH_TAIL_MS;
 use crate::validation::validate;
 
 /// No scene is made shorter than this by snapping.
 pub const MIN_SCENE_MS: u64 = 500;
+
+/// Below this confidence detected beats are a guess and beat sync is skipped. The same value as
+/// `vimmer_media::LOW_CONFIDENCE` (`vimmer-media/src/beats.rs`), which this crate cannot depend
+/// on; a scheduler test keeps the two equal.
+pub const LOW_BEAT_CONFIDENCE: f64 = 0.5;
+
+/// Where synthesized narration files live, relative to the public dir. A scene audio under it
+/// is narration (it gets the speech tail), anything else is the scene's own audio.
+pub const TTS_DIR_PREFIX: &str = "generated/tts/";
+
+/// The warning when detected beats are too unclear to snap to (the render log's words).
+pub fn unclear_beats_warning(music_source: &str, confidence: f64) -> String {
+    format!(
+        "beat sync skipped: the beats of `{music_source}` are unclear (confidence {confidence:.2}); set music.beats {{bpm, offset_ms}} by hand"
+    )
+}
+
+/// How long a background clip that holds its last frame (`freeze`) plays before it holds, in ms:
+/// `(min(trim_end, file) - trim_start) / speed`, rounded. `file_ms` is the probed file length.
+pub fn freeze_natural_ms(clip: &VideoClip, file_ms: u64) -> u64 {
+    let end = clip.trim_end_ms.unwrap_or(file_ms).min(file_ms);
+    (end.saturating_sub(clip.trim_start_ms) as f64 / f64::from(clip.speed)).round() as u64
+}
+
+/// What a scene's sound and clip need beyond [`scene_floor`], as the beat-sync `needs` entry of
+/// [`snap_cuts`]: the scene audio from its offset to its end (plus [`SPEECH_TAIL_MS`] for
+/// synthesized narration), and a `freeze` background clip until its natural end (never more than
+/// the scene has). `audio_ms` is the probed length of `scene.audio` (ignored without one),
+/// `clip_file_ms` that of the `freeze` background clip's file (ignored without one). `(0, "")`
+/// when nothing is needed or nothing was measured.
+pub fn sound_need(
+    scene: &Scene,
+    audio_ms: Option<u64>,
+    clip_file_ms: Option<u64>,
+) -> (u64, String) {
+    let mut need = (0, String::new());
+    if let (Some(audio), Some(len)) = (&scene.audio, audio_ms) {
+        let narrated = audio.source.starts_with(TTS_DIR_PREFIX);
+        let tail = if narrated { SPEECH_TAIL_MS } else { 0 };
+        need = (
+            audio.offset_ms + len + tail,
+            if narrated {
+                "its narration"
+            } else {
+                "its audio"
+            }
+            .into(),
+        );
+    }
+    if let (Some(clip), Some(file_ms)) = (
+        scene
+            .video
+            .as_ref()
+            .filter(|c| c.fit_time == FitTime::Freeze),
+        clip_file_ms,
+    ) {
+        // A clip longer than its scene is cut already: it needs no more than the scene has.
+        let natural = freeze_natural_ms(clip, file_ms).min(scene.duration_ms);
+        if natural > need.0 {
+            need = (natural, "its video clip".into());
+        }
+    }
+    need
+}
+
+/// Beat sync with the music's beats as found in its file: builds the grid ([`beat_grid`], over
+/// the timeline's frame-rounded length, with `sync.every`) and snaps ([`snap_cuts`]).
+pub fn snap_to_beats(
+    timeline: &mut VideoTimeline,
+    file_beats_ms: &[f64],
+    downbeat: usize,
+    file_ms: f64,
+    sync: &BeatSync,
+    needs: &[(u64, String)],
+) -> SnapReport {
+    let total_ms = timeline.total_frames() as f64 * 1000.0 / f64::from(timeline.fps);
+    let grid = beat_grid(file_beats_ms, downbeat, sync.every, file_ms, total_ms);
+    snap_cuts(timeline, &grid, sync, needs)
+}
 
 /// Beat times in a file from a hand-written grid: `offset_ms`, then every `60000 / bpm` ms
 /// until the end of the file.
@@ -194,7 +275,7 @@ impl SnapReport {
 }
 
 fn frame_ms(frame: u32, fps: u32) -> u64 {
-    (u64::from(frame) * 1000 + u64::from(fps) / 2) / u64::from(fps)
+    crate::clip_plan::frames_to_ms(u64::from(frame), fps)
 }
 
 fn ms_frame(ms: f64, fps: u32) -> i64 {
@@ -303,11 +384,9 @@ pub fn snap_cuts(
     report
 }
 
+/// [`crate::clip_plan::frames_to_ms`] of a frame difference; 0 when it is not positive.
 fn frames_to_ms(frames: i64, fps: u32) -> u64 {
-    if frames <= 0 {
-        return 0;
-    }
-    (frames as u64 * 1000 + u64::from(fps) / 2) / u64::from(fps)
+    crate::clip_plan::frames_to_ms(frames.max(0) as u64, fps)
 }
 
 /// Shifts each subtitle cue (and its words) by how far the start of the scene it begins in
@@ -378,6 +457,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 

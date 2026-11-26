@@ -1,0 +1,92 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": null,
+    "placements": [
+      {
+        "audible_ms": 4500,
+        "end": 230400,
+        "gain": 1.0,
+        "scene": 0,
+        "skip": 0,
+        "source": "generated/tts/first-8b26111778645f26.wav",
+        "start": 0
+      },
+      {
+        "audible_ms": 3210,
+        "end": 422400,
+        "gain": 1.0,
+        "scene": 1,
+        "skip": 0,
+        "source": "generated/tts/second-8ac6e31f04517970.wav",
+        "start": 230400
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 264,
+      "index": 0,
+      "scenes": [
+        0,
+        2
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": [
+      [
+        "first",
+        4500
+      ]
+    ]
+  },
+  "encoded_videos": 0,
+  "fixture": "word-subtitles-cross-scene",
+  "normalized_images": 1,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": "generated/tts/first-8b26111778645f26.wav",
+      "final_ms": 4800,
+      "frames": 144,
+      "id": "first",
+      "start_frame": 0,
+      "stored_ms": 4000,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/second-8ac6e31f04517970.wav",
+      "final_ms": 4000,
+      "frames": 120,
+      "id": "second",
+      "start_frame": 144,
+      "stored_ms": 4000,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 2,
+      "before": 0
+    },
+    "narration_stretched": [
+      "first"
+    ],
+    "subtitle_cues": {
+      "after": 2,
+      "before": 2
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 264,
+  "warnings": [
+    "scene `first` was extended from 4000 ms to 4800 ms to fit its narration"
+  ]
+}

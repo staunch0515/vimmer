@@ -6,11 +6,12 @@ import { AudioClip } from "../audioClip";
 
 /** What the scene inspector needs to let the user hear a scene's narration. */
 export type ListenProps = {
-  /** The engine the render panel has chosen (or the render's default). */
+  /** The engine the render will use (the timeline's `settings.tts.engine`, else the default). */
   engine: TtsChoice;
   heard: HeardClips;
   onHeard: (engine: TtsChoice, clips: ListenClip[]) => void;
-  /** The whole timeline as the editor holds it (the render expands templates first). */
+  /** The whole timeline as the editor sends it to a render (with the settings in use; the render
+   * expands templates first). */
   timelineJson: () => string;
   /** URL of a public-relative file. */
   audioUrl: (path: string) => string;
@@ -77,7 +78,8 @@ export const ListenButton = ({ scene, listen }: { scene: Scene; listen: ListenPr
     if (status.kind === "busy") return;
     setStatus({ kind: "busy" });
     const engine = listen.engine;
-    const result = await listenNarration(listen.timelineJson(), [scene.id], engine);
+    // The engine comes from the timeline's settings (or the machine's default), as in the render.
+    const result = await listenNarration(listen.timelineJson(), [scene.id]);
     if (!alive.current) return;
     if (!result.ok) {
       setStatus({ kind: "error", message: result.error });

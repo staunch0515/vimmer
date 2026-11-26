@@ -184,6 +184,27 @@ pub struct Transition {
     pub duration_ms: u64,
 }
 
+/// A scene length policy (`Scene::duration_mode`, design B.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DurationMode {
+    /// The length is `duration_ms`; speech or scene audio longer than that is cut.
+    Fixed,
+    /// The scene lasts until its speech (synthesized narration, else its own audio) ends, plus
+    /// a short pause: `max(duration_ms, speech end + 300 ms, scene floor)`.
+    Speech,
+    /// The scene lasts as long as its background clip plays (after trim and speed; `stretch`
+    /// counts at speed 1): `max(duration_ms, clip length, scene floor)`.
+    Clip,
+}
+
+impl DurationMode {
+    /// `duration_ms` is a minimum, not the length.
+    pub fn is_flexible(self) -> bool {
+        !matches!(self, DurationMode::Fixed)
+    }
+}
+
 /// One scene on the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
@@ -191,6 +212,12 @@ pub struct Scene {
     /// Required, except on a template scene, where 0 or absent takes the template's default.
     #[serde(default)]
     pub duration_ms: u64,
+    /// How the scene's length is decided (design B.3). Absent: `auto` (a scene that will be
+    /// narrated follows its narration, any other keeps `duration_ms`), and never written, so
+    /// old files load and save unchanged. With `speech` or `clip`, `duration_ms` is the
+    /// minimum length; with `fixed` it is the length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_mode: Option<DurationMode>,
     #[serde(default)]
     pub text: Option<String>,
     /// Words in `text` to render with the animated accent treatment.
@@ -251,6 +278,13 @@ pub struct Scene {
     /// Render-only: the generated avatar clip this scene shows, set by the scheduler.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_clip: Option<crate::avatar::AvatarClip>,
+    /// `false`: no subtitle cues are derived from this scene's speech (its narration, its
+    /// recording, the sound of its video clips), whatever `settings.subtitles.auto` says. Written
+    /// by the editor when the user deletes a derived cue of the scene, so it does not come back
+    /// (design B.5, C.4 decision 5). Absent (never written otherwise): derived as the setting says.
+    /// Cues already in `subtitles` and word timing of hand-written cues are not affected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_subtitles: Option<bool>,
 }
 
 impl Scene {
@@ -294,7 +328,7 @@ impl Scene {
 
     /// Duration in frames at `fps`, rounded to the nearest frame.
     pub fn duration_frames(&self, fps: u32) -> u32 {
-        ((self.duration_ms * u64::from(fps) + 500) / 1000) as u32
+        crate::clip_plan::ms_to_frames(self.duration_ms, fps) as u32
     }
 }
 
@@ -318,6 +352,36 @@ pub struct SubtitleCue {
     /// When present, the concatenated word texts are what the renderer shows for this cue.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<WordTiming>,
+    /// Present on a cue derived from speech (design B.5): what it was made from. `resolve` keeps
+    /// it while [`AutoCue::key`] still matches its inputs and replaces it when they changed. A
+    /// cue without it is the user's: never replaced or removed by regeneration. The editor drops
+    /// the marker when the user edits the cue. The renderer never reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoCue>,
+}
+
+/// Where a derived subtitle cue comes from ([`SubtitleCue::auto`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoCue {
+    pub from: AutoFrom,
+    /// The scene whose speech it shows; for the voice-over track, the voice-over clip's id.
+    pub scene: String,
+    /// Digest of what made it: the speech source's content, its script, where it plays, how lines
+    /// are cut (`crate::subtitles_auto::source_key`).
+    pub key: String,
+}
+
+/// The kind of speech a derived cue shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoFrom {
+    /// Synthesized narration, or a recording that is the scene's own audio.
+    Narration,
+    /// A clip of the voice-over track.
+    Voiceover,
+    /// The heard sound of a video clip (unscripted: what was recognized).
+    Clip,
 }
 
 impl SubtitleCue {
@@ -328,6 +392,7 @@ impl SubtitleCue {
             end_ms,
             text: text.into(),
             words: Vec::new(),
+            auto: None,
         }
     }
 }
@@ -543,7 +608,7 @@ impl SoundEffect {
     /// Never later than the scene's last frame: a time just before the scene end that rounds onto
     /// the cut still plays in its scene.
     pub fn frame_in(&self, scene: &Scene, fps: u32) -> Option<u64> {
-        let frames = |ms: u64| (ms * u64::from(fps) + 500) / 1000;
+        let frames = |ms: u64| crate::clip_plan::ms_to_frames(ms, fps);
         let scene_frames = u64::from(scene.duration_frames(fps));
         let frame = if let Some(at) = self.at_ms {
             frames(at)
@@ -667,6 +732,11 @@ pub struct VideoTimeline {
     /// Absent: the brand's, else none, and not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<crate::avatar::Avatar>,
+    /// Render settings that change the video: narration engine and default voices, generated
+    /// subtitles (see [`crate::settings`], design B.4). Absent: the environment and the built-in
+    /// defaults decide, exactly as before, and not written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<crate::settings::Settings>,
 }
 
 impl VideoTimeline {

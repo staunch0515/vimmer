@@ -17,12 +17,16 @@ mod project_assets;
 mod recording;
 mod render;
 mod renders;
+mod resolve;
 mod studio;
+mod synth;
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(render::RenderState::default())
+        .manage(resolve::ResolveState::default())
+        .manage(synth::Synth::default())
         .manage(generate::GenerateState::default())
         .manage(avatar::AvatarState::default())
         .setup(|app| {
@@ -35,6 +39,9 @@ fn main() {
             project::read_project_file,
             project::write_project_file,
             project::expand_timeline,
+            resolve::resolve_timeline,
+            synth::background_narration,
+            synth::set_background_narration,
             beats::detect_beats,
             music::music_library,
             music::music_pick,

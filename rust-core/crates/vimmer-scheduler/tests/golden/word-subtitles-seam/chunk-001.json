@@ -1,0 +1,157 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "two",
+      "duration_ms": 3000,
+      "text": "Scene two",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 2000,
+      "text": "One two, then a pause.",
+      "words": [
+        {
+          "text": "One ",
+          "start_ms": 0,
+          "end_ms": 0
+        },
+        {
+          "text": "two, ",
+          "start_ms": 0,
+          "end_ms": 0
+        },
+        {
+          "text": "then ",
+          "start_ms": 600,
+          "end_ms": 1000
+        },
+        {
+          "text": "a ",
+          "start_ms": 1000,
+          "end_ms": 1200
+        },
+        {
+          "text": "pause.",
+          "start_ms": 1200,
+          "end_ms": 1800
+        }
+      ]
+    },
+    {
+      "start_ms": 2200,
+      "end_ms": 3000,
+      "text": "Ends right before the cut.",
+      "words": [
+        {
+          "text": "Ends ",
+          "start_ms": 2200,
+          "end_ms": 2500
+        },
+        {
+          "text": "right ",
+          "start_ms": 2500,
+          "end_ms": 2700
+        },
+        {
+          "text": "before ",
+          "start_ms": 2700,
+          "end_ms": 2900
+        },
+        {
+          "text": "the ",
+          "start_ms": 3000,
+          "end_ms": 3000
+        },
+        {
+          "text": "cut.",
+          "start_ms": 3000,
+          "end_ms": 3000
+        }
+      ]
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 90,
+    "subtitles": [
+      {
+        "start_ms": 1000,
+        "end_ms": 5000,
+        "text": "One two, then a pause.",
+        "words": [
+          {
+            "text": "One ",
+            "start_ms": 1000,
+            "end_ms": 1400
+          },
+          {
+            "text": "two, ",
+            "start_ms": 1400,
+            "end_ms": 2500
+          },
+          {
+            "text": "then ",
+            "start_ms": 3600,
+            "end_ms": 4000
+          },
+          {
+            "text": "a ",
+            "start_ms": 4000,
+            "end_ms": 4200
+          },
+          {
+            "text": "pause.",
+            "start_ms": 4200,
+            "end_ms": 4800
+          }
+        ]
+      },
+      {
+        "start_ms": 5200,
+        "end_ms": 8600,
+        "text": "Ends right before the cut.",
+        "words": [
+          {
+            "text": "Ends ",
+            "start_ms": 5200,
+            "end_ms": 5500
+          },
+          {
+            "text": "right ",
+            "start_ms": 5500,
+            "end_ms": 5700
+          },
+          {
+            "text": "before ",
+            "start_ms": 5700,
+            "end_ms": 5900
+          },
+          {
+            "text": "the ",
+            "start_ms": 6600,
+            "end_ms": 6900
+          },
+          {
+            "text": "cut.",
+            "start_ms": 6900,
+            "end_ms": 7600
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -2059,3 +2059,161 @@ fn avatar_can_be_added_moved_and_turned_off_per_scene() {
     );
     assert_eq!(e.stage, Stage::Validation, "{e}");
 }
+
+// --- duration_mode (P1 step 9) ------------------------------------------------------------------
+
+#[test]
+fn duration_mode_is_a_scene_field_the_assistant_can_set_and_clear() {
+    let out = ok(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/1/duration_mode", "value": "speech"}]),
+    );
+    assert_eq!(out.timeline["scenes"][1]["duration_mode"], json!("speech"));
+    let line = out.summary.iter().find(|l| l.starts_with("b:")).unwrap();
+    assert!(line.contains("length rule"), "{line}");
+    // Untouched scenes still have no such field (it is never written when absent).
+    assert!(out.timeline["scenes"][0].get("duration_mode").is_none());
+
+    let fixed = ok(
+        &out.timeline,
+        json!([{"op": "replace", "path": "/scenes/1/duration_mode", "value": "fixed"}]),
+    );
+    assert_eq!(fixed.timeline["scenes"][1]["duration_mode"], json!("fixed"));
+    let cleared = ok(
+        &fixed.timeline,
+        json!([{"op": "remove", "path": "/scenes/1/duration_mode"}]),
+    );
+    assert!(cleared.timeline["scenes"][1].get("duration_mode").is_none());
+}
+
+#[test]
+fn duration_mode_values_and_the_clip_rule_are_checked() {
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/1/duration_mode", "value": "auto"}]),
+    );
+    assert!(text(&e).contains("auto"), "{e}");
+    // `clip` needs a background video (validation rule 2).
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/0/duration_mode", "value": "clip"}]),
+    );
+    assert!(text(&e).contains("no background video"), "{e}");
+}
+
+/// Every field a scene can be saved with is in the assistant's scene table (so it can be read
+/// and patched), and every row of the table is a field of the model.
+#[test]
+fn the_scene_table_matches_the_model() {
+    let full: vimmer_dsl::Scene = serde_json::from_value(json!({
+        "id": "s", "duration_ms": 1000, "duration_mode": "speech", "text": "t",
+        "highlights": [], "text_style": {}, "text_layout": {}, "image": null, "motion": "static",
+        "video": {"src": "assets/clips/c.mp4"}, "audio": {"source": "a.wav", "offset_ms": 0},
+        "narration": {}, "transition_in": {"kind": "fade", "duration_ms": 300},
+        "keyframes": [{"at_ms": 0}], "layers": [], "template": {"name": "intro", "params": {}},
+        "sfx": [{"src": "a.wav", "at_ms": 0}], "look": {}, "avatar": {}
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(&full).unwrap();
+    let table = scene_field_names();
+    for key in saved.as_object().unwrap().keys() {
+        assert!(table.contains(&key.as_str()), "scene field `{key}` missing from the table");
+    }
+    assert!(table.contains(&"duration_mode"));
+    for name in &table {
+        // `text_pages` / `avatar_clip` are render-only and not in the table.
+        assert!(
+            saved.get(*name).is_some() || *name == "layers",
+            "table row `{name}` is not a saved scene field"
+        );
+    }
+}
+
+// --- render settings (`settings`, design B.4) ---------------------------------------------------
+
+#[test]
+fn settings_can_be_added_changed_and_removed() {
+    let out = ok(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"subtitles": {"auto": "on"}}}]),
+    );
+    assert_eq!(out.timeline["settings"], json!({"subtitles": {"auto": "on"}}));
+    assert_eq!(out.summary, vec!["settings: defaults -> auto-subtitles on"]);
+    let doc = out.timeline;
+    let out = ok(
+        &doc,
+        json!([
+            {"op": "add", "path": "/settings/tts", "value": {"engine": "say"}},
+            {"op": "add", "path": "/settings/tts/voices", "value": {"zh": "Tingting"}},
+            {"op": "replace", "path": "/settings/subtitles/auto", "value": "all"},
+            {"op": "add", "path": "/settings/subtitles/word_timing", "value": false}
+        ]),
+    );
+    assert_eq!(
+        out.timeline["settings"],
+        json!({"tts": {"engine": "say", "voices": {"zh": "Tingting"}},
+               "subtitles": {"auto": "all", "word_timing": false}})
+    );
+    assert_eq!(
+        out.summary,
+        vec!["settings: auto-subtitles on -> engine say, voices zh=Tingting, auto-subtitles all, word timing off"]
+    );
+    let out = ok(&out.timeline, json!([{"op": "remove", "path": "/settings"}]));
+    assert!(out.timeline.get("settings").is_none());
+    // Other edits leave the settings alone, and a timeline without them gets none.
+    let out = ok(&small(), json!([{"op": "replace", "path": "/scenes/0/duration_ms", "value": 3500}]));
+    assert!(out.timeline.get("settings").is_none());
+    assert!(out.summary.iter().all(|l| !l.contains("settings")), "{:?}", out.summary);
+}
+
+#[test]
+fn bad_settings_are_refused() {
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"engine": "espeak"}}}]),
+    );
+    assert!(text(&e).contains("espeak"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"subtitles": {"auto": "yes"}}}]),
+    );
+    assert!(text(&e).contains("yes"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"speed": 1.2}}}]),
+    );
+    assert!(text(&e).contains("speed"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"voices": {"zh": "af_heart"}}}}]),
+    );
+    assert!(text(&e).contains("another language"), "{e}");
+}
+
+/// Every field `settings` can be saved with is in the assistant's table, and every row of the
+/// table is a field of the model.
+#[test]
+fn the_settings_table_matches_the_model() {
+    let full: vimmer_dsl::Settings = serde_json::from_value(json!({
+        "tts": {"engine": "kokoro", "voices": {"zh": "zf_001", "en": "af_heart", "ja": "jf_alpha"}},
+        "subtitles": {"auto": "on", "word_timing": true, "language": "zh"}
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(&full).unwrap();
+    let mut leaves = Vec::new();
+    fn walk(v: &Value, prefix: &str, out: &mut Vec<String>) {
+        for (k, child) in v.as_object().unwrap() {
+            let path = format!("{prefix}.{k}");
+            if child.is_object() {
+                walk(child, &path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    walk(&saved, "settings", &mut leaves);
+    let mut table = settings_field_paths();
+    leaves.sort();
+    table.sort();
+    assert_eq!(leaves, table);
+}

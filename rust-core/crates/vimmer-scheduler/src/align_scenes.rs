@@ -33,8 +33,9 @@ use crate::wordsubs::{script_of, voiceover_clips, ClipKind};
 
 /// A cut lands at least this long before the next scene's first word, when the pause allows.
 pub const LEAD_MS: u64 = 150;
-/// The last covered scene lasts at least this long after the last word.
-pub const TAIL_MS: u64 = 300;
+/// The last covered scene lasts at least this long after the last word (the speech tail every
+/// narrated scene gets).
+pub use vimmer_dsl::resolve::SPEECH_TAIL_MS as TAIL_MS;
 
 /// One scene's proposed change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

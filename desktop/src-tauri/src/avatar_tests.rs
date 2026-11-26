@@ -75,7 +75,7 @@ fn project(name: &str) -> (PathBuf, SchedulerConfig) {
         .unwrap()
         .success();
     assert!(ok, "ffmpeg could not make the test speech");
-    let mut cfg = RenderOptions::default().config(root.join("work"), root.join("out.mp4"), root.join("remotion"));
+    let mut cfg = RenderOptions::default().config(None, &|_: &str| None, root.join("work"), root.join("out.mp4"), root.join("remotion"));
     cfg.public_dir = public;
     cfg.ffmpeg = ffmpeg();
     cfg.child_path = Some(user_path());
@@ -264,7 +264,7 @@ fn real_engine_cancel_then_generate() {
 
     // 1. Cancel at the first frame report (every 25 frames).
     let work = temp("real-cancel");
-    let (cfg, probe, speech) = generate_setup(&options, None, &work).unwrap();
+    let (cfg, probe, speech) = generate_setup(&options, None, None, &work).unwrap();
     let cancel = Arc::new(CancelHandle::default());
     let watcher = cancel.clone();
     let started = std::time::Instant::now();
@@ -295,7 +295,7 @@ fn real_engine_cancel_then_generate() {
 
     // 2. Generate for real.
     let work = temp("real-generate");
-    let (cfg, probe, speech) = generate_setup(&options, None, &work).unwrap();
+    let (cfg, probe, speech) = generate_setup(&options, None, None, &work).unwrap();
     let started = std::time::Instant::now();
     let ctx = RenderContext {
         cancel: Arc::new(CancelHandle::default()),

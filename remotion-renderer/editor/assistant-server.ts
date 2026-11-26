@@ -1,5 +1,6 @@
 // Dev-server backend for the editing assistant (browser editor only; the desktop app has its
-// own Tauri command). POST /__vimmer/edit runs `vimmer edit - <instruction> --dry-run --json`
+// own Tauri command). POST /__vimmer/resolve runs `vimmer resolve - --json` (the resolved
+// timeline, docs/P1-解析接口.md). POST /__vimmer/edit runs `vimmer edit - <instruction> --dry-run --json`
 // with the timeline on stdin and returns its JSON. Local requests only.
 //
 // The desktop app does not use this file: it runs the edit in-process through the Rust library.
@@ -412,6 +413,104 @@ const runCli = (bin: string, args: string[], stdin: string, timeoutMs: number): 
     child.stdin.end(stdin);
   });
 
+// The resolved timeline (`docs/P1-解析接口.md`): the time a render will use, from `vimmer resolve
+// --json`, the same object the desktop command `resolve_timeline` returns. A newer request of the
+// same mode supersedes an older one: its process is stopped and it answers
+// {ok: false, cancelled: true, superseded: true}.
+const RESOLVE_ENDPOINT = "/__vimmer/resolve";
+const RESOLVE_TIMEOUT_MS = { fast: 20_000, strict: 10 * 60 * 1000, recognize: 10 * 60 * 1000 } as const;
+
+// `recognize` (step 11): fast, but the speech derived subtitles need is recognized (strict lane).
+export type ResolveArgs = { timelineJson: string; mode: "fast" | "strict" | "recognize"; tts: "say" | "kokoro" | null; projectDir: string | null };
+
+/** Checks a resolve request: the timeline, optional mode, engine and project folder. */
+export const parseResolveArgs = (raw: string): ResolveArgs | string => {
+  let v: { timelineJson?: unknown; mode?: unknown; tts?: unknown; projectDir?: unknown };
+  try {
+    v = JSON.parse(raw) as typeof v;
+  } catch {
+    return "the request is not JSON";
+  }
+  if (!v || typeof v !== "object") return "the request is not an object";
+  if (typeof v.timelineJson !== "string") return "timelineJson must be a string";
+  if (v.mode != null && v.mode !== "fast" && v.mode !== "strict" && v.mode !== "recognize") return "mode must be fast, strict or recognize";
+  if (v.tts != null && v.tts !== "say" && v.tts !== "kokoro") return "tts must be say or kokoro";
+  let projectDir: string | null = null;
+  if (v.projectDir != null) {
+    // Only a real project folder (absolute, with its project.json) is passed on.
+    if (typeof v.projectDir !== "string" || v.projectDir.length > 4096 || !isAbsolute(v.projectDir) || !existsSync(join(v.projectDir, "project.json"))) {
+      return "projectDir is not a project folder";
+    }
+    projectDir = v.projectDir;
+  }
+  return { timelineJson: v.timelineJson, mode: (v.mode as ResolveArgs["mode"]) ?? "fast", tts: (v.tts as ResolveArgs["tts"]) ?? null, projectDir };
+};
+
+/** argv for `vimmer resolve`: the timeline on stdin. */
+export const resolveCliArgs = (a: ResolveArgs, publicDir: string): string[] => {
+  const out = ["resolve", "-", "--json", "--public-dir", publicDir, `--mode=${a.mode}`];
+  if (a.tts) out.push(`--tts=${a.tts}`);
+  if (a.projectDir) out.push(`--project=${a.projectDir}`);
+  return out;
+};
+
+/** True when `help` (of `vimmer resolve --help`) is from a CLI that has what this endpoint passes. */
+export const helpHasResolve = (help: string): boolean => ["--json", "--public-dir", "--mode", "--tts", "--project"].every((o) => help.includes(o));
+
+const resolveHelp = new Map<string, boolean>();
+
+/** Null when `bin` has `vimmer resolve`, else what to do. Probed once per build. */
+const checkResolveCli = async (bin: string): Promise<string | null> => {
+  let stamp: string;
+  try {
+    stamp = `${bin}@${statSync(bin).mtimeMs}`;
+  } catch {
+    return `The vimmer CLI was not found. ${BUILD_CLI}`;
+  }
+  let ok = resolveHelp.get(stamp);
+  if (ok === undefined) {
+    const out = await runCli(bin, ["resolve", "--help"], "", 10_000);
+    ok = out.code === 0 && helpHasResolve(out.stdout);
+    resolveHelp.set(stamp, ok);
+  }
+  return ok ? null : `The vimmer CLI at ${bin} is too old: it has no \`vimmer resolve\` (the resolved timeline). ${BUILD_CLI}`;
+};
+
+/** The JSON a superseded or failed resolve answers (`vimmer-resolve/1`, `ok: false`). */
+export const resolveFailure = (error: string, extra: { cancelled?: boolean; superseded?: boolean } = {}) => ({
+  schema: "vimmer-resolve/1",
+  ok: false,
+  errors: [error],
+  ...(extra.cancelled ? { cancelled: true } : {}),
+  ...(extra.superseded ? { superseded: true } : {}),
+});
+
+/** The latest request of each mode, and how to stop it. */
+const resolveLanes = { fast: { generation: 0, stop: null as (() => void) | null }, strict: { generation: 0, stop: null as (() => void) | null } };
+
+/** `runCli` that can be stopped. */
+const runCliStoppable = (bin: string, args: string[], stdin: string, timeoutMs: number) => {
+  const child = spawn(bin, args, { stdio: "pipe" });
+  const done = new Promise<{ code: number | null; stdout: string; stderr: string }>((ok) => {
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => child.kill("SIGTERM"), timeoutMs);
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      ok({ code: -1, stdout, stderr: String(e) });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      ok({ code, stdout, stderr });
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(stdin);
+  });
+  return { done, stop: () => child.kill("SIGTERM") };
+};
+
 // Recording (录音) in the browser editor: a take (WAV, 48 kHz mono 16-bit, made by the editor) is
 // saved as public/assets/recordings/<stem>-<n>.wav, never overwriting an earlier take. The desktop
 // app does the same in the open project with its `save_recording` command.
@@ -587,6 +686,41 @@ export const assistantPlugin = (repo: string, publicDir: string): Plugin => ({
         if (typeof body.stem !== "string" || typeof body.wavBase64 !== "string") return send(res, 400, { ok: false, error: "stem and wavBase64 must be strings" });
         const saved = saveTake(publicDir, body.stem, Buffer.from(body.wavBase64, "base64"));
         return "error" in saved ? send(res, 200, { ok: false, error: saved.error }) : send(res, 200, { ok: true, ...saved });
+      })();
+    });
+    // The resolved timeline: `vimmer resolve --json` on the editor's timeline (see RESOLVE_ENDPOINT).
+    server.middlewares.use(RESOLVE_ENDPOINT, (req: IncomingMessage, res: ServerResponse) => {
+      void (async () => {
+        if (req.method !== "POST") return send(res, 405, resolveFailure("POST only"));
+        if (!isLocalRequest(req)) return send(res, 403, resolveFailure("local requests only"));
+        let raw: string;
+        try {
+          raw = await readBody(req);
+        } catch (e) {
+          return send(res, 413, resolveFailure(String(e)));
+        }
+        const args = parseResolveArgs(raw);
+        if (typeof args === "string") return send(res, 400, resolveFailure(args));
+        const bin = findVimmer(repo);
+        if (!bin) return send(res, 200, resolveFailure(`Build the CLI to resolve the timeline: ${BUILD_CLI}`));
+        const stale = await checkResolveCli(bin);
+        if (stale) return send(res, 200, resolveFailure(stale));
+        const lane = resolveLanes[args.mode === "fast" ? "fast" : "strict"];
+        lane.stop?.();
+        const generation = ++lane.generation;
+        const run = runCliStoppable(bin, resolveCliArgs(args, publicDir), args.timelineJson, RESOLVE_TIMEOUT_MS[args.mode]);
+        lane.stop = run.stop;
+        const out = await run.done;
+        if (lane.generation !== generation) {
+          return send(res, 200, resolveFailure("superseded by a newer resolve request", { cancelled: true, superseded: true }));
+        }
+        lane.stop = null;
+        try {
+          // Exit code 1 still prints the full result (it has errors); only the JSON decides.
+          return send(res, 200, JSON.parse(out.stdout));
+        } catch {
+          return send(res, 200, resolveFailure(`vimmer resolve failed (exit ${out.code}): ${out.stderr.trim().slice(-300)}`));
+        }
       })();
     });
     // "Listen" (试听): the narration of some or all scenes, synthesized by `vimmer tts` into the

@@ -1,6 +1,6 @@
-import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
+import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, TimelineSettings, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { templateScene } from "./templates";
-import { emptyScene, type Selection } from "./model";
+import { checkedScene, emptyScene, type Selection } from "./model";
 import { clampLayers, moveInStack, newLayer } from "./layers";
 import { patchCue } from "../../src/subtitles/words";
 import * as kfs from "./layerKeyframes";
@@ -9,6 +9,7 @@ import { endMerge, record, redo, undo, type Merge } from "./history";
 import * as vo from "./voiceover";
 import { withAvatar, withSceneAvatar } from "./avatarUi";
 import { withBackground, withoutCarriedTrims } from "./background";
+import { allowAll, deleteCue, ownCue, regenerate, syncDerived } from "./derivedSubtitles";
 
 export type EditorState = {
   timeline: VideoTimeline;
@@ -45,9 +46,17 @@ export type Action =
   | { type: "moveLayerKeyframe"; sceneIndex: number; index: number; keyframe: number; atMs: number }
   | { type: "deleteLayerKeyframe"; sceneIndex: number; index: number; keyframe: number }
   | { type: "moveLayer"; sceneIndex: number; index: number; delta: -1 | 1 }
-  | { type: "patchSubtitle"; index: number; patch: Partial<SubtitleCue> }
+  // A derived cue (`auto`, derivedSubtitles.ts) becomes the user's when patched or when a sibling
+  // is deleted; `toCue` converts its video time to saved cue time (timeMap.ts displayToCue).
+  | { type: "patchSubtitle"; index: number; patch: Partial<SubtitleCue>; toCue?: (ms: number) => number }
   | { type: "addSubtitle"; startMs: number }
-  | { type: "deleteSubtitle"; index: number }
+  | { type: "deleteSubtitle"; index: number; toCue?: (ms: number) => number }
+  // The derived cues of a resolution of the current document (`resolved`: its resolved timeline)
+  // written into the document. Not an undo step (derivedSubtitles.ts says why).
+  | { type: "syncDerivedSubtitles"; resolved: VideoTimeline }
+  // Every derived cue dropped, so the next resolution makes them again (`allow`: also turn them
+  // back on where the user had deleted one). One undo step.
+  | { type: "regenerateSubtitles"; allow?: boolean }
   | { type: "setResolution"; width: number; height: number }
   | { type: "setMusic"; music: Music | null }
   | { type: "patchMusic"; patch: Partial<Music> }
@@ -57,6 +66,8 @@ export type Action =
   | { type: "setSubtitleBox"; box: SubtitleBox | null }
   // The default look of every scene (null removes it).
   | { type: "setLook"; look: Look | null }
+  // The render settings that change the video (`settings`, design B.4); undefined removes them.
+  | { type: "setSettings"; settings: TimelineSettings | undefined }
   // 数字人讲解人: the timeline's avatar (photo and look; null removes it) and a scene's own
   // settings (show it here or not, corner, other photo; null removes them). avatarUi.ts.
   | { type: "setAvatar"; patch: Partial<Avatar> | null }
@@ -107,6 +118,12 @@ export const reducer = (state: EditorState, action: Action): EditorState => {
     }
     case "endMerge":
       return endMerge(state);
+    case "syncDerivedSubtitles": {
+      const next = syncDerived(state.timeline, action.resolved);
+      if (!next) return state;
+      const selection = keptSelection(state.selection, next);
+      return { ...state, timeline: next, selection };
+    }
     case "coalesce":
       return record(state, edit(state, action.action), { key: action.key, at: action.at }, sameTimeline);
     default:
@@ -148,24 +165,27 @@ const clipSelection = (t: VideoTimeline, id: string | undefined): Selection => {
 const normalizeScenes = (scenes: Scene[]): Scene[] =>
   scenes.map((s, i) => {
     let next = s;
+    // Times inside a scene are kept within the length it is sure to have: `duration_ms`, or under
+    // 随旁白 / 随素材 (where that is only a minimum) at least its floor (model.ts `checkedScene`).
+    const len = checkedScene(s).duration_ms;
     if (next.transition_in) {
       if (i === 0) {
         const { transition_in: _drop, ...rest } = next;
         next = rest;
-      } else if (next.transition_in.duration_ms > next.duration_ms) {
-        next = { ...next, transition_in: { ...next.transition_in, duration_ms: next.duration_ms } };
+      } else if (next.transition_in.duration_ms > len) {
+        next = { ...next, transition_in: { ...next.transition_in, duration_ms: len } };
       }
     }
-    if (next.keyframes?.some((k) => k.at_ms > next.duration_ms)) {
+    if (next.keyframes?.some((k) => k.at_ms > len)) {
       const kept: Keyframe[] = [];
       for (const k of next.keyframes) {
-        const at = Math.min(k.at_ms, next.duration_ms);
+        const at = Math.min(k.at_ms, len);
         if (kept.length && kept[kept.length - 1].at_ms >= at) continue; // would duplicate: drop
         kept.push({ ...k, at_ms: at });
       }
       next = { ...next, keyframes: kept };
     }
-    const layers = clampLayers(next.layers, next.duration_ms);
+    const layers = clampLayers(next.layers, len);
     if (layers !== next.layers) next = { ...next, layers };
     return next;
   });
@@ -206,9 +226,16 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "redo":
     case "coalesce":
     case "endMerge":
+    case "syncDerivedSubtitles":
       return state;
     case "patchScene": {
-      const scenes = t.scenes.map((s, i) => (i === action.index ? withBackground(s, action.patch) : s));
+      const scenes = t.scenes.map((s, i) => {
+        if (i !== action.index) return s;
+        const next = withBackground(s, action.patch);
+        // 自动 is the absence of `duration_mode` (never written as a value).
+        if ("duration_mode" in next && next.duration_mode === undefined) delete next.duration_mode;
+        return next;
+      });
       return commit(state, { ...t, scenes: normalizeScenes(scenes) });
     }
     case "setTransition": {
@@ -348,7 +375,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
       return commit(state, { ...t, scenes: normalizeScenes(scenes) }, { kind: "scene", index: target });
     }
     case "patchSubtitle": {
-      const subtitles = t.subtitles.map((c, i) => (i === action.index ? patchCue(c, action.patch) : c));
+      const subtitles = t.subtitles.map((c, i) => (i === action.index ? patchCue(ownCue(c, action.toCue), action.patch) : c));
       return commit(state, { ...t, subtitles });
     }
     case "addSubtitle": {
@@ -356,9 +383,11 @@ const edit = (state: EditorState, action: Action): EditorState => {
       const subtitles = [...t.subtitles, cue];
       return commit(state, { ...t, subtitles }, { kind: "subtitle", index: subtitles.length - 1 });
     }
-    case "deleteSubtitle": {
-      const subtitles = t.subtitles.filter((_, i) => i !== action.index);
-      return commit(state, { ...t, subtitles }, { kind: "none" });
+    case "deleteSubtitle":
+      return commit(state, deleteCue(t, action.index, action.toCue), { kind: "none" });
+    case "regenerateSubtitles": {
+      const next = regenerate(action.allow ? allowAll(t) : t);
+      return commit(state, next, state.selection.kind === "subtitle" ? { kind: "none" } : state.selection);
     }
     case "setResolution":
       return commit(state, { ...t, resolution: { width: action.width, height: action.height } });
@@ -375,6 +404,10 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "setLook": {
       const { look: _old, ...rest } = t;
       return commit(state, action.look ? { ...rest, look: action.look } : rest);
+    }
+    case "setSettings": {
+      const { settings: _old, ...rest } = t;
+      return commit(state, action.settings ? { ...rest, settings: action.settings } : rest);
     }
     case "setAvatar":
       return commit(state, withAvatar(t, action.patch));
@@ -421,7 +454,10 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "setSceneDurations": {
       const next = vo.withSceneDurations(t, action.durations, action.ids);
       if ("error" in next || next === t) return state;
-      return commit(state, { ...next, scenes: normalizeScenes(next.scenes) });
+      // The scenes it changes become 固定 at their new length (design B.3: the voice-over track
+      // does not drive scene lengths, so an aligned scene must not grow back to its narration).
+      const scenes = next.scenes.map((s, i) => (s === t.scenes[i] ? s : { ...s, duration_mode: "fixed" as const }));
+      return commit(state, { ...next, scenes: normalizeScenes(scenes) });
     }
     case "applyAssistant": {
       const next = { ...action.timeline, subtitles: action.timeline.subtitles ?? [] };

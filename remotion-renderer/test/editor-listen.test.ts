@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  TAIL_MS, clipFor, lengthHint, listenKey, rememberClips, renderLength, secondsPair, toPreviewMs, toSavedMs, withNarration,
+  TAIL_MS, clipFor, lengthHint, listenKey, rememberClips, renderLength, secondsPair,
   type ListenClip,
 } from "../editor/src/narration.ts";
 import { TTS_QUEUE, TTS_RUNNING, helpHasTts, limiter, parseTtsArgs, ttsCliArgs } from "../editor/assistant-server.ts";
@@ -41,35 +41,8 @@ test("the length hint says when the render will stretch the scene", () => {
   assert.equal(lengthHint(6000, 4200).text, "念完需 4.2 秒，本场景 6.0 秒，时长够用");
 });
 
-test("the narrated preview plays each heard clip at its scene, as long as the render", () => {
-  const t = {
-    scenes: [
-      scene({ id: "a", duration_ms: 3000 }),
-      scene({ id: "b", duration_ms: 2000, narration: null }),
-      scene({ id: "c", duration_ms: 5000, text: "Third" }),
-      scene({ id: "d", duration_ms: 1000, text: "Unheard" }),
-    ],
-  };
-  const heard = rememberClips({}, "say", [clip({}), clip({ scene_id: "c", index: 2, text: "Third", source: "generated/tts/c-1.wav", speech_ms: 1000 })]);
-  const before = JSON.stringify(t);
-  const p = withNarration(t, heard, "say");
-  assert.equal(JSON.stringify(t), before, "the saved timeline is untouched");
-  assert.deepEqual(p.timeline.scenes.map((s) => s.duration_ms), [4500, 2000, 5000, 1000]);
-  assert.deepEqual(p.timeline.scenes[0].audio, { source: "generated/tts/a-1.wav", offset_ms: 0 });
-  assert.equal(p.timeline.scenes[1].audio, null);
-  assert.deepEqual(p.stretched, [{ id: "a", from: 3000, to: 4500 }]);
-  assert.deepEqual(p.missing, ["d"]);
-  // Times map scene by scene; the stretched tail of `a` holds its last saved moment.
-  assert.equal(toPreviewMs(p, 0), 0);
-  assert.equal(toPreviewMs(p, 3500), 5000);
-  assert.equal(toSavedMs(p, 5000), 3500);
-  assert.equal(toSavedMs(p, 4000), 2999);
-  assert.equal(toSavedMs(p, 1200), 1200);
-  // Editing the text of `a` silences it in the preview until it is heard again.
-  const edited = withNarration({ scenes: [scene({ text: "New" }), ...t.scenes.slice(1)] }, heard, "say");
-  assert.equal(edited.timeline.scenes[0].duration_ms, 3000);
-  assert.deepEqual(edited.missing, ["a", "d"]);
-});
+// The narrated preview (heard scenes stretched, times mapped) is gone: the preview plays the
+// resolved timeline; its time mapping is tested in editor-resolve.test.ts.
 
 test("the dev server checks a listen request and builds the vimmer tts command", () => {
   assert.equal(parseTtsArgs("nope"), "the request is not JSON");

@@ -65,7 +65,7 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
     let fps = timeline.fps;
     let chunk_start = chunk.start_frame;
     let chunk_end = chunk.start_frame + chunk.frame_count;
-    let to_frame = |ms: u64| ((ms * u64::from(fps) + 500) / 1000) as u32;
+    let to_frame = |ms: u64| vimmer_dsl::ms_to_frames(ms, fps) as u32;
     let to_ms = |frame: u32| (f64::from(frame) * 1000.0 / f64::from(fps)).round() as u64;
 
     let subtitles = timeline
@@ -94,6 +94,7 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
                 end_ms,
                 text: cue.text.clone(),
                 words,
+                auto: None,
             })
         })
         .collect();
@@ -115,6 +116,8 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
         voiceover: vec![],
         // Scenes carry their resolved `avatar_clip`; the settings ride along for completeness.
         avatar: timeline.avatar.clone(),
+        // Render settings were applied before planning; the renderer never reads them.
+        settings: None,
     };
     // Without the music, an `auto` grade could not see the mood: settle it from the full timeline.
     vimmer_dsl::replace_auto_grades(&mut out, vimmer_dsl::auto_preset(timeline));
@@ -146,7 +149,7 @@ pub struct ChunkSubtitles {
 /// Builds the render props for one chunk (see [`ChunkProps`]).
 pub fn chunk_props(timeline: &VideoTimeline, chunk: &Chunk) -> ChunkProps {
     let fps = timeline.fps;
-    let to_frame = |ms: u64| ((ms * u64::from(fps) + 500) / 1000) as u32;
+    let to_frame = |ms: u64| vimmer_dsl::ms_to_frames(ms, fps) as u32;
     let chunk_end = chunk.start_frame + chunk.frame_count;
     let subtitles = timeline
         .subtitles
@@ -154,7 +157,11 @@ pub fn chunk_props(timeline: &VideoTimeline, chunk: &Chunk) -> ChunkProps {
         .filter(|cue| {
             to_frame(cue.start_ms).max(chunk.start_frame) < to_frame(cue.end_ms).min(chunk_end)
         })
-        .cloned()
+        // The renderer never reads a derived cue's marker: props are the same with or without.
+        .map(|cue| SubtitleCue {
+            auto: None,
+            ..cue.clone()
+        })
         .collect();
     ChunkProps {
         timeline: chunk_timeline(timeline, chunk),
@@ -211,6 +218,8 @@ mod tests {
             look: None,
             avatar: None,
             avatar_clip: None,
+            duration_mode: None,
+            auto_subtitles: None,
         }
     }
 
@@ -233,6 +242,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 
@@ -313,18 +323,21 @@ mod tests {
                 end_ms: 2_000,
                 text: "first".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 9_000,
                 end_ms: 11_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             },
             SubtitleCue {
                 start_ms: 15_000,
                 end_ms: 16_000,
                 text: "second".into(),
                 words: Vec::new(),
+                auto: None,
             },
         ];
         let chunks = plan_chunks(&t, 10_000);
@@ -338,6 +351,7 @@ mod tests {
                 end_ms: 10_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(b.subtitles.len(), 2);
@@ -348,6 +362,7 @@ mod tests {
                 end_ms: 1_000,
                 text: "straddles".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(
@@ -357,6 +372,7 @@ mod tests {
                 end_ms: 6_000,
                 text: "second".into(),
                 words: Vec::new(),
+                auto: None,
             }
         );
         assert_eq!(b.total_duration_ms(), 10_000);
@@ -381,6 +397,7 @@ mod tests {
                     end_ms,
                 },
             ],
+            auto: None,
         };
         let first = cue(1_000, 2_000, "first");
         let straddles = cue(9_000, 11_000, "straddles");

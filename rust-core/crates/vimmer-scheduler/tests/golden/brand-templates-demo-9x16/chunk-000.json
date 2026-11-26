@@ -1,0 +1,782 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1080,
+    "height": 1920
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 4000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tpl-bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -1,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#1a1423",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-logo",
+          "x": 0.19999999,
+          "y": 0.25,
+          "width": 0.6,
+          "height": 0.1,
+          "z": -1,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 600
+          },
+          "kind": "image",
+          "src": "assets/brand/vimmer-logo.png",
+          "fit": "contain",
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-rule",
+          "x": 0.45,
+          "y": 0.4,
+          "width": 0.1,
+          "height": 0.005,
+          "z": -1,
+          "start_ms": 150,
+          "enter": {
+            "kind": "slide_right",
+            "duration_ms": 500
+          },
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0025
+        },
+        {
+          "id": "tpl-title",
+          "x": 0.08,
+          "y": 0.435,
+          "width": 0.84,
+          "height": 0.1932,
+          "z": -1,
+          "start_ms": 250,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 700
+          },
+          "kind": "text",
+          "text": "Brand kits in Vimmer",
+          "font_size": 0.056,
+          "font": "heading",
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.15,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-subtitle",
+          "x": 0.08,
+          "y": 0.64820004,
+          "width": 0.84,
+          "height": 0.11699999,
+          "z": -1,
+          "start_ms": 700,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 700
+          },
+          "kind": "text",
+          "text": "One file of colors, fonts and a logo for every video",
+          "font_size": 0.03,
+          "color": "#c9b8a8",
+          "font": "body",
+          "weight": 500,
+          "align": "center",
+          "line_height": 1.3,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "chapter",
+      "duration_ms": 3000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tpl-bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -1,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#1a1423",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-number",
+          "x": 0.08,
+          "y": 0.3,
+          "width": 0.84,
+          "height": 0.132,
+          "z": -1,
+          "enter": {
+            "kind": "slide_right",
+            "duration_ms": 600
+          },
+          "kind": "text",
+          "text": "01",
+          "font_size": 0.12,
+          "color": "#ff6b35",
+          "font": "heading",
+          "weight": 800,
+          "align": "left",
+          "line_height": 1.0,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-rule",
+          "x": 0.08,
+          "y": 0.45200002,
+          "width": 0.2,
+          "height": 0.005,
+          "z": -1,
+          "start_ms": 150,
+          "enter": {
+            "kind": "slide_right",
+            "duration_ms": 500
+          },
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0025
+        },
+        {
+          "id": "tpl-title",
+          "x": 0.08,
+          "y": 0.48700002,
+          "width": 0.84,
+          "height": 0.18974999,
+          "z": -1,
+          "start_ms": 250,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 600
+          },
+          "kind": "text",
+          "text": "Why a brand kit",
+          "font_size": 0.055,
+          "font": "heading",
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.15,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "body",
+      "duration_ms": 5000,
+      "text": "Every scene picks up the brand",
+      "highlights": [
+        "brand"
+      ],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "who",
+          "x": 0.08,
+          "y": 0.1,
+          "width": 0.84,
+          "end_ms": 4600,
+          "kind": "lower_third",
+          "title": "Ada Example",
+          "subtitle": "Brand designer",
+          "font_size": 0.03,
+          "background_color": "#09090bd9"
+        },
+        {
+          "id": "chart",
+          "x": 0.08,
+          "y": 0.22,
+          "width": 0.84,
+          "height": 0.2,
+          "kind": "bar_chart",
+          "bars": [
+            {
+              "label": "Mon",
+              "value": 3.0
+            },
+            {
+              "label": "Tue",
+              "value": 5.0
+            },
+            {
+              "label": "Wed",
+              "value": 4.0
+            },
+            {
+              "label": "Thu",
+              "value": 7.0
+            }
+          ],
+          "orientation": "vertical",
+          "font_size": 0.02,
+          "decimals": 0,
+          "grow_ms": 800,
+          "stagger_ms": 120,
+          "ease": "ease_out"
+        },
+        {
+          "id": "ring",
+          "x": 0.3,
+          "y": 0.45,
+          "width": 0.4,
+          "height": 0.225,
+          "kind": "progress_ring",
+          "value": 0.8,
+          "from": 0.0,
+          "duration_ms": 2000,
+          "ease": "ease_out",
+          "track_color": "#ffffff26",
+          "thickness": 0.12,
+          "decimals": 0
+        }
+      ]
+    },
+    {
+      "id": "quote",
+      "duration_ms": 5000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tpl-bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -1,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#1a1423",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-mark",
+          "x": 0.07,
+          "y": 0.17,
+          "width": 0.36977777,
+          "height": 0.16,
+          "z": -1,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 500
+          },
+          "kind": "text",
+          "text": "“",
+          "font_size": 0.16,
+          "color": "#ff6b35",
+          "font": "body",
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.0,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-quote",
+          "x": 0.1,
+          "y": 0.33,
+          "width": 0.8,
+          "height": 0.4,
+          "z": -1,
+          "start_ms": 300,
+          "kind": "text",
+          "text": "Consistency is what turns a pile of videos into a channel.",
+          "font_size": 0.036,
+          "font": "heading",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.3,
+          "background": null,
+          "reveal": "words"
+        },
+        {
+          "id": "tpl-author",
+          "x": 0.1,
+          "y": 0.76,
+          "width": 0.8,
+          "height": 0.04056,
+          "z": -1,
+          "start_ms": 1200,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 600
+          },
+          "kind": "text",
+          "text": "— A careful editor",
+          "font_size": 0.026,
+          "color": "#c9b8a8",
+          "font": "body",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.3,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "list",
+      "duration_ms": 6000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tpl-bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -1,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#1a1423",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-title",
+          "x": 0.08,
+          "y": 0.14,
+          "width": 0.84,
+          "height": 0.16200002,
+          "z": -1,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 500
+          },
+          "kind": "text",
+          "text": "What the kit holds",
+          "font_size": 0.045,
+          "font": "heading",
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-bullet-1",
+          "x": 0.08,
+          "y": 0.38750002,
+          "width": 0.02488889,
+          "height": 0.014,
+          "z": -1,
+          "start_ms": 500,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-item-1",
+          "x": 0.14488888,
+          "y": 0.342,
+          "width": 0.7751111,
+          "height": 0.105000004,
+          "z": -1,
+          "start_ms": 500,
+          "enter": {
+            "kind": "slide_left",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "Six colors",
+          "font_size": 0.028,
+          "font": "body",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.25,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-bullet-2",
+          "x": 0.08,
+          "y": 0.5045,
+          "width": 0.02488889,
+          "height": 0.014,
+          "z": -1,
+          "start_ms": 1275,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-item-2",
+          "x": 0.14488888,
+          "y": 0.45900002,
+          "width": 0.7751111,
+          "height": 0.105000004,
+          "z": -1,
+          "start_ms": 1275,
+          "enter": {
+            "kind": "slide_left",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "A heading and a body font",
+          "font_size": 0.028,
+          "font": "body",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.25,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-bullet-3",
+          "x": 0.08,
+          "y": 0.6215,
+          "width": 0.02488889,
+          "height": 0.014,
+          "z": -1,
+          "start_ms": 2050,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-item-3",
+          "x": 0.14488888,
+          "y": 0.57600003,
+          "width": 0.7751111,
+          "height": 0.105000004,
+          "z": -1,
+          "start_ms": 2050,
+          "enter": {
+            "kind": "slide_left",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "A logo in any corner",
+          "font_size": 0.028,
+          "font": "body",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.25,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-bullet-4",
+          "x": 0.08,
+          "y": 0.7385,
+          "width": 0.02488889,
+          "height": 0.014,
+          "z": -1,
+          "start_ms": 2400,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-item-4",
+          "x": 0.14488888,
+          "y": 0.693,
+          "width": 0.7751111,
+          "height": 0.105000004,
+          "z": -1,
+          "start_ms": 2400,
+          "enter": {
+            "kind": "slide_left",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "Five scene templates",
+          "font_size": 0.028,
+          "font": "body",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.25,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "duration_ms": 4000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tpl-bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -1,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#1a1423",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-logo",
+          "x": 0.19999999,
+          "y": 0.195,
+          "width": 0.6,
+          "height": 0.09,
+          "z": -1,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 600
+          },
+          "kind": "image",
+          "src": "assets/brand/vimmer-logo.png",
+          "fit": "contain",
+          "corner_radius": 0.0
+        },
+        {
+          "id": "tpl-cta",
+          "x": 0.08,
+          "y": 0.33,
+          "width": 0.84,
+          "height": 0.1725,
+          "z": -1,
+          "start_ms": 200,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 600
+          },
+          "kind": "text",
+          "text": "Make it yours",
+          "font_size": 0.05,
+          "font": "heading",
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.15,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-rule",
+          "x": 0.47,
+          "y": 0.5325,
+          "width": 0.06,
+          "height": 0.004,
+          "z": -1,
+          "start_ms": 450,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#ff6b35",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.002
+        },
+        {
+          "id": "tpl-line-1",
+          "x": 0.08,
+          "y": 0.5665,
+          "width": 0.84,
+          "height": 0.04875,
+          "z": -1,
+          "start_ms": 700,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "@vimmer",
+          "font_size": 0.03,
+          "color": "#c9b8a8",
+          "font": "body",
+          "weight": 500,
+          "align": "center",
+          "line_height": 1.3,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "tpl-line-2",
+          "x": 0.08,
+          "y": 0.61525,
+          "width": 0.84,
+          "height": 0.04875,
+          "z": -1,
+          "start_ms": 880,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 450
+          },
+          "kind": "text",
+          "text": "vimmer.dev/brand",
+          "font_size": 0.03,
+          "color": "#c9b8a8",
+          "font": "body",
+          "weight": 500,
+          "align": "center",
+          "line_height": 1.3,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 7500,
+      "end_ms": 10500,
+      "text": "Colors, fonts and the logo come from one brand file."
+    },
+    {
+      "start_ms": 18500,
+      "end_ms": 21500,
+      "text": "Templates build whole scenes from a few params."
+    }
+  ],
+  "music": null,
+  "brand": {
+    "colors": {
+      "primary": "#ff6b35",
+      "accent": "#ffd166",
+      "text": "#fff8f0",
+      "muted_text": "#c9b8a8",
+      "background": "#1a1423",
+      "subtitle_background": "#1a1423d9"
+    },
+    "fonts": {
+      "heading": {
+        "family": "Vimmer Demo Thin",
+        "src": "assets/fonts/FiraSans-Thin.ttf"
+      }
+    },
+    "logo": {
+      "src": "assets/brand/vimmer-logo.png",
+      "corner": "top_right",
+      "size": 0.06,
+      "margin": 0.05,
+      "opacity": 0.95,
+      "hide_on": [
+        "intro",
+        "outro"
+      ]
+    }
+  },
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 7500,
+        "end_ms": 10500,
+        "text": "Colors, fonts and the logo come from one brand file."
+      },
+      {
+        "start_ms": 18500,
+        "end_ms": 21500,
+        "text": "Templates build whole scenes from a few params."
+      }
+    ]
+  }
+}

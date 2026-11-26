@@ -8,9 +8,7 @@ import { useRecorder, saveTake } from "../recorder";
 import { scriptOf } from "../recording";
 import { RecordControls } from "./RecordControls";
 import { audioChanging } from "../mediaGate";
-
-/** Pause after the take before the scene ends (the narration step's 300 ms tail). */
-const TAIL_MS = 300;
+import { TAIL_MS } from "../narration";
 
 export const SceneRecorder = ({ scene, index, dispatch }: { scene: Scene; index: number; dispatch: Dispatch<Action> }) => {
   const [open, setOpen] = useState(false);

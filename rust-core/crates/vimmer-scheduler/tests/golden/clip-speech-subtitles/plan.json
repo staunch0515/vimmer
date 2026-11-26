@@ -1,0 +1,74 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": null,
+    "placements": [
+      {
+        "audible_ms": 3000,
+        "end": 144000,
+        "gain": 0.800000011920929,
+        "scene": 0,
+        "skip": 0,
+        "source": "generated/videos/0775379074fd8630184a0e2552f7e78f.wav",
+        "start": 0
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 150,
+      "index": 0,
+      "scenes": [
+        0,
+        2
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "On",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 3,
+  "fixture": "clip-speech-subtitles",
+  "normalized_images": 0,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "talking-clip",
+      "start_frame": 0,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2000,
+      "frames": 60,
+      "id": "after",
+      "start_frame": 90,
+      "stored_ms": 2000,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 3,
+    "cues_with_words": {
+      "after": 1,
+      "before": 0
+    },
+    "narration_stretched": [],
+    "subtitle_cues": {
+      "after": 1,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 150,
+  "warnings": []
+}

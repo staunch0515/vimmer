@@ -1,0 +1,129 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": null,
+    "placements": [
+      {
+        "audible_ms": 5600,
+        "end": 283200,
+        "gain": 1.0,
+        "scene": 0,
+        "skip": 0,
+        "source": "generated/tts/en-8b26111778645f26.wav",
+        "start": 0
+      },
+      {
+        "audible_ms": 3000,
+        "end": 592000,
+        "gain": 1.0,
+        "scene": 2,
+        "skip": 0,
+        "source": "generated/tts/zh-4ea6130d54dea815.wav",
+        "start": 355200
+      },
+      {
+        "audible_ms": 5000,
+        "end": 846400,
+        "gain": 1.0,
+        "scene": 3,
+        "skip": 0,
+        "source": "generated/tts/ja-3e48f8abc7d3fddb.wav",
+        "start": 592000
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 529,
+      "index": 0,
+      "scenes": [
+        0,
+        4
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": [
+      [
+        "en",
+        5600
+      ],
+      [
+        "zh",
+        3000
+      ],
+      [
+        "ja",
+        5000
+      ]
+    ]
+  },
+  "encoded_videos": 0,
+  "fixture": "word-subtitles-demo",
+  "normalized_images": 4,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": "generated/tts/en-8b26111778645f26.wav",
+      "final_ms": 5900,
+      "frames": 177,
+      "id": "en",
+      "start_frame": 0,
+      "stored_ms": 5000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1500,
+      "frames": 45,
+      "id": "pause",
+      "start_frame": 177,
+      "stored_ms": 1500,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/zh-4ea6130d54dea815.wav",
+      "final_ms": 4920,
+      "frames": 148,
+      "id": "zh",
+      "start_frame": 222,
+      "stored_ms": 4920,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/ja-3e48f8abc7d3fddb.wav",
+      "final_ms": 5300,
+      "frames": 159,
+      "id": "ja",
+      "start_frame": 370,
+      "stored_ms": 4650,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 5,
+      "before": 0
+    },
+    "narration_stretched": [
+      "en",
+      "ja"
+    ],
+    "subtitle_cues": {
+      "after": 5,
+      "before": 5
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 529,
+  "warnings": [
+    "scene `en` was extended from 5000 ms to 5900 ms to fit its narration",
+    "scene `ja` was extended from 4650 ms to 5300 ms to fit its narration"
+  ]
+}

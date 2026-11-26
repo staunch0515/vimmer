@@ -17,13 +17,14 @@ mod edit_cmd;
 mod expand_cmd;
 mod music_cmd;
 mod rasterize_cmd;
+mod resolve_cmd;
 mod tts_cmd;
 
 use clap::{Args, Parser, ValueEnum};
 use serde_json::json;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{find_chrome, run_limited, FfmpegProbe, Limits, SaySpeech, TtsEngine};
-use vimmer_scheduler::{render_timeline, AutoSubtitles, RenderOptions, DEFAULT_CHUNK_MS};
+use vimmer_scheduler::{process_env, render_timeline, AutoSubtitles, RenderOptions, DEFAULT_CHUNK_MS};
 use vimmer_storyboard::generate::{
     generate, GenerateFailure, GenerateOptions, Generated, LlmHelper, DEFAULT_EFFORT,
     DEFAULT_MAX_RETRIES, DEFAULT_MODEL, EFFORTS,
@@ -57,6 +58,12 @@ struct Cli {
     /// timeline's `brand`, so one brand file can serve many timelines.
     #[arg(long)]
     brand: Option<PathBuf>,
+    /// The time you expect: a `vimmer-seen/1` digest (what the editor showed) or a whole
+    /// `vimmer resolve --json` result. The measured time is compared with it before rendering:
+    /// scenes that were estimates may move a little (300 ms or 10 %, 1 s in total; the changes
+    /// are printed), anything else stops before rendering and exits non-zero.
+    #[arg(long)]
+    expect: Option<PathBuf>,
     #[command(flatten)]
     render: RenderArgs,
 }
@@ -217,17 +224,18 @@ pub(crate) struct RenderArgs {
     render_jobs: usize,
     /// Time subtitles word by word from synthesized narration, using local speech recognition
     /// (whisper.cpp). Falls back to plain subtitles with a warning when whisper-cli or the model
-    /// is missing.
-    #[arg(long, value_enum, default_value_t = Toggle::On)]
-    word_subtitles: Toggle,
+    /// is missing. Without this flag: the timeline's `settings.subtitles.word_timing`, else on.
+    #[arg(long, value_enum)]
+    word_subtitles: Option<Toggle>,
     /// Create subtitle cues from what the narration says (its spoken line, else the scene text)
     /// for narrated scenes that no cue covers.
     /// `on`: only where the narration is not already on screen as text (scene text or text
     /// layers), so a sentence is not shown twice. `all`: every narrated scene, even when its
-    /// text is on screen (captions for accessibility). Off by default: only cues already in the
-    /// timeline get word timing, so a timeline keeps the subtitles it always had.
-    #[arg(long, value_enum, default_value_t = AutoSubs::Off)]
-    auto_subtitles: AutoSubs,
+    /// text is on screen (captions for accessibility). Without this flag: the timeline's
+    /// `settings.subtitles.auto`, else off (only cues already in the timeline get word timing,
+    /// so a timeline keeps the subtitles it always had).
+    #[arg(long, value_enum)]
+    auto_subtitles: Option<AutoSubs>,
     /// whisper-cli binary (default: $VIMMER_WHISPER_CLI, then `whisper-cli` on PATH).
     #[arg(long)]
     whisper_cli: Option<PathBuf>,
@@ -236,13 +244,15 @@ pub(crate) struct RenderArgs {
     #[arg(long)]
     whisper_model: Option<PathBuf>,
     /// Recognition language: a whisper code such as zh, en or ja, or `auto` to let whisper detect
-    /// it (default: guessed from each scene's text).
+    /// it (default: the timeline's `settings.subtitles.language`, else guessed from each scene's
+    /// text).
     #[arg(long)]
     whisper_language: Option<String>,
     /// Narration engine: `kokoro` (local neural TTS, the default; see README) or `say` (macOS).
-    /// Without this flag, $VIMMER_TTS decides, else Kokoro. With Kokoro, scenes that name a
-    /// `say` voice (Samantha, Tingting …) still use `say`. When Kokoro is needed but cannot run,
-    /// the render stops with an error that says how to install it (or pass --tts say).
+    /// Without this flag, the timeline's `settings.tts.engine` decides, else $VIMMER_TTS, else
+    /// Kokoro. With Kokoro, scenes that name a `say` voice (Samantha, Tingting …) still use
+    /// `say`. When Kokoro is needed but cannot run, the render stops with an error that says how
+    /// to install it (or pass --tts say, which overrides the timeline for this render only).
     #[arg(long, value_enum)]
     tts: Option<Tts>,
     /// Python interpreter with Kokoro installed (default: $VIMMER_KOKORO_PYTHON, then
@@ -268,10 +278,11 @@ fn engine_of(t: Tts) -> TtsEngine {
     }
 }
 
-/// The engine the render will narrate with: `--tts`, else `$VIMMER_TTS`, else Kokoro. Scenes
-/// without a duration are sized for it.
+/// The engine the render will narrate with when the timeline has no settings yet (a storyboard
+/// being turned into one): `--tts`, else `$VIMMER_TTS`, else Kokoro. Scenes without a duration
+/// are sized for it.
 fn render_engine(args: &RenderArgs) -> TtsEngine {
-    args.tts.map_or_else(TtsEngine::from_env, engine_of)
+    render_options(args).effective(None, &process_env).tts
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -319,7 +330,7 @@ async fn main() -> ExitCode {
         rest[0] = "vimmer illustrate".into();
         run_illustrate(IllustrateCli::parse_from(rest)).await
     } else if args.get(1).is_some_and(|a| a == "check") {
-        return check_cmd::main(args);
+        return check_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "expand") {
         return expand_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "beats") {
@@ -330,6 +341,8 @@ async fn main() -> ExitCode {
         return music_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "avatar") {
         return avatar_cmd::main(args).await;
+    } else if args.get(1).is_some_and(|a| a == "resolve") {
+        return resolve_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "tts") {
         return tts_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
@@ -357,7 +370,21 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         timeline.brand = Some(expand_cmd::load_brand(path)?);
     }
     let assets = timeline_assets(&cli.timeline);
-    render(timeline, cli.render, cli.output, assets).await
+    let seen = match &cli.expect {
+        Some(path) => {
+            let text = tokio::fs::read_to_string(path)
+                .await
+                .map_err(|e| format!("cannot read --expect {}: {e}", path.display()))?;
+            Some(
+                vimmer_scheduler::resolution::SeenDigest::parse(&text)
+                    .map_err(|e| format!("--expect {}: {e}", path.display()))?,
+            )
+        }
+        None => None,
+    };
+    let mut cfg = render_config(cli.render, cli.output, assets, timeline.settings.as_ref())?;
+    cfg.seen = seen;
+    render_with(timeline, cfg).await
 }
 
 /// Where a timeline file's own assets may be: its folder, and whether that folder wins over the
@@ -376,37 +403,51 @@ async fn render(
     output: PathBuf,
     assets: Option<(PathBuf, bool)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg = render_config(args, output, assets)?;
+    let cfg = render_config(args, output, assets, timeline.settings.as_ref())?;
     render_with(timeline, cfg).await
 }
 
-/// The scheduler config for `args` (shared by the render and `vimmer avatar`).
+/// The flags as render options: a flag not given is `None`, so it does not override the
+/// timeline's `settings`.
+fn render_options(args: &RenderArgs) -> RenderOptions {
+    RenderOptions {
+        chunk_ms: args.chunk_ms,
+        preprocess_jobs: args.preprocess_jobs,
+        render_jobs: args.render_jobs,
+        word_subtitles: args.word_subtitles.map(|t| t == Toggle::On),
+        auto_subtitles: args.auto_subtitles.map(|a| match a {
+            AutoSubs::Off => AutoSubtitles::Off,
+            AutoSubs::On => AutoSubtitles::On,
+            AutoSubs::All => AutoSubtitles::All,
+        }),
+        whisper_cli: args.whisper_cli.clone(),
+        whisper_model: args.whisper_model.clone(),
+        whisper_language: args.whisper_language.clone(),
+        tts: args.tts.map(engine_of),
+        kokoro_python: args.kokoro_python.clone(),
+        kokoro_models: args.kokoro_models.clone(),
+    }
+}
+
+/// The scheduler config for `args` and a timeline with `settings` (shared by the render and
+/// `vimmer avatar`): flags over the timeline's settings over the environment
+/// ([`RenderOptions::config`]).
 pub(crate) fn render_config(
     args: RenderArgs,
     output: PathBuf,
     assets: Option<(PathBuf, bool)>,
+    settings: Option<&vimmer_dsl::Settings>,
 ) -> Result<vimmer_scheduler::SchedulerConfig, String> {
     let avatar_mode = vimmer_scheduler::AvatarMode::parse(&args.avatar)
         .ok_or_else(|| format!("unknown --avatar `{}` (show, require or off)", args.avatar))?;
     let avatar_home = args.avatar_home.clone();
-    let mut cfg = RenderOptions {
-        chunk_ms: args.chunk_ms,
-        preprocess_jobs: args.preprocess_jobs,
-        render_jobs: args.render_jobs,
-        word_subtitles: args.word_subtitles == Toggle::On,
-        auto_subtitles: match args.auto_subtitles {
-            AutoSubs::Off => AutoSubtitles::Off,
-            AutoSubs::On => AutoSubtitles::On,
-            AutoSubs::All => AutoSubtitles::All,
-        },
-        whisper_cli: args.whisper_cli,
-        whisper_model: args.whisper_model,
-        whisper_language: args.whisper_language,
-        tts: args.tts.map(engine_of),
-        kokoro_python: args.kokoro_python,
-        kokoro_models: args.kokoro_models,
-    }
-    .config(args.work_dir, output, args.remotion_dir);
+    let mut cfg = render_options(&args).config(
+        settings,
+        &process_env,
+        args.work_dir,
+        output,
+        args.remotion_dir,
+    );
     if let Some((folder, first)) = assets {
         cfg.asset_dirs = vec![folder];
         cfg.asset_dirs_first = first;
@@ -426,18 +467,31 @@ async fn render_with(
     timeline: VideoTimeline,
     cfg: vimmer_scheduler::SchedulerConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let report = render_timeline(
+    let report = match render_timeline(
         timeline,
         cfg,
         Arc::new(FfmpegProbe::default()),
         Arc::new(SaySpeech::default()),
     )
-    .await?;
+    .await
+    {
+        Ok(report) => report,
+        Err(vimmer_scheduler::SchedulerError::NeedsReview(review)) => {
+            for line in review_lines(&review) {
+                eprintln!("{line}");
+            }
+            return Err("the measured time differs from --expect; nothing was rendered".into());
+        }
+        Err(e) => return Err(e.into()),
+    };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
     for note in &report.notes {
         println!("{note}");
+    }
+    if let Some(changes) = &report.time_changes {
+        println!("{}", changes.note());
     }
     println!(
         "rendered {} chunk(s), normalized {} image(s) -> {}",
@@ -449,6 +503,27 @@ async fn render_with(
         println!("encoded {} video clip file(s)", report.encoded_videos);
     }
     Ok(())
+}
+
+/// `--expect` stopped the render: why, and each scene's expected and measured length.
+fn review_lines(review: &vimmer_scheduler::resolution::TimeReview) -> Vec<String> {
+    let c = &review.changes;
+    let mut lines = vec![format!("{review}")];
+    for s in &c.scenes {
+        lines.push(format!(
+            "  scene `{}`: expected {} ms ({}), measured {} ms ({:+} ms)",
+            s.id,
+            s.seen_ms,
+            if s.seen_estimated { "estimated" } else { "measured" },
+            s.ms,
+            s.ms as i64 - s.seen_ms as i64
+        ));
+    }
+    lines.push(format!(
+        "  total: expected {} ms, measured {} ms; the narration is in the cache now, so `vimmer resolve --json` gives the new time to --expect",
+        c.seen_total_ms, c.total_ms
+    ));
+    lines
 }
 
 async fn run_generate(cli: GenerateCli) -> Result<(), Box<dyn std::error::Error>> {

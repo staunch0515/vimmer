@@ -4,6 +4,8 @@
 // serves from remotion-renderer/public.
 import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
+import { msToFrames } from "../../../src/layout";
+import { TAIL_MS } from "../narration";
 import type {
   AssetInfo,
   Estimate,
@@ -497,4 +499,137 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     confirm: async (message) => window.confirm(message),
     onFilesDropped: async () => () => undefined,
   };
+};
+
+// ---- The resolved timeline (`resolve_timeline`, docs/P1-解析接口.md) -----------------------------
+// A stand-in for the shell's command, so the mocked app shows resolved time: every narrated scene
+// gets a speech length estimated from its text (a rough formula, not the Rust one) and is
+// stretched to it plus the 300 ms pause, marked `estimated`; nothing is synthesized, measured,
+// expanded or beat-synced (beat sync reports `pending`). Template scenes keep their template.
+
+type FakeScene = {
+  id: string;
+  duration_ms: number;
+  text?: string | null;
+  narration?: { text?: string; voice?: string | null } | null;
+  audio?: unknown;
+  template?: { name: string } | null;
+};
+
+const said = (t: string | null | undefined) => (t && t.trim() ? t : null);
+
+/** Rough speech length: CJK characters ~230 ms, other words ~330 ms, plus a start. */
+export const fakeSpeechMs = (text: string): number => {
+  const han = (text.match(/[぀-ヿ㐀-鿿]/g) ?? []).length;
+  const words = text.replace(/[぀-ヿ㐀-鿿]/g, " ").split(/\s+/).filter((w) => /\w/.test(w)).length;
+  return Math.round(250 + han * 230 + words * 330);
+};
+
+/** A short digest of a string (the fake measurement keys and fingerprints). */
+const digest = (text: string): string => {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return h.toString(16).padStart(8, "0");
+};
+
+/** The fake measurement key of a narrated scene: voice and text (as the real one: engine, voice, text digest). */
+export const fakeSpeechKey = (voice: string | null | undefined, line: string): string => `fake:${voice ?? ""}:${digest(line)}`;
+
+/**
+ * `measured`: speech lengths synthesized so far (by the fake background synthesis or a fake render),
+ * by measurement key. Those scenes resolve as measured, the rest as estimates.
+ */
+export const fakeResolution = (timelineJson: string, measured: ReadonlyMap<string, number> = new Map()): unknown => {
+  let t: { fps: number; scenes: FakeScene[]; music?: { beat_sync?: { enabled?: boolean } } | null } & Record<string, unknown>;
+  try {
+    t = JSON.parse(timelineJson);
+  } catch (e) {
+    return { schema: "vimmer-resolve/1", ok: false, errors: [`timeline is not JSON: ${String(e)}`] };
+  }
+  const fps = t.fps || 30;
+  const frames = (ms: number) => msToFrames(ms, fps);
+  const frameMs = (f: number) => Math.floor((f * 1000 + Math.floor(fps / 2)) / fps);
+  const problems: unknown[] = [];
+  const speech: Record<string, unknown> = {};
+  let start = 0;
+  const scenes = t.scenes.map((s) => {
+    const base = s.duration_ms > 0 ? s.duration_ms : 4000;
+    const line = s.narration && !s.audio ? said(s.narration.text) ?? said(s.text) : null;
+    const key = line ? fakeSpeechKey(s.narration?.voice, line) : "";
+    const known = line ? measured.get(key) : undefined;
+    const estimated = !!line && known === undefined;
+    const speechMs = line ? known ?? fakeSpeechMs(line) : 0;
+    const policy = line ? Math.max(base, speechMs + TAIL_MS) : base;
+    const f = frames(policy);
+    const ms = frameMs(f);
+    if (line) speech[s.id] = { ms: speechMs, estimated, key };
+    if (policy > base) {
+      problems.push({
+        code: "scene.extended", severity: "info", scene: s.id, estimated, from: "resolve",
+        message: `scene \`${s.id}\` was extended from ${base} ms to ${policy} ms to fit its narration`,
+      });
+    }
+    const out = {
+      id: s.id, stored_ms: s.duration_ms, base_ms: base, policy_ms: policy, ms, frames: f, start_frame: start,
+      mode: line ? "speech" : "fixed",
+      ...(line ? { driver: { kind: "speech", ms: speechMs + TAIL_MS, estimated, key } } : {}),
+      estimated, pages_estimated: false,
+    };
+    start += f;
+    return out;
+  });
+  const sync = !!t.music?.beat_sync?.enabled && t.scenes.length > 1;
+  if (sync) problems.push({ code: "beat_sync.pending", severity: "warning", estimated: true, from: "measure", message: "beat sync: the beats are not known yet (mocked shell)" });
+  const totalMs = frameMs(start);
+  if (totalMs > 200_000) {
+    problems.push({ code: "validation.too_long", severity: "warning", estimated: true, from: "resolve", message: `timeline is ${totalMs} ms; maximum is 200000 ms (estimated: the narration is not synthesized yet)` });
+  }
+  const timeline = { ...t, scenes: t.scenes.map((s, i) => ({ ...s, duration_ms: scenes[i].ms })) };
+  const estimatedCount = Object.values(speech).filter((m) => (m as { estimated: boolean }).estimated).length;
+  return {
+    schema: "vimmer-resolve/1", ok: true, mode: "fast", has_errors: false,
+    resolved: {
+      timeline, scenes, total_frames: start, estimated: estimatedCount > 0 || sync, issues: [],
+      fingerprint: digest(JSON.stringify(scenes.map((x) => [x.id, x.frames, x.driver?.key ?? ""]))) + "00000000", beats_pending: sync,
+    },
+    problems,
+    beats: { state: sync ? "pending" : "off" },
+    measurements: { speech, audio_ms: {}, clips: {}, words: {} },
+    stats: { synthesized: 0, estimated: estimatedCount, index_hits: 0, probes: 0, manifest_hits: 0, memo_hits: 0, beat_detections: 0 },
+  };
+};
+
+// ---- What the editor showed vs what the render measures (step 8), for the mocked render ---------
+// The rules of `vimmer_scheduler::resolution::compare_seen` (Rust is the real one): a scene shown as
+// an estimate may move max(300 ms, 10 %) of its frames, the total 1 s; a scene shown measured may
+// not move; otherwise the render stops before rendering with a review.
+
+type Seen = { fps: number; total_frames: number; beats_pending?: boolean; scenes: { id: string; frames: number; estimated: boolean }[] };
+type Now = { timeline: { fps: number }; total_frames: number; scenes: { id: string; frames: number }[] };
+
+export const fakeCompareSeen = (seen: Seen, now: Now): { kind: "same" } | { kind: "adjusted"; changes: unknown } | { kind: "review"; review: unknown } => {
+  const fps = now.timeline.fps;
+  const ms = (f: number) => Math.floor((f * 1000) / fps);
+  const changes = {
+    fps, seen_total_frames: seen.total_frames, total_frames: now.total_frames,
+    seen_total_ms: ms(seen.total_frames), total_ms: ms(now.total_frames),
+    scenes: [] as unknown[],
+  };
+  if (seen.fps !== fps || seen.scenes.length !== now.scenes.length || seen.scenes.some((s, i) => s.id !== now.scenes[i].id)) {
+    return { kind: "review", review: { changes, reasons: [{ kind: "scenes_differ", detail: "mocked shell: other scenes" }] } };
+  }
+  const reasons: unknown[] = [];
+  seen.scenes.forEach((s, i) => {
+    const n = now.scenes[i];
+    if (s.frames === n.frames) return;
+    const estimated = s.estimated || !!seen.beats_pending;
+    changes.scenes.push({ id: n.id, seen_frames: s.frames, frames: n.frames, seen_ms: ms(s.frames), ms: ms(n.frames), seen_estimated: estimated });
+    if (!estimated) return void reasons.push({ kind: "measured_changed", scene: n.id });
+    const tolerance = Math.max(Math.ceil((300 * fps) / 1000), Math.ceil(s.frames / 10));
+    if (Math.abs(s.frames - n.frames) > tolerance) reasons.push({ kind: "beyond_tolerance", scene: n.id, tolerance_frames: tolerance });
+  });
+  if (changes.scenes.length === 0 && seen.total_frames === now.total_frames) return { kind: "same" };
+  const delta = now.total_frames - seen.total_frames;
+  if (Math.abs(delta) > fps) reasons.push({ kind: "total_beyond_tolerance", delta_frames: delta, tolerance_frames: fps });
+  return reasons.length ? { kind: "review", review: { changes, reasons } } : { kind: "adjusted", changes };
 };

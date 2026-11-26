@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PAGE_BREAK, insertPageBreak, layoutProblems, withLayoutPart } from "../editor/src/textLayout.ts";
 import { mergeKey, record, undo, type Merge, type Undoable } from "../editor/src/history.ts";
-import { rememberClips, withNarration, type ListenClip } from "../editor/src/narration.ts";
 import { heardPages, pagePreview, scenePageTexts } from "../src/textPages.ts";
 import type { Scene, TextLayout, VideoTimeline } from "../src/types/timeline.ts";
 
@@ -67,37 +66,13 @@ test("the page list: by characters over the scene, over a heard clip once listen
   assert.equal(pagePreview(scene({}), null, LAND).length, 0, "unpaged: no list");
 });
 
-test("Listen to all: heard paged scenes carry pages timed over their clip, the saved timeline is untouched", () => {
+test("pages of a heard scene are timed over its clip (heardPages)", () => {
   const narrated = scene({ text_layout: { paging: "auto", size: 160 }, narration: { voice: null } });
-  const t = { fps: 30, resolution: LAND, scenes: [narrated], subtitles: [] } as unknown as VideoTimeline;
-  const clip: ListenClip = {
-    scene_id: "s",
-    index: 0,
-    text: TEXT,
-    voice: null,
-    source: "generated/tts/s.wav",
-    speech_ms: 10_000,
-    scene_ms: 9000,
-    render_ms: 10_300,
-    cached: true,
-  };
-  const heard = rememberClips({}, "say", [clip]);
-  const saved = JSON.stringify(t);
-  const p = withNarration(t, heard, "say", (sc, ms) => heardPages(sc, t.brand, t.resolution, ms));
-  assert.equal(JSON.stringify(t), saved);
-  assert.deepEqual(p.missing, []);
-  const out = p.timeline.scenes[0];
-  assert.equal(out.duration_ms, 10_300);
+  const pages = heardPages(narrated, null, LAND, 10_000);
   assert.deepEqual(
-    out.text_pages?.map((x) => x.start_ms),
+    pages.map((x) => x.start_ms),
     [0, Math.floor((10_000 * 7) / 23), Math.floor((10_000 * 15) / 23)],
   );
-  // Without a pager (or for a scene saying a different line) no pages are set.
-  assert.equal(withNarration(t, heard, "say").timeline.scenes[0].text_pages, undefined);
-  const other = { ...t, scenes: [{ ...narrated, narration: { voice: null, text: "Something else" } }] };
-  const otherClip = { ...clip, text: "Something else" };
-  const p2 = withNarration(other, rememberClips({}, "say", [otherClip]), "say", (sc, ms) => heardPages(sc, null, LAND, ms));
-  assert.equal(p2.timeline.scenes[0].text_pages, undefined);
 });
 
 test("a size drag is one undo step; a position choice is another", () => {

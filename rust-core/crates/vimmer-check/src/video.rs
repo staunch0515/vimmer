@@ -7,7 +7,8 @@
 //! * `assets.low_resolution` (warning above 2.0x, info above 1.5x): the clip's pixels are enlarged
 //!   that much to fill its box (the frame, for a background), as for images.
 //! * `video.freezes` (info): with `fit_time: freeze`, the clip (trimmed, at its speed) ends before
-//!   its scene or layer, so its last frame holds for the rest.
+//!   its scene or layer, so its last frame holds for the rest. With a resolved timeline the
+//!   render's clip plan on the final scene length (a narrated scene stretched, a cut moved).
 //! * `video.fast` (warning): the clip plays faster than [`FAST_SPEED`] (its own speed or, with
 //!   `stretch`, the fitted one): motion turns into a blur of jumps.
 //! * `video.heavy` (warning): more than [`HEAVY_CONCURRENT`] clips on screen at once in a scene, or
@@ -126,6 +127,18 @@ fn name(timeline: &VideoTimeline, p: &Place) -> String {
 /// Checks that need the files: existence, decoding, trim against the file length, resolution and
 /// freezing clips.
 pub fn check(timeline: &VideoTimeline, public_dir: &Path, ffmpeg: &Path) -> Vec<Finding> {
+    check_resolved(timeline, public_dir, ffmpeg, None)
+}
+
+/// [`check`], with how each clip fills its time taken from the resolution when there is one (the
+/// render's clip plan on the final scene lengths: `video.freezes` and the fitted speed of
+/// `video.fast` for `stretch`), instead of planning the clip again here.
+pub fn check_resolved(
+    timeline: &VideoTimeline,
+    public_dir: &Path,
+    ffmpeg: &Path,
+    resolved: Option<&vimmer_dsl::resolve::ResolvedTimeline>,
+) -> Vec<Finding> {
     let mut out = Vec::new();
     let starts = scene_starts_ms(timeline);
     let fps = timeline.fps;
@@ -222,17 +235,43 @@ pub fn check(timeline: &VideoTimeline, public_dir: &Path, ffmpeg: &Path) -> Vec<
             }
         }
 
-        // Length against its time.
-        let end = p
-            .clip
-            .trim_end_ms
-            .unwrap_or(info.duration_ms)
-            .min(info.duration_ms);
-        let source_ms = end.saturating_sub(p.clip.trim_start_ms);
-        let span = p.to.saturating_sub(p.from).max(1);
-        let span_ms = span * 1000 / u64::from(fps);
-        let speed = p.clip.effective_speed(source_ms, span_ms);
-        let frames = clip_frames(source_ms, speed, fps);
+        // Length against its time: the render's plan when resolved, else planned here.
+        let layer_id = p.layer.map(|li| scene.layers[li].id.as_str());
+        let fit = resolved.and_then(|r| crate::resolved::clip_fit(r, p.scene, layer_id));
+        let (source_ms, span, span_ms, speed, frames, note) = match fit {
+            Some(fit) => (
+                fit.source_ms,
+                fit.span_frames.max(1),
+                fit.span_frames.max(1) * 1000 / u64::from(fps),
+                fit.speed,
+                fit.play_frames,
+                resolved
+                    .and_then(|r| r.scenes.get(p.scene))
+                    .map_or("", crate::resolved::estimate_note),
+            ),
+            // Without a resolution (see `CheckOptions::resolved`): the clip planned here on the
+            // saved length, as `vimmer_dsl::clip_plan::plan_clip_timing` plans it (but with the
+            // span in whole ms, and a trim past the file playing nothing rather than failing).
+            None => {
+                let end = p
+                    .clip
+                    .trim_end_ms
+                    .unwrap_or(info.duration_ms)
+                    .min(info.duration_ms);
+                let source_ms = end.saturating_sub(p.clip.trim_start_ms);
+                let span = p.to.saturating_sub(p.from).max(1);
+                let span_ms = span * 1000 / u64::from(fps);
+                let speed = p.clip.effective_speed(source_ms, span_ms);
+                (
+                    source_ms,
+                    span,
+                    span_ms,
+                    speed,
+                    clip_frames(source_ms, speed, fps),
+                    "",
+                )
+            }
+        };
         if p.clip.fit_time == FitTime::Freeze && frames < span {
             let clip_ms = frames * 1000 / u64::from(fps);
             out.push(
@@ -240,10 +279,10 @@ pub fn check(timeline: &VideoTimeline, public_dir: &Path, ffmpeg: &Path) -> Vec<
                     Severity::Info,
                     "video.freezes",
                     format!(
-                        "the clip lasts {} (trimmed, at {speed}x) but is shown {}, so its last frame holds for {}",
+                        "the clip lasts {} (trimmed, at {speed}x) but is shown {}, so its last frame holds for {}{note}",
                         secs(clip_ms),
                         secs(span_ms),
-                        secs(span_ms - clip_ms)
+                        secs(span_ms.saturating_sub(clip_ms))
                     ),
                     Suggestion::set(
                         "loop it, stretch it to fit, or shorten the scene/layer",

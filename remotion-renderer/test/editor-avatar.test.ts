@@ -17,7 +17,7 @@ import {
   type AvatarStatus,
 } from "../editor/src/avatarUi.ts";
 import { record, undo, type Undoable } from "../editor/src/history.ts";
-import { DEFAULT_OPTIONS, FALLBACK_DEFAULTS, parseOptions, toPanelArgs, type CheckFinding } from "../editor/src/renderOptions.ts";
+import { DEFAULT_OPTIONS, parseOptions, toPanelArgs, type CheckFinding } from "../editor/src/renderOptions.ts";
 import type { Scene, VideoTimeline } from "../src/types/timeline.ts";
 
 const scene = (id: string, p: Partial<Scene> = {}): Scene =>
@@ -156,9 +156,9 @@ test("render panel: warn when clips are missing, block when they are required", 
 });
 
 test("「必须带数字人」 maps to --avatar require; 「不带数字人渲染」 to off; old options stay as they were", () => {
-  assert.equal("avatar" in toPanelArgs(DEFAULT_OPTIONS, FALLBACK_DEFAULTS), false);
-  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, requireAvatar: true }, FALLBACK_DEFAULTS).avatar, "require");
-  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, requireAvatar: true }, FALLBACK_DEFAULTS, true).avatar, "off");
+  assert.equal("avatar" in toPanelArgs(DEFAULT_OPTIONS), false);
+  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, requireAvatar: true }).avatar, "require");
+  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, requireAvatar: true }, true).avatar, "off");
   assert.equal(parseOptions(JSON.stringify({ tts: "say" })).requireAvatar, false);
   assert.equal(parseOptions(JSON.stringify({ requireAvatar: true })).requireAvatar, true);
 });

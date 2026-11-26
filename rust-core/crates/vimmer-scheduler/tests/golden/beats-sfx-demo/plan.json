@@ -1,0 +1,208 @@
+{
+  "audio": {
+    "has_sfx": true,
+    "music": "assets/music/beat-120bpm.m4a",
+    "placements": [
+      {
+        "audible_ms": 3400,
+        "end": 435200,
+        "gain": 1.0,
+        "scene": 2,
+        "skip": 0,
+        "source": "generated/tts/narrated-8814ef2d00c3f46f.wav",
+        "start": 246400
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.800000011920929,
+        "scene": 0,
+        "skip": 0,
+        "source": "assets/sfx/pop.wav",
+        "start": 14400
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.6000000238418579,
+        "scene": 0,
+        "skip": 0,
+        "source": "assets/sfx/whoosh.wav",
+        "start": 86400
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.8999999761581421,
+        "scene": 1,
+        "skip": 0,
+        "source": "assets/sfx/click.wav",
+        "start": 137600
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.5,
+        "scene": 1,
+        "skip": 0,
+        "source": "assets/sfx/ding.wav",
+        "start": 214400
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.800000011920929,
+        "scene": 3,
+        "skip": 0,
+        "source": "assets/sfx/pop.wav",
+        "start": 435200
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.800000011920929,
+        "scene": 3,
+        "skip": 0,
+        "source": "assets/sfx/pop.wav",
+        "start": 459200
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.800000011920929,
+        "scene": 3,
+        "skip": 0,
+        "source": "assets/sfx/pop.wav",
+        "start": 483200
+      },
+      {
+        "audible_ms": 0,
+        "end": 795200,
+        "gain": 0.699999988079071,
+        "scene": 4,
+        "skip": 0,
+        "source": "assets/sfx/swoosh-down.wav",
+        "start": 620800
+      },
+      {
+        "audible_ms": 1200,
+        "end": 795200,
+        "gain": 0.800000011920929,
+        "scene": 5,
+        "skip": 0,
+        "source": "assets/sfx/ding.wav",
+        "start": 670400
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 497,
+      "index": 0,
+      "scenes": [
+        0,
+        6
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": [
+      [
+        "narrated",
+        3400
+      ]
+    ]
+  },
+  "encoded_videos": 0,
+  "fixture": "beats-sfx-demo",
+  "normalized_images": 2,
+  "notes": [
+    "beat sync: 4 of 5 cuts on a beat, mean shift 117 ms",
+    "  cut into `count`: 2367 -> 2467 ms (beat 2470 ms, +100 ms)",
+    "  cut into `narrated`: 5133 ms stays (the beat at 5290 ms would leave scene `narrated` 3533 ms, shorter than its narration needs (3700 ms))",
+    "  cut into `list`: 8833 -> 9067 ms (beat 9050 ms, +233 ms)",
+    "  cut into `quote`: 11067 -> 10933 ms (beat 10930 ms, -133 ms)",
+    "  cut into `outro`: 13767 -> 13767 ms (beat 13750 ms, +0 ms)"
+  ],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 2467,
+      "frames": 74,
+      "id": "intro",
+      "start_frame": 0,
+      "stored_ms": 2380,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2667,
+      "frames": 80,
+      "id": "count",
+      "start_frame": 74,
+      "stored_ms": 2780,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/narrated-8814ef2d00c3f46f.wav",
+      "final_ms": 3933,
+      "frames": 118,
+      "id": "narrated",
+      "start_frame": 154,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1867,
+      "frames": 56,
+      "id": "list",
+      "start_frame": 272,
+      "stored_ms": 2240,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2833,
+      "frames": 85,
+      "id": "quote",
+      "start_frame": 328,
+      "stored_ms": 2700,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2810,
+      "frames": 84,
+      "id": "outro",
+      "start_frame": 413,
+      "stored_ms": 2810,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 3,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [
+      "narrated"
+    ],
+    "subtitle_cues": {
+      "after": 0,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 497,
+  "warnings": [
+    "scene `narrated` was extended from 3000 ms to 3700 ms to fit its narration",
+    "beat sync: the cut into scene `narrated` at 5133 ms stays off the beat: the beat at 5290 ms would leave scene `narrated` 3533 ms, shorter than its narration needs (3700 ms)"
+  ]
+}

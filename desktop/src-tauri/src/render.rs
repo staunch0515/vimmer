@@ -1,7 +1,9 @@
 //! Renders the timeline from the desktop app. Progress and the final result are sent to the
-//! webview as events; only one render runs at a time. The render panel's options become a
-//! scheduler config through `vimmer_scheduler::RenderOptions`, the same builder the CLI uses,
-//! and `check_before_render` runs the `vimmer check` rules on the timeline first.
+//! webview as events; only one render runs at a time. The render panel's options and the
+//! timeline's own `settings` become a scheduler config through [`scheduler_config`], i.e.
+//! `vimmer_scheduler::RenderOptions::config`, the same builder the CLI uses (so a panel override
+//! beats the timeline, which beats `$VIMMER_TTS`), and `check_before_render` runs the
+//! `vimmer check` rules on the timeline first.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,12 +16,15 @@ use vimmer_dsl::VideoTimeline;
 use vimmer_check::{check_timeline, CheckOptions, Report};
 use vimmer_media::{FfmpegProbe, SaySpeech, Speech, TtsEngine};
 use vimmer_scheduler::{
-    render_timeline_with, AutoSubtitles, CancelHandle, Progress, RenderContext, RenderOptions, SchedulerConfig,
-    SchedulerError,
+    render_timeline_with, resolve_without_render, AutoSubtitles, CancelHandle, MeasureEnv, MeasureMode, ProbeMemo,
+    Progress, RenderContext, RenderOptions, SchedulerConfig, SchedulerError,
 };
 
 pub const PROGRESS_EVENT: &str = "render-progress";
 pub const FINISHED_EVENT: &str = "render-finished";
+/// The render stopped before rendering: the measured time needs the user's look (design B.1).
+/// Also in `render-finished` as `needsReview`.
+pub const NEEDS_REVIEW_EVENT: &str = "render-needs-review";
 
 #[derive(Default)]
 pub struct RenderState {
@@ -42,23 +47,35 @@ pub struct StartArgs {
     /// render is added to its history. Missing: a plain timeline file, rendered as before.
     #[serde(default)]
     pub project_dir: Option<String>,
+    /// The time the editor showed when Render was pressed: a `vimmer-seen/1` digest
+    /// (`docs/P1-解析接口.md` section 7). The render compares the time it measures with it before
+    /// rendering. Missing: rendered without comparing, as before.
+    #[serde(default)]
+    pub seen: Option<serde_json::Value>,
 }
 
-/// What the render panel sends; mirrors `RenderOptions` in remotion-renderer/editor/src/render.ts.
+/// What the render panel sends; mirrors `toPanelArgs` in remotion-renderer/editor/src/renderOptions.ts.
 /// Every field is optional so an older editor (or an empty object) renders like the CLI without
 /// flags.
-#[derive(Debug, Default, Deserialize, Serialize)]
+///
+/// `tts`, `autoSubtitles`, `wordSubtitles` and `whisperLanguage` are overrides, like the CLI's
+/// flags: given, they beat the timeline's `settings` for this call only. The editor no longer
+/// sends them (it keeps these choices in the timeline, design B.4); an older editor still may.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PanelOptions {
-    /// `say` or `kokoro`. Missing: `$VIMMER_TTS` (from the login shell too), else `say`.
+    /// `say` or `kokoro`. Missing: the timeline's `settings.tts.engine`, else `$VIMMER_TTS` (from
+    /// the login shell too), else Kokoro.
     pub tts: Option<String>,
-    /// `off`, `on` or `all`.
+    /// `off`, `on` or `all`. Missing: the timeline's setting, else `off`.
     pub auto_subtitles: Option<String>,
+    /// Missing: the timeline's setting, else on.
     pub word_subtitles: Option<bool>,
     pub chunk_ms: Option<u64>,
     pub preprocess_jobs: Option<usize>,
     pub render_jobs: Option<usize>,
-    /// A whisper code or `auto`; empty means "guess from the text".
+    /// A whisper code or `auto`. Missing or empty: the timeline's setting, else guessed from the
+    /// text.
     pub whisper_language: Option<String>,
     /// The narrator avatar: `show` (default: ready clips, missing ones left out), `require` (stop
     /// when a clip is missing, 「必须带数字人」) or `off` (「不带数字人渲染」).
@@ -89,24 +106,23 @@ const SHELL_VARS: [&str; 6] = [
     "VIMMER_WHISPER_MODEL",
 ];
 
-/// Turns the panel's choices into render options. `env` looks up a `VIMMER_*` variable.
+/// Turns the panel's choices into render options (overrides only where the panel gave one).
+/// `env` looks up a `VIMMER_*` variable.
 pub fn render_options(panel: &PanelOptions, env: &dyn Fn(&str) -> Option<String>) -> Result<RenderOptions, String> {
     let tts = match panel.tts.as_deref() {
-        Some(name) => TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?,
-        None => default_engine(env).0,
+        Some(name) => Some(TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?),
+        None => None,
     };
-    let mut opts = RenderOptions { tts: Some(tts), ..RenderOptions::default() };
+    let mut opts = RenderOptions { tts, ..RenderOptions::default() };
     if let Some(mode) = &panel.auto_subtitles {
-        opts.auto_subtitles = match mode.as_str() {
+        opts.auto_subtitles = Some(match mode.as_str() {
             "off" => AutoSubtitles::Off,
             "on" => AutoSubtitles::On,
             "all" => AutoSubtitles::All,
             other => return Err(format!("Unknown auto-subtitles mode `{other}`.")),
-        };
+        });
     }
-    if let Some(on) = panel.word_subtitles {
-        opts.word_subtitles = on;
-    }
+    opts.word_subtitles = panel.word_subtitles;
     if let Some(ms) = panel.chunk_ms {
         if ms < 1000 {
             return Err("Chunk size must be at least 1000 ms.".into());
@@ -128,6 +144,21 @@ pub fn render_options(panel: &PanelOptions, env: &dyn Fn(&str) -> Option<String>
     Ok(opts)
 }
 
+/// The scheduler config for the panel's choices and a timeline with `settings`: panel overrides >
+/// the timeline's settings > `$VIMMER_TTS` (process or login shell, through `env`) > the default
+/// (`vimmer_scheduler::RenderOptions::config`). Every desktop entry point builds its config here:
+/// the render, the pre-render check, `resolve_timeline`, background synthesis and "Listen".
+pub fn scheduler_config(
+    panel: &PanelOptions,
+    settings: Option<&vimmer_dsl::Settings>,
+    env: &dyn Fn(&str) -> Option<String>,
+    work_dir: PathBuf,
+    output: PathBuf,
+    remotion_dir: PathBuf,
+) -> Result<SchedulerConfig, String> {
+    Ok(render_options(panel, env)?.config(settings, env, work_dir, output, remotion_dir))
+}
+
 /// The panel's avatar choice; missing: `show`, as the CLI without `--avatar`.
 pub fn avatar_mode(panel: &PanelOptions) -> Result<vimmer_scheduler::AvatarMode, String> {
     match panel.avatar.as_deref() {
@@ -139,10 +170,8 @@ pub fn avatar_mode(panel: &PanelOptions) -> Result<vimmer_scheduler::AvatarMode,
 /// `$VIMMER_TTS` when it names an engine, else Kokoro (scenes that name a `say` voice still use
 /// `say`); and whether the variable decided it.
 pub(crate) fn default_engine(env: &dyn Fn(&str) -> Option<String>) -> (TtsEngine, bool) {
-    match env("VIMMER_TTS").as_deref().and_then(TtsEngine::parse) {
-        Some(engine) => (engine, true),
-        None => (TtsEngine::Kokoro, false),
-    }
+    let e = RenderOptions::default().effective(None, env);
+    (e.tts, e.tts_from == vimmer_scheduler::Source::Env)
 }
 
 #[tauri::command]
@@ -162,7 +191,8 @@ pub fn render_defaults() -> RenderDefaults {
 #[serde(rename_all = "camelCase")]
 pub struct CheckArgs {
     pub timeline_json: String,
-    /// The engine chosen in the panel, for `narration.too_long`. Missing: the render's default.
+    /// An engine override (an older editor sends the panel's engine). Missing: as the render
+    /// chooses it (the timeline's `settings`, else `$VIMMER_TTS`, else Kokoro).
     pub tts: Option<String>,
     /// The Studio project the timeline belongs to, so its own files are found. Missing: only the
     /// public folder is looked in, as before.
@@ -187,10 +217,13 @@ pub async fn check_timeline_in(args: CheckArgs, project: Option<PathBuf>) -> Res
     check_with_public_dir(args, project, public_dir).await
 }
 
-/// The check against a given public folder. A project's own files are staged into the public
-/// folder the way a project render stages them (a project file wins over a public one), so the
-/// check reads exactly the files the render will, and findings name them by the paths the
-/// timeline uses.
+/// The check against a given public folder. The timeline's time is resolved first, as the render
+/// will resolve it (`Fast`: what the narration and beat caches know, the rest estimated; beats not
+/// cached yet are detected into the cache, as the check always did), and the check reads
+/// narration stretches, text pages, clip fits and cuts from that (`CheckOptions::resolved`). A
+/// project's own files are staged into the public folder the way a project render stages them
+/// (a project file wins over a public one), so the check reads exactly the files the render will,
+/// and findings name them by the paths the timeline uses.
 pub async fn check_with_public_dir(
     args: CheckArgs,
     project: Option<PathBuf>,
@@ -198,17 +231,14 @@ pub async fn check_with_public_dir(
 ) -> Result<Report, String> {
     let timeline: VideoTimeline =
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
-    let tts = match args.tts.as_deref() {
-        Some(name) => TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?,
-        None => default_engine(&vimmer_env).0,
+    let panel = PanelOptions { tts: args.tts.clone(), ..PanelOptions::default() };
+    let tts = render_options(&panel, &vimmer_env)?.effective(timeline.settings.as_ref(), &vimmer_env).tts;
+    let ffmpeg = find_in_path("ffmpeg", &user_path());
+    let resolved = match &public_dir {
+        Some(public) => resolve_for_check(&timeline, &panel, project.as_deref(), public, &ffmpeg).await,
+        None => None,
     };
-    let opts = CheckOptions {
-        public_dir,
-        rendered: None,
-        synth: false,
-        ffmpeg: find_in_path("ffmpeg", &user_path()),
-        tts,
-    };
+    let opts = CheckOptions { public_dir, rendered: None, ffmpeg, tts, resolved };
     // Staging hashes the files and the asset checks read them; keep that off the main thread.
     tauri::async_runtime::spawn_blocking(move || {
         let mut timeline = timeline;
@@ -226,6 +256,61 @@ pub async fn check_with_public_dir(
     .map_err(|e| format!("The check stopped: {e}"))
 }
 
+/// Lengths of asset files probed by earlier checks (by path, size and change time), so checking
+/// again after an edit does not probe unchanged files.
+fn check_memo() -> Arc<ProbeMemo> {
+    static MEMO: OnceLock<Arc<ProbeMemo>> = OnceLock::new();
+    MEMO.get_or_init(Arc::default).clone()
+}
+
+/// `resolve_without_render(Fast)` for the check, set up as `resolve_timeline` sets it up for the
+/// same engine and project (`resolve.rs`). When the result waits for the music's beats, they are
+/// detected into the render's beat cache and the timeline resolved again. `None` when it cannot
+/// be resolved: the check then estimates, as before.
+async fn resolve_for_check(
+    timeline: &VideoTimeline,
+    panel: &PanelOptions,
+    project: Option<&Path>,
+    public: &Path,
+    ffmpeg: &Path,
+) -> Option<vimmer_dsl::resolve::ResolvedTimeline> {
+    let unused = std::env::temp_dir().join("vimmer-check-unused");
+    let mut cfg = scheduler_config(
+        panel,
+        timeline.settings.as_ref(),
+        &vimmer_env,
+        unused.clone(),
+        unused.join("unused.mp4"),
+        default_remotion_dir(),
+    )
+    .ok()?;
+    cfg.public_dir = public.to_path_buf();
+    let path = user_path();
+    cfg.ffmpeg = ffmpeg.to_path_buf();
+    cfg.child_path = Some(path.clone());
+    if let Some(dir) = project {
+        cfg.project_files_first(dir.to_path_buf());
+    }
+    let mut env =
+        MeasureEnv::with_system_tools(cfg, project.map(Path::to_path_buf), Some(find_in_path("say", &path)));
+    env.memo = check_memo();
+    let mut resolved = resolve_without_render(timeline, &env, MeasureMode::Fast).await.ok()?.resolved;
+    if let Some(rel) = vimmer_check::sfx::beats_to_detect(&resolved) {
+        let file = project.map(|p| p.join(&rel)).filter(|f| f.is_file()).unwrap_or_else(|| public.join(&rel));
+        let (ffmpeg, cache) = (ffmpeg.to_path_buf(), public.join("generated").join("beats"));
+        // A failure is reported by the beat check itself (`beats.undetected`).
+        let detected = tauri::async_runtime::spawn_blocking(move || vimmer_media::detect_beats_cached(&ffmpeg, &file, &cache))
+            .await
+            .is_ok_and(|r| r.is_ok());
+        if detected {
+            if let Ok(r) = resolve_without_render(timeline, &env, MeasureMode::Fast).await {
+                resolved = r.resolved;
+            }
+        }
+    }
+    Some(resolved)
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Finished {
@@ -241,6 +326,14 @@ pub struct Finished {
     /// What the render noted (which music track, a project file used instead of a public one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The render went on although some scenes (shown as estimates) measured other lengths than
+    /// shown, within the tolerance: which ones ("3 个场景的时长与预览不同").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_changes: Option<vimmer_scheduler::resolution::TimeChanges>,
+    /// The render stopped before rendering: the scenes whose length differs and why. The editor
+    /// asks "按新的时长渲染" / "取消"; the measurements are cached, so it resolves again first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_review: Option<vimmer_scheduler::resolution::TimeReview>,
 }
 
 /// Where the render goes: the path given, else the project's `renders/` folder.
@@ -267,6 +360,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
     };
     let output = output_for(args.output.as_deref(), project.as_deref())?;
     let panel_options = serde_json::to_value(&args.options).unwrap_or_default();
+    let seen = seen_digest(args.seen.as_ref())?;
 
     let cancel = Arc::new(CancelHandle::default());
     {
@@ -278,15 +372,21 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
     }
 
     let setup = || -> Result<(SchedulerConfig, PathBuf, Arc<dyn Speech>), String> {
-        let options = render_options(&args.options, &vimmer_env)?;
         let cache = app.path().app_cache_dir().map_err(|e| format!("No cache folder: {e}"))?;
         let work_dir = cache.join(format!("render-{}", unix_millis()));
-        let mut cfg = options.config(work_dir.clone(), output.clone(), remotion_dir.clone());
+        let mut cfg = scheduler_config(
+            &args.options,
+            timeline.settings.as_ref(),
+            &vimmer_env,
+            work_dir.clone(),
+            output.clone(),
+            remotion_dir.clone(),
+        )?;
         cfg.avatar.mode = avatar_mode(&args.options)?;
+        cfg.seen = seen.clone();
         if let Some(dir) = &project {
             // A project's own files come first, as `vimmer <project>/timeline.json` does.
-            cfg.asset_dirs = vec![dir.clone()];
-            cfg.asset_dirs_first = true;
+            cfg.project_files_first(dir.clone());
         }
         let path = user_path();
         cfg.ffmpeg = find_in_path("ffmpeg", &path);
@@ -314,11 +414,14 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
         }),
     };
 
+    // Background narration (`synth.rs`) stops while the render synthesizes what it needs.
+    crate::synth::render_started(&app);
     let task_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = render_timeline_with(timeline, cfg, probe, speech, ctx).await;
         let _ = std::fs::remove_dir_all(&work_dir);
         clear_current(&task_app);
+        crate::synth::render_finished(&task_app);
         let failed = |cancelled: bool, error: Option<String>| Finished {
             ok: false,
             cancelled,
@@ -327,6 +430,8 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
             render: None,
             project: None,
             notes: Vec::new(),
+            time_changes: None,
+            needs_review: None,
         };
         let finished = match result {
             Ok(report) => {
@@ -355,14 +460,31 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
                     render,
                     project,
                     notes: report.notes,
+                    time_changes: report.time_changes,
+                    needs_review: None,
                 }
             }
             Err(SchedulerError::Cancelled) => failed(true, None),
+            Err(SchedulerError::NeedsReview(review)) => {
+                let _ = task_app.emit(NEEDS_REVIEW_EVENT, &*review);
+                Finished { needs_review: Some(*review), ..failed(false, Some(NEEDS_REVIEW_ERROR.into())) }
+            }
             Err(e) => failed(false, Some(e.to_string())),
         };
         let _ = task_app.emit(FINISHED_EVENT, finished);
     });
     Ok(())
+}
+
+/// `render-finished`'s `error` when the render stopped for a review (an editor without the review
+/// dialog shows this).
+pub const NEEDS_REVIEW_ERROR: &str =
+    "时长与预览不同，没有渲染：请确认新的时长后再渲染 (the measured time differs from the preview; nothing was rendered)";
+
+/// `start_render`'s `seen`, read as a digest.
+pub fn seen_digest(seen: Option<&serde_json::Value>) -> Result<Option<vimmer_scheduler::resolution::SeenDigest>, String> {
+    seen.map(|v| vimmer_scheduler::resolution::SeenDigest::parse(&v.to_string()).map_err(|e| format!("`seen`: {e}")))
+        .transpose()
 }
 
 #[tauri::command]
@@ -466,14 +588,14 @@ mod tests {
     #[test]
     fn empty_panel_renders_like_the_cli_without_flags() {
         let opts = render_options(&PanelOptions::default(), &no_env).unwrap();
-        assert_eq!(opts, RenderOptions { tts: Some(TtsEngine::Kokoro), ..RenderOptions::default() });
+        assert_eq!(opts, RenderOptions::default(), "no override of the timeline's settings");
     }
 
     #[test]
     fn missing_engine_follows_vimmer_tts() {
         let env = |name: &str| (name == "VIMMER_TTS").then(|| "Say".to_string());
-        let opts = render_options(&PanelOptions::default(), &env).unwrap();
-        assert_eq!(opts.tts, Some(TtsEngine::Say));
+        let cfg = scheduler_config(&PanelOptions::default(), None, &env, "w".into(), "o".into(), "r".into()).unwrap();
+        assert_eq!(cfg.tts.engine, Some(TtsEngine::Say), "the login shell's $VIMMER_TTS reaches the scheduler");
         assert_eq!(default_engine(&env), (TtsEngine::Say, true));
         let junk = |_: &str| Some("espeak".to_string());
         assert_eq!(default_engine(&junk), (TtsEngine::Kokoro, false), "the default is Kokoro");
@@ -495,17 +617,52 @@ mod tests {
         };
         let opts = render_options(&panel, &env).unwrap();
         assert_eq!(opts.tts, Some(TtsEngine::Kokoro), "an explicit choice beats $VIMMER_TTS");
-        assert_eq!(opts.auto_subtitles, AutoSubtitles::On);
-        assert!(!opts.word_subtitles);
+        assert_eq!(opts.auto_subtitles, Some(AutoSubtitles::On));
+        assert_eq!(opts.word_subtitles, Some(false));
         assert_eq!(opts.chunk_ms, 5000);
         assert_eq!(opts.preprocess_jobs, 1, "zero jobs would never finish");
         assert_eq!(opts.render_jobs, 3);
         assert_eq!(opts.whisper_language.as_deref(), Some("ja"));
         assert_eq!(opts.kokoro_python, Some(PathBuf::from("/k/python")));
         assert_eq!(opts.whisper_model, None, "an empty variable is unset");
-        let cfg = opts.config("w".into(), "o.mp4".into(), "r".into());
+        let cfg = opts.config(None, &env, "w".into(), "o.mp4".into(), "r".into());
         assert_eq!(cfg.word_subtitles.auto_subtitles, AutoSubtitles::On);
         assert_eq!(cfg.tts.engine, Some(TtsEngine::Kokoro));
+    }
+
+    /// Design B.4: the timeline's settings beat `$VIMMER_TTS` (process or login shell); a panel
+    /// override (an older editor) beats the timeline; a timeline without settings is as before.
+    #[test]
+    fn the_timeline_settings_decide_unless_overridden() {
+        let settings: vimmer_dsl::Settings = serde_json::from_value(serde_json::json!({
+            "tts": { "engine": "say", "voices": { "en": "Daniel" } },
+            "subtitles": { "auto": "all", "word_timing": false, "language": "en" }
+        }))
+        .unwrap();
+        let env = |name: &str| (name == "VIMMER_TTS").then(|| "kokoro".to_string());
+        let cfg = |panel: &PanelOptions, s: Option<&vimmer_dsl::Settings>| {
+            scheduler_config(panel, s, &env, "w".into(), "o.mp4".into(), "r".into()).unwrap()
+        };
+        let from_timeline = cfg(&PanelOptions::default(), Some(&settings));
+        assert_eq!(from_timeline.tts.engine, Some(TtsEngine::Say));
+        assert_eq!(from_timeline.tts.source, vimmer_scheduler::Source::Timeline);
+        assert_eq!(from_timeline.tts.voices.get("en"), Some("Daniel"));
+        assert_eq!(from_timeline.word_subtitles.auto_subtitles, AutoSubtitles::All);
+        assert!(!from_timeline.word_subtitles.enabled);
+        assert_eq!(from_timeline.word_subtitles.language.as_deref(), Some("en"));
+
+        let panel: PanelOptions = serde_json::from_str(r#"{"tts":"kokoro","wordSubtitles":true}"#).unwrap();
+        let overridden = cfg(&panel, Some(&settings));
+        assert_eq!(overridden.tts.engine, Some(TtsEngine::Kokoro));
+        assert_eq!(overridden.tts.source, vimmer_scheduler::Source::Flag);
+        assert!(overridden.word_subtitles.enabled);
+        assert_eq!(overridden.word_subtitles.auto_subtitles, AutoSubtitles::All, "not overridden");
+
+        let plain = cfg(&PanelOptions::default(), None);
+        assert_eq!(plain.tts.engine, Some(TtsEngine::Kokoro));
+        assert_eq!(plain.tts.source, vimmer_scheduler::Source::Env);
+        assert_eq!(plain.word_subtitles.auto_subtitles, AutoSubtitles::Off);
+        assert!(plain.word_subtitles.enabled);
     }
 
     #[test]
@@ -521,6 +678,9 @@ mod tests {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/word-subtitles-demo.json");
         let mut timeline: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
         timeline["scenes"][0]["duration_ms"] = 300.into(); // far too short for its narration
+        // A line no render has synthesized: the check resolves the time first, and narration in
+        // the public folder's cache would be reported as measured, not estimated per engine.
+        timeline["scenes"][0]["narration"]["text"] = "Only this test speaks this line, so it is never cached.".into();
         timeline["scenes"][1]["image"] = "missing/nope.png".into(); // an error
         let run_on = |timeline: &serde_json::Value, tts: &str| {
             let args = CheckArgs { timeline_json: timeline.to_string(), tts: Some(tts.into()), project_dir: None };
@@ -553,6 +713,42 @@ mod tests {
     }
 
     #[test]
+    fn the_check_reads_the_resolved_time() {
+        // Narration already in the render's cache is checked as the measured length (the check
+        // resolves the time first, `Fast`), with no synthesis.
+        let ffmpeg = find_in_path("ffmpeg", &user_path());
+        if !ffmpeg.is_file() {
+            eprintln!("ffmpeg not found: skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vimmer-check-resolved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let public = dir.join("public");
+        let text = "Hello there.";
+        let wav = public.join("generated/tts").join(vimmer_scheduler::narrate::say_file_name("s1", "Samantha", text));
+        std::fs::create_dir_all(wav.parent().unwrap()).unwrap();
+        let ok = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=2.5", "-c:a", "pcm_s16le"])
+            .arg(&wav)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let timeline = serde_json::json!({
+            "fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
+            "scenes": [{"id": "s1", "duration_ms": 1000, "text": text, "narration": {"voice": "Samantha"}}]
+        });
+        let report = check_report(&timeline, None, Some(public));
+        let n: Vec<_> = report["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "narration.too_long").collect();
+        assert_eq!(n.len(), 1, "{report:#}");
+        assert_eq!(
+            n[0]["message"],
+            "measured narration is 2500 ms (+300 ms tail): the render stretches the scene from 1000 to 2800 ms"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn start_args_without_options_still_parse() {
         let args: StartArgs = serde_json::from_str(r#"{"timelineJson":"{}","output":"o.mp4"}"#).unwrap();
         assert!(args.options.tts.is_none());
@@ -561,6 +757,52 @@ mod tests {
         assert_eq!(output_for(args.output.as_deref(), None).unwrap(), PathBuf::from("o.mp4"));
         assert!(output_for(None, None).is_err(), "a plain file needs a chosen path");
         assert!(output_for(Some("  "), None).is_err());
+    }
+
+    /// The editor's `seen` (`docs/P1-解析接口.md` section 7) reaches the render as a digest; a
+    /// broken one is refused before anything starts; a review comes back in `render-finished`.
+    #[test]
+    fn seen_is_read_as_a_digest_and_a_review_is_reported() {
+        let args: StartArgs = serde_json::from_str(
+            r#"{"timelineJson":"{}","output":"o.mp4","seen":{"schema":"vimmer-seen/1","fingerprint":"f","fps":30,
+                "total_frames":90,"scenes":[{"id":"a","frames":90,"estimated":true,"key":"say:Samantha:1"}]}}"#,
+        )
+        .unwrap();
+        let seen = seen_digest(args.seen.as_ref()).unwrap().unwrap();
+        assert_eq!((seen.scenes[0].id.as_str(), seen.scenes[0].frames, seen.scenes[0].estimated), ("a", 90, true));
+        assert_eq!(seen_digest(None).unwrap(), None);
+        let bad = serde_json::json!({"schema": "vimmer-seen/1", "scenes": "no"});
+        assert!(seen_digest(Some(&bad)).unwrap_err().starts_with("`seen`: not a vimmer-seen/1 digest"));
+
+        // Measured 4 s (120 frames) where 90 frames were shown: beyond the 9-frame tolerance.
+        let t: VideoTimeline = serde_json::from_str(
+            r#"{"fps":30,"resolution":{"width":1920,"height":1080},"scenes":[{"id":"a","duration_ms":4000,"text":"a"}]}"#,
+        )
+        .unwrap();
+        let now = vimmer_dsl::resolve::resolve(&t, &Default::default());
+        let vimmer_scheduler::resolution::SeenVerdict::NeedsReview(review) =
+            vimmer_scheduler::resolution::compare_seen(&seen, &now)
+        else {
+            panic!("expected a review")
+        };
+        let finished = Finished {
+            ok: false,
+            cancelled: false,
+            output: None,
+            error: Some(NEEDS_REVIEW_ERROR.into()),
+            render: None,
+            project: None,
+            notes: Vec::new(),
+            time_changes: None,
+            needs_review: Some(review),
+        };
+        let v = serde_json::to_value(&finished).unwrap();
+        assert_eq!(v["needsReview"]["changes"]["scenes"][0]["seen_ms"], 3000);
+        assert_eq!(v["needsReview"]["changes"]["scenes"][0]["ms"], 4000);
+        assert_eq!(v["needsReview"]["reasons"][0]["kind"], "beyond_tolerance");
+        // +30 frames in total is exactly the 1 s allowed: not a reason of its own.
+        assert_eq!(v["needsReview"]["reasons"].as_array().unwrap().len(), 1);
+        assert!(v.get("timeChanges").is_none());
     }
 
     #[test]
@@ -737,10 +979,11 @@ mod tests {
             let opts = CheckOptions {
                 public_dir: public.clone(),
                 rendered: None,
-                synth: false,
                 ffmpeg: find_in_path("ffmpeg", &user_path()),
                 tts: TtsEngine::Say,
+                resolved: None,
             };
+            // Resolving their time first (the command does) changes nothing on these fixtures.
             let expected = serde_json::to_value(Report::new(check_timeline(&timeline, &opts), None, None)).unwrap();
             let got = check_report(&serde_json::from_str(&raw).unwrap(), None, public.clone());
             assert_eq!(got, expected, "{}", path.display());

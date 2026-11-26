@@ -1,0 +1,104 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": "assets/music/library/happy-clappy-loop.m4a",
+    "placements": [
+      {
+        "audible_ms": 7340,
+        "end": 558400,
+        "gain": 1.0,
+        "scene": 1,
+        "skip": 0,
+        "source": "generated/tts/talk-2625be2989e7b900.wav",
+        "start": 184000
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 670,
+      "index": 0,
+      "scenes": [
+        0,
+        4
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 0,
+  "fixture": "mood-music-demo",
+  "normalized_images": 4,
+  "notes": [
+    "music: assets/music/library/happy-clappy-loop.m4a (Happy Clappy Loop) - mood `upbeat`: happy-clappy-loop of 4 track(s) with that mood; chosen among 2 equally good tracks by this video's scenes (always the same for this video)",
+    "beat sync: 1 of 3 cuts on a beat, mean shift 167 ms",
+    "  cut into `talk`: 4000 -> 3833 ms (beat 3838 ms, -167 ms)",
+    "  cut into `beat`: 11633 ms stays (the beat at 11468 ms would leave scene `talk` 7633 ms, shorter than its narration needs (7640 ms))",
+    "  cut into `outro`: 15533 ms stays (no beat within 250 ms)"
+  ],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 3833,
+      "frames": 115,
+      "id": "intro",
+      "start_frame": 0,
+      "stored_ms": 4000,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/talk-2625be2989e7b900.wav",
+      "final_ms": 7800,
+      "frames": 234,
+      "id": "talk",
+      "start_frame": 115,
+      "stored_ms": 5000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3900,
+      "frames": 117,
+      "id": "beat",
+      "start_frame": 349,
+      "stored_ms": 3900,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 6800,
+      "frames": 204,
+      "id": "outro",
+      "start_frame": 466,
+      "stored_ms": 6800,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 1,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [
+      "talk"
+    ],
+    "subtitle_cues": {
+      "after": 0,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 670,
+  "warnings": [
+    "scene `talk` was extended from 5000 ms to 7640 ms to fit its narration",
+    "beat sync: the cut into scene `beat` at 11633 ms stays off the beat: the beat at 11468 ms would leave scene `talk` 7633 ms, shorter than its narration needs (7640 ms)",
+    "beat sync: the cut into scene `outro` at 15533 ms stays off the beat: no beat within 250 ms"
+  ]
+}

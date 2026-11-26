@@ -1,0 +1,87 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 2000,
+      "text": "Morning coffee",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "cup",
+      "duration_ms": 3000,
+      "text": "Every morning starts with a cup of coffee.",
+      "highlights": [
+        "cup of coffee"
+      ],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "pan_left",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": []
+    },
+    {
+      "id": "grind",
+      "duration_ms": 3000,
+      "text": "First, grind the beans just before you brew.",
+      "highlights": [
+        "grind"
+      ],
+      "image": "generated/002-assets-sample-jpeg.png",
+      "motion": "zoom_out",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "pour",
+      "duration_ms": 3500,
+      "text": "Then pour the water slowly, and wait four minutes.",
+      "highlights": [
+        "slowly"
+      ],
+      "image": "generated/003-assets-quizbuks-taker-cover-center-png.png",
+      "motion": "pan_right",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": []
+    },
+    {
+      "id": "outro",
+      "duration_ms": 2500,
+      "text": "Enjoy the quiet.",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_out",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

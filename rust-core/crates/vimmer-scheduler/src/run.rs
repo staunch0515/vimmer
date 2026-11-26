@@ -9,9 +9,9 @@ use vimmer_dsl::{validate, ValidationError, VideoTimeline};
 use vimmer_media::{normalize_image, AudioProbe, MediaError, Speech};
 
 use crate::control::{Progress, RenderContext};
-use crate::narrate::{narrate_scenes, TtsConfig};
+use crate::narrate::TtsConfig;
 use crate::plan::{chunk_props, plan_chunks, Chunk, DEFAULT_CHUNK_MS};
-use crate::wordsubs::{add_word_subtitles_with, PageWords, WordSubtitleConfig};
+use crate::wordsubs::WordSubtitleConfig;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchedulerError {
@@ -55,6 +55,28 @@ pub enum SchedulerError {
         scene: String,
         layer: String,
         path: String,
+    },
+    /// What `measure(Strict)` could not have, where the render needs it: the beats (detection
+    /// failed) or a file's length (the probe failed). The message is the detection's or probe's
+    /// own (`MediaError`'s text).
+    #[error("{0}")]
+    Measure(String),
+    /// Time changed after `resolve` decided it (`docs/P1-时间解析设计.md` B.1 "渲染不得再改时间"):
+    /// a bug in a later stage. Never retried, never smoothed over.
+    #[error("time changed after it was resolved: scene `{scene}` {detail}")]
+    TimeDrift { scene: String, detail: String },
+    /// The time measured for the render differs from what the editor showed (`cfg.seen`) more
+    /// than the render may accept on its own (design B.1, C.4 decision 2). Raised before anything
+    /// is rendered; the measurements are in the caches, so resolving again shows the new time.
+    #[error("{0}")]
+    NeedsReview(Box<crate::resolution::TimeReview>),
+    /// Before mixing, an audio file's length differs from what `measure` found by more than a
+    /// frame (design B.1, the third check): the file changed during the render.
+    #[error("audio file `{path}` is {probed_ms} ms long now, but it measured {measured_ms} ms when the render resolved its time; it changed during the render (render again)")]
+    AudioDrift {
+        path: String,
+        measured_ms: u64,
+        probed_ms: u64,
     },
 }
 
@@ -121,11 +143,17 @@ pub struct SchedulerConfig {
     pub child_path: Option<String>,
     /// Word-by-word subtitle timing for synthesized narration (on by default).
     pub word_subtitles: WordSubtitleConfig,
-    /// Narration engine (`say` unless chosen here or by `$VIMMER_TTS`).
+    /// Narration engine: Kokoro unless chosen here (`RenderOptions::config`: a flag, else the
+    /// timeline's `settings.tts.engine`) or by `$VIMMER_TTS`.
     pub tts: TtsConfig,
     /// The narrator avatar: show ready clips (default), require them, off, or generate/status
     /// only (see `avatar.rs`).
     pub avatar: crate::avatar::AvatarConfig,
+    /// The time the editor showed (`--expect` in the CLI). When set, the measured time is
+    /// compared with it before rendering ([`crate::resolution::compare_seen`]): small changes of
+    /// estimated scenes go on and are reported ([`RunReport::time_changes`]), anything else stops
+    /// with [`SchedulerError::NeedsReview`]. `None`: render the measured time (as always).
+    pub seen: Option<crate::resolution::SeenDigest>,
 }
 
 impl SchedulerConfig {
@@ -146,11 +174,19 @@ impl SchedulerConfig {
             word_subtitles: WordSubtitleConfig::default(),
             tts: TtsConfig::default(),
             avatar: crate::avatar::AvatarConfig::default(),
+            seen: None,
         }
     }
 }
 
 impl SchedulerConfig {
+    /// A Studio project's own files are found first, before the public dir's (a project render,
+    /// and everything that resolves or checks a project as it renders).
+    pub fn project_files_first(&mut self, project: PathBuf) {
+        self.asset_dirs = vec![project];
+        self.asset_dirs_first = true;
+    }
+
     /// The same config with `work_dir`, `output`, `remotion_dir` and `public_dir` made absolute
     /// against the current directory (without touching the filesystem).
     pub fn absolutized(mut self) -> Result<Self, SchedulerError> {
@@ -181,6 +217,9 @@ pub struct RunReport {
     pub notes: Vec<String>,
     /// The narrator avatar's clips (empty without an avatar).
     pub avatar: Vec<crate::avatar::RunStatus>,
+    /// With `cfg.seen`: the scenes whose measured length differs from the one shown, within the
+    /// tolerance (the render went on). `None` without `cfg.seen` or when nothing differed.
+    pub time_changes: Option<crate::resolution::TimeChanges>,
 }
 
 /// Renders a whole timeline to one MP4, without progress reporting or cancellation.
@@ -195,7 +234,7 @@ pub async fn render_timeline(
 
 /// Renders a whole timeline, reporting progress and honouring cancellation through `ctx`.
 pub async fn render_timeline_with(
-    mut timeline: VideoTimeline,
+    timeline: VideoTimeline,
     cfg: SchedulerConfig,
     probe: Arc<dyn AudioProbe>,
     speech: Arc<dyn Speech>,
@@ -203,7 +242,129 @@ pub async fn render_timeline_with(
 ) -> Result<RunReport, SchedulerError> {
     // Remotion runs inside `remotion_dir`, so a relative props or output path handed to it
     // would resolve against the wrong directory. Anchor every path at our own cwd first.
-    let mut cfg = cfg.absolutized()?;
+    let cfg = cfg.absolutized()?;
+    let RenderPlan {
+        timeline,
+        chunks,
+        placements,
+        clip_ms,
+        has_sfx,
+        normalized_images,
+        encoded_videos,
+        warnings,
+        notes,
+        avatar,
+        stopped_early,
+        resolved: _,
+        time_changes,
+    } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
+    if stopped_early {
+        return Ok(RunReport {
+            output: cfg.output.clone(),
+            chunks: 0,
+            normalized_images,
+            encoded_videos,
+            warnings,
+            notes,
+            avatar,
+            time_changes,
+        });
+    }
+
+    ctx.emit(Progress::Stage {
+        name: "Rendering video".into(),
+    });
+    let rendered = render_chunks(&timeline, &chunks, &cfg, &ctx).await?;
+
+    ctx.emit(Progress::Stage {
+        name: "Joining segments".into(),
+    });
+    // Chunks are rendered without audio; the whole soundtrack is mixed once, from the timeline,
+    // so the audio never drifts at a seam (see audio.rs).
+    let joined = cfg.work_dir.join("joined.mp4");
+    concat(&rendered, &joined, &cfg, &ctx).await?;
+    if let Some(parent) = cfg.output.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    ctx.emit(Progress::Stage {
+        name: "Mixing audio".into(),
+    });
+    let mixed = crate::audio::mux_soundtrack(
+        &timeline,
+        &placements,
+        &clip_ms,
+        has_sfx,
+        &joined,
+        &cfg.output,
+        &cfg,
+        &ctx,
+    )
+    .await?;
+    if !mixed {
+        tokio::fs::copy(&joined, &cfg.output).await?;
+    }
+    let _ = tokio::fs::remove_file(&joined).await;
+
+    ctx.emit(Progress::Done {
+        output: cfg.output.display().to_string(),
+    });
+    Ok(RunReport {
+        output: cfg.output.clone(),
+        chunks: chunks.len(),
+        normalized_images,
+        encoded_videos,
+        warnings,
+        notes,
+        avatar,
+        time_changes,
+    })
+}
+
+/// Everything a render decides before Remotion runs: the final timeline (narrated, beat-synced,
+/// subtitled, paged, images and clips prepared, avatar attached), its chunks and the planned
+/// soundtrack. [`render_timeline_with`] renders exactly this; the golden tests snapshot it.
+#[derive(Debug, Clone)]
+pub struct RenderPlan {
+    pub timeline: VideoTimeline,
+    pub chunks: Vec<Chunk>,
+    /// Every sound to mix, in mix order, and the audible length of each (0: does not duck).
+    pub placements: Vec<crate::audio::Placement>,
+    pub clip_ms: Vec<u64>,
+    pub has_sfx: bool,
+    pub normalized_images: usize,
+    pub encoded_videos: usize,
+    pub warnings: Vec<String>,
+    pub notes: Vec<String>,
+    pub avatar: Vec<crate::avatar::RunStatus>,
+    /// The avatar mode stops before rendering (see `AvatarMode::stops_early`): `chunks` is empty
+    /// and the voice-over and sound effects are not planned.
+    pub stopped_early: bool,
+    /// What `measure(Strict)` + `resolve` decided. The same value
+    /// [`crate::resolution::resolve_without_render`] gives outside a render.
+    pub resolved: vimmer_dsl::resolve::ResolvedTimeline,
+    /// With `cfg.seen`: what differs from the time shown, within the tolerance.
+    pub time_changes: Option<crate::resolution::TimeChanges>,
+}
+
+/// What `measure(Strict)` + `resolve` decided for a render.
+struct Resolution {
+    measured: crate::measure::Measured,
+    resolved: vimmer_dsl::resolve::ResolvedTimeline,
+    /// `cfg.seen` compared: the accepted differences.
+    time_changes: Option<crate::resolution::TimeChanges>,
+}
+
+/// The part of [`render_timeline_with`] before the chunks are rendered. `cfg` must be
+/// absolutized ([`SchedulerConfig::absolutized`]). Time is decided once, by `measure(Strict)` +
+/// `resolve` ([`resolve_time`]); the stages after it only materialize it.
+pub async fn plan_render(
+    mut timeline: VideoTimeline,
+    cfg: &SchedulerConfig,
+    probe: Arc<dyn AudioProbe>,
+    speech: Arc<dyn Speech>,
+    ctx: &RenderContext,
+) -> Result<RenderPlan, SchedulerError> {
+    let (mut cfg, ctx) = (cfg.clone(), ctx.clone());
     // Which scene audio files are recordings is read from their paths, before staging renames
     // them (word subtitles time recordings like narration).
     cfg.word_subtitles.recorded_scenes = crate::wordsubs::recorded_scenes(&timeline);
@@ -269,94 +430,53 @@ pub async fn render_timeline_with(
     check_sfx_files(&timeline, &cfg.public_dir)?;
     check_voiceover_files(&timeline, &cfg.public_dir)?;
 
-    // Narration can stretch scenes, so the timeline is validated again afterwards.
-    let narrated = narrate_scenes(
+    // Time is decided here, once: scene lengths (narration), beat sync, clip plans, text pages,
+    // word timing and derived subtitles. The stages below only materialize it, and the guard
+    // after them checks that they did not change a scene's frames.
+    let r = resolve_time(
         &mut timeline,
         &cfg,
+        probe.clone(),
         speech,
-        probe.clone(),
-        &ctx,
-        &mut warnings,
-    )
-    .await?;
-    if narrated > 0 {
-        validate(&timeline).map_err(SchedulerError::Invalid)?;
-    }
-
-    // Scene lengths are final now: move the cuts onto the music's beats before anything reads
-    // scene start times (word subtitles, clip fitting, audio placement, chunks).
-    if let Some(report) =
-        crate::beatsync::apply_beat_sync(&mut timeline, &cfg, probe.clone(), &ctx, &mut warnings)
-            .await?
-    {
-        notes.push(report.summary(timeline.fps));
-        notes.extend(report.lines(timeline.fps));
-    }
-
-    // Recognize the narration again to time subtitles word by word. Without an engine this
-    // only warns, and subtitles stay as they were.
-    let plain_subtitles = timeline.subtitles.clone();
-    let mut page_words = PageWords::new();
-    let timed = add_word_subtitles_with(
-        &mut timeline,
-        &cfg,
-        probe.clone(),
         &ctx,
         &mut warnings,
         &mut notes,
-        &mut page_words,
     )
     .await?;
-    if timed > 0 {
-        // A word-timing bug must never fail the render: fall back to the plain subtitles.
-        if let Err(errors) = validate(&timeline) {
-            warnings.push(format!(
-                "word-by-word subtitles dropped, they did not validate: {}",
-                join(&errors)
-            ));
-            timeline.subtitles = plain_subtitles;
-        }
-    }
 
-    // Paged scene texts: when each page starts, from the final scene lengths and the words.
-    crate::pages::add_text_pages(&mut timeline, &page_words, &cfg, probe.clone(), &mut notes)
-        .await?;
+    // Word timing, derived subtitles and text pages are `resolve`'s: the timeline already has
+    // them, from the words `measure` recognized (or found cached). The render says what they
+    // said, in the order the render always said it.
+    warnings.extend(issue_messages(&r.resolved, "subtitles.stale_words"));
+    warnings.extend(r.measured.recognition.speech_warnings.iter().cloned());
+    notes.extend(issue_messages(&r.resolved, "subtitles.on_screen"));
+    notes.extend(r.measured.recognition.speech_notes.iter().cloned());
+    warnings.extend(issues_of(&r.resolved, &["subtitles.heard_nothing", "subtitles.no_match"]));
+    warnings.extend(issue_messages(&r.resolved, "subtitles.dropped"));
+    notes.extend(r.resolved.scenes.iter().filter_map(|s| s.pages_note.clone()));
 
     ctx.emit(Progress::Stage {
         name: "Preparing images".into(),
     });
     let normalized_images = preprocess_images(&mut timeline, &cfg, &ctx).await?;
-    // After narration, which can lengthen scenes: clips are fitted to their final length.
+    // Clips are encoded exactly as `resolve` planned them, for their final length.
     let (encoded_videos, clip_sounds) =
-        crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings).await?;
+        crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings, &r.resolved)
+            .await?;
 
-    // Speech in the clips themselves (outside footage with someone talking): subtitled like
-    // narration, now that the clips' sound files exist. As above, a bug here never fails the render.
-    let before_clip_speech = timeline.subtitles.clone();
-    let clip_cues = crate::wordsubs::add_clip_speech_subtitles(
-        &mut timeline,
-        &cfg,
-        &clip_sounds,
-        probe.clone(),
-        &ctx,
-        &mut warnings,
-    )
-    .await?;
-    if clip_cues > 0 {
-        if let Err(errors) = validate(&timeline) {
-            warnings.push(format!(
-                "subtitles for the speech in video clips dropped, they did not validate: {}",
-                join(&errors)
-            ));
-            timeline.subtitles = before_clip_speech;
-        }
-    }
+    // Speech in the clips themselves (outside footage with someone talking): `resolve` subtitled
+    // it (from the clips' own sound, mapped through their plans); the render reports it here.
+    warnings.extend(r.measured.recognition.clip_warnings.iter().cloned());
+    warnings.extend(issues_of(
+        &r.resolved,
+        &["clip_speech.heard_nothing", "clip_speech.no_match", "clip_speech.dropped"],
+    ));
 
     ctx.emit(Progress::Stage {
         name: "Checking audio".into(),
     });
     let mut placements = crate::audio::place_scene_audio(&timeline);
-    let mut clip_ms = check_audio(
+    let (mut clip_ms, mut probed) = check_audio(
         &timeline,
         &placements,
         &cfg,
@@ -371,6 +491,16 @@ pub async fn render_timeline_with(
     clip_ms.extend(sound_ms);
     // The voice-over track next: it ducks the music like narration. Without one, nothing changes.
     let voiceover_ms = probe_voiceover(&timeline, &cfg, probe.clone(), &mut warnings, &ctx).await?;
+    // The mix uses these lengths: they must be the ones the time was resolved with (B.1, third
+    // check), so a file replaced during the render fails here, naming it.
+    probed.extend(
+        timeline
+            .voiceover
+            .iter()
+            .map(|c| c.source.clone())
+            .zip(voiceover_ms.iter().copied()),
+    );
+    check_mix_lengths(&probed, &r.measured.measurements.audio_ms, timeline.fps, &cfg.public_dir)?;
     let (voiceover, voiceover_audible) = crate::audio::place_voiceover(&timeline, &voiceover_ms);
     // The narrator avatar follows the speech: narration and scene audio, and the voice-over.
     // Without an avatar this does nothing.
@@ -387,15 +517,24 @@ pub async fn render_timeline_with(
         &mut warnings,
     )
     .await?;
+    // The last stage that writes the timeline is done: no scene may have other frames than
+    // `resolve` gave it (B.1 "渲染不得再改时间").
+    check_no_time_drift(&timeline, &r.resolved)?;
     if cfg.avatar.mode.stops_early() {
-        return Ok(RunReport {
-            output: cfg.output.clone(),
-            chunks: 0,
+        return Ok(RenderPlan {
+            timeline,
+            chunks: Vec::new(),
+            placements,
+            clip_ms,
+            has_sfx: false,
             normalized_images,
             encoded_videos,
             warnings,
             notes,
             avatar,
+            stopped_early: true,
+            resolved: r.resolved,
+            time_changes: r.time_changes,
         });
     }
     placements.extend(voiceover);
@@ -418,52 +557,242 @@ pub async fn render_timeline_with(
     }
 
     let chunks = plan_chunks(&timeline, cfg.chunk_ms);
-    ctx.emit(Progress::Stage {
-        name: "Rendering video".into(),
-    });
-    let rendered = render_chunks(&timeline, &chunks, &cfg, &ctx).await?;
-
-    ctx.emit(Progress::Stage {
-        name: "Joining segments".into(),
-    });
-    // Chunks are rendered without audio; the whole soundtrack is mixed once, from the timeline,
-    // so the audio never drifts at a seam (see audio.rs).
-    let joined = cfg.work_dir.join("joined.mp4");
-    concat(&rendered, &joined, &cfg, &ctx).await?;
-    if let Some(parent) = cfg.output.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    ctx.emit(Progress::Stage {
-        name: "Mixing audio".into(),
-    });
-    let mixed = crate::audio::mux_soundtrack(
-        &timeline,
-        &placements,
-        &clip_ms,
+    Ok(RenderPlan {
+        timeline,
+        chunks,
+        placements,
+        clip_ms,
         has_sfx,
-        &joined,
-        &cfg.output,
-        &cfg,
-        &ctx,
-    )
-    .await?;
-    if !mixed {
-        tokio::fs::copy(&joined, &cfg.output).await?;
-    }
-    let _ = tokio::fs::remove_file(&joined).await;
-
-    ctx.emit(Progress::Done {
-        output: cfg.output.display().to_string(),
-    });
-    Ok(RunReport {
-        output: cfg.output.clone(),
-        chunks: chunks.len(),
         normalized_images,
         encoded_videos,
         warnings,
         notes,
         avatar,
+        stopped_early: false,
+        resolved: r.resolved,
+        time_changes: r.time_changes,
     })
+}
+
+/// The render's time stage: `measure(Strict)` (synthesis, probes and beat detection, with the
+/// render's progress and cancel) and `resolve` of the prepared timeline, which then becomes
+/// `resolve`'s timeline: narration attached, scenes stretched, cuts on the beat, user subtitles
+/// moved with them, pages and word timing set, derived subtitles made.
+///
+/// It says what happened in the order and words renders always used: the narration warnings
+/// and `scene … was extended`, the validation of the stretched timeline (only when something is
+/// narrated, stopping there), a failed beat detection or probe, then the beat sync warnings, its
+/// summary note and one note per cut (rebuilt from `resolve`'s snap records).
+async fn resolve_time(
+    timeline: &mut VideoTimeline,
+    cfg: &SchedulerConfig,
+    probe: Arc<dyn AudioProbe>,
+    speech: Arc<dyn Speech>,
+    ctx: &RenderContext,
+    warnings: &mut Vec<String>,
+    notes: &mut Vec<String>,
+) -> Result<Resolution, SchedulerError> {
+    use vimmer_dsl::resolve::will_be_narrated;
+
+    // The narration cache exists even with nothing to narrate (as it always did).
+    tokio::fs::create_dir_all(crate::narrate::tts_dir(cfg)).await?;
+    // Staged paths are under the public dir: the project's media list never matches them, so
+    // there is no `project_dir`.
+    let env = crate::measure::MeasureEnv {
+        ctx: ctx.clone(),
+        ..crate::measure::MeasureEnv::new(cfg.clone(), probe, speech)
+    };
+    // The same function every caller outside the render resolves with (`crate::resolution`).
+    let (measured, resolved) =
+        crate::resolution::measure_and_resolve(timeline, &env, crate::measure::MeasureMode::Strict)
+            .await?;
+
+    // What the editor showed (design B.1, C.4 decision 2): before anything else can fail on the
+    // measured time, so a changed length is shown to the user rather than reported as an error.
+    let time_changes = match &cfg.seen {
+        None => None,
+        Some(seen) => match crate::resolution::compare_seen(seen, &resolved) {
+            crate::resolution::SeenVerdict::Same => None,
+            crate::resolution::SeenVerdict::Adjusted(changes) => Some(changes),
+            crate::resolution::SeenVerdict::NeedsReview(review) => {
+                return Err(SchedulerError::NeedsReview(Box::new(review)))
+            }
+        },
+    };
+
+    // Narration: its warnings, then the stretches.
+    warnings.extend(measured.warnings.iter().cloned());
+    warnings.extend(issue_messages(&resolved, "scene.extended"));
+
+    // The stretched timeline is validated as before: the prepared one with the narration
+    // attached and the policy lengths (before beat sync), only when something was narrated. The
+    // saved lengths were validated before staging; `resolve`'s own validation issues (of both)
+    // say nothing more, so they are not read.
+    if timeline.scenes.iter().any(will_be_narrated) {
+        let mut stretched = timeline.clone();
+        for ((scene, r), rs) in stretched
+            .scenes
+            .iter_mut()
+            .zip(&resolved.timeline.scenes)
+            .zip(&resolved.scenes)
+        {
+            scene.duration_ms = rs.policy_ms;
+            scene.audio = r.audio.clone();
+        }
+        validate(&stretched).map_err(SchedulerError::Invalid)?;
+    }
+
+    // Beat sync could not be done: the detection failed, or a probe it needs (the music's length
+    // for a hand-written grid, then each scene's audio and `freeze` background clip, in scene
+    // order), with the probe's own message.
+    let problem = |path: &str| {
+        measured
+            .problems
+            .iter()
+            .find(|p| p.path == path)
+            .map(|p| SchedulerError::Measure(p.reason.clone()))
+    };
+    let music = timeline.music.as_ref();
+    if let crate::measure::BeatsStatus::Failed(reason) = &measured.beats {
+        let grid = music.filter(|m| m.beats.is_some());
+        return Err(grid
+            .and_then(|m| problem(m.source_path()))
+            .unwrap_or_else(|| SchedulerError::Measure(reason.clone())));
+    }
+    let snapping = resolved
+        .issues
+        .iter()
+        .any(|i| i.code == "beat_sync.summary" || i.code == "beat_sync.pending");
+    if snapping {
+        if let Some(e) = music
+            .filter(|m| m.beats.is_some())
+            .and_then(|m| problem(m.source_path()))
+        {
+            return Err(e);
+        }
+        for scene in &timeline.scenes {
+            let audio = scene.audio.as_ref().and_then(|a| problem(&a.source));
+            let clip = scene
+                .video
+                .as_ref()
+                .filter(|v| v.fit_time == vimmer_dsl::FitTime::Freeze)
+                .and_then(|v| problem(&v.src));
+            if let Some(e) = audio.or(clip) {
+                return Err(e);
+            }
+        }
+    }
+
+    // Beat sync: its warnings, the summary and one line per cut.
+    warnings.extend(issue_messages(&resolved, "beat_sync.unclear"));
+    warnings.extend(issue_messages(&resolved, "beat_sync.off_beat"));
+    if let Some(summary) = issue_messages(&resolved, "beat_sync.summary").next() {
+        let report = vimmer_dsl::SnapReport {
+            cuts: resolved
+                .scenes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let snap = s.snapped.as_ref()?;
+                    Some(vimmer_dsl::CutSnap {
+                        scene: i,
+                        scene_id: s.id.clone(),
+                        from_frame: snap.from_frame,
+                        to_frame: snap.to_frame,
+                        beat_ms: snap.beat_ms,
+                        reason: snap.reason.clone(),
+                    })
+                })
+                .collect(),
+        };
+        notes.push(summary);
+        notes.extend(report.lines(resolved.timeline.fps));
+    }
+
+    // From here on the render works on the resolved timeline: lengths, cuts, clip plans, text
+    // pages, word timing and derived subtitles, all as `resolve` decided them.
+    *timeline = resolved.timeline.clone();
+    Ok(Resolution {
+        measured,
+        resolved,
+        time_changes,
+    })
+}
+
+/// The messages of `resolved`'s issues with any of these codes, in order.
+fn issues_of<'a>(
+    resolved: &'a vimmer_dsl::resolve::ResolvedTimeline,
+    codes: &'a [&'a str],
+) -> impl Iterator<Item = String> + 'a {
+    resolved
+        .issues
+        .iter()
+        .filter(move |i| codes.contains(&i.code.as_str()))
+        .map(|i| i.message.clone())
+}
+
+/// The messages of `resolved`'s issues with this code, in order.
+fn issue_messages<'a>(
+    resolved: &'a vimmer_dsl::resolve::ResolvedTimeline,
+    code: &'a str,
+) -> impl Iterator<Item = String> + 'a {
+    resolved
+        .issues
+        .iter()
+        .filter(move |i| i.code == code)
+        .map(|i| i.message.clone())
+}
+
+/// The render's time guard (design B.1): after the stages that materialize the timeline,
+/// every scene has exactly the frames `resolve` gave it. Anything else is
+/// [`SchedulerError::TimeDrift`] naming the scene.
+pub(crate) fn check_no_time_drift(
+    timeline: &VideoTimeline,
+    resolved: &vimmer_dsl::resolve::ResolvedTimeline,
+) -> Result<(), SchedulerError> {
+    let fps = timeline.fps;
+    if timeline.scenes.len() != resolved.scenes.len() {
+        let scene = timeline
+            .scenes
+            .iter()
+            .map(|s| s.id.as_str())
+            .find(|id| resolved.scenes.iter().all(|r| r.id != *id))
+            .or_else(|| {
+                resolved
+                    .scenes
+                    .iter()
+                    .map(|r| r.id.as_str())
+                    .find(|id| timeline.scenes.iter().all(|s| s.id != *id))
+            })
+            .unwrap_or_default();
+        return Err(SchedulerError::TimeDrift {
+            scene: scene.to_string(),
+            detail: format!(
+                "appeared or went missing ({} scenes, resolved {})",
+                timeline.scenes.len(),
+                resolved.scenes.len()
+            ),
+        });
+    }
+    for (scene, r) in timeline.scenes.iter().zip(&resolved.scenes) {
+        if scene.id != r.id {
+            return Err(SchedulerError::TimeDrift {
+                scene: scene.id.clone(),
+                detail: format!("is where `resolve` put scene `{}`", r.id),
+            });
+        }
+        let frames = scene.duration_frames(fps);
+        if frames != r.frames {
+            return Err(SchedulerError::TimeDrift {
+                scene: scene.id.clone(),
+                detail: format!(
+                    "has {frames} frames ({} ms), resolved {} frames ({} ms)",
+                    scene.duration_ms, r.frames, r.ms
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Brand fonts and the logo are loaded by the renderer, so a missing file would only fail there
@@ -661,8 +990,9 @@ async fn check_audio(
     probe: Arc<dyn AudioProbe>,
     warnings: &mut Vec<String>,
     ctx: &RenderContext,
-) -> Result<Vec<u64>, SchedulerError> {
+) -> Result<(Vec<u64>, Vec<(String, u64)>), SchedulerError> {
     let mut durations = Vec::with_capacity(placements.len());
+    let mut probed = Vec::new();
     for (index, scene) in timeline.scenes.iter().enumerate() {
         let Some(audio) = &scene.audio else { continue };
         let path = cfg.public_dir.join(&audio.source);
@@ -680,9 +1010,36 @@ async fn check_audio(
         if placements.iter().any(|p| p.scene == index) {
             durations.push(duration);
         }
+        probed.push((audio.source.clone(), duration));
         ctx.check()?;
     }
-    Ok(durations)
+    Ok((durations, probed))
+}
+
+/// The third check of design B.1: every audio file the mix probed (scene audio, attached
+/// narration, voice-over clips) has, within one frame, the length `measure` gave it when the
+/// render resolved its time. A file `measure` did not measure is not compared (its problem was
+/// reported then). Anything else is [`SchedulerError::AudioDrift`], naming the file.
+pub(crate) fn check_mix_lengths(
+    probed: &[(String, u64)],
+    measured: &std::collections::BTreeMap<String, u64>,
+    fps: u32,
+    public_dir: &Path,
+) -> Result<(), SchedulerError> {
+    for (path, ms) in probed {
+        let Some(&expected) = measured.get(path) else {
+            continue;
+        };
+        // Within one frame: |diff| <= 1000 / fps ms.
+        if ms.abs_diff(expected) * u64::from(fps.max(1)) > 1000 {
+            return Err(SchedulerError::AudioDrift {
+                path: public_dir.join(path).display().to_string(),
+                measured_ms: expected,
+                probed_ms: *ms,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Renders each chunk through the Remotion CLI, at most `render_concurrency` at a time.
@@ -844,7 +1201,10 @@ mod tests {
         )
         .unwrap();
         let err = check_voiceover_files(&t, &dir).unwrap_err().to_string();
-        assert!(err.starts_with("voice-over clip `two`: file not found:"), "{err}");
+        assert!(
+            err.starts_with("voice-over clip `two`: file not found:"),
+            "{err}"
+        );
         assert_eq!(
             voiceover_warnings(&t, &[2000, 2000]),
             vec![
@@ -854,6 +1214,45 @@ mod tests {
         );
         assert!(voiceover_warnings(&t, &[1500, 1500]).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The time guard: a later stage that changes a scene's frames (or the scenes)
+    /// fails the render, naming the scene; one that changes nothing passes.
+    #[test]
+    fn time_drift_after_resolve_names_the_scene() {
+        let t: VideoTimeline = serde_json::from_str(
+            r#"{"fps":30,"resolution":{"width":1920,"height":1080},"scenes":[
+              {"id":"a","duration_ms":1000,"text":"a"},{"id":"b","duration_ms":2000,"text":"b"}]}"#,
+        )
+        .unwrap();
+        let r = vimmer_dsl::resolve::resolve(&t, &Default::default());
+        check_no_time_drift(&r.timeline, &r).unwrap();
+        // A millisecond that does not change the frame count is not drift.
+        let mut same = r.timeline.clone();
+        same.scenes[1].duration_ms = 2_010;
+        check_no_time_drift(&same, &r).unwrap();
+
+        let mut longer = r.timeline.clone();
+        longer.scenes[1].duration_ms = 2_500;
+        let err = check_no_time_drift(&longer, &r).unwrap_err();
+        assert!(matches!(err, SchedulerError::TimeDrift { ref scene, .. } if scene == "b"));
+        assert_eq!(
+            err.to_string(),
+            "time changed after it was resolved: scene `b` has 75 frames (2500 ms), resolved 60 frames (2000 ms)"
+        );
+
+        let mut fewer = r.timeline.clone();
+        fewer.scenes.pop();
+        let err = check_no_time_drift(&fewer, &r).unwrap_err().to_string();
+        assert!(err.contains("scene `b` appeared or went missing"), "{err}");
+
+        let mut swapped = r.timeline.clone();
+        swapped.scenes.swap(0, 1);
+        let err = check_no_time_drift(&swapped, &r).unwrap_err().to_string();
+        assert!(
+            err.contains("scene `b` is where `resolve` put scene `a`"),
+            "{err}"
+        );
     }
 
     #[test]

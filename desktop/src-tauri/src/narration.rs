@@ -12,7 +12,7 @@ use vimmer_dsl::VideoTimeline;
 use vimmer_media::{AudioProbe, FfmpegProbe, SaySpeech, Speech};
 use vimmer_scheduler::{preview_narration, RenderContext};
 
-use crate::render::{default_remotion_dir, find_in_path, render_options, user_path, vimmer_env, PanelOptions};
+use crate::render::{default_remotion_dir, find_in_path, scheduler_config, user_path, vimmer_env, PanelOptions};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,7 +22,8 @@ pub struct ListenArgs {
     /// Only these scenes. Missing or empty: every narrated scene ("listen to all").
     #[serde(default)]
     pub scene_ids: Option<Vec<String>>,
-    /// `say` or `kokoro`, as chosen in the render panel. Missing: the render's default.
+    /// `say` or `kokoro`: an override of the timeline's `settings.tts.engine` (an older editor
+    /// sends the panel's engine). Missing: as the render chooses it.
     #[serde(default)]
     pub tts: Option<String>,
 }
@@ -76,10 +77,18 @@ async fn listen(
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
     // A render narrates the expanded timeline; template errors are the render's to report.
     let _ = vimmer_dsl::expand_templates(&mut timeline);
-    // The render panel's engine and the render's Kokoro paths, through the render's own builder.
+    // The engine and voices as the render chooses them (an override from an older editor, else
+    // the timeline's settings, else `$VIMMER_TTS`, else Kokoro) and the render's Kokoro paths,
+    // through the render's own builder.
     let panel = PanelOptions { tts: args.tts, ..PanelOptions::default() };
-    let options = render_options(&panel, env)?;
-    let mut cfg = options.config(setup.work.clone(), setup.work.join("unused.mp4"), setup.remotion_dir.clone());
+    let mut cfg = scheduler_config(
+        &panel,
+        timeline.settings.as_ref(),
+        env,
+        setup.work.clone(),
+        setup.work.join("unused.mp4"),
+        setup.remotion_dir.clone(),
+    )?;
     cfg.ffmpeg = setup.ffmpeg.clone();
     cfg.child_path = setup.child_path.clone();
     let only = args.scene_ids.filter(|ids| !ids.is_empty());
@@ -101,7 +110,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use vimmer_media::MediaError;
-    use vimmer_scheduler::narrate::narrate_scenes;
+    use vimmer_scheduler::{measure_and_resolve, MeasureEnv, MeasureMode};
 
     use super::*;
 
@@ -178,17 +187,17 @@ mod tests {
         assert_eq!(clips[1]["text"], "Said");
         assert_eq!(speech.0.load(Ordering::SeqCst), 2);
 
-        // The render picks up both files and synthesizes nothing.
-        let mut timeline: VideoTimeline = serde_json::from_str(TIMELINE).unwrap();
+        // The render (`measure(Strict)` + `resolve`) picks up both files and synthesizes nothing.
+        let timeline: VideoTimeline = serde_json::from_str(TIMELINE).unwrap();
         let mut cfg = vimmer_scheduler::RenderOptions {
             tts: Some(vimmer_media::TtsEngine::Say),
             ..Default::default()
         }
-        .config(s.work.clone(), s.work.join("o.mp4"), s.remotion_dir.clone());
+        .config(None, &no_env, s.work.clone(), s.work.join("o.mp4"), s.remotion_dir.clone());
         cfg.ffmpeg = PathBuf::from("ffmpeg");
-        narrate_scenes(&mut timeline, &cfg, speech.clone(), Arc::new(FixedProbe), &RenderContext::silent(), &mut Vec::new())
-            .await
-            .unwrap();
+        let env = MeasureEnv::new(cfg, Arc::new(FixedProbe), speech.clone());
+        let (_, resolved) = measure_and_resolve(&timeline, &env, MeasureMode::Strict).await.unwrap();
+        let timeline = resolved.timeline;
         assert_eq!(speech.0.load(Ordering::SeqCst), 2, "no re-synthesis in the render");
         assert_eq!(timeline.scenes[0].audio.as_ref().unwrap().source, source);
         assert_eq!(timeline.scenes[1].audio.as_ref().unwrap().source, clips[1]["source"].as_str().unwrap());

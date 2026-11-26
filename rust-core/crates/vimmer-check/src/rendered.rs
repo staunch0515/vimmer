@@ -3,7 +3,8 @@
 //! * Missing video stream, or a frame size other than the timeline's: error.
 //! * Missing audio stream while the timeline has narration, scene audio or music: error.
 //! * Duration off from the timeline by more than [`DURATION_TOLERANCE_MS`]: error, or a warning
-//!   when narration may have stretched scenes and `--synth` did not measure it.
+//!   when narration may have stretched scenes and `--synth` did not measure it. With a resolved
+//!   timeline the expected length is the resolved one, and a warning when it rests on estimates.
 //! * Mix: clipping is an error; a sample peak at or above -0.1 dBFS a warning; integrated
 //!   loudness below [`RENDER_QUIET_LUFS`] (-30) or above [`RENDER_LOUD_LUFS`] (-9) a warning.
 //!   Streaming platforms play back at about -14 LUFS, so a mix far from that gets turned up
@@ -15,7 +16,7 @@ use std::process::Command;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::parse_ffmpeg_duration_ms;
 
-use crate::audio::{analyze, level_findings, TAIL_MS};
+use crate::audio::{analyze, level_findings};
 use crate::{Finding, Severity, Suggestion};
 
 pub const DURATION_TOLERANCE_MS: u64 = 200;
@@ -54,8 +55,20 @@ pub fn parse_streams(stderr: &str) -> Streams {
 pub fn check(
     timeline: &VideoTimeline,
     mp4: &Path,
-    measured: Option<&[Option<u64>]>,
     ffmpeg: &Path,
+) -> Vec<Finding> {
+    check_resolved(timeline, mp4, ffmpeg, None)
+}
+
+/// [`check`], expecting the resolved length when there is a resolution (every stretch and cut
+/// move the render makes, from its own frames) instead of the saved length. A length that rests
+/// on an estimate (or, without a resolution, a timeline with narration) makes a mismatch a
+/// warning.
+pub fn check_resolved(
+    timeline: &VideoTimeline,
+    mp4: &Path,
+    ffmpeg: &Path,
+    resolved: Option<&vimmer_dsl::resolve::ResolvedTimeline>,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     let what = mp4.display().to_string();
@@ -107,46 +120,50 @@ pub fn check(
         }
     }
 
-    // Expected length: the timeline, with measured narration stretches when known.
-    let narrated: Vec<usize> = timeline
-        .scenes
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| {
-            s.narration.is_some()
-                && s.audio.is_none()
-                && s.text.as_deref().is_some_and(|t| !t.trim().is_empty())
-        })
-        .map(|(i, _)| i)
-        .collect();
-    let mut expected = 0;
-    let mut unknown_stretch = false;
-    for (i, scene) in timeline.scenes.iter().enumerate() {
-        let mut d = scene.duration_ms;
-        if narrated.contains(&i) {
-            match measured.and_then(|m| m.get(i).copied().flatten()) {
-                Some(speech) => d = d.max(speech + TAIL_MS),
-                None => unknown_stretch = true,
-            }
-        }
-        expected += d;
-    }
+    // Expected length: the resolved one. Without a resolution (see `CheckOptions::resolved`), the
+    // saved length: narration the render synthesizes may stretch it by an amount not known here,
+    // so a mismatch is then only a warning. That fallback picks narrated scenes by their `text`
+    // (where the render goes by the spoken line); it is kept as it was.
+    let narrated = timeline.scenes.iter().any(|s| {
+        s.narration.is_some()
+            && s.audio.is_none()
+            && s.text.as_deref().is_some_and(|t| !t.trim().is_empty())
+    });
+    let (expected, unknown_stretch) = match resolved {
+        Some(r) => (
+            crate::resolved::frames_ms(u64::from(r.total_frames), r.timeline.fps),
+            r.estimated,
+        ),
+        None => (timeline.scenes.iter().map(|s| s.duration_ms).sum(), narrated),
+    };
     match streams.duration_ms {
         Some(actual) => {
             let diff = actual.abs_diff(expected);
             if diff > DURATION_TOLERANCE_MS {
-                let (severity, note) = if unknown_stretch && actual > expected {
-                    (
+                let (severity, note) = match resolved {
+                    // The estimate may be off either way.
+                    Some(_) if unknown_stretch => (
+                        Severity::Warning,
+                        "; the expected length rests on estimates (narration not synthesized or beats not detected yet; run with --synth to measure)",
+                    ),
+                    Some(_) => (Severity::Error, ""),
+                    None if unknown_stretch && actual > expected => (
                         Severity::Warning,
                         "; narration probably stretched scenes (run with --synth to measure)",
-                    )
+                    ),
+                    None => (Severity::Error, ""),
+                };
+                let what_len = if resolved.is_some() {
+                    "the timeline as the render resolves it is"
                 } else {
-                    (Severity::Error, "")
+                    "the timeline is"
                 };
                 out.push(Finding::new(
                     severity,
                     "rendered.duration",
-                    format!("{what} is {actual} ms, the timeline is {expected} ms ({diff} ms off){note}"),
+                    format!(
+                        "{what} is {actual} ms, {what_len} {expected} ms ({diff} ms off){note}"
+                    ),
                     Suggestion::text("render the current timeline again"),
                 ));
             }
@@ -159,9 +176,16 @@ pub fn check(
         )),
     }
 
-    let expects_audio = timeline.music.is_some()
-        || timeline.scenes.iter().any(|s| s.audio.is_some())
-        || !narrated.is_empty();
+    let narrates = match resolved {
+        Some(r) => r.scenes.iter().any(|s| {
+            s.driver
+                .as_ref()
+                .is_some_and(|d| d.kind == vimmer_dsl::resolve::DriverKind::Speech)
+        }),
+        None => narrated,
+    };
+    let expects_audio =
+        timeline.music.is_some() || timeline.scenes.iter().any(|s| s.audio.is_some()) || narrates;
     if !streams.audio {
         if expects_audio {
             out.push(Finding::new(

@@ -34,8 +34,8 @@ pub const MUSIC_INAUDIBLE_LUFS: f64 = -45.0;
 pub const MUSIC_LOUD_LUFS: f64 = -22.0;
 /// Where music sits under speech after the suggested volume change.
 pub const MUSIC_TARGET_LUFS: f64 = -30.0;
-/// Pause after the clip before the scene may end (the narration step uses the same 300 ms).
-pub const TAIL_MS: u64 = 300;
+/// Pause after the clip before the scene may end: the speech tail `resolve` gives narration.
+pub use vimmer_dsl::resolve::SPEECH_TAIL_MS as TAIL_MS;
 /// A cut shorter than this is a warning, longer an error.
 pub const CUT_ERROR_MS: u64 = 250;
 

@@ -1,0 +1,92 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 3000,
+      "text": "Music only",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "first",
+      "duration_ms": 4000,
+      "text": "The music steps back while I am talking.",
+      "highlights": [
+        "steps back"
+      ],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "pan_left",
+      "audio": {
+        "source": "generated/tts/first-00693f1477544356.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "breath",
+      "duration_ms": 2500,
+      "text": null,
+      "highlights": [],
+      "image": "generated/002-assets-quizbuks-taker-cover-center-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": []
+    },
+    {
+      "id": "second",
+      "duration_ms": 3650,
+      "text": "And it comes back up in the pauses.",
+      "highlights": [
+        "comes back"
+      ],
+      "image": "generated/003-assets-sample-jpeg.png",
+      "motion": "zoom_out",
+      "audio": {
+        "source": "generated/tts/second-7c97e0526d96635a.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "outro",
+      "duration_ms": 3000,
+      "text": "Music only again",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

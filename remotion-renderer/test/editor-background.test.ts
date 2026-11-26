@@ -54,23 +54,32 @@ test("clipPlayMs: trims and speed; stretch at speed 1; unknown without a length"
   assert.equal(clipPlayMs({ src: "c", trim_end_ms: 3000 }, null), 3000);
 });
 
-test("fitSceneClip: no speech → the scene takes the clip's length", () => {
+test("fitSceneClip: no speech → the scene follows the clip (duration_mode clip, minimum lowered to its floor)", () => {
   const t = timeline(scene("a", 5000), scene("b", 5000));
   const fit = fitSceneClip(t, 0, { src: "c.mp4" }, 12_400, MAX);
-  assert.deepEqual(fit.patch, { video: { src: "c.mp4" }, duration_ms: 12_400 });
-  assert.equal(fit.note, "场景时长已设为片段长度 12.4 秒");
-  // A 3 s clip shortens the scene (no freeze).
-  assert.equal(fitSceneClip(t, 0, { src: "c.mp4" }, 3000, MAX).patch.duration_ms, 3000);
-  // Already that long: nothing to say.
-  assert.deepEqual(fitSceneClip(t, 0, { src: "c.mp4" }, 5000, MAX), { patch: { video: { src: "c.mp4" } }, note: null });
-  // Speed counts: 10 s at 2× plays 5 s.
-  assert.equal(fitSceneClip(t, 0, { src: "c.mp4", speed: 2 }, 10_000, MAX).note, null);
+  assert.deepEqual(fit.patch, { video: { src: "c.mp4" }, duration_mode: "clip", duration_ms: 1000 });
+  assert.equal(fit.note, "场景时长随片段（12.4 秒），修剪片段时跟着变");
+  // A 3 s clip: the same rule (the resolver makes the scene 3 s; no freeze).
+  assert.equal(fitSceneClip(t, 0, { src: "c.mp4" }, 3000, MAX).patch.duration_mode, "clip");
+  // The minimum is the scene's floor: a keyframe at 2.5 s keeps it.
+  const kf = timeline(scene("a", 5000, { keyframes: [{ at_ms: 0 }, { at_ms: 2500 }] } as Partial<Scene>));
+  assert.equal(fitSceneClip(kf, 0, { src: "c.mp4" }, 8000, MAX).patch.duration_ms, 2500);
+  // Already at its floor: the minimum is not rewritten.
+  const one = timeline(scene("a", 1000));
+  assert.deepEqual(fitSceneClip(one, 0, { src: "c.mp4" }, 8000, MAX).patch, { video: { src: "c.mp4" }, duration_mode: "clip" });
+  // Unknown length: it follows the clip all the same (the resolver measures it).
+  assert.deepEqual(fitSceneClip(t, 0, { src: "c.mp4" }, null, MAX).patch, { video: { src: "c.mp4" }, duration_mode: "clip", duration_ms: 1000 });
+  // A scene the user fixed, or one that follows its clip already: only the clip changes.
+  const fixed = timeline(scene("a", 5000, { duration_mode: "fixed" }));
+  assert.deepEqual(fitSceneClip(fixed, 0, { src: "c.mp4" }, 12_400, MAX), { patch: { video: { src: "c.mp4" } }, note: null });
+  const following = timeline(scene("a", 1000, { duration_mode: "clip", video: { src: "old.mp4" } }));
+  assert.deepEqual(fitSceneClip(following, 0, { src: "c.mp4" }, 12_400, MAX), { patch: { video: { src: "c.mp4" } }, note: null });
 });
 
-test("fitSceneClip: the timeline stays within its cap", () => {
+test("fitSceneClip: the timeline stays within its cap (the scene is fixed at the room left)", () => {
   const t = timeline(scene("a", 5000), scene("b", 190_000));
   const fit = fitSceneClip(t, 0, { src: "long.mp4" }, 60_000, MAX);
-  assert.equal(fit.patch.duration_ms, 10_000);
+  assert.deepEqual(fit.patch, { video: { src: "long.mp4" }, duration_mode: "fixed", duration_ms: 10_000 });
   assert.match(fit.note!, /片段长 60\.0 秒.*200\.0 秒.*10\.0 秒/);
 });
 
@@ -83,6 +92,9 @@ test("fitSceneClip: speech keeps the length; a shorter clip loops instead of fre
   assert.deepEqual(fitSceneClip(narrated, 0, { src: "c.mp4" }, 20_000, MAX), { patch: { video: { src: "c.mp4" } }, note: null });
   // A fit the user chose (stretch) is kept.
   assert.deepEqual(fitSceneClip(narrated, 0, { src: "c.mp4", fit_time: "stretch" }, 3000, MAX).patch, { video: { src: "c.mp4", fit_time: "stretch" } });
+  // 随旁白 without narration drives it as well.
+  const speechMode = timeline(scene("a", 8000, { duration_mode: "speech" }));
+  assert.deepEqual(fitSceneClip(speechMode, 0, { src: "c.mp4" }, 3000, MAX).patch, { video: { src: "c.mp4", fit_time: "loop" } });
   // Scene audio drives the length too.
   const withAudio = timeline(scene("a", 8000, { audio: { source: "a.wav", offset_ms: 0 } }));
   assert.equal(fitSceneClip(withAudio, 0, { src: "c.mp4" }, 3000, MAX).patch.duration_ms, undefined);

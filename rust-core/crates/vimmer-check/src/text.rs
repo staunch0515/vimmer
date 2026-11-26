@@ -363,6 +363,18 @@ pub(crate) fn measured_note(fonts: &Fonts, role: Role) -> String {
 
 /// [`check`] with the brand's measured fonts.
 pub fn check_with(timeline: &VideoTimeline, fonts: &Fonts) -> Vec<Finding> {
+    check_resolved(timeline, fonts, None)
+}
+
+/// [`check_with`] on the resolved time, when there is a resolution (`crate::CheckOptions::
+/// resolved`): paged scenes are read in the pages' windows as the render times them, and a scene
+/// with a spoken line over its resolved length (the reading-speed message says when that length
+/// is an estimate).
+pub fn check_resolved(
+    timeline: &VideoTimeline,
+    fonts: &Fonts,
+    resolved: Option<&vimmer_dsl::resolve::ResolvedTimeline>,
+) -> Vec<Finding> {
     let mut out = Vec::new();
     let res = timeline.resolution;
     let starts = scene_starts_ms(timeline);
@@ -380,8 +392,11 @@ pub fn check_with(timeline: &VideoTimeline, fonts: &Fonts) -> Vec<Finding> {
             String::new()
         };
         let role = Role::Heading;
-        // Each page is laid out on its own (an unpaged text is one page: the whole text).
-        let pages = crate::pages::scene_pages(timeline, i);
+        // Each page is laid out on its own (an unpaged text is one page: the whole text). With a
+        // resolution, paged scenes show their pages when the render will.
+        let from_resolved = resolved.and_then(|r| crate::pages::resolved_pages(timeline, i, r));
+        let paged_by_resolve = from_resolved.is_some();
+        let pages = from_resolved.unwrap_or_else(|| crate::pages::scene_pages(timeline, i));
         let n = pages.len();
         for (k, page) in pages.iter().enumerate() {
             let nominal = scene_text_lines_with(&page.text, &area, 1.0, fonts, role);
@@ -436,14 +451,32 @@ pub fn check_with(timeline: &VideoTimeline, fonts: &Fonts) -> Vec<Finding> {
         // spoken line says something else: the text is still read, over a scene at least as
         // long as the line (estimated as `say` reads it, the shorter estimate).
         let mut shown_ms = scene.duration_ms;
+        let resolved_scene = resolved.and_then(|r| r.scenes.get(i));
+        let mut estimate_note = "";
         if let Some(narration) = &scene.narration {
             match narration.spoken_line() {
-                Some(line) if scene.audio.is_none() => {
-                    let speech = crate::timing::estimate_speech_ms(line, TtsEngine::Say);
-                    shown_ms = shown_ms.max(speech + crate::audio::TAIL_MS);
-                }
+                Some(line) if scene.audio.is_none() => match resolved_scene {
+                    // The resolved length: stretched to the measured (or, marked, estimated)
+                    // line; the final one when the pages come from the resolution too.
+                    Some(rs) => {
+                        shown_ms = if paged_by_resolve {
+                            rs.ms
+                        } else {
+                            rs.policy_ms
+                        };
+                        estimate_note = crate::resolved::estimate_note(rs);
+                    }
+                    // Without a resolution: estimated as `say` reads it, whatever the engine
+                    // (the shorter estimate), as `pages::shown_ms` does.
+                    None => {
+                        let speech = crate::timing::estimate_speech_ms(line, TtsEngine::Say);
+                        shown_ms = shown_ms.max(speech + crate::audio::TAIL_MS);
+                    }
+                },
                 _ => continue,
             }
+        } else if let Some(rs) = resolved_scene.filter(|_| paged_by_resolve) {
+            shown_ms = rs.ms;
         }
         let lang = Lang::of(text);
         let limit = cps_limit(lang);
@@ -466,7 +499,7 @@ pub fn check_with(timeline: &VideoTimeline, fonts: &Fonts) -> Vec<Finding> {
                         Severity::Warning,
                         "text.reading_speed",
                         format!(
-                            "{} is {chars} characters in {} ({cps:.1} chars/s); the {} limit is {limit} chars/s",
+                            "{} is {chars} characters in {} ({cps:.1} chars/s); the {} limit is {limit} chars/s{estimate_note}",
                             crate::pages::page_name(k, n),
                             crate::secs(page_ms),
                             lang.code()
@@ -492,7 +525,7 @@ pub fn check_with(timeline: &VideoTimeline, fonts: &Fonts) -> Vec<Finding> {
                     Severity::Warning,
                     "text.reading_speed",
                     format!(
-                        "scene text is {chars} characters in {} ({cps:.1} chars/s); the {} limit is {limit} chars/s",
+                        "scene text is {chars} characters in {} ({cps:.1} chars/s); the {} limit is {limit} chars/s{estimate_note}",
                         crate::secs(shown_ms),
                         lang.code()
                     ),

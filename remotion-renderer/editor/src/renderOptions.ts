@@ -1,22 +1,20 @@
 // Render panel options and the pre-render check, as plain data and pure functions (no Tauri,
 // no React), so they can be tested with node. Only type imports here.
-import type { VideoTimeline } from "../../src/types/timeline";
+import type { TimelineSettings, VideoTimeline } from "../../src/types/timeline";
 import type { Selection } from "./model";
 
 export type TtsName = "say" | "kokoro";
 export type AutoSubtitlesMode = "off" | "on" | "all";
 
-/** What the panel remembers per project. `null` means "the default". */
+/**
+ * What the panel remembers per project in local storage: choices about this machine and this
+ * render only. The choices that change the video (engine, default voices, auto-subtitles, word
+ * timing, recognition language) live in the timeline's `settings` (design B.4), see below.
+ */
 export type RenderOptions = {
-  /** `null`: the render's default engine ($VIMMER_TTS, else Kokoro). */
-  tts: TtsName | null;
-  autoSubtitles: AutoSubtitlesMode;
-  wordSubtitles: boolean;
   chunkMs: number | null;
   preprocessJobs: number | null;
   renderJobs: number | null;
-  /** A whisper code such as zh, en, ja, or `auto`; empty guesses from each scene's text. */
-  whisperLanguage: string;
   /** 「必须带数字人」: stop when an avatar clip is missing (`--avatar require`). */
   requireAvatar: boolean;
 };
@@ -35,13 +33,9 @@ export const FALLBACK_DEFAULTS: RenderDefaults = { tts: "kokoro", ttsFromEnv: fa
 
 /** The CLI without flags. */
 export const DEFAULT_OPTIONS: RenderOptions = {
-  tts: null,
-  autoSubtitles: "off",
-  wordSubtitles: true,
   chunkMs: null,
   preprocessJobs: null,
   renderJobs: null,
-  whisperLanguage: "",
   requireAvatar: false,
 };
 
@@ -57,51 +51,47 @@ export const TTS_ENGINES: { value: TtsName; label: string }[] = [
 ];
 
 /**
- * What `start_render` receives as `options`; mirrors `PanelOptions` in render.rs. `avatarOff`:
- * this one render without the avatar (「不带数字人渲染」). The avatar mode is sent only when it is
- * not the default `show`.
+ * What `start_render` receives as `options`; mirrors `PanelOptions` in render.rs. Only machine
+ * choices: the engine and subtitle choices travel in the timeline's `settings`, so the render
+ * reads them from there (a panel value would override the timeline). `avatarOff`: this one render
+ * without the avatar (「不带数字人渲染」). The avatar mode is sent only when it is not the default
+ * `show`.
  */
-export const toPanelArgs = (o: RenderOptions, d: RenderDefaults, avatarOff = false) => ({
-  tts: o.tts ?? d.tts,
-  autoSubtitles: o.autoSubtitles,
-  wordSubtitles: o.wordSubtitles,
+export const toPanelArgs = (o: RenderOptions, avatarOff = false) => ({
   chunkMs: o.chunkMs,
   preprocessJobs: o.preprocessJobs,
   renderJobs: o.renderJobs,
-  whisperLanguage: o.whisperLanguage.trim() || null,
   ...(avatarOff ? { avatar: "off" } : o.requireAvatar ? { avatar: "require" } : {}),
 });
 
 // Remembered per project in local storage, keyed by the project's path ("untitled" before it
-// is saved). Not in the timeline file: these are choices about this machine's render (is Kokoro
-// installed here, how many cores), and the timeline is the document the CLI and others read.
+// is saved). Not in the timeline file: these are choices about this machine's render (how many
+// cores, whether to insist on the avatar).
 const KEY_PREFIX = "vimmer-render-options:";
 export const optionsKey = (path: string | null): string => KEY_PREFIX + (path ?? "untitled");
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
-const oneOf = <T extends string>(v: unknown, values: readonly T[], fallback: T): T =>
-  values.includes(v as T) ? (v as T) : fallback;
 const count = (v: unknown, min: number): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= min ? Math.round(v) : null;
 
-/** Reads stored options, keeping only valid values (anything else falls back to the default). */
-export const parseOptions = (raw: string | null): RenderOptions => {
-  let v: Record<string, unknown> = {};
+const parseEntry = (raw: string | null): Record<string, unknown> => {
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === "object") v = parsed as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
   } catch {
     /* corrupt entry: defaults */
   }
+  return {};
+};
+
+/** Reads stored options, keeping only valid values (anything else falls back to the default). */
+export const parseOptions = (raw: string | null): RenderOptions => {
+  const v = parseEntry(raw);
   return {
-    tts: v.tts === "say" || v.tts === "kokoro" ? v.tts : null,
-    autoSubtitles: oneOf(v.autoSubtitles, ["off", "on", "all"] as const, DEFAULT_OPTIONS.autoSubtitles),
-    wordSubtitles: typeof v.wordSubtitles === "boolean" ? v.wordSubtitles : DEFAULT_OPTIONS.wordSubtitles,
     chunkMs: count(v.chunkMs, 1000),
     preprocessJobs: count(v.preprocessJobs, 1),
     renderJobs: count(v.renderJobs, 1),
-    whisperLanguage: typeof v.whisperLanguage === "string" ? v.whisperLanguage : "",
     requireAvatar: v.requireAvatar === true,
   };
 };
@@ -123,12 +113,138 @@ export const hasOptions = (store: Store | null, path: string | null): boolean =>
   }
 };
 
+/**
+ * Remembers the machine options. Other keys of the entry (the old per-project engine and subtitle
+ * choices, until they are migrated into the timeline) are kept.
+ */
 export const saveOptions = (store: Store | null, path: string | null, o: RenderOptions): void => {
   try {
-    store?.setItem(optionsKey(path), JSON.stringify(o));
+    const entry = parseEntry(store?.getItem(optionsKey(path)) ?? null);
+    store?.setItem(optionsKey(path), JSON.stringify({ ...entry, ...o }));
   } catch {
     /* storage unavailable: the choice lasts for this session only */
   }
+};
+
+// ---- Settings that change the video: in the timeline (design B.4) ----
+
+/** The four choices older versions kept in local storage (`vimmer-render-options:<path>`). */
+const LEGACY_KEYS = ["tts", "autoSubtitles", "wordSubtitles", "whisperLanguage"] as const;
+
+/**
+ * The engine and subtitle choices an older version remembered for this file, as timeline
+ * `settings`, keeping only values that differ from the default (unset engine, auto-subtitles
+ * off, word timing on, guessed language). `null`: nothing to carry over.
+ */
+export const legacySettings = (raw: string | null): TimelineSettings | null => {
+  const v = parseEntry(raw);
+  const out: TimelineSettings = {};
+  if (v.tts === "say" || v.tts === "kokoro") out.tts = { engine: v.tts };
+  const subs: NonNullable<TimelineSettings["subtitles"]> = {};
+  if (v.autoSubtitles === "on" || v.autoSubtitles === "all") subs.auto = v.autoSubtitles;
+  if (v.wordSubtitles === false) subs.word_timing = false;
+  if (typeof v.whisperLanguage === "string" && v.whisperLanguage.trim()) subs.language = v.whisperLanguage.trim();
+  if (Object.keys(subs).length) out.subtitles = subs;
+  return Object.keys(out).length ? out : null;
+};
+
+export const loadLegacySettings = (store: Store | null, path: string | null): TimelineSettings | null => {
+  try {
+    return legacySettings(store?.getItem(optionsKey(path)) ?? null);
+  } catch {
+    return null;
+  }
+};
+
+/** Forgets the old engine and subtitle choices of `path` (they are in the timeline now). */
+export const dropLegacySettings = (store: Store | null, path: string | null): void => {
+  try {
+    const raw = store?.getItem(optionsKey(path)) ?? null;
+    if (raw == null) return;
+    const entry = parseEntry(raw);
+    for (const k of LEGACY_KEYS) delete entry[k];
+    store?.setItem(optionsKey(path), JSON.stringify(entry));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+/**
+ * The settings a document is rendered, resolved and checked with: its own; or, while it has
+ * none, the ones an older version remembered for this file (`offered`), so what the panel shows
+ * is what the render does. They are written into the timeline only on the first change in the
+ * panel (opening a file never changes it).
+ */
+export const settingsInUse = (t: VideoTimeline, offered: TimelineSettings | null): TimelineSettings | undefined =>
+  t.settings ?? offered ?? undefined;
+
+/** The timeline as sent to the desktop shell or dev server: with the settings in use. */
+export const withSettingsInUse = (t: VideoTimeline, offered: TimelineSettings | null): VideoTimeline =>
+  !t.settings && offered ? { ...t, settings: offered } : t;
+
+/** The engine the render will use: the settings', else the machine's default ($VIMMER_TTS, else Kokoro). */
+export const engineInUse = (s: TimelineSettings | undefined, d: RenderDefaults): TtsName => s?.tts?.engine ?? d.tts;
+
+/** What the panel shows for each setting (the default where the settings say nothing). */
+export type SettingsView = {
+  engine: TtsName;
+  /** Whether the engine is set in the timeline (else: the machine's default). */
+  engineSet: boolean;
+  voices: { zh?: string; en?: string; ja?: string };
+  autoSubtitles: AutoSubtitlesMode;
+  wordSubtitles: boolean;
+  whisperLanguage: string;
+};
+
+export const settingsView = (s: TimelineSettings | undefined, d: RenderDefaults): SettingsView => ({
+  engine: engineInUse(s, d),
+  engineSet: !!s?.tts?.engine,
+  voices: { ...(s?.tts?.voices ?? {}) },
+  autoSubtitles: s?.subtitles?.auto ?? "off",
+  wordSubtitles: s?.subtitles?.word_timing ?? true,
+  whisperLanguage: s?.subtitles?.language ?? "",
+});
+
+/** A change made in the panel. `null` / empty string clears the field (back to the default). */
+export type SettingsPatch = {
+  engine?: TtsName | null;
+  voice?: { lang: "zh" | "en" | "ja"; voice: string | null };
+  autoSubtitles?: AutoSubtitlesMode;
+  wordSubtitles?: boolean;
+  whisperLanguage?: string;
+};
+
+/**
+ * `base` with `patch` applied; parts left empty are removed, and `undefined` when nothing is left
+ * (a timeline without settings, as before). Values chosen in the panel are written as chosen, so
+ * the project renders the same on any machine.
+ */
+export const patchSettings = (base: TimelineSettings | undefined, patch: SettingsPatch): TimelineSettings | undefined => {
+  const tts = { ...(base?.tts ?? {}) };
+  const voices = { ...(base?.tts?.voices ?? {}) };
+  const subs = { ...(base?.subtitles ?? {}) };
+  if (patch.engine !== undefined) {
+    if (patch.engine) tts.engine = patch.engine;
+    else delete tts.engine;
+  }
+  if (patch.voice) {
+    const v = patch.voice.voice?.trim();
+    if (v) voices[patch.voice.lang] = v;
+    else delete voices[patch.voice.lang];
+  }
+  if (patch.autoSubtitles !== undefined) subs.auto = patch.autoSubtitles;
+  if (patch.wordSubtitles !== undefined) subs.word_timing = patch.wordSubtitles;
+  if (patch.whisperLanguage !== undefined) {
+    const l = patch.whisperLanguage.trim();
+    if (l) subs.language = l;
+    else delete subs.language;
+  }
+  if (Object.keys(voices).length) tts.voices = voices;
+  else delete tts.voices;
+  const out: TimelineSettings = {};
+  if (Object.keys(tts).length) out.tts = tts;
+  if (Object.keys(subs).length) out.subtitles = subs;
+  return Object.keys(out).length ? out : undefined;
 };
 
 // ---- Pre-render check: mirrors the `vimmer-check/1` JSON report ----
@@ -151,14 +267,14 @@ export type CheckReport = {
   findings: CheckFinding[];
 };
 
-/** The check as the panel shows it. `key` says which timeline and engine it was run for. */
+/** The check as the panel shows it. `key` says which timeline (with its settings) it was run for. */
 export type CheckView =
   | { status: "idle" }
   | { status: "running"; key: string }
   | { status: "done"; key: string; report: CheckReport }
   | { status: "failed"; key: string; error: string };
 
-export const checkKey = (timelineJson: string, tts: TtsName): string => `${tts}\n${timelineJson}`;
+export const checkKey = (timelineJson: string): string => timelineJson;
 
 /** Whether a Render click must be confirmed with "Render anyway". Only errors block. */
 export const blocksRender = (report: CheckReport): boolean => report.findings.some((f) => f.severity === "error");

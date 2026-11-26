@@ -88,7 +88,13 @@ async fn run(cli: AlignCli) -> Result<serde_json::Value, String> {
         serde_json::from_str(&raw).map_err(|e| format!("the timeline is not valid: {e}"))?;
     let mut timeline = original.clone();
     let work = std::env::temp_dir().join(format!("vimmer-align-{}", std::process::id()));
-    let mut cfg = RenderOptions::default().config(work.clone(), work.join("unused.mp4"), PathBuf::from("."));
+    let mut cfg = RenderOptions::default().config(
+        original.settings.as_ref(),
+        &vimmer_scheduler::process_env,
+        work.clone(),
+        work.join("unused.mp4"),
+        PathBuf::from("."),
+    );
     cfg.public_dir = cli.public_dir;
     if let Some(dir) = cli.assets {
         cfg.asset_dirs = vec![dir];

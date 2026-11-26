@@ -1,0 +1,114 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "talking-clip",
+      "duration_ms": 3000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/af2c6773133e39997515ab59fbb2ad11.mp4",
+        "trim_end_ms": 3000,
+        "volume": 0.8
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "after",
+      "duration_ms": 2000,
+      "text": "No sound here",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/90e0c2ed7694e9eaecfa6b0de0c9d7fd.mp4",
+        "trim_end_ms": 2000
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 3000,
+      "text": "speech heard in the clip",
+      "words": [
+        {
+          "text": "speech ",
+          "start_ms": 0,
+          "end_ms": 500
+        },
+        {
+          "text": "heard ",
+          "start_ms": 500,
+          "end_ms": 1000
+        },
+        {
+          "text": "in ",
+          "start_ms": 1000,
+          "end_ms": 1500
+        },
+        {
+          "text": "the ",
+          "start_ms": 1500,
+          "end_ms": 2000
+        },
+        {
+          "text": "clip",
+          "start_ms": 2000,
+          "end_ms": 2500
+        }
+      ]
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 0,
+        "end_ms": 3000,
+        "text": "speech heard in the clip",
+        "words": [
+          {
+            "text": "speech ",
+            "start_ms": 0,
+            "end_ms": 500
+          },
+          {
+            "text": "heard ",
+            "start_ms": 500,
+            "end_ms": 1000
+          },
+          {
+            "text": "in ",
+            "start_ms": 1000,
+            "end_ms": 1500
+          },
+          {
+            "text": "the ",
+            "start_ms": 1500,
+            "end_ms": 2000
+          },
+          {
+            "text": "clip",
+            "start_ms": 2000,
+            "end_ms": 2500
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -30,7 +30,7 @@ use vimmer_scheduler::{
     SchedulerError,
 };
 
-use crate::render::{default_remotion_dir, find_in_path, render_options, unix_millis, user_path, vimmer_env, PanelOptions};
+use crate::render::{default_remotion_dir, find_in_path, unix_millis, user_path, vimmer_env, PanelOptions};
 
 pub const PROGRESS_EVENT: &str = "avatar-progress";
 pub const FINISHED_EVENT: &str = "avatar-finished";
@@ -221,14 +221,20 @@ pub type GenerateJob = (SchedulerConfig, Arc<dyn AudioProbe>, Arc<dyn Speech>);
 /// The render's output is never written (generate mode stops before the render).
 pub fn generate_setup(
     options: &PanelOptions,
+    settings: Option<&vimmer_dsl::Settings>,
     project: Option<PathBuf>,
     work_dir: &Path,
 ) -> Result<GenerateJob, String> {
-    let options = render_options(options, &vimmer_env)?;
-    let mut cfg = options.config(work_dir.to_path_buf(), work_dir.join("avatar-unused.mp4"), default_remotion_dir());
+    let mut cfg = crate::render::scheduler_config(
+        options,
+        settings,
+        &vimmer_env,
+        work_dir.to_path_buf(),
+        work_dir.join("avatar-unused.mp4"),
+        default_remotion_dir(),
+    )?;
     if let Some(dir) = project {
-        cfg.asset_dirs = vec![dir];
-        cfg.asset_dirs_first = true;
+        cfg.project_files_first(dir);
     }
     let path = user_path();
     cfg.ffmpeg = find_in_path("ffmpeg", &path);
@@ -253,7 +259,7 @@ pub fn start_avatar_generate(app: AppHandle, state: State<'_, AvatarState>, args
     };
     let cache = app.path().app_cache_dir().map_err(|e| format!("No cache folder: {e}"))?;
     let work_dir = cache.join(format!("avatar-{}", unix_millis()));
-    let (cfg, probe, speech) = generate_setup(&args.options, project, &work_dir)?;
+    let (cfg, probe, speech) = generate_setup(&args.options, timeline.settings.as_ref(), project, &work_dir)?;
 
     let cancel = Arc::new(CancelHandle::default());
     {

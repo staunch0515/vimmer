@@ -1,7 +1,7 @@
 import type { Dispatch } from "react";
-import type { Keyframe, Scene, SubtitleCue, TransitionKind, VideoClip, VideoTimeline } from "../../../src/types/timeline";
+import type { DurationMode, Keyframe, Scene, SubtitleCue, TransitionKind, VideoClip, VideoTimeline } from "../../../src/types/timeline";
 import {
-  DEFAULT_TRANSITION_MS, EASINGS, TRANSITION_KINDS, keyframeFieldError, timecode, type Selection, sortCues,
+  DEFAULT_TRANSITION_MS, EASINGS, TRANSITION_KINDS, isFlexibleMode, keyframeFieldError, timecode, type Selection, sortCues,
 } from "../model";
 import { sampleKeyframes } from "../../../src/motion/keyframes";
 import { boxOf } from "../subtitleBox";
@@ -29,6 +29,8 @@ import { ListenButton, type ListenProps } from "./ListenButton";
 import { autoPreset } from "../../../src/motion/look";
 import { VoiceoverPanel, type VoicePanelProps } from "./VoiceoverPanel";
 import { VoicePicker } from "./VoicePicker";
+import { MODE_LABEL, displayToCue, modeChoicePatch, spanLabel, type Span, type TimeMap } from "../timeMap";
+import { derivedLabel, isDerived, optedOut } from "../derivedSubtitles";
 
 export type InspectorTab = "scene" | "subtitles" | "music" | "voice" | "brand" | "assistant";
 
@@ -55,8 +57,10 @@ type Props = {
   pickError: string | null;
   /** URL for a public-relative file (auditioning a music track). */
   audioUrl: (path: string) => string;
-  /** Moves the playhead to a timeline time in ms. */
+  /** Moves the playhead to a timeline time in ms (display time: the resolved timeline's). */
   onSeekMs?: (ms: number) => void;
+  /** Display time of each saved scene (timeMap.ts). Missing: the saved lengths. */
+  timeMap?: TimeMap;
   /** Changes when another document is opened (the assistant's chat starts over). */
   docKey: number;
   /** 试听: hearing a scene's narration before a render. Missing: no Listen button. */
@@ -65,6 +69,25 @@ type Props = {
   voice?: VoicePanelProps;
   /** 数字人讲解人: engine, status and job; the latest check's findings for one-click fixes. */
   avatar?: { av: AvatarController; findings: CheckFinding[]; onCheck?: () => void };
+  /** Derived subtitles (step 11): what waits for recognition, and the actions. Missing: none. */
+  derived?: DerivedProps;
+};
+
+/** The Subtitles tab's derived-subtitle state and actions (App.tsx). */
+export type DerivedProps = {
+  /** Auto-subtitles are on (`settings.subtitles.auto` not `off`). */
+  on: boolean;
+  /** Some speech would get cues once recognized ("字幕待生成"). */
+  pending: boolean;
+  /** Speech sources not recognized yet (of which the sound of video clips). */
+  waiting: { waiting: number; clips: number };
+  /** The resolution shown is of an older edit (the list may change). */
+  stale: boolean;
+  /** "识别视频原声": recognize what derived subtitles wait for. Missing: not possible here. */
+  onRecognize?: () => void;
+  recognizing: { busy: boolean; error: string | null };
+  /** Drop every derived cue (they are made again); `allow`: also where the user had deleted one. */
+  onRegenerate: (allow: boolean) => void;
 };
 
 const MOTIONS: Scene["motion"][] = ["static", "zoom_in", "zoom_out", "pan_left", "pan_right"];
@@ -110,7 +133,7 @@ export const Inspector = (props: Props) => {
   );
 };
 
-const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip }: Props) => {
+const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip, timeMap }: Props) => {
   if (selection.kind !== "scene" && selection.kind !== "keyframe" && selection.kind !== "layer") {
     return <Empty title="No scene selected" hint="Click a scene block on the timeline to edit it." />;
   }
@@ -119,7 +142,10 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
   if (!scene) return <Empty title="Scene not found" hint="It may have been deleted." />;
   const patch = (p: Partial<Scene>) => dispatch({ type: "patchScene", index, patch: p });
   const isLast = index === timeline.scenes.length - 1;
-  const sceneStartMs = timeline.scenes.slice(0, index).reduce((a, s) => a + s.duration_ms, 0);
+  // Where the scene starts in the preview (resolved time): keyframes and pages are scene-relative.
+  const span = timeMap?.spans[index];
+  const sceneStartMs = span ? span.startMs : timeline.scenes.slice(0, index).reduce((a, s) => a + s.duration_ms, 0);
+  const shownLength = span ? spanLabel(span) : null;
 
   return (
     <div className="form">
@@ -127,19 +153,7 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
       <Field label="ID">
         <input value={scene.id} onChange={(e) => patch({ id: e.target.value })} />
       </Field>
-      {/* Committed on Enter or blur, not per keystroke: typing "5000" must not pass through a
-          5 ms scene that clamps the keyframes and layers on the way. */}
-      <CommitNumField
-        label="Duration"
-        suffix="ms"
-        hint={timecode(scene.duration_ms)}
-        value={scene.duration_ms}
-        step={100}
-        min={100}
-        validate={(v) => (Number.isInteger(v) && v >= 100 ? null : "A whole number, at least 100.")}
-        onCommit={(v) => patch({ duration_ms: v })}
-        data-scene-duration
-      />
+      <DurationFields scene={scene} span={span} shown={shownLength} patch={patch} />
       {scene.template && <TemplateParams index={index} template={scene.template} dispatch={dispatch} />}
       <Field label="Text" hint={scene.template ? "drawn over the template" : undefined}>
         <textarea rows={3} data-scene-text value={scene.text ?? ""} onChange={(e) => patch({ text: e.target.value || null })} />
@@ -417,24 +431,69 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
   );
 };
 
-const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, onAddSubtitle }: Props) => {
+const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, onAddSubtitle, timeMap, derived }: Props) => {
   const sorted = sortCues(timeline.subtitles);
   const selectedIndex = selection.kind === "subtitle" ? selection.index : -1;
   const cue: SubtitleCue | undefined = timeline.subtitles[selectedIndex];
+  // A derived cue is in video time; made the user's it is saved where it shows (timeMap.ts).
+  const toCue = timeMap ? (ms: number) => displayToCue(timeMap, ms) : undefined;
+  const patch = (p: Partial<SubtitleCue>) => {
+    const timed: Partial<SubtitleCue> = { ...p };
+    if (cue && isDerived(cue) && toCue) {
+      if (p.start_ms !== undefined) timed.start_ms = toCue(p.start_ms);
+      if (p.end_ms !== undefined) timed.end_ms = Math.max(0, p.end_ms + (toCue(cue.start_ms) - cue.start_ms));
+    }
+    dispatch({ type: "patchSubtitle", index: selectedIndex, patch: timed, toCue });
+  };
+  const derivedCount = timeline.subtitles.filter(isDerived).length;
+  const offFor = optedOut(timeline);
 
   return (
     <div className="form">
       <button className="btn primary small full" onClick={onAddSubtitle}>+ Cue at playhead ({timecode(playheadMs)})</button>
+      {derived && (derived.on || derivedCount > 0) && (
+        <div className="derived-subtitles" data-derived-subtitles>
+          <div className="section-title">自动字幕</div>
+          <p className="hint dim">
+            {derivedCount > 0 ? `${derivedCount} 条由语音生成（标"自动"）。` : ""}
+            改动其中一条（文字、时间、断行）它就成为你的字幕，之后重新生成不会覆盖；删除一条后，该场景不再自动生成。
+            {offFor.length > 0 ? ` 已关闭自动字幕的场景：${offFor.join("、")}。` : ""}
+          </p>
+          {derived.pending && (
+            <p className="hint warn" data-subtitles-pending>
+              字幕待生成：{derived.waiting.waiting > 0 ? `${derived.waiting.waiting} 段语音尚未识别` : "旁白尚未合成"}
+              {derived.waiting.clips > 0 ? `（其中 ${derived.waiting.clips} 段是视频原声）` : ""}。渲染时会识别并按识别结果出字幕。
+            </p>
+          )}
+          {derived.stale && <p className="hint dim">时间更新中，列表可能还会变。</p>}
+          <div className="row">
+            {derived.onRecognize && (
+              <button className="btn small" data-recognize-speech disabled={derived.recognizing.busy} onClick={derived.onRecognize}>
+                {derived.recognizing.busy ? "识别中…" : "识别视频原声"}
+              </button>
+            )}
+            <button className="btn ghost small" data-regenerate-subtitles disabled={derivedCount === 0 && offFor.length === 0} onClick={() => derived.onRegenerate(false)}>
+              重新生成
+            </button>
+            {offFor.length > 0 && (
+              <button className="btn ghost small" onClick={() => derived.onRegenerate(true)}>重新生成（含已删除的场景）</button>
+            )}
+          </div>
+          {derived.recognizing.error && <p className="hint error">识别失败：{derived.recognizing.error.slice(0, 200)}</p>}
+        </div>
+      )}
       <div className="section-title">Cues</div>
       {sorted.length === 0 && <Empty title="No subtitles yet" hint="Add a cue at the playhead, or import an SRT from the CLI." />}
       <ul className="cue-list">
         {sorted.map((c) => {
           const i = timeline.subtitles.indexOf(c);
+          const tag = derivedLabel(c);
           return (
             <li key={i}>
-              <button className={i === selectedIndex ? "cue active" : "cue"} onClick={() => onSelect({ kind: "subtitle", index: i })}>
+              <button className={[i === selectedIndex ? "cue active" : "cue", tag ? "auto" : ""].join(" ").trim()} onClick={() => onSelect({ kind: "subtitle", index: i })} title={tag ? `${tag}：由语音生成，改动后成为你的字幕` : undefined}>
                 <span className="mono dim">{timecode(c.start_ms)}</span>
                 <span className="cue-text">{c.text}</span>
+                {tag && <span className="badge auto" data-derived-cue>{tag}</span>}
               </button>
             </li>
           );
@@ -442,19 +501,20 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
       </ul>
       {cue && (
         <>
-          <div className="section-title">Selected cue</div>
+          <div className="section-title">Selected cue{isDerived(cue) ? `（${derivedLabel(cue)}）` : ""}</div>
+          {isDerived(cue) && <p className="hint dim">这条由语音生成。改动后它成为你的字幕；删除后该场景不再自动生成字幕。</p>}
           <Field label="Text">
-            <textarea rows={2} value={cue.text} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { text: e.target.value } })} />
+            <textarea rows={2} value={cue.text} onChange={(e) => patch({ text: e.target.value })} />
           </Field>
           <div className="two-col">
             <Field label="Start" suffix="ms">
-              <input type="number" min={0} step={10} value={cue.start_ms} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { start_ms: Math.max(0, Number(e.target.value) || 0) } })} />
+              <input type="number" min={0} step={10} value={cue.start_ms} onChange={(e) => patch({ start_ms: Math.max(0, Number(e.target.value) || 0) })} />
             </Field>
             <Field label="End" suffix="ms">
-              <input type="number" min={0} step={10} value={cue.end_ms} onChange={(e) => dispatch({ type: "patchSubtitle", index: selectedIndex, patch: { end_ms: Math.max(0, Number(e.target.value) || 0) } })} />
+              <input type="number" min={0} step={10} value={cue.end_ms} onChange={(e) => patch({ end_ms: Math.max(0, Number(e.target.value) || 0) })} />
             </Field>
           </div>
-          <button className="btn danger small" onClick={() => dispatch({ type: "deleteSubtitle", index: selectedIndex })}>Delete cue</button>
+          <button className="btn danger small" onClick={() => dispatch({ type: "deleteSubtitle", index: selectedIndex, toCue })}>Delete cue</button>
         </>
       )}
       <SubtitlePosition timeline={timeline} dispatch={dispatch} />
@@ -706,6 +766,88 @@ const MusicEditor = (props: Props) => {
       </div>
       {playing && <BeatSyncFields music={playing} patch={patch} detected={beats} status={beatStatus} onDetect={onDetectBeats} />}
       <button className="btn danger small" onClick={() => dispatch({ type: "setMusic", music: null })}>Remove music</button>
+    </div>
+  );
+};
+
+const MODES: (DurationMode | "auto")[] = ["auto", "speech", "clip", "fixed"];
+const MODE_HINT: Record<DurationMode | "auto", string> = {
+  auto: "有旁白时随旁白变长，否则就是下面的时长（旧工程的默认）",
+  speech: "持续到旁白或本幕音频说完再停 0.3 秒；文案改短，场景跟着变短",
+  clip: "持续到背景片段播完（按修剪和速度计）；修剪片段，场景跟着变",
+  fixed: "就是这么长；旁白或音频更长时在场景末被切掉",
+};
+
+/**
+ * The scene's length (design B.3, step 9): its rule — 自动 (no `duration_mode`), 随旁白, 随素材,
+ * 固定 — with a line on what it does, and the number. Under 随旁白 / 随素材 the number is only the
+ * minimum length, so it moves under a disclosure; picking one of them sets it to the scene's floor
+ * (at least 1 s) so the scene can shrink with its speech or clip, picking 固定 sets it to the length
+ * the scene has now (timeMap.ts `modeChoicePatch`).
+ */
+const DurationFields = ({ scene, span, shown, patch }: {
+  scene: Scene; span: Span | undefined; shown: { short: string; differs: boolean } | null; patch: (p: Partial<Scene>) => void;
+}) => {
+  const mode: DurationMode | "auto" = scene.duration_mode ?? "auto";
+  const flexible = isFlexibleMode(scene.duration_mode);
+  // Committed on Enter or blur, not per keystroke: typing "5000" must not pass through a 5 ms
+  // scene that clamps the keyframes and layers on the way.
+  const number = (
+    <CommitNumField
+      // A scene that follows its speech or clip (or an auto narrated one) is at least this long.
+      label={flexible ? "最短时长" : span?.speech ? "Duration（最短时长）" : "Duration"}
+      suffix="ms"
+      hint={shown?.differs ? `${timecode(scene.duration_ms)} · 成片 ${shown.short}` : timecode(scene.duration_ms)}
+      value={scene.duration_ms}
+      step={100}
+      min={100}
+      validate={(v) => (Number.isInteger(v) && v >= 100 ? null : "A whole number, at least 100.")}
+      onCommit={(v) => patch({ duration_ms: v })}
+      data-scene-duration
+    />
+  );
+  const driver = span?.driverKind === "clip" ? "素材" : "旁白";
+  return (
+    <div className="duration-mode" data-duration-mode={mode}>
+      <Field label="时长" hint={shown ? `成片 ${shown.short}` : undefined}>
+        <div className="segmented" role="radiogroup" aria-label="时长策略">
+          {MODES.map((m) => {
+            const disabled = m === "clip" && !scene.video && mode !== "clip";
+            return (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                className={`seg${mode === m ? " active" : ""}`}
+                data-mode={m}
+                disabled={disabled}
+                title={disabled ? "随素材需要背景视频" : MODE_HINT[m]}
+                onClick={() => mode !== m && patch(modeChoicePatch(scene, span, m))}
+              >
+                {MODE_LABEL[m]}
+              </button>
+            );
+          })}
+        </div>
+        <span className="mode-hint" data-mode-hint>{MODE_HINT[mode]}</span>
+        {flexible && span && span.flexible && span.floorMs > 0 && (
+          <span className="mode-why" data-mode-why>
+            {driver}{span.driverKind === "clip" ? "播放" : "需"} {span.floorEstimated ? "≈" : ""}{(span.floorMs / 1000).toFixed(1)} 秒
+            {span.floorMs > scene.duration_ms ? `，所以成片不短于它` : `，短于最短时长 ${(scene.duration_ms / 1000).toFixed(1)} 秒`}
+            ；拖动右边缘到它以下会改成固定
+          </span>
+        )}
+        {mode === "clip" && !scene.video && <span className="mode-why mode-cut">没有背景视频：随素材不起作用</span>}
+      </Field>
+      {flexible ? (
+        <details data-duration-advanced>
+          <summary>高级：最短时长 {(scene.duration_ms / 1000).toFixed(1)} 秒</summary>
+          {number}
+        </details>
+      ) : (
+        number
+      )}
     </div>
   );
 };

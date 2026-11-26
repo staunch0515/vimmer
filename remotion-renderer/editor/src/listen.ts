@@ -7,16 +7,21 @@ import type { ListenResult, TtsChoice } from "./narration";
 
 const failed = (error: string): ListenResult => ({ ok: false, error });
 
-/** Synthesizes `sceneIds` (all narrated scenes when empty) of the timeline with `tts`. */
-export const listenNarration = async (timelineJson: string, sceneIds: string[], tts: TtsChoice): Promise<ListenResult> => {
+/**
+ * Synthesizes `sceneIds` (all narrated scenes when empty) of the timeline with the engine and
+ * voices its `settings` ask for (else the machine's default), as the render will. `tts` overrides
+ * the engine for this call only (the voice picker's samples are always Kokoro).
+ */
+export const listenNarration = async (timelineJson: string, sceneIds: string[], tts?: TtsChoice): Promise<ListenResult> => {
   try {
+    const args = { timelineJson, sceneIds, ...(tts ? { tts } : {}) };
     if (inTauri()) {
-      return await invoke<ListenResult>("listen_narration", { args: { timelineJson, sceneIds, tts } });
+      return await invoke<ListenResult>("listen_narration", { args });
     }
     const res = await fetch("/__vimmer/tts", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ timelineJson, sceneIds, tts }),
+      body: JSON.stringify(args),
     });
     if (res.status === 404) return failed("Listening needs the editor dev server (npm run editor) or the desktop app.");
     return (await res.json()) as ListenResult;

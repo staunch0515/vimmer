@@ -74,9 +74,18 @@ export type Paging = "off" | "auto" | "manual";
 export type TextLayout = { size?: number | null /* px at 1080p, 40..160, default 92 */; position?: TextPosition | TextPoint | null; paging?: Paging | null };
 export type TextPage = { text: string; start_ms: number };
 
+// How a scene's length is decided (vimmer-dsl model.rs `DurationMode`, design B.3). Absent: `auto`
+// (a narrated scene follows its narration, any other keeps `duration_ms`), and never written.
+// "speech" / "clip": `duration_ms` is the MINIMUM; the scene lasts until its speech (narration, or
+// its own audio) ends + 300 ms, or as long as its background clip plays. "fixed": exactly
+// `duration_ms` (longer speech is cut). Only the Rust resolver applies it; the renderer plays the
+// resolved lengths.
+export type DurationMode = "fixed" | "speech" | "clip";
+
 export type Scene = {
   id: string;
   duration_ms: number;
+  duration_mode?: DurationMode;
   text: string | null;
   highlights: string[];
   // Outline, box and shadow of `text`. Absent: brand.text_style, else the built-in look.
@@ -110,6 +119,10 @@ export type Scene = {
   avatar?: SceneAvatar | null;
   // Render-only: the generated talking-head clip this scene shows, set by the scheduler.
   avatar_clip?: AvatarClip | null;
+  // false: no subtitles are derived from this scene's speech (narration, recording, clip sound),
+  // written when the user deletes one of its derived cues so it does not come back (design B.5).
+  // Absent: as `settings.subtitles.auto` says.
+  auto_subtitles?: boolean;
 };
 
 // ---- Avatar (数字人讲解人). Mirrors rust-core/crates/vimmer-dsl/src/avatar.rs; drawing in
@@ -375,6 +388,19 @@ export type SubtitleCue = {
   // Absent or empty: the cue is shown as one line, as before. Present: shown word by word,
   // with the word being spoken highlighted.
   words?: WordTiming[];
+  // Present on a cue derived from speech (design B.5, P1 step 11): what made it. Kept by the
+  // resolver while `key` matches its inputs, replaced when they change. Absent: the user's cue,
+  // never replaced. The editor drops it when the user edits the cue. The renderer never reads it.
+  // A derived cue's times are video times (resolved), not saved times: beat sync does not move it.
+  auto?: AutoCue;
+};
+
+// Mirrors `AutoCue` in vimmer-dsl/src/model.rs.
+export type AutoCue = {
+  from: "narration" | "voiceover" | "clip";
+  // The scene whose speech it shows; for the voice-over track, the voice-over clip's id.
+  scene: string;
+  key: string;
 };
 
 // Ducking: the music drops under each scene's audio (narration or `audio`) and comes back up
@@ -483,6 +509,26 @@ export type VideoTimeline = {
   voiceover?: VoiceoverClip[];
   // The narrator avatar of this video; replaces the brand's. Absent: the brand's, if any.
   avatar?: Avatar | null;
+  // Render settings that change the video (narration engine and default voices, generated
+  // subtitles), so the project renders the same on another machine. Absent: the machine's
+  // `$VIMMER_TTS` and the built-in defaults, exactly as before. The renderer never reads them.
+  settings?: TimelineSettings;
+};
+
+// Mirrors `Settings` in vimmer-dsl/src/settings.rs (design B.4). Every part optional; a part left
+// out means the default. Precedence: CLI flag > these settings > `$VIMMER_TTS` > built-in default.
+export type TimelineSettings = {
+  tts?: {
+    engine?: "kokoro" | "say"; // absent: $VIMMER_TTS, else Kokoro
+    // The voice of scenes that name none, by the language of what they say. A Kokoro voice is
+    // used under Kokoro, a `say` voice under `say`; a scene's own `narration.voice` wins.
+    voices?: { zh?: string; en?: string; ja?: string };
+  };
+  subtitles?: {
+    auto?: "off" | "on" | "all"; // absent: off
+    word_timing?: boolean; // absent: true
+    language?: string; // whisper code or `auto`; absent: guessed from each scene's text
+  };
 };
 
 // One clip of the voice-over track. Mirrors `VoiceoverClip` in vimmer-dsl/src/voiceover.rs.
@@ -493,6 +539,8 @@ export type VoiceoverClip = {
   trim_start_ms?: number; // skipped at the start of the file (default 0)
   trim_end_ms?: number; // cut off the end of the file (default 0)
   gain?: number; // linear, 0..4 (default 1)
+  // false: no subtitles are derived from this clip (the user deleted one). Absent: as settings say.
+  auto_subtitles?: boolean;
 };
 
 export type SubtitleBox = {

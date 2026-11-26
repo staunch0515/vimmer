@@ -1,13 +1,22 @@
 //! `vimmer check`: rule-based quality check of a timeline (no AI, no network).
+//!
+//! The timeline's time is resolved first, as the render will resolve it
+//! (`vimmer_scheduler::resolve_without_render`: `Fast`, or `Strict` with `--synth`), and the
+//! result is handed to the check (`CheckOptions::resolved`), which reads narration stretches,
+//! text pages, clip fits, cuts and the expected rendered length from it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
-use vimmer_check::{check_timeline, report::render_human, CheckOptions, Report, SCHEMA};
+use vimmer_check::{check_timeline, report::render_human, CheckOptions, Finding, Report, Severity, Suggestion, SCHEMA};
+use vimmer_dsl::resolve::ResolvedTimeline;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::TtsEngine;
+use vimmer_scheduler::{
+    process_env, resolve_without_render, MeasureEnv, MeasureMode, RenderOptions,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Tts {
@@ -38,13 +47,15 @@ struct CheckCli {
     /// Also check this rendered MP4: streams, frame size, duration, peak, clipping, loudness.
     #[arg(long)]
     rendered: Option<PathBuf>,
-    /// Synthesize narration with `say` (through the render's cache) and measure it instead of
-    /// estimating its length. Slow the first time; later renders reuse the files.
+    /// Synthesize the narration with the render's engine (through the render's cache) and detect
+    /// the music's beats, and measure them instead of estimating. Slow the first time; later
+    /// renders reuse the files.
     #[arg(long)]
     synth: bool,
     /// Narration engine the render will use, for the narration-length estimate: `say` or
-    /// `kokoro` (default: $VIMMER_TTS, else Kokoro, as in the render; scenes that name a `say`
-    /// voice are estimated as `say`).
+    /// `kokoro`, overriding the timeline's `settings.tts.engine` (default, as in the render: the
+    /// timeline's setting, else $VIMMER_TTS, else Kokoro; scenes that name a `say` voice are
+    /// estimated as `say`).
     #[arg(long, value_enum)]
     tts: Option<Tts>,
     /// Directory that image and audio paths are relative to (default: <remotion-dir>/public,
@@ -65,7 +76,7 @@ struct CheckCli {
     ffmpeg: PathBuf,
 }
 
-pub fn main(mut args: Vec<OsString>) -> ExitCode {
+pub async fn main(mut args: Vec<OsString>) -> ExitCode {
     args.remove(1);
     args[0] = "vimmer check".into();
     let cli = CheckCli::parse_from(args);
@@ -90,25 +101,50 @@ pub fn main(mut args: Vec<OsString>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let opts = CheckOptions {
+    // The engine as the render chooses it: --tts, else the timeline's settings, else the
+    // environment, else Kokoro (`RenderOptions`, the render's own rule).
+    let flags = RenderOptions {
+        tts: cli.tts.map(|t| match t {
+            Tts::Say => TtsEngine::Say,
+            Tts::Kokoro => TtsEngine::Kokoro,
+        }),
+        ..RenderOptions::default()
+    };
+    let mut opts = CheckOptions {
         public_dir: find_public_dir(&cli),
         rendered: cli.rendered.clone(),
-        synth: cli.synth,
         ffmpeg: cli.ffmpeg.clone(),
-        tts: match cli.tts {
-            Some(Tts::Say) => TtsEngine::Say,
-            Some(Tts::Kokoro) => TtsEngine::Kokoro,
-            None => TtsEngine::from_env(),
-        },
+        tts: flags
+            .effective(timeline.settings.as_ref(), &process_env)
+            .tts,
+        resolved: None,
     };
+    let project = find_project(&cli);
+    // The time the render will use, from the timeline before staging (staging renames files,
+    // not time). Without a public dir nothing can be measured: the check estimates as before.
+    let mut notes = Vec::new();
+    if let Some(public) = &opts.public_dir {
+        let (resolved, n) = resolve_for_check(
+            &timeline,
+            &cli,
+            public,
+            project.as_deref(),
+            &flags,
+            opts.tts,
+        )
+        .await;
+        opts.resolved = resolved;
+        notes = n;
+    }
     let mut checked = timeline.clone();
-    let renamed = match (find_project(&cli), &opts.public_dir) {
+    let renamed = match (&project, &opts.public_dir) {
         (Some(project), Some(public)) => {
-            vimmer_scheduler::localize::stage_project_for_check(&mut checked, &project, public)
+            vimmer_scheduler::localize::stage_project_for_check(&mut checked, project, public)
         }
         _ => Vec::new(),
     };
     let mut findings = check_timeline(&checked, &opts);
+    findings.extend(notes);
     vimmer_check::restore_paths(&mut findings, &renamed);
     let report = Report::new(findings, Some(&cli.timeline), cli.rendered.as_deref());
     if cli.json {
@@ -126,6 +162,80 @@ pub fn main(mut args: Vec<OsString>) -> ExitCode {
         );
     }
     ExitCode::from(report.exit_code(cli.strict))
+}
+
+/// Resolves `timeline` for the check: `Fast`, or `Strict` with `--synth` (narration synthesized
+/// with `engine`, beats detected). A `Strict` failure (no Kokoro, `say` failing) is a
+/// `narration.synth_failed` warning and the check goes on with `Fast`. When the `Fast` result
+/// waits for beats, they are detected into the beat cache (as the check always did) and the
+/// timeline resolved again. `None` when it cannot be resolved at all: the check then estimates.
+async fn resolve_for_check(
+    timeline: &VideoTimeline,
+    cli: &CheckCli,
+    public: &Path,
+    project: Option<&Path>,
+    flags: &RenderOptions,
+    engine: TtsEngine,
+) -> (Option<ResolvedTimeline>, Vec<Finding>) {
+    let mut notes = Vec::new();
+    let work = std::env::temp_dir().join("vimmer-check-unused");
+    let mut cfg = flags.clone().config(
+        timeline.settings.as_ref(),
+        &process_env,
+        work.clone(),
+        work.join("unused.mp4"),
+        cli.remotion_dir.clone(),
+    );
+    cfg.public_dir = public.to_path_buf();
+    cfg.ffmpeg = cli.ffmpeg.clone();
+    // A project's own files win over the public dir's, as in a project render (and as the
+    // check's staging finds them).
+    let project = project.and_then(|p| std::path::absolute(p).ok());
+    if let Some(dir) = &project {
+        cfg.project_files_first(dir.clone());
+    }
+    let Ok(cfg) = cfg.absolutized() else {
+        return (None, notes);
+    };
+    let beats_dir = cfg.public_dir.join("generated").join("beats");
+    let (ffmpeg, public_abs) = (cfg.ffmpeg.clone(), cfg.public_dir.clone());
+    let env = MeasureEnv::with_system_tools(cfg, project.clone(), None);
+
+    let mut resolution = None;
+    if cli.synth {
+        match resolve_without_render(timeline, &env, MeasureMode::Strict).await {
+            Ok(r) => resolution = Some(r),
+            Err(e) => notes.push(Finding::new(
+                Severity::Warning,
+                "narration.synth_failed",
+                format!("could not synthesize the narration ({e}); using the estimate"),
+                Suggestion::text(format!(
+                    "install the {} voice engine, pass --tts say, or drop --synth",
+                    engine.as_str()
+                )),
+            )),
+        }
+    }
+    if resolution.is_none() {
+        resolution = resolve_without_render(timeline, &env, MeasureMode::Fast).await.ok();
+    }
+    let Some(mut resolved) = resolution.map(|r| r.resolved) else {
+        return (None, notes);
+    };
+    if let Some(rel) = vimmer_check::sfx::beats_to_detect(&resolved) {
+        let file = project
+            .as_ref()
+            .map(|p| p.join(&rel))
+            .filter(|f| f.is_file())
+            .unwrap_or_else(|| public_abs.join(&rel));
+        // A failure is reported by the beat check itself (`beats.undetected`).
+        if vimmer_media::detect_beats_cached(&ffmpeg, &file, &beats_dir).is_ok() {
+            if let Ok(r) = resolve_without_render(timeline, &env, MeasureMode::Fast).await {
+                resolved = r.resolved;
+            }
+        }
+    }
+    (Some(resolved), notes)
 }
 
 fn load(path: &Path) -> Result<VideoTimeline, String> {

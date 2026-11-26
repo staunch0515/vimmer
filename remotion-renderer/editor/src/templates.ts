@@ -1,7 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import type { Brand, Scene, SceneTemplate, VideoTimeline } from "../../src/types/timeline";
-import { inTauri } from "./project";
 // Written by the Rust tests from `vimmer_dsl::template::CATALOG` (one source of truth): the
 // templates, their params and limits. Regenerate: VIMMER_UPDATE_CATALOG=1 cargo test -p vimmer-dsl catalog
 import catalogJson from "./template-catalog.json";
@@ -84,78 +81,8 @@ export const templateProblems = (tpl: SceneTemplate): string[] => {
   return out;
 };
 
-export type Expanded = { ok: true; timeline: VideoTimeline } | { ok: false; errors: string[] };
-
-const EXPAND_ENDPOINT = "/__vimmer/expand";
-
-/**
- * Expands template scenes with the Rust code the renderer uses (`vimmer expand` through the dev
- * server, or the desktop shell's command), so the preview matches the render exactly.
- */
-export const expandTimeline = async (timeline: VideoTimeline): Promise<Expanded> => {
-  const timelineJson = JSON.stringify(timeline);
-  try {
-    if (inTauri()) return await invoke<Expanded>("expand_timeline", { timelineJson });
-    const res = await fetch(EXPAND_ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ timelineJson }),
-    });
-    if (res.status === 404) return { ok: false, errors: ["Template preview needs the editor dev server (npm run editor) or the desktop app."] };
-    return (await res.json()) as Expanded;
-  } catch (e) {
-    return { ok: false, errors: [`Template preview is unavailable: ${String(e)}`] };
-  }
-};
-
-const hasTemplates = (t: VideoTimeline): boolean => t.scenes.some((s) => s.template);
-
-/**
- * The timeline to preview: unchanged without template scenes; otherwise the expanded one, fetched
- * shortly after each change (the last good expansion stays on screen meanwhile). Until the first
- * expansion arrives, template scenes show only the brand background.
- */
-export const usePreviewTimeline = (timeline: VideoTimeline): { timeline: VideoTimeline; errors: string[] } => {
-  const [result, setResult] = useState<{ source: VideoTimeline; expanded: VideoTimeline | null; errors: string[] }>({
-    source: timeline,
-    expanded: null,
-    errors: [],
-  });
-  const needs = hasTemplates(timeline);
-  useEffect(() => {
-    if (!needs) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      void expandTimeline(timeline).then((r) => {
-        if (!live) return;
-        if (r.ok) setResult({ source: timeline, expanded: r.timeline, errors: [] });
-        else setResult((prev) => ({ ...prev, errors: r.errors }));
-      });
-    }, 150);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [timeline, needs]);
-  // Memoized: the Player re-renders on every new `inputProps` object, so the merged timeline must
-  // keep its identity until the document or the expansion changes.
-  const merged = useMemo(() => {
-    if (!needs) return timeline;
-    // An expansion of an older document is used only while scene lengths still match (so the
-    // frame count is right); template scenes come from it, everything else is current.
-    const expanded = result.expanded;
-    const usable =
-      expanded &&
-      expanded.scenes.length === timeline.scenes.length &&
-      expanded.scenes.every((s, i) => s.duration_ms === timeline.scenes[i].duration_ms);
-    if (!usable) return timeline;
-    const scenes = timeline.scenes.map((s, i) => (s.template && expanded.scenes[i]?.id === s.id ? expanded.scenes[i] : s));
-    return { ...timeline, scenes };
-  }, [timeline, needs, result.expanded]);
-  return { timeline: merged, errors: needs ? result.errors : NO_ERRORS };
-};
-
-const NO_ERRORS: string[] = [];
+// Template scenes are previewed expanded through the resolved timeline (resolve.ts): the
+// resolution expands them with the Rust code the renderer uses.
 
 /** Parses a brand file (the `brand` object on its own). */
 export const parseBrand = (text: string): Brand => {

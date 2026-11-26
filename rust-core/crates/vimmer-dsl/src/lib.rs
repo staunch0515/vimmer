@@ -6,14 +6,20 @@
 pub mod avatar;
 pub mod beatsync;
 pub mod brand;
+pub mod clip_plan;
 pub mod layer;
 pub mod library;
 pub mod look;
 pub mod model;
+pub mod page_timing;
+pub mod resolve;
+pub mod settings;
 pub mod srt;
+pub mod subtitles_auto;
 pub mod template;
 pub mod text_layout;
 pub mod text_style;
+pub mod units;
 pub mod validation;
 pub mod voiceover;
 
@@ -22,8 +28,13 @@ pub use avatar::{
     SceneAvatar,
 };
 pub use beatsync::{
-    beat_grid, manual_beats, scene_floor, snap_cuts, CutSnap, SnapReport, MIN_SCENE_MS,
+    beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,
+    CutSnap, SnapReport, LOW_BEAT_CONFIDENCE, MIN_SCENE_MS,
 };
+pub use clip_plan::{
+    clip_occurrences, frames_to_ms, ms_to_frames, plan_clip_timing, ClipOccurrence, ClipTiming,
+};
+pub use page_timing::{PageTiming, PagedScene};
 pub use brand::{Brand, BrandColors, BrandFont, BrandFonts, Corner, FontRole, Logo};
 pub use layer::{
     clip_frame_at, clip_frames, clip_problems, count_frames, format_number, frame_progress,
@@ -44,10 +55,17 @@ pub use look::{
 };
 pub use model::{
     AudioMapping, BeatGrid, BeatSync, Duck, Easing, Keyframe, LayerEvent, MotionType, Music,
-    MusicPick, Narration, Resolution, Scene, SfxTrigger, SnapMode, SoundEffect, SubtitleBox,
+    AutoCue, AutoFrom, MusicPick, Narration, Resolution, Scene, SfxTrigger, SnapMode, SoundEffect, SubtitleBox,
     SubtitleCue, Transition, TransitionKind, VideoTimeline, WordTiming, MAX_DURATION_MS,
     MAX_FRAMES, TARGET_FPS,
 };
+pub use resolve::{
+    clip_play_ms, resolve as resolve_timeline, speech_length_ms, will_be_narrated, Beats,
+    ClipFacts, ClipFit, Driver, DriverKind, DurationMode, Issue, LengthBy, Measure, Measurements,
+    ResolvedScene, ResolvedTimeline, SceneFloor, Severity, Snap, SpeechFacts, Word, CUT_ERROR_MS,
+    SPEECH_TAIL_MS,
+};
+pub use settings::{AutoSubtitlesSetting, EngineName, Settings, SubtitleSettings, TtsSettings, Voices};
 pub use srt::{parse_srt, SrtError};
 pub use template::{
     expand_scene, expand_templates, SceneTemplate, TemplateError, TemplateInfo, CATALOG,
