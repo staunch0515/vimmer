@@ -29,6 +29,7 @@ import { ListenButton, type ListenProps } from "./ListenButton";
 import { autoPreset } from "../../../src/motion/look";
 import { VoiceoverPanel, type VoicePanelProps } from "./VoiceoverPanel";
 import { VoicePicker } from "./VoicePicker";
+import { spanLabel, type TimeMap } from "../timeMap";
 
 export type InspectorTab = "scene" | "subtitles" | "music" | "voice" | "brand" | "assistant";
 
@@ -55,8 +56,10 @@ type Props = {
   pickError: string | null;
   /** URL for a public-relative file (auditioning a music track). */
   audioUrl: (path: string) => string;
-  /** Moves the playhead to a timeline time in ms. */
+  /** Moves the playhead to a timeline time in ms (display time: the resolved timeline's). */
   onSeekMs?: (ms: number) => void;
+  /** Display time of each saved scene (timeMap.ts). Missing: the saved lengths. */
+  timeMap?: TimeMap;
   /** Changes when another document is opened (the assistant's chat starts over). */
   docKey: number;
   /** 试听: hearing a scene's narration before a render. Missing: no Listen button. */
@@ -110,7 +113,7 @@ export const Inspector = (props: Props) => {
   );
 };
 
-const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip }: Props) => {
+const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip, timeMap }: Props) => {
   if (selection.kind !== "scene" && selection.kind !== "keyframe" && selection.kind !== "layer") {
     return <Empty title="No scene selected" hint="Click a scene block on the timeline to edit it." />;
   }
@@ -119,7 +122,10 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
   if (!scene) return <Empty title="Scene not found" hint="It may have been deleted." />;
   const patch = (p: Partial<Scene>) => dispatch({ type: "patchScene", index, patch: p });
   const isLast = index === timeline.scenes.length - 1;
-  const sceneStartMs = timeline.scenes.slice(0, index).reduce((a, s) => a + s.duration_ms, 0);
+  // Where the scene starts in the preview (resolved time): keyframes and pages are scene-relative.
+  const span = timeMap?.spans[index];
+  const sceneStartMs = span ? span.startMs : timeline.scenes.slice(0, index).reduce((a, s) => a + s.duration_ms, 0);
+  const shownLength = span ? spanLabel(span) : null;
 
   return (
     <div className="form">
@@ -130,9 +136,10 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
       {/* Committed on Enter or blur, not per keystroke: typing "5000" must not pass through a
           5 ms scene that clamps the keyframes and layers on the way. */}
       <CommitNumField
-        label="Duration"
+        // A narrated scene stretches to its speech: the saved length is its minimum.
+        label={span?.speech ? "Duration（最短时长）" : "Duration"}
         suffix="ms"
-        hint={timecode(scene.duration_ms)}
+        hint={shownLength?.differs ? `${timecode(scene.duration_ms)} · 成片 ${shownLength.short}` : timecode(scene.duration_ms)}
         value={scene.duration_ms}
         step={100}
         min={100}

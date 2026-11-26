@@ -24,5 +24,10 @@ export async function load(url, context, next) {
     const out = await transform(source, { loader: url.endsWith(".tsx") ? "tsx" : "ts", format: "esm", jsx: "automatic", sourcefile: url });
     return { format: "module", source: out.code, shortCircuit: true };
   }
+  // A JSON import without `with { type: "json" }` (as Vite allows, e.g. the template catalog).
+  if (url.startsWith("file:") && url.endsWith(".json") && !url.includes("/node_modules/") && !context.importAttributes?.type) {
+    const source = await readFile(fileURLToPath(url), "utf8");
+    return { format: "module", source: `export default ${source};`, shortCircuit: true };
+  }
   return next(url, context);
 }

@@ -28,34 +28,66 @@ export const emptyScene = (index: number): Scene => ({
 export const totalMs = (t: VideoTimeline): number =>
   t.scenes.reduce((sum, s) => sum + s.duration_ms, 0);
 
+/**
+ * A problem of `checkTimelineTagged`, with the topic it is about: the family of the Rust
+ * validation it mirrors and the scene, as in `problems.ts` (so a resolve problem about the same
+ * thing is not shown twice).
+ */
+export type LocalProblem = { topic: string; message: string };
+
 // Mirrors the Rust `validate` rules so problems show up before export.
-export const checkTimeline = (t: VideoTimeline): string[] => {
-  const problems: string[] = [];
+export const checkTimeline = (t: VideoTimeline): string[] => checkTimelineTagged(t).map((p) => p.message);
+
+export const checkTimelineTagged = (t: VideoTimeline): LocalProblem[] => {
+  const out: LocalProblem[] = [];
+  // `topic` is set before each group of pushes below.
+  let topic = "";
+  const problems = { push: (...m: string[]) => void out.push(...m.map((message) => ({ topic, message }))) };
+  const on = (family: string, scene?: string) => (topic = scene === undefined ? family : `${family}:${scene}`);
+  on("no_scenes");
   if (t.scenes.length === 0) problems.push("Timeline has no scenes.");
+  on("unsupported_fps");
   if (t.fps !== 30) problems.push(`FPS is ${t.fps}; the renderer targets 30.`);
+  on("unsupported_resolution");
   if (!ALLOWED_RESOLUTIONS.some((r) => r.width === t.resolution.width && r.height === t.resolution.height)) {
     problems.push(`Resolution ${t.resolution.width}x${t.resolution.height} is not supported.`);
   }
   const ids = new Set<string>();
   for (const s of t.scenes) {
+    on("duplicate_scene_id", s.id);
     if (ids.has(s.id)) problems.push(`Duplicate scene id “${s.id}”.`);
     ids.add(s.id);
+    on("zero_duration", s.id);
     if (s.duration_ms <= 0) problems.push(`Scene “${s.id}” has zero duration.`);
+    on("bad_template", s.id);
     if (s.template) problems.push(...templateProblems(s.template).map((p) => `Scene “${s.id}” template: ${p}`));
+    on("empty_scene", s.id);
     if (!s.template && !s.text?.trim() && !s.image && !s.video && !s.layers?.length) problems.push(`Scene “${s.id}” needs text, an image, a video or a layer.`);
+    on("nothing_to_speak", s.id);
     if (nothingToSpeak(s)) problems.push(`Scene “${s.id}” has an empty spoken line and no text to speak; write the line or turn narration off.`);
+    on("image_and_video", s.id);
     if (s.image && s.video) problems.push(`Scene “${s.id}” has both an image and a video; choose one background.`);
+    on("bad_scene_video", s.id);
     if (s.video) problems.push(...checkClip(`Scene “${s.id}” background`, s.video));
+    on("motion", s.id);
     problems.push(...checkSceneMotion(s, t.scenes.indexOf(s)));
+    on("layers", s.id);
     problems.push(...checkLayers(s));
+    on("sfx", s.id);
     problems.push(...checkSfx(s));
+    on("bad_scene_look", s.id);
     if (s.look) problems.push(...lookProblems(s.look).map((p) => `Scene “${s.id}” look: ${p}`));
+    on("layers", s.id);
     problems.push(...layoutProblems(s.text_layout).map((p) => `Scene “${s.id}”: ${p}`));
   }
+  on("bad_brand");
   problems.push(...layoutProblems(t.brand?.text_layout).map((p) => `Brand: ${p}`));
+  on("bad_look");
   if (t.look) problems.push(...lookProblems(t.look).map((p) => `Look: ${p}`));
   const total = totalMs(t);
+  on("too_long");
   if (total > MAX_DURATION_MS) problems.push(`Timeline is ${(total / 1000).toFixed(1)} s; the limit is 200 s.`);
+  on("music");
   if (t.music) {
     const hasFile = !!t.music.source?.trim();
     const pick = t.music.pick;
@@ -64,7 +96,9 @@ export const checkTimeline = (t: VideoTimeline): string[] => {
     if (pick && !pick.mood.trim()) problems.push("Choose a mood for the music.");
     if (pick?.energy !== undefined && !(pick.energy >= 0 && pick.energy <= 1)) problems.push("Music energy must be between 0 and 1.");
     if (t.music.volume < 0 || t.music.volume > 1) problems.push("Music volume must be between 0 and 1.");
+    on("music_fades_too_long");
     if (t.music.fade_in_ms + t.music.fade_out_ms > total) problems.push("Music fades are longer than the video.");
+    on("music");
     const b = t.music.beats;
     if (b && !(b.bpm >= 30 && b.bpm <= 300)) problems.push("Music tempo must be between 30 and 300 BPM.");
     const sync = t.music.beat_sync;
@@ -72,14 +106,21 @@ export const checkTimeline = (t: VideoTimeline): string[] => {
       problems.push("Beat sync max shift must be between 1 and 1000 ms.");
     }
   }
+  on("voiceover");
   problems.push(...voiceoverProblems(t));
+  on("bad_subtitle_box");
   problems.push(...boxProblems(t.subtitle_box));
   t.subtitles?.forEach((c, i) => {
+    on("bad_subtitle_range");
     if (c.start_ms >= c.end_ms) problems.push(`Subtitle ${i + 1} must start before it ends.`);
-    else if (c.end_ms > total) problems.push(`Subtitle ${i + 1} runs past the end of the timeline.`);
+    else if (c.end_ms > total) {
+      on("subtitle_out_of_range");
+      problems.push(`Subtitle ${i + 1} runs past the end of the timeline.`);
+    }
+    on("empty_subtitle");
     if (!c.text.trim()) problems.push(`Subtitle ${i + 1} is empty.`);
   });
-  return problems;
+  return out;
 };
 
 export const frameCount = (t: VideoTimeline): number => Math.max(1, totalFrames(t));

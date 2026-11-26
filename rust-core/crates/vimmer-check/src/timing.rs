@@ -14,11 +14,14 @@
 //!   adds. On the calibration corpus it is within about 20% per sentence, and other voices differ
 //!   more, so a scene is flagged (warning) only when even a 20% faster voice would not fit, and
 //!   as info when only the plain estimate does not. `--synth` measures instead and reports exact
-//!   numbers.
+//!   numbers. With a resolved timeline (`CheckOptions::resolved`) the speech is the resolution's:
+//!   measured whenever the narration is in the render's cache (no `--synth` needed), else
+//!   `measure`'s estimate, reported as an estimate as above.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use vimmer_dsl::resolve::{DriverKind, ResolvedTimeline, SPEECH_TAIL_MS};
 use vimmer_dsl::{validate, ValidationError, VideoTimeline};
 use vimmer_media::{
     default_voice_for, looks_like_kokoro_voice, AudioProbe, FfmpegProbe, SaySpeech, Speech,
@@ -300,12 +303,75 @@ fn voice_of(scene: &vimmer_dsl::Scene) -> Option<&str> {
     scene.narration.as_ref().and_then(|n| n.voice.as_deref())
 }
 
+/// What is known about how long a scene's narration is.
+enum Said {
+    /// Measured (synthesized) speech, without the tail.
+    Measured(u64),
+    /// Estimated speech, without the tail, for the engine that will speak it.
+    Estimated { speech: u64, engine: TtsEngine },
+}
+
+/// The old estimate of scene `scene`'s narration: the shared estimator, for the engine that will
+/// speak it (a `say` voice keeps `say` under Kokoro).
+// step 12: with a resolved timeline the estimate comes from `measure` (`narration_resolved`);
+// this one is left for callers without one.
+fn estimated(scene: &vimmer_dsl::Scene, text: &str, engine: TtsEngine) -> Said {
+    let engine = vimmer_media::engine_for_voice(engine, voice_of(scene));
+    Said::Estimated {
+        speech: estimate_speech_ms(text, engine),
+        engine,
+    }
+}
+
 /// Narration longer than its scene. `measured[i]` is the synthesized length of scene `i`, when
 /// known.
 pub fn narration(
     timeline: &VideoTimeline,
     measured: Option<&[Option<u64>]>,
     engine: TtsEngine,
+) -> Vec<Finding> {
+    narration_with(timeline, |i, scene, text| {
+        match measured.and_then(|m| m.get(i).copied().flatten()) {
+            Some(speech) => Said::Measured(speech),
+            None => estimated(scene, text, engine),
+        }
+    })
+}
+
+/// [`narration`] on the resolved time: each narrated scene's speech is the resolution's driver
+/// (measured when the narration is in the cache or `--synth` made it, else `measure`'s estimate,
+/// marked as such). A scene the resolution has no speech for is estimated as before.
+pub fn narration_resolved(
+    timeline: &VideoTimeline,
+    resolved: &ResolvedTimeline,
+    engine: TtsEngine,
+) -> Vec<Finding> {
+    narration_with(timeline, |i, scene, text| {
+        let driver = resolved
+            .scenes
+            .get(i)
+            .and_then(|s| s.driver.as_ref())
+            .filter(|d| d.kind == DriverKind::Speech);
+        match driver {
+            Some(d) if !d.estimated => Said::Measured(d.ms.saturating_sub(SPEECH_TAIL_MS)),
+            Some(d) => Said::Estimated {
+                speech: d.ms.saturating_sub(SPEECH_TAIL_MS),
+                // The key is `engine:voice:digest` (`vimmer_scheduler::speech_key`).
+                engine: d
+                    .key
+                    .split(':')
+                    .next()
+                    .and_then(TtsEngine::parse)
+                    .unwrap_or_else(|| vimmer_media::engine_for_voice(engine, voice_of(scene))),
+            },
+            None => estimated(scene, text, engine),
+        }
+    })
+}
+
+fn narration_with(
+    timeline: &VideoTimeline,
+    said: impl Fn(usize, &vimmer_dsl::Scene, &str) -> Said,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     let starts = scene_starts_ms(timeline);
@@ -318,29 +384,29 @@ pub fn narration(
                 String::new()
             }
         };
-        if let Some(Some(speech)) = measured.map(|m| m.get(i).copied().flatten()) {
-            let needed = speech + TAIL_MS;
-            if needed > scene.duration_ms {
-                out.push(
-                    Finding::new(
-                        Severity::Warning,
-                        "narration.too_long",
-                        format!(
-                            "measured narration is {speech} ms (+{TAIL_MS} ms tail): the render stretches the scene from {} to {needed} ms{}",
-                            scene.duration_ms,
-                            shift_note(needed - scene.duration_ms)
-                        ),
-                        Suggestion::set(format!("set the scene to {needed} ms"), scene_path(i, "duration_ms"), json!(needed)),
-                    )
-                    .scene(&scene.id)
-                    .at(starts[i]),
-                );
+        let (speech, engine) = match said(i, scene, text) {
+            Said::Measured(speech) => {
+                let needed = speech + TAIL_MS;
+                if needed > scene.duration_ms {
+                    out.push(
+                        Finding::new(
+                            Severity::Warning,
+                            "narration.too_long",
+                            format!(
+                                "measured narration is {speech} ms (+{TAIL_MS} ms tail): the render stretches the scene from {} to {needed} ms{}",
+                                scene.duration_ms,
+                                shift_note(needed - scene.duration_ms)
+                            ),
+                            Suggestion::set(format!("set the scene to {needed} ms"), scene_path(i, "duration_ms"), json!(needed)),
+                        )
+                        .scene(&scene.id)
+                        .at(starts[i]),
+                    );
+                }
+                continue;
             }
-            continue;
-        }
-        // The engine that will speak this scene: a `say` voice keeps `say` under Kokoro.
-        let engine = vimmer_media::engine_for_voice(engine, voice_of(scene));
-        let speech = estimate_speech_ms(text, engine);
+            Said::Estimated { speech, engine } => (speech, engine),
+        };
         let nominal = speech + TAIL_MS;
         let optimistic = (speech as f64 * NARRATION_MARGIN) as u64 + TAIL_MS;
         if nominal <= scene.duration_ms {
@@ -373,6 +439,8 @@ pub fn narration(
 
 /// Synthesizes the narration of every narrated scene with `say`, through the render's cache
 /// (`<public>/generated/tts`, same file names as the narration step), and measures it.
+// step 12: the CLI and the desktop app resolve `Strict` instead (`CheckOptions::resolved`); only
+// callers without a resolution still come here.
 pub fn synthesize_narration(
     timeline: &VideoTimeline,
     opts: &CheckOptions,
@@ -443,6 +511,7 @@ pub fn synthesize_narration(
 
 /// The narration step's cache file for `say`: `<scene id>-<fnv1a(voice\ntext)>.wav`.
 /// Kept identical to `vimmer-scheduler/src/narrate.rs` so the render reuses what --synth made.
+// step 12: only `synthesize_narration` uses it.
 pub fn say_cache_path(tts_dir: &Path, scene_id: &str, voice: &str, text: &str) -> PathBuf {
     let id: String = scene_id
         .chars()

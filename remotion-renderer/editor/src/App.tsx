@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
 import type { VideoTimeline } from "../../src/types/timeline";
-import { checkTimeline, emptyScene, frameCount, frameToMs, timecode, totalMs, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
+import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
 import { reducer, type Action, type EditorState } from "./state";
 import { mergeKey, mergesInput } from "./history";
@@ -49,8 +49,11 @@ import { beatMarks, detectBeats, type DetectedBeats } from "./beats";
 import { resolveAutoGrades } from "../../src/motion/look";
 import { loadMusicLibrary, musicForBeats, pickKey, pickMusic, resolvedMusic, type MusicLibrary, type PickedTrack } from "./music";
 import type { BeatStatus } from "./components/SoundPanel";
-import { heardPages } from "../../src/textPages";
-import { listenKey, rememberClips, toPreviewMs, toSavedMs, withNarration, type HeardClips, type ListenClip, type TtsChoice } from "./narration";
+import { listenKey, rememberClips, type HeardClips, type ListenClip, type TtsChoice } from "./narration";
+import { speechCounts, useResolved } from "./resolve";
+import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneIndexAt } from "./timeMap";
+import { blocksRender, isNote, mergeProblems } from "./problems";
+import { templateInfo } from "./templates";
 import { listenNarration } from "./listen";
 import { NarrationBar } from "./components/NarrationBar";
 import { useAudioLengths } from "./audioLengths";
@@ -122,7 +125,7 @@ export const App = () => {
   const [assetsKey, setAssetsKey] = useState(0);
   const [rendersKey, setRendersKey] = useState(0);
   // Bumped when the open project's file list changes, so previews resolve the new files.
-  const [, setFilesVersion] = useState(0);
+  const [filesVersion, setFilesVersion] = useState(0);
   // Asked before a document with unsaved changes is replaced by another one.
   const [leave, setLeave] = useState<{ action: string; then: () => void } | null>(null);
   const [leaveSaving, setLeaveSaving] = useState(false);
@@ -178,10 +181,6 @@ export const App = () => {
     () => (timeline.music?.pick ? { ...resolveAutoGrades(timeline), music: resolvedMusic(timeline.music, pickedTrack) } : timeline),
     [timeline, pickedTrack],
   );
-  const marks = useMemo(
-    () => beatMarks(musicForBeats(timeline.music, pickedTrack), beats, totalMs(timeline)),
-    [timeline, beats, pickedTrack],
-  );
   const onDetectBeats = () => {
     const source = previewTimeline.music?.source;
     if (!source) return;
@@ -194,7 +193,7 @@ export const App = () => {
       }
     });
   };
-  const problems = useMemo(() => checkTimeline(timeline), [timeline]);
+  const localProblems = useMemo(() => checkTimelineTagged(timeline), [timeline]);
   const fps = timeline.fps;
   const text = serialize(timeline);
   const dirty = text !== saved;
@@ -300,40 +299,59 @@ export const App = () => {
     if (fix) dispatch({ type: "setSceneAvatar", index: fix.index, patch: { corner: fix.corner } });
   };
 
-  // 试听 Listen: narration clips heard so far (made by the render's code into its cache), and
-  // whether the preview plays them ("listen to all"). The preview then shows each heard scene as
-  // long as the render will make it; the saved timeline is not changed. The playhead and the
-  // timeline below stay in saved time: Player frames are mapped through `narrated`.
-  const [heard, setHeard] = useState<HeardClips>({});
-  const [narrationOn, setNarrationOn] = useState(false);
-  const [listenAll, setListenAll] = useState<{ busy: boolean; error: string | null; warnings: string[] }>({ busy: false, error: null, warnings: [] });
-  const onHeard = useCallback((engine: TtsChoice, clips: ListenClip[]) => setHeard((h) => rememberClips(h, engine, clips)), []);
-  const narrated = useMemo(
-    () =>
-      narrationOn
-        ? withNarration(previewTimeline, heard, renderEngine, (scene, speechMs) =>
-            heardPages(scene, previewTimeline.brand, previewTimeline.resolution, speechMs),
-          )
-        : null,
-    [narrationOn, previewTimeline, heard, renderEngine],
-  );
-  const narratable = timeline.scenes.some((s) => listenKey(s, renderEngine) !== null);
-  const narratedRef = useRef(narrated);
-  narratedRef.current = narrated;
-  const fpsRef = useRef(timeline.fps);
-  fpsRef.current = timeline.fps;
-  /** Saved-timeline frame → Player frame. */
-  const toPlayerFrame = (f: number): number => {
-    const n = narratedRef.current;
-    const r = fpsRef.current;
-    return n ? Math.round((toPreviewMs(n, frameToMs(f, r)) * r) / 1000) : f;
+  // The resolved timeline (resolve.ts): what the render will play, asked for ~150 ms after each
+  // edit. Display time (the preview, the playhead `frame`, the ruler) is its time; editing still
+  // addresses the saved timeline, mapped through `timeMap` (timeMap.ts).
+  // `resolveRefresh` changes when new narration was synthesized into the cache (so the resolution
+  // measures it instead of estimating) or the project's files changed.
+  const [resolveRefresh, setResolveRefresh] = useState(0);
+  const resolveRequest = {
+    timelineJson: text,
+    projectDir: project?.dir ?? null,
+    tts: renderEngine,
+    options: inTauri() ? toPanelArgs(renderOptions, renderDefaults) : undefined,
   };
-  const onPlayerFrame = useCallback((f: number) => {
-    const n = narratedRef.current;
-    const r = fpsRef.current;
-    setFrame(n ? Math.floor((toSavedMs(n, frameToMs(f, r)) * r) / 1000) : f);
+  const resolved = useResolved(timeline, resolveRequest, [resolveRefresh, assetsKey, filesVersion], docKey);
+  const good = resolved.good;
+  const timeMap = useMemo(
+    () => buildTimeMap(timeline, good, resolved.current, (s) => (s.template ? templateInfo(s.template.name)?.default_ms : undefined)),
+    [timeline, good, resolved.current],
+  );
+  const preview = useMemo(() => playedTimeline(timeline, previewTimeline, good, timeMap), [timeline, previewTimeline, good, timeMap]);
+  const marks = useMemo(
+    () => beatMarks(musicForBeats(timeline.music, pickedTrack), beats, timeMap.totalMs),
+    [timeline, beats, pickedTrack, timeMap.totalMs],
+  );
+  // The problems strip: the editor's instant checks and the resolution's, each thing once.
+  const problems = useMemo(
+    () => mergeProblems(localProblems, good ? good.json.problems : null, resolved.current),
+    [localProblems, good, resolved.current],
+  );
+  const listed = problems.filter((p) => !isNote(p));
+  const blocking = problems.filter(blocksRender);
+
+  // 试听 Listen: narration clips heard so far (made by the render's code into its cache). The
+  // preview needs nothing from them: the next resolution finds them in the cache (measured, not
+  // estimated) and attaches them. 「试听全部」 then plays from the start.
+  const [heard, setHeard] = useState<HeardClips>({});
+  const [listenAll, setListenAll] = useState<{ busy: boolean; error: string | null; warnings: string[] }>({ busy: false, error: null, warnings: [] });
+  const onHeard = useCallback((engine: TtsChoice, clips: ListenClip[]) => {
+    setHeard((h) => rememberClips(h, engine, clips));
+    setResolveRefresh((n) => n + 1);
   }, []);
-  useEffect(() => setNarrationOn(false), [docKey]);
+  const narratable = timeline.scenes.some((s) => listenKey(s, renderEngine) !== null);
+  const onPlayerFrame = useCallback((f: number) => setFrame(f), []);
+  const [playFromStart, setPlayFromStart] = useState(false);
+  useEffect(() => {
+    if (!playFromStart || !(resolved.current || (resolved.pending === null && resolved.error))) return;
+    setPlayFromStart(false);
+    setFrame(0);
+    // Once the Player has the new timeline: from the start, with sound.
+    window.setTimeout(() => {
+      playerRef.current?.seekTo(0);
+      playerRef.current?.play();
+    }, 50);
+  }, [playFromStart, resolved.current, resolved.pending, resolved.error]);
   const doListenAll = async () => {
     setListenAll({ busy: true, error: null, warnings: [] });
     const engine = renderEngine;
@@ -344,13 +362,8 @@ export const App = () => {
     }
     setHeard((h) => rememberClips(h, engine, result.clips));
     setListenAll({ busy: false, error: null, warnings: result.warnings });
-    setNarrationOn(true);
-    setFrame(0);
-    // Once the Player has the narrated timeline: from the start, with sound.
-    window.setTimeout(() => {
-      playerRef.current?.seekTo(0);
-      playerRef.current?.play();
-    }, 50);
+    setResolveRefresh((n) => n + 1);
+    setPlayFromStart(true);
   };
 
   useEffect(() => {
@@ -381,9 +394,9 @@ export const App = () => {
 
   // Keep the playhead inside the timeline when edits shorten it.
   useEffect(() => {
-    const max = frameCount(timeline) - 1;
-    if (frame > max) playerRef.current?.seekTo(toPlayerFrame(max));
-  }, [timeline, frame]);
+    const max = timeMap.totalFrames - 1;
+    if (frame > max) playerRef.current?.seekTo(max);
+  }, [timeMap.totalFrames, frame]);
 
   const selectedLayer =
     state.selection.kind === "layer" && tab === "scene"
@@ -499,13 +512,7 @@ export const App = () => {
     const sel = state.selection;
     if (sel.kind === "scene") return sel.index;
     if (sel.kind === "keyframe" || sel.kind === "layer") return sel.sceneIndex;
-    const at = frameToMs(frame, fps);
-    let end = 0;
-    for (let i = 0; i < timeline.scenes.length; i += 1) {
-      end += timeline.scenes[i].duration_ms;
-      if (at < end) return i;
-    }
-    return Math.max(0, timeline.scenes.length - 1);
+    return sceneIndexAt(timeMap, frame);
   };
 
   /** A clip file's length in ms and whether it has sound: from the project's asset list, else the length read from the file. */
@@ -664,8 +671,8 @@ export const App = () => {
   };
 
   const seek = (f: number) => {
-    const clamped = Math.max(0, Math.min(f, frameCount(timeline) - 1));
-    playerRef.current?.seekTo(toPlayerFrame(clamped));
+    const clamped = Math.max(0, Math.min(f, timeMap.totalFrames - 1));
+    playerRef.current?.seekTo(clamped);
     setFrame(clamped);
   };
 
@@ -674,8 +681,8 @@ export const App = () => {
       setError("Rendering needs the desktop app.");
       return;
     }
-    if (problems.length > 0) {
-      setError(`Fix ${problems.length} issue${problems.length > 1 ? "s" : ""} before rendering.`);
+    if (blocking.length > 0) {
+      setError(`Fix ${blocking.length} issue${blocking.length > 1 ? "s" : ""} before rendering.`);
       return;
     }
     setError(null);
@@ -740,7 +747,8 @@ export const App = () => {
   };
 
   const addSubtitleAtPlayhead = () => {
-    dispatch({ type: "addSubtitle", startMs: frameToMs(frame, fps) });
+    // The playhead is in display time; the cue is saved where the render will show it there.
+    dispatch({ type: "addSubtitle", startMs: displayToCue(timeMap, frameToMs(frame, fps)) });
     setTab("subtitles");
   };
 
@@ -767,7 +775,7 @@ export const App = () => {
         onHome={inTauri() ? () => setScreen("home") : undefined}
         fileName={docName}
         dirty={dirty}
-        problemCount={problems.length}
+        problemCount={listed.length}
         format={timeline.resolution}
         formats={[...ALLOWED_RESOLUTIONS]}
         canUndo={state.history.length > 0}
@@ -830,10 +838,26 @@ export const App = () => {
           <button className="btn ghost small" onClick={() => setClipNote(null)}>Dismiss</button>
         </div>
       )}
-      {problems.length > 0 && (
-        <div className="problems" role="status">
-          <strong>{problems.length} issue{problems.length > 1 ? "s" : ""}</strong>
-          <span>{problems.slice(0, 2).join("  ·  ")}{problems.length > 2 ? "  …" : ""}</span>
+      {listed.length > 0 && (
+        <div className="problems" role="status" data-problems>
+          <strong>{listed.length} issue{listed.length > 1 ? "s" : ""}</strong>
+          <span>
+            {listed.slice(0, 2).map((p) => `${p.estimated ? "（估算）" : ""}${p.message}`).join("  ·  ")}
+            {problems.length > Math.min(2, listed.length) && (
+              <details>
+                <summary> …全部 {problems.length} 条</summary>
+                <ul className="problem-list">
+                  {problems.map((p, i) => (
+                    <li key={i} data-problem={p.code ?? p.from}>
+                      {p.severity === "info" ? "提示：" : p.severity === "warning" ? "警告：" : ""}
+                      {p.estimated ? "（估算）" : ""}
+                      {p.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </span>
         </div>
       )}
       <StudioLayout
@@ -857,7 +881,8 @@ export const App = () => {
         center={
         <section className="stage" onDragOver={onAssetDrag} onDrop={onAssetDrop}>
           <Preview
-            timeline={narrated?.timeline ?? previewTimeline}
+            timeline={preview}
+            durationInFrames={timeMap.totalFrames}
             assetRoot={assetRoot}
             playerRef={playerRef}
             onFrame={onPlayerFrame}
@@ -874,23 +899,26 @@ export const App = () => {
           />
           <div className="stage-meta">
             <span className="mono">{timecode(frameToMs(frame, fps))}</span>
-            <span className="dim mono">/ {timecode(totalMs(timeline))}</span>
-            <span className="dim">frame {frame} of {frameCount(timeline)}</span>
+            <span className="dim mono" data-preview-total>/ {timeMap.estimated ? "≈" : ""}{timecode(timeMap.totalMs)}</span>
+            <span className="dim">frame {frame} of {timeMap.totalFrames}</span>
+            {resolved.unavailable ? (
+              <span className="dim resolve-note" data-resolve-note="unavailable" title={resolved.unavailable}>按保存的时长预览（无时间解析）</span>
+            ) : resolved.error ? (
+              <span className="warn resolve-note" data-resolve-note="error" title={resolved.error}>
+                时间解析失败{good ? "，显示上一次的结果" : "，按保存的时长预览"}：{resolved.error.slice(0, 120)}
+              </span>
+            ) : resolved.pending !== null && good ? (
+              <span className="dim resolve-note" data-resolve-note="pending">更新时间…</span>
+            ) : null}
             <span className="spacer" />
             <ProxyToggle />
             <span className="dim">Space play · ⌘S save · ⌘Z undo · ⇧⌘Z redo</span>
           </div>
           <NarrationBar
-            narrated={narrated}
-            savedMs={totalMs(timeline)}
+            counts={good ? speechCounts(good.json) : null}
             narratable={narratable}
             status={listenAll}
             onListenAll={() => void doListenAll()}
-            onOff={() => {
-              setNarrationOn(false);
-              // Same place in the plain preview.
-              window.setTimeout(() => playerRef.current?.seekTo(frame), 0);
-            }}
           />
         </section>
         }
@@ -904,6 +932,7 @@ export const App = () => {
           playheadMs={frameToMs(frame, fps)}
           dispatch={fieldDispatch}
           onSeekMs={(ms) => seek(Math.round((ms * fps) / 1000))}
+          timeMap={timeMap}
           docKey={docKey}
           onSelect={select}
           onAddSubtitle={addSubtitleAtPlayhead}
@@ -931,6 +960,7 @@ export const App = () => {
         bottom={
       <EditorTimeline
         timeline={timeline}
+        map={timeMap}
         selection={state.selection}
         frame={frame}
         onSeek={seek}

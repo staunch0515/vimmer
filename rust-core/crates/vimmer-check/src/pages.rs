@@ -6,6 +6,10 @@
 //! speaks its own text spreads its pages over the estimated narration (as `say` reads it, the
 //! shorter estimate), any other scene over its duration (at least `MIN_PAGE_MS` a page), a
 //! scene with a spoken line over the longer of its duration and the line.
+//!
+//! With a resolved timeline ([`resolved_pages`]) a paged scene's windows are the render's own
+//! (`text_pages` of the resolution, timed on the measured or estimated narration and the final
+//! scene length) instead of these estimates.
 
 use vimmer_dsl::text_layout::{page_starts, PageClock};
 use vimmer_dsl::VideoTimeline;
@@ -21,6 +25,9 @@ pub struct ScenePage {
 }
 
 /// How long the scene text is on screen: the scene, or longer when narration stretches it.
+// step 12: estimates as `say` whatever the engine (design A.2); with a resolved timeline the text
+// checks use `resolved_pages` and the resolved length instead. Still used by the layout, contrast
+// and logo checks, which only need the page texts and start times.
 pub fn shown_ms(t: &VideoTimeline, i: usize) -> u64 {
     let scene = &t.scenes[i];
     let mut shown = scene.duration_ms;
@@ -71,6 +78,38 @@ pub fn scene_pages(t: &VideoTimeline, i: usize) -> Vec<ScenePage> {
             to_ms: if k + 1 < n { starts[k + 1] } else { shown },
         })
         .collect()
+}
+
+/// The pages of paged scene `i` as the render times them: the resolution's `text_pages`, the last
+/// one shown until the scene's resolved end. `None` for an unpaged scene, or when the resolution
+/// paged the text differently (then [`scene_pages`] is the fallback).
+pub fn resolved_pages(
+    t: &VideoTimeline,
+    i: usize,
+    r: &vimmer_dsl::resolve::ResolvedTimeline,
+) -> Option<Vec<ScenePage>> {
+    let scene = &t.scenes[i];
+    let pages = &r.timeline.scenes.get(i)?.text_pages;
+    if pages.len() <= 1 {
+        return None;
+    }
+    let texts = scene.text_page_texts(t.brand.as_ref(), t.resolution);
+    if texts.len() != pages.len() || texts.iter().zip(pages).any(|(a, b)| *a != b.text) {
+        return None;
+    }
+    let end = r.scenes.get(i)?.ms;
+    let n = pages.len();
+    Some(
+        pages
+            .iter()
+            .enumerate()
+            .map(|(k, p)| ScenePage {
+                text: p.text.clone(),
+                from_ms: p.start_ms,
+                to_ms: if k + 1 < n { pages[k + 1].start_ms } else { end },
+            })
+            .collect(),
+    )
 }
 
 /// How a finding names page `k` of `n` (just "scene text" when unpaged).

@@ -14,8 +14,8 @@ use vimmer_dsl::VideoTimeline;
 use vimmer_check::{check_timeline, CheckOptions, Report};
 use vimmer_media::{FfmpegProbe, SaySpeech, Speech, TtsEngine};
 use vimmer_scheduler::{
-    render_timeline_with, AutoSubtitles, CancelHandle, Progress, RenderContext, RenderOptions, SchedulerConfig,
-    SchedulerError,
+    render_timeline_with, resolve_without_render, AutoSubtitles, CancelHandle, MeasureEnv, MeasureMode, ProbeMemo,
+    Progress, RenderContext, RenderOptions, SchedulerConfig, SchedulerError,
 };
 
 pub const PROGRESS_EVENT: &str = "render-progress";
@@ -187,10 +187,13 @@ pub async fn check_timeline_in(args: CheckArgs, project: Option<PathBuf>) -> Res
     check_with_public_dir(args, project, public_dir).await
 }
 
-/// The check against a given public folder. A project's own files are staged into the public
-/// folder the way a project render stages them (a project file wins over a public one), so the
-/// check reads exactly the files the render will, and findings name them by the paths the
-/// timeline uses.
+/// The check against a given public folder. The timeline's time is resolved first, as the render
+/// will resolve it (`Fast`: what the narration and beat caches know, the rest estimated; beats not
+/// cached yet are detected into the cache, as the check always did), and the check reads
+/// narration stretches, text pages, clip fits and cuts from that (`CheckOptions::resolved`). A
+/// project's own files are staged into the public folder the way a project render stages them
+/// (a project file wins over a public one), so the check reads exactly the files the render will,
+/// and findings name them by the paths the timeline uses.
 pub async fn check_with_public_dir(
     args: CheckArgs,
     project: Option<PathBuf>,
@@ -202,13 +205,12 @@ pub async fn check_with_public_dir(
         Some(name) => TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?,
         None => default_engine(&vimmer_env).0,
     };
-    let opts = CheckOptions {
-        public_dir,
-        rendered: None,
-        synth: false,
-        ffmpeg: find_in_path("ffmpeg", &user_path()),
-        tts,
+    let ffmpeg = find_in_path("ffmpeg", &user_path());
+    let resolved = match &public_dir {
+        Some(public) => resolve_for_check(&timeline, tts, project.as_deref(), public, &ffmpeg).await,
+        None => None,
     };
+    let opts = CheckOptions { public_dir, rendered: None, synth: false, ffmpeg, tts, resolved };
     // Staging hashes the files and the asset checks read them; keep that off the main thread.
     tauri::async_runtime::spawn_blocking(move || {
         let mut timeline = timeline;
@@ -224,6 +226,58 @@ pub async fn check_with_public_dir(
     })
     .await
     .map_err(|e| format!("The check stopped: {e}"))
+}
+
+/// Lengths of asset files probed by earlier checks (by path, size and change time), so checking
+/// again after an edit does not probe unchanged files.
+fn check_memo() -> Arc<ProbeMemo> {
+    static MEMO: OnceLock<Arc<ProbeMemo>> = OnceLock::new();
+    MEMO.get_or_init(Arc::default).clone()
+}
+
+/// `resolve_without_render(Fast)` for the check, set up as `resolve_timeline` sets it up for the
+/// same engine and project (`resolve.rs`). When the result waits for the music's beats, they are
+/// detected into the render's beat cache and the timeline resolved again. `None` when it cannot
+/// be resolved: the check then estimates, as before.
+async fn resolve_for_check(
+    timeline: &VideoTimeline,
+    tts: TtsEngine,
+    project: Option<&Path>,
+    public: &Path,
+    ffmpeg: &Path,
+) -> Option<vimmer_dsl::resolve::ResolvedTimeline> {
+    let panel = PanelOptions { tts: Some(tts.as_str().to_string()), ..PanelOptions::default() };
+    let options = render_options(&panel, &vimmer_env).ok()?;
+    let unused = std::env::temp_dir().join("vimmer-check-unused");
+    let mut cfg = options.config(unused.clone(), unused.join("unused.mp4"), default_remotion_dir());
+    cfg.public_dir = public.to_path_buf();
+    let path = user_path();
+    cfg.ffmpeg = ffmpeg.to_path_buf();
+    cfg.child_path = Some(path.clone());
+    if let Some(dir) = project {
+        cfg.asset_dirs = vec![dir.to_path_buf()];
+        cfg.asset_dirs_first = true;
+    }
+    let probe = Arc::new(FfmpegProbe { binary: cfg.ffmpeg.clone() });
+    let speech = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
+    let mut env = MeasureEnv::new(cfg, probe, speech);
+    env.project_dir = project.map(Path::to_path_buf);
+    env.memo = check_memo();
+    let mut resolved = resolve_without_render(timeline, &env, MeasureMode::Fast).await.ok()?.resolved;
+    if let Some(rel) = vimmer_check::sfx::beats_to_detect(&resolved) {
+        let file = project.map(|p| p.join(&rel)).filter(|f| f.is_file()).unwrap_or_else(|| public.join(&rel));
+        let (ffmpeg, cache) = (ffmpeg.to_path_buf(), public.join("generated").join("beats"));
+        // A failure is reported by the beat check itself (`beats.undetected`).
+        let detected = tauri::async_runtime::spawn_blocking(move || vimmer_media::detect_beats_cached(&ffmpeg, &file, &cache))
+            .await
+            .is_ok_and(|r| r.is_ok());
+        if detected {
+            if let Ok(r) = resolve_without_render(timeline, &env, MeasureMode::Fast).await {
+                resolved = r.resolved;
+            }
+        }
+    }
+    Some(resolved)
 }
 
 #[derive(Clone, Serialize)]
@@ -521,6 +575,9 @@ mod tests {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/word-subtitles-demo.json");
         let mut timeline: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
         timeline["scenes"][0]["duration_ms"] = 300.into(); // far too short for its narration
+        // A line no render has synthesized: the check resolves the time first, and narration in
+        // the public folder's cache would be reported as measured, not estimated per engine.
+        timeline["scenes"][0]["narration"]["text"] = "Only this test speaks this line, so it is never cached.".into();
         timeline["scenes"][1]["image"] = "missing/nope.png".into(); // an error
         let run_on = |timeline: &serde_json::Value, tts: &str| {
             let args = CheckArgs { timeline_json: timeline.to_string(), tts: Some(tts.into()), project_dir: None };
@@ -550,6 +607,42 @@ mod tests {
 
         let bad = CheckArgs { timeline_json: "{}".into(), tts: None, project_dir: None };
         assert!(tauri::async_runtime::block_on(check_timeline_in(bad, None)).is_err());
+    }
+
+    #[test]
+    fn the_check_reads_the_resolved_time() {
+        // Narration already in the render's cache is checked as the measured length (the check
+        // resolves the time first, `Fast`), with no synthesis.
+        let ffmpeg = find_in_path("ffmpeg", &user_path());
+        if !ffmpeg.is_file() {
+            eprintln!("ffmpeg not found: skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vimmer-check-resolved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let public = dir.join("public");
+        let text = "Hello there.";
+        let wav = vimmer_check::timing::say_cache_path(&public.join("generated/tts"), "s1", "Samantha", text);
+        std::fs::create_dir_all(wav.parent().unwrap()).unwrap();
+        let ok = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=2.5", "-c:a", "pcm_s16le"])
+            .arg(&wav)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let timeline = serde_json::json!({
+            "fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
+            "scenes": [{"id": "s1", "duration_ms": 1000, "text": text, "narration": {"voice": "Samantha"}}]
+        });
+        let report = check_report(&timeline, None, Some(public));
+        let n: Vec<_> = report["findings"].as_array().unwrap().iter().filter(|f| f["code"] == "narration.too_long").collect();
+        assert_eq!(n.len(), 1, "{report:#}");
+        assert_eq!(
+            n[0]["message"],
+            "measured narration is 2500 ms (+300 ms tail): the render stretches the scene from 1000 to 2800 ms"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -740,7 +833,9 @@ mod tests {
                 synth: false,
                 ffmpeg: find_in_path("ffmpeg", &user_path()),
                 tts: TtsEngine::Say,
+                resolved: None,
             };
+            // Resolving their time first (the command does) changes nothing on these fixtures.
             let expected = serde_json::to_value(Report::new(check_timeline(&timeline, &opts), None, None)).unwrap();
             let got = check_report(&serde_json::from_str(&raw).unwrap(), None, public.clone());
             assert_eq!(got, expected, "{}", path.display());

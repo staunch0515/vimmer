@@ -17,15 +17,17 @@
 //! * `beats.low_confidence` (warning): detection (cached in `public/generated/beats`, the same
 //!   cache as the render) is unsure of the beat, so the render will not snap; suggests setting
 //!   `music.beats` from the detected tempo and first beat.
-//! * `beats.unsnapped` (warning): a cut that cannot reach a beat, with the reason. Computed on the
-//!   timeline as written: narration that is synthesized at render time can lengthen scenes and
-//!   so move cuts (run with `--synth` to measure it first; scenes are then stretched as the
-//!   render would).
+//! * `beats.unsnapped` (warning): a cut that cannot reach a beat, with the reason. With a resolved
+//!   timeline (`CheckOptions::resolved`) these are the render's own cuts, on the scenes as
+//!   narration stretches them; when some narration is only estimated the message says the cuts
+//!   may still move. Without one they are computed here on the timeline as written (stretched
+//!   only by narration `--synth` measured).
 //! * `beats.summary` (info): how many cuts will be on a beat.
 
 use std::path::Path;
 
 use serde_json::json;
+use vimmer_dsl::resolve::ResolvedTimeline;
 use vimmer_dsl::{beat_grid, manual_beats, snap_cuts, SnapReport, VideoTimeline};
 use vimmer_media::{detect_beats_cached, LOW_CONFIDENCE};
 
@@ -181,12 +183,38 @@ pub fn check(timeline: &VideoTimeline, public_dir: &Path, ffmpeg: &Path) -> Vec<
     out
 }
 
+/// The music file (as the timeline names it) whose beats a check should detect before it
+/// resolves again: beat sync is on, the music has no hand-written grid and the resolution waits
+/// for its beats (`Fast` and not in the beat cache). The caller runs
+/// [`vimmer_media::detect_beats_cached`] on it into `<public>/generated/beats` (the render's cache,
+/// where the check has always detected) and resolves again, so the beat findings come from the
+/// render's own beat sync, as before step 6 they came from the check's.
+pub fn beats_to_detect(resolved: &ResolvedTimeline) -> Option<String> {
+    let music = resolved.timeline.music.as_ref()?;
+    music.beat_sync_on()?;
+    (resolved.beats_pending && music.beats.is_none()).then(|| music.source_path().to_string())
+}
+
 /// Beat sync: detection confidence and the cuts that will not snap.
 pub fn check_beats(
     timeline: &VideoTimeline,
     public_dir: &Path,
     ffmpeg: &Path,
     narration_ms: Option<&[Option<u64>]>,
+) -> Vec<Finding> {
+    check_beats_resolved(timeline, public_dir, ffmpeg, narration_ms, None)
+}
+
+/// [`check_beats`], with the cuts taken from the resolution when its beat sync ran (the render's
+/// snapping on the stretched scenes, `beats.unsnapped` from its `snapped` records and
+/// `beats.summary` from its summary). The detection findings (`beats.undetected`,
+/// `beats.low_confidence`) are this check's in either case.
+pub fn check_beats_resolved(
+    timeline: &VideoTimeline,
+    public_dir: &Path,
+    ffmpeg: &Path,
+    narration_ms: Option<&[Option<u64>]>,
+    resolved: Option<&ResolvedTimeline>,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     let Some(music) = &timeline.music else {
@@ -199,7 +227,15 @@ pub fn check_beats(
     if !path.is_file() || timeline.scenes.len() < 2 {
         return out;
     }
+    // The resolution's beat sync, when it ran (its summary is there).
+    let synced = resolved.and_then(|r| {
+        r.issues
+            .iter()
+            .find(|i| i.code == "beat_sync.summary")
+            .map(|i| (r, i.message.clone()))
+    });
     let (beats, downbeat, file_ms) = match &music.beats {
+        Some(_) if synced.is_some() => (Vec::new(), 0, 0.0),
         Some(grid) => {
             let Ok(stats) = analyze(ffmpeg, &path) else {
                 return out;
@@ -244,7 +280,41 @@ pub fn check_beats(
             (a.beats_ms, a.downbeat, a.duration_ms)
         }
     };
+    if let Some((r, summary)) = synced {
+        let fps = r.timeline.fps;
+        // The cuts were placed on scene lengths that rest on estimated narration.
+        let note = if r.scenes.iter().any(|s| s.estimated) {
+            " (estimated: some narration is not synthesized yet, so the cuts may still move; run with --synth to measure)"
+        } else {
+            ""
+        };
+        for (scene, snap) in r
+            .scenes
+            .iter()
+            .filter_map(|s| Some((s, s.snapped.as_ref()?)))
+            .filter(|(_, snap)| snap.beat_ms.is_none())
+        {
+            let mut f = unsnapped(
+                &scene.id,
+                snap.from_frame,
+                snap.reason.as_deref(),
+                fps,
+                sync.max_shift_ms,
+            );
+            f.message.push_str(note);
+            out.push(f);
+        }
+        out.push(Finding::new(
+            Severity::Info,
+            "beats.summary",
+            format!("{summary}{note}"),
+            Suggestion::text("nothing to do"),
+        ));
+        return out;
+    }
     // Scenes as the render will have them before snapping: stretched to measured narration.
+    // step 12: the render's beat sync is `resolve`'s (above); this copy of its inputs is only
+    // for callers without a resolution.
     let mut t = timeline.clone();
     let mut needs = vec![(0, String::new()); t.scenes.len()];
     for (i, scene) in t.scenes.iter_mut().enumerate() {
@@ -263,24 +333,13 @@ pub fn check_beats(
     let report: SnapReport = snap_cuts(&mut t, &grid, sync, &needs);
     let fps = t.fps;
     for cut in report.cuts.iter().filter(|c| !c.snapped()) {
-        let at = (u64::from(cut.from_frame) * 1000 + u64::from(fps) / 2) / u64::from(fps);
-        out.push(
-            Finding::new(
-                Severity::Warning,
-                "beats.unsnapped",
-                format!(
-                    "the cut into this scene at {at} ms stays off the beat: {}",
-                    cut.reason.as_deref().unwrap_or("no beat")
-                ),
-                Suggestion::set(
-                    "allow longer moves (or change the scene lengths)",
-                    "/music/beat_sync/max_shift_ms",
-                    json!((sync.max_shift_ms * 2).min(1_000)),
-                ),
-            )
-            .scene(&cut.scene_id)
-            .at(at),
-        );
+        out.push(unsnapped(
+            &cut.scene_id,
+            cut.from_frame,
+            cut.reason.as_deref(),
+            fps,
+            sync.max_shift_ms,
+        ));
     }
     out.push(Finding::new(
         Severity::Info,
@@ -289,4 +348,30 @@ pub fn check_beats(
         Suggestion::text("nothing to do"),
     ));
     out
+}
+
+/// `beats.unsnapped` for the cut into scene `scene` at frame `from_frame`.
+fn unsnapped(
+    scene: &str,
+    from_frame: u32,
+    reason: Option<&str>,
+    fps: u32,
+    max_shift_ms: u64,
+) -> Finding {
+    let at = (u64::from(from_frame) * 1000 + u64::from(fps) / 2) / u64::from(fps);
+    Finding::new(
+        Severity::Warning,
+        "beats.unsnapped",
+        format!(
+            "the cut into this scene at {at} ms stays off the beat: {}",
+            reason.unwrap_or("no beat")
+        ),
+        Suggestion::set(
+            "allow longer moves (or change the scene lengths)",
+            "/music/beat_sync/max_shift_ms",
+            json!((max_shift_ms * 2).min(1_000)),
+        ),
+    )
+    .scene(scene)
+    .at(at)
 }

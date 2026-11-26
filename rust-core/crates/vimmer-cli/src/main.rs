@@ -320,7 +320,7 @@ async fn main() -> ExitCode {
         rest[0] = "vimmer illustrate".into();
         run_illustrate(IllustrateCli::parse_from(rest)).await
     } else if args.get(1).is_some_and(|a| a == "check") {
-        return check_cmd::main(args);
+        return check_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "expand") {
         return expand_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "beats") {

@@ -6,7 +6,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
-import { createFakeApi } from "./fake";
+import { createFakeApi, fakeResolution } from "./fake";
 import type { GenerateArgs } from "./types";
 
 type Args = Record<string, any>;
@@ -23,6 +23,18 @@ const fake = createFakeApi({
   mediaPending: names("mediaPending"),
   mediaMs: query.has("mediaMs") ? Number(query.get("mediaMs")) : undefined,
 });
+// ?resolveMs=600: how long the fake `resolve_timeline` takes (a newer call supersedes an older
+// one, as the shell's lane does); ?resolveFail: it answers ok: false; ?noResolve: an older shell
+// without the command (the editor falls back to saved lengths).
+const resolveMs = query.has("resolveMs") ? Number(query.get("resolveMs")) : 30;
+let resolveGeneration = 0;
+const resolveTimeline = async (a: Args) => {
+  const mine = ++resolveGeneration;
+  await new Promise((r) => window.setTimeout(r, resolveMs));
+  if (mine !== resolveGeneration) return { schema: "vimmer-resolve/1", ok: false, cancelled: true, superseded: true, errors: ["superseded by a newer resolve request"] };
+  if (query.has("resolveFail")) return { schema: "vimmer-resolve/1", ok: false, errors: ["mocked shell: ?resolveFail"] };
+  return fakeResolution(a.args.timelineJson);
+};
 const log: string[] = [];
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
 
@@ -81,7 +93,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
   reveal_in_finder: () => null,
   read_project_file: (a) => (String(a.path).endsWith(".txt") ? "Why the sea is salty\n\nRain dissolves minerals out of rock." : JSON.stringify(sample)),
   write_project_file: () => null,
-  expand_timeline: (a) => ({ ok: true, timeline: JSON.parse(a.timelineJson) }),
+  ...(query.has("noResolve") ? {} : { resolve_timeline: resolveTimeline }),
   detect_beats: () => ({ ok: false, error: "Beat detection needs the desktop app." }),
   music_library: () => ({ ok: false, error: "The music library needs the desktop app." }),
   music_pick: () => ({ ok: false, error: "The music library needs the desktop app." }),

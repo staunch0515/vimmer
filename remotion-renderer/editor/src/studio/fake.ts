@@ -498,3 +498,83 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     onFilesDropped: async () => () => undefined,
   };
 };
+
+// ---- The resolved timeline (`resolve_timeline`, docs/P1-解析接口.md) -----------------------------
+// A stand-in for the shell's command, so the mocked app shows resolved time: every narrated scene
+// gets a speech length estimated from its text (a rough formula, not the Rust one) and is
+// stretched to it plus the 300 ms pause, marked `estimated`; nothing is synthesized, measured,
+// expanded or beat-synced (beat sync reports `pending`). Template scenes keep their template.
+
+type FakeScene = {
+  id: string;
+  duration_ms: number;
+  text?: string | null;
+  narration?: { text?: string; voice?: string | null } | null;
+  audio?: unknown;
+  template?: { name: string } | null;
+};
+
+const said = (t: string | null | undefined) => (t && t.trim() ? t : null);
+
+/** Rough speech length: CJK characters ~230 ms, other words ~330 ms, plus a start. */
+export const fakeSpeechMs = (text: string): number => {
+  const han = (text.match(/[぀-ヿ㐀-鿿]/g) ?? []).length;
+  const words = text.replace(/[぀-ヿ㐀-鿿]/g, " ").split(/\s+/).filter((w) => /\w/.test(w)).length;
+  return Math.round(250 + han * 230 + words * 330);
+};
+
+export const fakeResolution = (timelineJson: string): unknown => {
+  let t: { fps: number; scenes: FakeScene[]; music?: { beat_sync?: { enabled?: boolean } } | null } & Record<string, unknown>;
+  try {
+    t = JSON.parse(timelineJson);
+  } catch (e) {
+    return { schema: "vimmer-resolve/1", ok: false, errors: [`timeline is not JSON: ${String(e)}`] };
+  }
+  const fps = t.fps || 30;
+  const frames = (ms: number) => Math.round((ms * fps) / 1000);
+  const frameMs = (f: number) => Math.floor((f * 1000 + Math.floor(fps / 2)) / fps);
+  const problems: unknown[] = [];
+  const speech: Record<string, unknown> = {};
+  let start = 0;
+  const scenes = t.scenes.map((s) => {
+    const base = s.duration_ms > 0 ? s.duration_ms : 4000;
+    const line = s.narration && !s.audio ? said(s.narration.text) ?? said(s.text) : null;
+    const speechMs = line ? fakeSpeechMs(line) : 0;
+    const policy = line ? Math.max(base, speechMs + 300) : base;
+    const f = frames(policy);
+    const ms = frameMs(f);
+    if (line) speech[s.id] = { ms: speechMs, estimated: true, key: `fake:${s.narration?.voice ?? ""}:${line.length}` };
+    if (policy > base) {
+      problems.push({
+        code: "scene.extended", severity: "info", scene: s.id, estimated: true, from: "resolve",
+        message: `scene \`${s.id}\` was extended from ${base} ms to ${policy} ms to fit its narration`,
+      });
+    }
+    const out = {
+      id: s.id, stored_ms: s.duration_ms, base_ms: base, policy_ms: policy, ms, frames: f, start_frame: start,
+      mode: line ? "speech" : "fixed",
+      ...(line ? { driver: { kind: "speech", ms: speechMs + 300, estimated: true, key: `fake:${line.length}` } } : {}),
+      estimated: !!line, pages_estimated: false,
+    };
+    start += f;
+    return out;
+  });
+  const sync = !!t.music?.beat_sync?.enabled && t.scenes.length > 1;
+  if (sync) problems.push({ code: "beat_sync.pending", severity: "warning", estimated: true, from: "measure", message: "beat sync: the beats are not known yet (mocked shell)" });
+  const totalMs = frameMs(start);
+  if (totalMs > 200_000) {
+    problems.push({ code: "validation.too_long", severity: "warning", estimated: true, from: "resolve", message: `timeline is ${totalMs} ms; maximum is 200000 ms (estimated: the narration is not synthesized yet)` });
+  }
+  const timeline = { ...t, scenes: t.scenes.map((s, i) => ({ ...s, duration_ms: scenes[i].ms })) };
+  return {
+    schema: "vimmer-resolve/1", ok: true, mode: "fast", has_errors: false,
+    resolved: {
+      timeline, scenes, total_frames: start, estimated: Object.keys(speech).length > 0 || sync, issues: [],
+      fingerprint: "0000000000000000", beats_pending: sync,
+    },
+    problems,
+    beats: { state: sync ? "pending" : "off" },
+    measurements: { speech, audio_ms: {}, clips: {}, words: {} },
+    stats: { synthesized: 0, estimated: Object.keys(speech).length, index_hits: 0, probes: 0, manifest_hits: 0, memo_hits: 0, beat_detections: 0 },
+  };
+};
