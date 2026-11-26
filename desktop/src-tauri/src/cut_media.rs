@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
+use vimmer_dsl::MAX_DURATION_SECS;
 use vimmer_media::{Limits, ManifestEntry, TtsEngine};
 use vimmer_storyboard::cut::{self, CutEstimate, CutOptions, CutProgress, MAX_INTENT_CHARS, MODELS};
 use vimmer_storyboard::edit_claude::failure_json;
@@ -67,8 +68,8 @@ pub fn check_args(a: &CutArgs) -> Result<(), String> {
     if !MODELS.contains(&a.model.as_str()) {
         return Err(format!("Unknown model {}.", a.model));
     }
-    if a.target_seconds.is_some_and(|s| !(3..=200).contains(&s)) {
-        return Err("The target length must be between 3 and 200 seconds.".into());
+    if a.target_seconds.is_some_and(|s| !(3..=MAX_DURATION_SECS).contains(&u64::from(s))) {
+        return Err(format!("The target length must be between 3 and {MAX_DURATION_SECS} seconds."));
     }
     if a.ids.as_ref().is_some_and(|ids| ids.is_empty() || ids.len() > 200) {
         return Err("Select between 1 and 200 files.".into());

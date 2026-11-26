@@ -131,6 +131,7 @@ fn mix(top: [u8; 3], alpha: f64, under: [u8; 3]) -> [u8; 3] {
 }
 
 /// The scene background as the renderer draws it, before the pose.
+#[derive(Clone)]
 struct Canvas {
     img: RgbImage,
     /// What shows where the moved picture leaves the frame (same size as `img`).
@@ -318,6 +319,10 @@ enum Source {
 struct Sampler<'a> {
     ffmpeg: &'a Path,
     decoded: usize,
+    /// Every frame decoded in this check, by file, time, fit and size: scenes that show the same
+    /// moment of the same clip (common in a long timeline) share one decode, which does not count
+    /// against [`MAX_VIDEO_FRAMES`] again.
+    seen: HashMap<(PathBuf, u64, bool, u32, u32), Option<Canvas>>,
 }
 
 impl Sampler<'_> {
@@ -338,17 +343,20 @@ impl Sampler<'_> {
                 let clip = scene.video.as_ref()?;
                 let at = clip_file_ms(clip, t_ms, scene.duration_ms, *file_ms);
                 if let std::collections::hash_map::Entry::Vacant(slot) = frames.entry(at) {
-                    if self.decoded >= MAX_VIDEO_FRAMES {
-                        return None;
-                    }
-                    self.decoded += 1;
                     let (tw, th) = sample_size(res);
-                    slot.insert(
-                        video_frame(self.ffmpeg, path, at, clip.fit, tw, th).map(|img| Canvas {
-                            img,
-                            backdrop: None,
-                        }),
-                    );
+                    let key = (path.clone(), at, matches!(clip.fit, ImageFit::Cover), tw, th);
+                    if let Some(known) = self.seen.get(&key) {
+                        slot.insert(known.clone());
+                    } else {
+                        if self.decoded >= MAX_VIDEO_FRAMES {
+                            return None;
+                        }
+                        self.decoded += 1;
+                        let frame = video_frame(self.ffmpeg, path, at, clip.fit, tw, th)
+                            .map(|img| Canvas { img, backdrop: None });
+                        self.seen.insert(key, frame.clone());
+                        slot.insert(frame);
+                    }
                 }
                 frames.get(&at)?.as_ref()
             }
@@ -373,7 +381,7 @@ fn open_source(scene: &Scene, dir: &Path, res: Resolution, ffmpeg: &Path) -> Opt
         return None;
     }
     let path = dir.join(&clip.src);
-    let file_ms = vimmer_media::probe_video(ffmpeg, &path).ok()?.duration_ms;
+    let file_ms = crate::memo::probe_video(ffmpeg, &path).ok()?.duration_ms;
     Some(Source::Video {
         path,
         file_ms,
@@ -776,7 +784,7 @@ pub fn check(t: &VideoTimeline, public_dir: &Path, ffmpeg: &Path, fonts: &Fonts)
     let mut out = Vec::new();
     let res = t.resolution;
     let starts = scene_starts_ms(t);
-    let mut sampler = Sampler { ffmpeg, decoded: 0 };
+    let mut sampler = Sampler { ffmpeg, decoded: 0, seen: HashMap::new() };
     for (si, scene) in t.scenes.iter().enumerate() {
         if scene.image.is_none() && scene.video.is_none() {
             continue;

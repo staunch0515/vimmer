@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { formatCost, formatUsd } from "./format";
 import { Modal } from "./Modal";
+import { MAX_DURATION_S } from "../limits";
 import type { Estimate, GenerateArgs, GenerateFinished, GenerateModel, GenerateProgress, IllustrationDetail, Lang, Orientation } from "./types";
 
 type Props = {
@@ -61,7 +62,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
   const [cancelling, setCancelling] = useState(false);
 
   const targetSeconds = target.trim() === "" ? null : Number(target);
-  const targetBad = targetSeconds !== null && !(Number.isInteger(targetSeconds) && targetSeconds >= 5 && targetSeconds <= 1800);
+  const targetBad = targetSeconds !== null && !(Number.isInteger(targetSeconds) && targetSeconds >= 5 && targetSeconds <= MAX_DURATION_S);
   const usedLang = lang ?? guessLang(text);
   const args: GenerateArgs = useMemo(
     () => ({ text, lang: usedLang, orientation, targetSeconds: targetBad ? null : targetSeconds, model, illustrate, detail, name: name.trim() || null }),
@@ -215,7 +216,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
                 aria-invalid={targetBad}
                 onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, ""))}
               />
-              {targetBad && <span className="field-error">Between 5 and 1800.</span>}
+              {targetBad && <span className="field-error">Between 5 and {MAX_DURATION_S}.</span>}
             </label>
           </div>
 

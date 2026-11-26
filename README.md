@@ -1,7 +1,7 @@
 # Vimmer — text-to-video generation
 
-Self-hosted, modular pipeline that turns a JSON scene description into a short
-(≤ 200 s) 1080p / 30 fps video.
+Self-hosted, modular pipeline that turns a JSON scene description into a
+1080p / 30 fps video of up to 10 minutes.
 
 ```
 repo_vimmer/
@@ -23,7 +23,7 @@ Rust `VideoTimeline` / `Scene` structs and the TypeScript types in
 `remotion-renderer/src/types/timeline.ts` must both match it.
 
 - `fps` must be `30`; `resolution` must be `1920x1080` or `1080x1920`.
-- Total duration is capped at 200 000 ms (6 000 frames).
+- Total duration is capped at 600 000 ms (10 minutes, 18 000 frames).
 - Each scene needs `text`, `image` or at least one layer; `motion` is one of `static`, `zoom_in`,
   `zoom_out`, `pan_left`, `pan_right`.
 - Asset paths are relative to `remotion-renderer/public/`.
@@ -769,7 +769,7 @@ cargo run -p vimmer-storyboard -- crates/vimmer-storyboard/examples/en-coffee.st
 | --- | --- | --- |
 | `text` | yes | On-screen text, also the narration unless `spoken` is set. Trimmed; must not be empty. |
 | `spoken` | no | What the narration says when it differs from `text` (becomes `narration.text`; it also sizes the scene when `duration_ms` is omitted). Blank or equal to `text`: ignored. With `narration: false`: dropped with a warning. |
-| `duration_ms` | no | Integer > 0, at most 200 000. Omit to estimate from the text. |
+| `duration_ms` | no | Integer > 0, at most 600 000. Omit to estimate from the text. |
 | `emphasis` | no | Words copied from `text`. Those found in `text` become `highlights`; others are warned about and not highlighted. |
 | `camera` | no (`static`) | Camera move, see the mapping below. |
 | `transition` | no | Transition into this scene, see the mapping below. Ignored on the first scene. |
@@ -812,7 +812,7 @@ The first scene's transition is dropped with a warning.
   least 2000 ms.
 - Re-measure after a voice or model update: `rust-core/crates/vimmer-media/calibration/README.md`.
 
-The total length must stay within the 200 s limit, or the conversion fails.
+The total length must stay within the 10-minute (600 s) limit, or the conversion fails.
 
 ## Generate a video from text (Claude)
 
@@ -1092,7 +1092,7 @@ failing op and the reason, and goes back to Claude for a correction, at most twi
 - Asset paths (`image`, `audio.source`, `music.source`) set by the patch must be relative paths
   inside `public/`. Absolute paths, `..`, `~`, `\`, `%`, URL schemes and symlinks that lead out are
   rejected. A missing file is a warning. Narration voices must be plain names.
-- Sanity limits: scenes 300 ms–60 s, transitions ≤ 5 s, ≤ 60 scenes, text ≤ 400 characters, no
+- Sanity limits: scenes 300 ms–60 s, transitions ≤ 5 s, ≤ 300 scenes, ≤ 1 500 subtitle cues, text ≤ 400 characters, no
   duplicate highlights, keyframe scale ≤ 10, x/y within ±100 %, rotation within ±360°. A cue's
   `words` must match its text. A patch must not make subtitle cues overlap. A limit is only
   enforced when the patch breaks it, so a timeline that was already off can still be edited.
@@ -1248,6 +1248,7 @@ and runs the quality check before anything renders:
 | Auto-subtitles: Off / On / All | `--auto-subtitles` | Off |
 | Word-by-word subtitle timing | `--word-subtitles` | on |
 | Advanced: chunk length (s) | `--chunk-ms` | 30 |
+| Advanced: render cache (size bound, clear) | `--chunk-cache-max`, `--no-chunk-cache` | 4 GB |
 | Advanced: render jobs, image jobs | `--render-jobs`, `--preprocess-jobs` | 2, 4 |
 | Advanced: recognition language | `--whisper-language` | guessed per scene |
 
@@ -1471,6 +1472,55 @@ cargo run -p vimmer-cli -- resolve ../fixtures/beats-sfx-demo.json --mode strict
 - **Regression baseline.** `vimmer-scheduler/tests/golden.rs` runs every fixture through the real
   pipeline with fixed fakes up to the Remotion render and compares the renderer's input byte for
   byte (`VIMMER_BLESS=1` rewrites; about ten minutes in a debug build).
+
+## Render cache (unchanged chunks are not rendered again)
+
+A render is split into chunks (`--chunk-ms`, 30 s by default; a scene with a `transition_in`
+stays in the chunk of the scene before it). Each rendered chunk is kept, and a later render
+copies it instead of rendering it when everything that decides its pictures is the same.
+
+- **What a chunk's key holds**: the data given to Remotion for that chunk (its scenes, the
+  subtitle cues that overlap it, brand, look, subtitle box) without the fields only the sound
+  reads; its frame range, fps and size; the render command; the full content of every file it
+  names; the Remotion project (`remotion-renderer/src`, `package.json` without `scripts`, the
+  lock file, the installed Remotion and React versions); the Chrome binary; the system (OS build,
+  Mac model, installed fonts). The whole key is stored next to the chunk and compared in full, so
+  a fingerprint collision cannot return another chunk.
+- **What is reused after an edit**:
+
+  | Edit | Rendered again |
+  | --- | --- |
+  | Nothing | Nothing; the output is byte-identical |
+  | One scene's text, style, image or layers | The chunk that holds it |
+  | A subtitle cue | The chunks it overlaps |
+  | Music, voice-over track, sound effects, clip volume, a recording of the same length | Nothing (only the soundtrack is mixed again) |
+  | A scene's length, or narration that runs longer | That chunk and every later one (grain and other overlays are drawn per absolute frame) |
+  | Brand, timeline-wide look, subtitle box, avatar settings | Everything |
+  | A file changed in place | The chunks that read it |
+  | `remotion-renderer/src`, Remotion, Chrome, the OS, a new font | Everything |
+
+- **Resuming**: a chunk is stored as soon as it is done. After a failed, cancelled or killed
+  render, the next render of the same timeline renders only the missing chunks. Joining and the
+  sound mix always run again.
+- **Checks**: a new chunk is stored, and a cached one used, only after ffprobe confirms its frame
+  count, size and frame rate; a bad cached file is dropped and rendered again (with a warning).
+  A chunk whose data names an `http(s)` URL is never cached. Without a known Chrome the cache is
+  off for that render.
+- **Disk**: `remotion-renderer/public/generated/render-cache/` (git-ignored; safe to delete at
+  any time). Bound 4 GB by default, least recently used chunks go first; the chunks of the
+  running render are never dropped.
+- **CLI**: `--no-chunk-cache`, `--chunk-cache-dir <dir>`, `--chunk-cache-max <size>` (`4G`,
+  `500M`; `0` turns it off). The last line reads `rendered 7 chunk(s) (复用 6 块，渲染 1 块)`.
+- **Desktop app**: the progress line shows the reused chunks, the finished card shows
+  "复用 N 块，渲染 M 块", and a cancelled or failed render says how many chunks were kept.
+  Render panel → Advanced → 渲染缓存 shows the size, sets the bound (off, 1–32 GB) and clears
+  the cache. Each entry of a project's render history records `options.chunkCache`.
+- `VIMMER_RENDER_CACHE_SALT=<anything>` makes every key different (for tests).
+
+Measured (`fixtures/text-style-demo.json`, `--chunk-ms 1000`, 7 chunks): cold 72.8 s, again
+unchanged 2.9 s, one scene's text changed 16.9 s (1 chunk), killed after 4 new chunks then run
+again 22.8 s (3 chunks). In each case the result equals the uncached render of the same timeline
+frame for frame. Not tested: two processes rendering the same project at once.
 
 ## Background music
 

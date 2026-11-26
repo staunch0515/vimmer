@@ -1320,17 +1320,27 @@ mod tests {
     }
 
     #[test]
-    fn rejects_over_200_seconds() {
-        let t = timeline(vec![scene("a", 120_000), scene("b", 100_000)]);
+    fn rejects_over_ten_minutes() {
+        let t = timeline(vec![scene("a", 300_000), scene("b", 301_000)]);
         let errs = validate(&t).unwrap_err();
-        assert!(errs.contains(&ValidationError::TooLong(220_000)));
-        assert!(errs.contains(&ValidationError::TooManyFrames(6_600)));
+        assert!(errs.contains(&ValidationError::TooLong(601_000)));
+        assert!(errs.contains(&ValidationError::TooManyFrames(18_030)));
+        let text: Vec<String> = errs.iter().map(|e| e.to_string()).collect();
+        assert!(text.contains(&"timeline is 601000 ms; maximum is 600000 ms".to_string()), "{text:?}");
+        assert!(text.contains(&"timeline is 18030 frames; maximum is 18000 frames".to_string()), "{text:?}");
     }
 
     #[test]
-    fn exactly_200_seconds_is_allowed() {
-        let t = timeline(vec![scene("a", 200_000)]);
-        assert!(validate(&t).is_ok());
+    fn up_to_ten_minutes_is_allowed() {
+        assert_eq!((MAX_DURATION_MS, MAX_FRAMES, crate::MAX_DURATION_SECS), (600_000, 18_000, 600));
+        // 599 s in scenes of 5 s or less, as a long project has them: no length error.
+        let mut scenes: Vec<Scene> = (0..119).map(|i| scene(&format!("s{i}"), 5_000)).collect();
+        scenes.push(scene("last", 4_000));
+        assert!(validate(&timeline(scenes)).is_ok());
+        let t = timeline(vec![scene("a", 600_000)]);
+        assert!(validate(&t).is_ok(), "exactly the cap is allowed");
+        // The old 200 s cap no longer applies.
+        assert!(validate(&timeline(vec![scene("a", 200_001)])).is_ok());
     }
 
     #[test]

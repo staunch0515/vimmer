@@ -18,6 +18,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, State};
+use vimmer_dsl::MAX_DURATION_SECS;
 use vimmer_media::{Limits, TtsEngine};
 use vimmer_storyboard::generate::{
     generate_with_key_check, FailureKind, GenerateOptions, LlmHelper, Usage,
@@ -121,8 +122,8 @@ pub fn check_args(args: &GenerateArgs) -> Result<(), String> {
     }
     language(&args.lang)?;
     orientation(&args.orientation)?;
-    if args.target_seconds.is_some_and(|s| !(5..=1_800).contains(&s)) {
-        return Err("The target length must be between 5 and 1800 seconds.".into());
+    if args.target_seconds.is_some_and(|s| !(5..=MAX_DURATION_SECS).contains(&u64::from(s))) {
+        return Err(format!("The target length must be between 5 and {MAX_DURATION_SECS} seconds."));
     }
     detail(args)?;
     Ok(())
@@ -155,7 +156,8 @@ fn expected_scenes(text: &str, target_seconds: Option<u32>) -> usize {
             (wide / 45.0 + words / 30.0).ceil()
         }
     };
-    (scenes as usize).clamp(3, 60)
+    // Up to one scene per six seconds of the longest video (100).
+    (scenes as usize).clamp(3, (MAX_DURATION_SECS / 6) as usize)
 }
 
 /// The estimate shown before anything is sent: token counts times the prices of the README's
@@ -712,6 +714,12 @@ sed "s/@ENV@/$ANTHROPIC_API_KEY/g" "$dir/reply.json"
         bad = args("ok");
         bad.target_seconds = Some(2);
         assert!(check_args(&bad).is_err());
+        // The longest video (10 minutes) is the longest target; a second more is refused.
+        bad = args("ok");
+        bad.target_seconds = Some(600);
+        assert!(check_args(&bad).is_ok());
+        bad.target_seconds = Some(601);
+        assert_eq!(check_args(&bad).unwrap_err(), "The target length must be between 5 and 600 seconds.");
         assert!(!fx.root.join("helper/runs").exists(), "the helper was never started");
     }
 

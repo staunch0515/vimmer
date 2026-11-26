@@ -1,11 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  CACHE_BOUNDS,
   acceptNewTime,
+  cacheText,
+  chunkLine,
+  clearRenderCache,
   clearRenderOutcome,
   fraction,
+  loadRenderCacheInfo,
   reasonText,
+  renderSupported,
+  resumeNote,
   reviewRows,
+  setRenderCacheMax,
+  sizeText,
+  useLastChunks,
   useRenderOutcome,
+  type RenderCacheInfo,
   type RenderView,
   type TimeReview,
 } from "../render";
@@ -152,6 +163,68 @@ const Findings = ({ check, onRecheck, onFinding, onFix }: Pick<Props, "check" | 
   );
 };
 
+/**
+ * 渲染缓存: rendered chunks are kept (under the Remotion public folder) and reused when nothing
+ * that draws them changed; a failed or cancelled render resumes from them. Its size bound (a
+ * preference of this Mac, default 4 GB, least recently used chunks go first) and 「清除渲染缓存」.
+ */
+const RenderCache = () => {
+  const [info, setInfo] = useState<RenderCacheInfo | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!renderSupported()) return;
+    let live = true;
+    loadRenderCacheInfo().then((i) => live && setInfo(i), (e) => live && setNote(String(e)));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!renderSupported()) return null;
+  const run = (job: Promise<RenderCacheInfo>, done?: (i: RenderCacheInfo) => string) => {
+    setBusy(true);
+    job.then(
+      (i) => {
+        setInfo(i);
+        setNote(done ? done(i) : null);
+      },
+      (e) => setNote(String(e)),
+    ).finally(() => setBusy(false));
+  };
+  const bound = info ? (CACHE_BOUNDS.some((b) => b.value === info.maxBytes) ? String(info.maxBytes) : "custom") : "";
+  return (
+    <div className="field" data-render-cache>
+      <span className="field-label">Render cache · 渲染缓存</span>
+      <span className="hint dim" data-render-cache-info>
+        {info ? cacheText(info) : "…"}。没改动的分块直接复用；渲染失败或取消后，再渲染只补剩下的分块。
+      </span>
+      <div className="row">
+        <select
+          value={bound}
+          disabled={!info || busy}
+          data-render-cache-max
+          aria-label="Render cache size"
+          onChange={(e) => run(setRenderCacheMax(e.target.value === "custom" ? null : Number(e.target.value)))}
+        >
+          {info && bound === "custom" && <option value="custom">{sizeText(info.maxBytes)}</option>}
+          {CACHE_BOUNDS.map((b) => (
+            <option key={b.value} value={String(b.value)}>{b.label}</option>
+          ))}
+        </select>
+        <button
+          className="btn small"
+          data-render-cache-clear
+          disabled={!info || busy || info.entries === 0}
+          onClick={() => run(clearRenderCache(), (i) => `已清除，释放 ${sizeText(i.freedBytes ?? 0)}`)}
+        >
+          清除渲染缓存
+        </button>
+      </div>
+      {note && <span className="hint" data-render-cache-note>{note}</span>}
+    </div>
+  );
+};
+
 const LANGS: VoiceLang[] = ["zh", "en", "ja"];
 
 /**
@@ -271,6 +344,7 @@ const Setup = (p: Props) => {
               <input value={v.whisperLanguage} placeholder="guess" data-setting="language" onChange={(e) => setting({ whisperLanguage: e.target.value })} />
             </label>
           </div>
+          <RenderCache />
         </details>
 
         {p.hasAvatar && (
@@ -356,7 +430,9 @@ const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender:
 export const RenderPanel = (props: Props) => {
   const { view, onCancel, onReveal, onDismiss } = props;
   const outcome = useRenderOutcome();
+  const chunks = useLastChunks();
   if (view.status === "idle") return null;
+  const resume = view.status === "failed" || view.status === "cancelled" ? resumeNote(chunks) : null;
   const review = view.status === "failed" && outcome.kind === "review" ? outcome.review : null;
   const pct = Math.round(fraction(view) * 100);
 
@@ -366,7 +442,11 @@ export const RenderPanel = (props: Props) => {
       {view.status === "running" && (
         <>
           <div className="render-title">Rendering</div>
-          <div className="render-stage dim">{view.stage}{view.chunks && view.chunks.total > 0 ? ` · segment ${Math.min(view.chunks.done + 1, view.chunks.total)} of ${view.chunks.total}` : ""}</div>
+          <div className="render-stage dim">
+            {view.stage}
+            {view.chunks && view.chunks.total > 0 ? ` · segment ${Math.min(view.chunks.done + 1, view.chunks.total)} of ${view.chunks.total}` : ""}
+            {view.chunks?.reused ? <span data-render-reused>{` · 复用 ${view.chunks.reused} 块`}</span> : null}
+          </div>
           <div className="render-bar" aria-label={`${pct} percent`}>
             <span style={{ width: `${pct}%` }} />
           </div>
@@ -381,6 +461,7 @@ export const RenderPanel = (props: Props) => {
         <>
           <div className="render-title ok">Render complete</div>
           <div className="render-stage mono dim">{view.output}</div>
+          {chunks?.finished && <div className="render-stage dim" data-render-chunks>{chunkLine(chunks.finished)}</div>}
           {outcome.kind === "adjusted" && <div className="render-stage" style={{ color: "var(--amber)" }} data-render-adjusted>{outcome.note}</div>}
           <div className="render-foot">
             <button className="btn small" onClick={() => onReveal(view.output)}>Show in Finder</button>
@@ -392,6 +473,7 @@ export const RenderPanel = (props: Props) => {
       {view.status === "cancelled" && (
         <>
           <div className="render-title">Render cancelled</div>
+          {resume && <div className="render-stage dim" data-render-resume>{resume}</div>}
           <div className="render-foot">
             <span className="spacer" />
             <button className="btn small ghost" onClick={onDismiss}>Close</button>
@@ -403,6 +485,7 @@ export const RenderPanel = (props: Props) => {
         <>
           <div className="render-title bad">Render failed</div>
           <div className="render-stage">{view.error}</div>
+          {resume && <div className="render-stage dim" data-render-resume>{resume}</div>}
           <div className="render-foot">
             <span className="spacer" />
             <button className="btn small ghost" onClick={onDismiss}>Close</button>

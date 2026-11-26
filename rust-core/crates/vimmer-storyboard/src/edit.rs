@@ -37,7 +37,7 @@ pub const MAX_VALUE_BYTES: usize = 16 * 1024;
 /// Largest serialized patch, in bytes.
 pub const MAX_PATCH_BYTES: usize = 64 * 1024;
 /// Most scenes an edited timeline may have.
-pub const MAX_SCENES: usize = 60;
+pub const MAX_SCENES: usize = 300;
 /// Shortest scene an edit may produce.
 pub const MIN_SCENE_MS: u64 = 300;
 /// Longest scene an edit may produce.
@@ -54,7 +54,7 @@ pub const MAX_KEYFRAME_SCALE: f32 = 10.0;
 pub const MAX_KEYFRAME_OFFSET: f32 = 100.0;
 pub const MAX_KEYFRAME_ROTATION: f32 = 360.0;
 pub const MAX_FADE_MS: u64 = 30_000;
-pub const MAX_SUBTITLES: usize = 500;
+pub const MAX_SUBTITLES: usize = 1_500;
 pub const MAX_ASSET_PATH_CHARS: usize = 200;
 /// Most atmosphere overlays an edit may stack on one look (validation allows
 /// [`vimmer_dsl::MAX_OVERLAYS`]; more than three at once gets busy).

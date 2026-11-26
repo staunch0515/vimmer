@@ -4,9 +4,9 @@
 //
 // Both sides are matched by topic: the family of the Rust validation (`validation.<variant>`,
 // grouped where the editor checks several variants at once) and the scene. The editor's message
-// wins (it is there at once), except for the checks that depend on the RESOLVED length (the 200 s
-// limit, cues and music fades past the end): the editor can only measure the saved lengths, so
-// once a resolution of this very timeline is in, its verdict replaces the editor's.
+// wins (it is there at once), except for the checks that depend on the RESOLVED length (the
+// length cap of limits.ts, cues and music fades past the end): the editor can only measure the
+// saved lengths, so once a resolution of this very timeline is in, its verdict replaces the editor's.
 import type { LocalProblem } from "./model";
 import type { ResolveProblem, Severity } from "./resolve";
 

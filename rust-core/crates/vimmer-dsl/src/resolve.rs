@@ -1250,7 +1250,8 @@ fn speech_cuts(tl: &VideoTimeline, lengths: &[PolicyLength], cx: &mut Cx<'_>) {
     }
 }
 
-/// The 200-second cap (and its frame form) on the resolved length (B.3 "200 秒上限"). An error
+/// The length cap ([`MAX_DURATION_MS`], 10 minutes) and its frame form on the resolved length
+/// (B.3 "200 秒上限", raised to 600 s in P4). An error
 /// when the length is over the cap even with every estimated stretch left out (it rests on the
 /// file and on measurements only); a warning when only the estimates take it over.
 fn cap_issues(tl: &VideoTimeline, lengths: &[PolicyLength]) -> Vec<Issue> {
@@ -1656,8 +1657,8 @@ mod tests {
     #[test]
     fn length_cap_is_an_error_when_measured_and_a_warning_when_estimated() {
         let scenes = json!([
-            {"id": "a", "duration_ms": 100_000, "text": "One", "narration": {"voice": null}},
-            {"id": "b", "duration_ms": 90_000, "text": "Two", "narration": {"voice": null}}
+            {"id": "a", "duration_ms": 300_000, "text": "One", "narration": {"voice": null}},
+            {"id": "b", "duration_ms": 290_000, "text": "Two", "narration": {"voice": null}}
         ]);
         let tl = timeline(scenes);
         let cap = |r: &ResolvedTimeline| -> Vec<(String, Severity, bool)> {
@@ -1672,7 +1673,7 @@ mod tests {
         // Under the cap.
         assert!(cap(&resolve(&tl, &speech(&[("a", 1000, false)]))).is_empty());
         // Over it by a measurement: errors (the render stops there).
-        let r = resolve(&tl, &speech(&[("a", 120_000, false)]));
+        let r = resolve(&tl, &speech(&[("a", 320_000, false)]));
         assert_eq!(
             cap(&r),
             vec![
@@ -1687,10 +1688,10 @@ mod tests {
                 .find(|i| i.code == "validation.too_long")
                 .unwrap()
                 .message,
-            "timeline is 210300 ms; maximum is 200000 ms"
+            "timeline is 610300 ms; maximum is 600000 ms"
         );
         // Over it only by an estimate: warnings.
-        let r = resolve(&tl, &speech(&[("a", 120_000, true)]));
+        let r = resolve(&tl, &speech(&[("a", 320_000, true)]));
         assert_eq!(
             cap(&r),
             vec![
@@ -1700,12 +1701,12 @@ mod tests {
         );
         assert!(!r.has_errors(), "{:?}", r.issues);
         // A measured stretch already over, plus an estimate: still an error.
-        let r = resolve(&tl, &speech(&[("a", 120_000, false), ("b", 95_000, true)]));
+        let r = resolve(&tl, &speech(&[("a", 320_000, false), ("b", 95_000, true)]));
         assert!(cap(&r).iter().all(|c| c.1 == Severity::Error));
         // Saved lengths over the cap: an error with no measurement at all.
         let tl = timeline(json!([
-            {"id": "a", "duration_ms": 150_000, "text": "One"},
-            {"id": "b", "duration_ms": 60_000, "text": "Two"}
+            {"id": "a", "duration_ms": 450_000, "text": "One"},
+            {"id": "b", "duration_ms": 160_000, "text": "Two"}
         ]));
         let r = resolve(&tl, &Measurements::default());
         assert!(cap(&r).iter().all(|c| c.1 == Severity::Error) && !cap(&r).is_empty());

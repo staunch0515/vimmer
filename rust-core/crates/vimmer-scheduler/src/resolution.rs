@@ -495,7 +495,7 @@ pub enum ReviewReason {
     BeyondTolerance { scene: String, tolerance_frames: u32 },
     /// The total moved more than [`total_tolerance_frames`].
     TotalBeyondTolerance { delta_frames: i64, tolerance_frames: u32 },
-    /// The measured time makes the timeline invalid (over 200 s …).
+    /// The measured time makes the timeline invalid (over the 600 s cap …).
     Errors { messages: Vec<String> },
     /// The digest is not of this timeline (other scenes, another frame rate).
     ScenesDiffer { detail: String },
@@ -953,13 +953,13 @@ mod seen_tests {
         let v = compare_seen(&seen, &resolve(&t, &speech(2200, 10_600, false)));
         assert_eq!(reasons(&v), vec![ReviewReason::TotalBeyondTolerance { delta_frames: 33, tolerance_frames: 30 }]);
 
-        // Within tolerance, but the measured time is over 200 s.
-        let long = timeline(187_000);
+        // Within tolerance, but the measured time is over the 600 s cap.
+        let long = timeline(587_000);
         let seen = SeenDigest::of(&resolve(&long, &speech(2600, 1000, true)));
         let v = compare_seen(&seen, &resolve(&long, &speech(2900, 1000, false)));
         let r = reasons(&v);
         assert_eq!(r.len(), 1, "{r:?}");
-        assert!(matches!(&r[0], ReviewReason::Errors { messages } if messages.iter().any(|m| m.contains("maximum is 200000 ms"))), "{r:?}");
+        assert!(matches!(&r[0], ReviewReason::Errors { messages } if messages.iter().any(|m| m.contains("maximum is 600000 ms"))), "{r:?}");
 
         // A digest of another timeline.
         let mut other = SeenDigest::of(&resolve(&t, &speech(2000, 1000, true)));

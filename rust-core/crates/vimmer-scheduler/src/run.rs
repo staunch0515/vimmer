@@ -158,6 +158,41 @@ pub struct SchedulerConfig {
     /// estimated scenes go on and are reported ([`RunReport::time_changes`]), anything else stops
     /// with [`SchedulerError::NeedsReview`]. `None`: render the measured time (as always).
     pub seen: Option<crate::resolution::SeenDigest>,
+    /// Rendered chunks are kept and reused (`chunk_cache.rs`); [`ChunkCacheConfig::disabled`]
+    /// renders every chunk and keeps none.
+    pub chunk_cache: crate::chunk_cache::ChunkCacheConfig,
+    /// Renders chunks instead of the Remotion CLI (tests). `None`: `npx remotion render`.
+    pub chunk_renderer: Option<ChunkRenderer>,
+}
+
+/// One chunk to render: Remotion's props file, the MP4 to write, and its frames.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderJob {
+    pub index: usize,
+    pub props: PathBuf,
+    pub out: PathBuf,
+    pub frame_count: u32,
+    pub fps: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A chunk renderer other than the Remotion CLI. `id` stands for the browser in the cache key
+/// (see `chunk_cache::RenderEnv::renderer`): two renderers with the same id must draw the same
+/// pixels for the same job.
+#[derive(Clone)]
+pub struct ChunkRenderer {
+    pub id: String,
+    pub render: RenderFn,
+}
+
+/// Renders one job: `Err(message)` when it fails.
+pub type RenderFn = Arc<dyn Fn(&RenderJob) -> Result<(), String> + Send + Sync>;
+
+impl std::fmt::Debug for ChunkRenderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChunkRenderer").field("id", &self.id).finish()
+    }
 }
 
 impl SchedulerConfig {
@@ -179,6 +214,8 @@ impl SchedulerConfig {
             tts: TtsConfig::default(),
             avatar: crate::avatar::AvatarConfig::default(),
             seen: None,
+            chunk_cache: crate::chunk_cache::ChunkCacheConfig::default(),
+            chunk_renderer: None,
         }
     }
 }
@@ -224,6 +261,20 @@ pub struct RunReport {
     /// With `cfg.seen`: the scenes whose measured length differs from the one shown, within the
     /// tolerance (the render went on). `None` without `cfg.seen` or when nothing differed.
     pub time_changes: Option<crate::resolution::TimeChanges>,
+    /// Chunks taken from the render cache; `chunks - reused_chunks` were rendered.
+    pub reused_chunks: usize,
+}
+
+impl RunReport {
+    /// Chunks rendered by this render (not reused).
+    pub fn rendered_chunks(&self) -> usize {
+        self.chunks - self.reused_chunks
+    }
+
+    /// 「复用 9 块，渲染 3 块」.
+    pub fn chunk_line(&self) -> String {
+        format!("复用 {} 块，渲染 {} 块", self.reused_chunks, self.rendered_chunks())
+    }
 }
 
 /// Renders a whole timeline to one MP4, without progress reporting or cancellation.
@@ -272,13 +323,16 @@ pub async fn render_timeline_with(
             notes,
             avatar,
             time_changes,
+            reused_chunks: 0,
         });
     }
+    let mut warnings = warnings;
 
     ctx.emit(Progress::Stage {
         name: "Rendering video".into(),
     });
-    let rendered = render_chunks(&timeline, &chunks, &cfg, &ctx).await?;
+    let (rendered, reused_chunks) =
+        render_chunks(&timeline, &chunks, &cfg, &ctx, &mut warnings).await?;
 
     ctx.emit(Progress::Stage {
         name: "Joining segments".into(),
@@ -321,6 +375,7 @@ pub async fn render_timeline_with(
         notes,
         avatar,
         time_changes,
+        reused_chunks,
     })
 }
 
@@ -1049,55 +1104,390 @@ pub(crate) fn check_mix_lengths(
     Ok(())
 }
 
-/// Renders each chunk through the Remotion CLI, at most `render_concurrency` at a time.
+/// Renders each chunk through the Remotion CLI, at most `render_concurrency` at a time. A chunk
+/// the render cache has (`chunk_cache.rs`: same props, same files, same Remotion, browser and
+/// system) is copied from it instead, after its copy passes ffprobe's check. Every rendered chunk
+/// goes into the cache as soon as it is done, so a render that fails, is cancelled or killed
+/// leaves its finished chunks for the next render of the same timeline. When a chunk fails, the
+/// chunks already rendering finish (and are kept); no new one starts.
+///
+/// Returns the chunk files in order and how many were reused.
 async fn render_chunks(
     timeline: &VideoTimeline,
     chunks: &[Chunk],
     cfg: &SchedulerConfig,
     ctx: &RenderContext,
-) -> Result<Vec<PathBuf>, SchedulerError> {
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<PathBuf>, usize), SchedulerError> {
+    use crate::chunk_cache::Frames;
+
     let chunk_dir = cfg.work_dir.join("chunks");
     tokio::fs::create_dir_all(&chunk_dir).await?;
+    let cache = RunCache::open(cfg, warnings).await;
 
-    let total = chunks.len();
-    let semaphore = Arc::new(Semaphore::new(cfg.render_concurrency.max(1)));
-    let mut tasks = JoinSet::new();
-    let mut outputs = Vec::with_capacity(chunks.len());
-
+    struct Job {
+        render: RenderJob,
+        frames: Frames,
+        /// Key and manifest; `None` when the chunk is not cached.
+        keyed: Option<(String, String)>,
+    }
+    let mut jobs = Vec::with_capacity(chunks.len());
     for chunk in chunks {
         let sub = chunk_props(timeline, chunk);
         let props = chunk_dir.join(format!("chunk-{:03}.json", chunk.index));
         let mp4 = chunk_dir.join(format!("chunk-{:03}.mp4", chunk.index));
-        tokio::fs::write(
-            &props,
-            serde_json::to_vec_pretty(&sub).expect("serializable"),
-        )
-        .await?;
-        outputs.push(mp4.clone());
+        let bytes = serde_json::to_vec_pretty(&sub).expect("serializable");
+        tokio::fs::write(&props, &bytes).await?;
+        let frames = Frames {
+            start: chunk.start_frame,
+            count: chunk.frame_count,
+            fps: timeline.fps,
+            width: timeline.resolution.width,
+            height: timeline.resolution.height,
+        };
+        let keyed = match &cache {
+            Some(cache) => cache.key(bytes, frames, chunk.index, warnings).await?,
+            None => None,
+        };
+        jobs.push(Job {
+            render: RenderJob {
+                index: chunk.index,
+                props,
+                out: mp4,
+                frame_count: chunk.frame_count,
+                fps: timeline.fps,
+                width: timeline.resolution.width,
+                height: timeline.resolution.height,
+            },
+            frames,
+            keyed,
+        });
+    }
+    let outputs: Vec<PathBuf> = jobs.iter().map(|j| j.render.out.clone()).collect();
+    if let Some(cache) = &cache {
+        let mut protect = cache.protect.lock().unwrap_or_else(|e| e.into_inner());
+        protect.extend(jobs.iter().filter_map(|j| j.keyed.as_ref().map(|(k, _)| k.clone())));
+    }
 
+    let total = chunks.len();
+    let (mut done, mut reused) = (0, 0);
+    ctx.emit(Progress::Chunks {
+        done,
+        total,
+        reused,
+    });
+    let mut to_render = Vec::new();
+    for job in jobs {
+        if let (Some(cache), Some((key, manifest))) = (&cache, &job.keyed) {
+            match cache
+                .fetch(key, manifest, &job.render.out, &job.frames, cfg, ctx)
+                .await?
+            {
+                Fetched::Hit => {
+                    done += 1;
+                    reused += 1;
+                    ctx.emit(Progress::Chunks {
+                        done,
+                        total,
+                        reused,
+                    });
+                    continue;
+                }
+                Fetched::Miss => {}
+                Fetched::Bad(why) => warnings.push(format!(
+                    "chunk {}: the cached copy {why}; rendering it again",
+                    job.render.index
+                )),
+            }
+        }
+        to_render.push(job);
+    }
+    ctx.check()?;
+    if let Some(cache) = &cache {
+        // The bound holds after every render, even one that stores nothing (a smaller bound,
+        // another render's entries); this render's own chunks stay.
+        let this = cache.clone();
+        let trimmed = tokio::task::spawn_blocking(move || {
+            let protect = this.protect.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            this.store.trim(&protect)
+        })
+        .await
+        .map_err(|e| SchedulerError::Join(e.to_string()))?;
+        if let Err(e) = trimmed {
+            warnings.push(format!("render cache: {e}"));
+        }
+    }
+
+    let semaphore = Arc::new(Semaphore::new(cfg.render_concurrency.max(1)));
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut tasks = JoinSet::new();
+    for job in to_render {
         let permit = semaphore.clone();
         let cfg = cfg.clone();
         let ctx = ctx.clone();
-        let index = chunk.index;
+        let cache = cache.clone();
+        let stop = stop.clone();
         tasks.spawn(async move {
             let _permit = permit.acquire_owned().await.expect("semaphore open");
+            if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(None);
+            }
             ctx.check()?;
-            run_remotion(&cfg, &props, &mp4, &ctx)
-                .await
-                .map_err(|stderr| SchedulerError::RenderFailed {
+            let index = job.render.index;
+            let rendered = match &cfg.chunk_renderer {
+                Some(renderer) => {
+                    let (renderer, render) = (renderer.clone(), job.render.clone());
+                    let r = tokio::task::spawn_blocking(move || (renderer.render)(&render))
+                        .await
+                        .map_err(|e| SchedulerError::Join(e.to_string()))?;
+                    ctx.check()?;
+                    r
+                }
+                None => run_remotion(&cfg, &job.render.props, &job.render.out, &ctx).await,
+            };
+            if let Err(stderr) = rendered {
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                ctx.check()?;
+                return Err(SchedulerError::RenderFailed {
                     chunk: index,
                     stderr,
-                })
+                });
+            }
+            let mut warning = None;
+            if let (Some(cache), Some((key, manifest))) = (&cache, &job.keyed) {
+                warning = cache
+                    .store(key, manifest, &job.render.out, &job.frames, &cfg, &ctx)
+                    .await?
+                    .map(|w| format!("chunk {index}: {w}"));
+            }
+            Ok(Some(warning))
         });
     }
-    let mut done = 0;
-    ctx.emit(Progress::Chunks { done, total });
+    let mut first_error = None;
     while let Some(res) = tasks.join_next().await {
-        res.map_err(|e| SchedulerError::Join(e.to_string()))??;
-        done += 1;
-        ctx.emit(Progress::Chunks { done, total });
+        match res.map_err(|e| SchedulerError::Join(e.to_string())) {
+            Ok(Ok(Some(warning))) => {
+                warnings.extend(warning);
+                done += 1;
+                ctx.emit(Progress::Chunks {
+                    done,
+                    total,
+                    reused,
+                });
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) | Err(e) => {
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                // A cancel wins over the failures it causes.
+                if first_error.is_none() || matches!(e, SchedulerError::Cancelled) {
+                    first_error = Some(e);
+                }
+            }
+        }
     }
-    Ok(outputs)
+    if let Some(e) = first_error {
+        return Err(e);
+    }
+    Ok((outputs, reused))
+}
+
+enum Fetched {
+    Hit,
+    Miss,
+    /// The cached file failed its check (removed from the cache).
+    Bad(String),
+}
+
+/// The render cache as one render uses it: the store, what is the same for every chunk, and the
+/// chunks of this render (never evicted by it).
+struct RunCache {
+    store: crate::chunk_cache::ChunkStore,
+    env: crate::chunk_cache::RenderEnv,
+    public_dir: PathBuf,
+    memo: crate::chunk_cache::FingerprintMemo,
+    protect: std::sync::Mutex<std::collections::BTreeSet<String>>,
+}
+
+impl RunCache {
+    /// `None` when the cache is off, or when what a key needs cannot be known (no Remotion
+    /// sources, no known browser): then every chunk is rendered, with a warning.
+    async fn open(cfg: &SchedulerConfig, warnings: &mut Vec<String>) -> Option<Arc<Self>> {
+        if !cfg.chunk_cache.enabled() {
+            return None;
+        }
+        let cfg = cfg.clone();
+        let opened = tokio::task::spawn_blocking(move || -> Result<RunCache, String> {
+            let project = crate::chunk_cache::project_digest(&cfg.remotion_dir)
+                .map_err(|e| format!("the Remotion project cannot be read ({e})"))?;
+            let renderer = match &cfg.chunk_renderer {
+                Some(r) => format!("renderer:{}", r.id),
+                None => {
+                    let chrome = vimmer_media::find_chrome(&cfg.remotion_dir);
+                    crate::chunk_cache::browser_identity(chrome.as_deref()).ok_or_else(|| {
+                        "the browser Remotion renders with is not known".to_string()
+                    })?
+                }
+            };
+            Ok(RunCache {
+                store: crate::chunk_cache::ChunkStore::new(
+                    cfg.chunk_cache.dir_for(&cfg.public_dir),
+                    cfg.chunk_cache.max_bytes,
+                ),
+                env: crate::chunk_cache::RenderEnv {
+                    project,
+                    renderer,
+                    system: crate::chunk_cache::system_identity(),
+                },
+                public_dir: cfg.public_dir.clone(),
+                memo: Default::default(),
+                protect: Default::default(),
+            })
+        })
+        .await;
+        match opened {
+            Ok(Ok(cache)) => Some(Arc::new(cache)),
+            Ok(Err(why)) => {
+                warnings.push(format!("render cache off for this render: {why}"));
+                None
+            }
+            Err(e) => {
+                warnings.push(format!("render cache off for this render: {e}"));
+                None
+            }
+        }
+    }
+
+    /// The key and manifest of a chunk; `None` (with a warning when it is a problem) when the
+    /// chunk cannot be cached.
+    async fn key(
+        self: &Arc<Self>,
+        props: Vec<u8>,
+        frames: crate::chunk_cache::Frames,
+        index: usize,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<(String, String)>, SchedulerError> {
+        let this = self.clone();
+        let keyed = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
+            let value: serde_json::Value = serde_json::from_slice(&props)?;
+            // What the pictures read: without sound effects, scene audio and clip volumes.
+            let view = crate::chunk_cache::pixel_view(&value);
+            let Some(files) =
+                crate::chunk_cache::file_fingerprints(&view, &this.public_dir, &this.memo)?
+            else {
+                return Ok(None);
+            };
+            let text = serde_json::to_string(&view)?;
+            let manifest = crate::chunk_cache::Manifest {
+                schema: crate::chunk_cache::CACHE_SCHEMA,
+                args: crate::chunk_cache::REMOTION_ARGS,
+                flags: crate::chunk_cache::REMOTION_FLAGS,
+                env: &this.env,
+                frames,
+                files: &files,
+                props: &text,
+            }
+            .text();
+            Ok(Some((crate::chunk_cache::key_of(&manifest), manifest)))
+        })
+        .await
+        .map_err(|e| SchedulerError::Join(e.to_string()))?;
+        Ok(match keyed {
+            Ok(k) => k,
+            Err(e) => {
+                warnings.push(format!("chunk {index}: not cached ({e})"));
+                None
+            }
+        })
+    }
+
+    /// Copies the cached chunk to `out` and checks the copy.
+    async fn fetch(
+        self: &Arc<Self>,
+        key: &str,
+        manifest: &str,
+        out: &Path,
+        frames: &crate::chunk_cache::Frames,
+        cfg: &SchedulerConfig,
+        ctx: &RenderContext,
+    ) -> Result<Fetched, SchedulerError> {
+        let Some(cached) = self.store.lookup(key, manifest) else {
+            return Ok(Fetched::Miss);
+        };
+        // A render evicting it at this very moment only makes this a miss.
+        if tokio::fs::copy(&cached, out).await.is_err() {
+            let _ = tokio::fs::remove_file(out).await;
+            return Ok(Fetched::Miss);
+        }
+        if let Err(why) = check_chunk_file(out, frames, cfg, ctx).await? {
+            let _ = tokio::fs::remove_file(out).await;
+            let (this, key) = (self.clone(), key.to_string());
+            let _ = tokio::task::spawn_blocking(move || this.store.discard(&key)).await;
+            return Ok(Fetched::Bad(why));
+        }
+        let (this, key) = (self.clone(), key.to_string());
+        let _ = tokio::task::spawn_blocking(move || this.store.touch(&key)).await;
+        Ok(Fetched::Hit)
+    }
+
+    /// Checks a rendered chunk and stores it; a warning when it was not stored.
+    async fn store(
+        self: &Arc<Self>,
+        key: &str,
+        manifest: &str,
+        rendered: &Path,
+        frames: &crate::chunk_cache::Frames,
+        cfg: &SchedulerConfig,
+        ctx: &RenderContext,
+    ) -> Result<Option<String>, SchedulerError> {
+        if let Err(why) = check_chunk_file(rendered, frames, cfg, ctx).await? {
+            return Ok(Some(format!("the rendered file {why}; not cached")));
+        }
+        let this = self.clone();
+        let (key, manifest, rendered, count) = (
+            key.to_string(),
+            manifest.to_string(),
+            rendered.to_path_buf(),
+            frames.count,
+        );
+        // On a blocking thread, so a render stopped meanwhile does not cut the store short.
+        let stored = tokio::task::spawn_blocking(move || {
+            let protect = this.protect.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            this.store.insert(&key, &manifest, &rendered, count, &protect)
+        })
+        .await
+        .map_err(|e| SchedulerError::Join(e.to_string()))?;
+        Ok(stored
+            .err()
+            .map(|e| format!("could not be stored in the render cache ({e})")))
+    }
+}
+
+/// ffprobe's check of a chunk file: `Ok(Err(why))` when it is not the planned chunk.
+async fn check_chunk_file(
+    path: &Path,
+    frames: &crate::chunk_cache::Frames,
+    cfg: &SchedulerConfig,
+    ctx: &RenderContext,
+) -> Result<Result<(), String>, SchedulerError> {
+    let mut cmd = tokio::process::Command::new(vimmer_media::ffprobe_path(&cfg.ffmpeg));
+    cmd.args(crate::chunk_cache::probe_args(path));
+    let output = match run_process(cmd, cfg, ctx).await {
+        Ok(o) => o,
+        Err(SchedulerError::Cancelled) => return Err(SchedulerError::Cancelled),
+        Err(e) => return Ok(Err(format!("could not be checked ({e})"))),
+    };
+    if !output.status.success() {
+        return Ok(Err(format!(
+            "is unreadable ({})",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(
+        match crate::chunk_cache::parse_probe(&String::from_utf8_lossy(&output.stdout)) {
+            Some(p) => crate::chunk_cache::check_probe(&p, frames).map_err(|why| format!("has {why}")),
+            None => Err("has no readable video stream".into()),
+        },
+    )
 }
 
 /// Returns `Err(stderr)` when Remotion fails; cancellation surfaces as `SchedulerError::Cancelled`
@@ -1109,13 +1499,14 @@ async fn run_remotion(
     ctx: &RenderContext,
 ) -> Result<(), String> {
     let mut cmd = tokio::process::Command::new("npx");
+    // The arguments are part of every chunk's cache key (chunk_cache.rs).
     cmd.current_dir(&cfg.remotion_dir)
-        .args(["remotion", "render", "src/index.ts", "Timeline"])
+        .args(crate::chunk_cache::REMOTION_ARGS)
         .arg(out)
         .arg(format!("--props={}", props.display()))
-        // The soundtrack is mixed once for the whole timeline (audio.rs), never per chunk.
-        .arg("--muted")
-        .arg("--log=error");
+        // The soundtrack is mixed once for the whole timeline (audio.rs), never per chunk:
+        // `--muted`, with `--log=error`.
+        .args(crate::chunk_cache::REMOTION_FLAGS);
     // Remotion's own Chrome cannot start from an exFAT volume ("Target closed"); it is then run
     // from a copy on the startup disk (vimmer-media chrome_local.rs). Otherwise Remotion picks its
     // browser itself, as before.

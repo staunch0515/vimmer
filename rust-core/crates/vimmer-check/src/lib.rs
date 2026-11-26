@@ -22,6 +22,7 @@ pub mod music;
 pub mod pages;
 pub mod rendered;
 pub mod report;
+mod memo;
 mod resolved;
 mod sfnt;
 pub mod sfx;
@@ -333,6 +334,8 @@ fn check_resolved(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding>
 }
 
 fn check_expanded(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding> {
+    // Each file is probed and measured once in this run, however many scenes use it.
+    let _memo = memo::scope();
     let mut findings = Vec::new();
     let resolved = resolved::aligned(timeline, opts.resolved.as_ref());
     let fonts = fonts::Fonts::load(timeline.brand.as_ref(), opts.public_dir.as_deref());

@@ -45,8 +45,31 @@ fn examples_convert_validate_and_match_checked_in_timelines() {
             conv.timeline, expected,
             "{name}: regenerate examples/*.timeline.json"
         );
-        assert!(conv.timeline.total_duration_ms() <= 200_000);
+        assert!(conv.timeline.total_duration_ms() <= vimmer_dsl::MAX_DURATION_MS);
     }
+}
+
+/// The prompts state the DSL's length cap and the assistant's list limits, not older numbers.
+#[test]
+fn prompts_state_the_current_length_cap() {
+    use vimmer_dsl::{MAX_DURATION_MS, MAX_DURATION_SECS};
+    let secs = format!("**{MAX_DURATION_SECS} seconds**");
+    assert!(crate::generate::PROMPT_TEMPLATE.contains(&secs), "storyboard.md must say {secs}");
+    let edit = format!(
+        "1 to {} scenes, total at most {MAX_DURATION_MS} ms",
+        crate::edit::MAX_SCENES
+    );
+    assert!(crate::generate::EDIT_PROMPT.contains(&edit), "edit.md must say {edit}");
+    for (name, text) in [
+        ("storyboard.md", crate::generate::PROMPT_TEMPLATE),
+        ("edit.md", crate::generate::EDIT_PROMPT),
+        ("cut.md", crate::generate::CUT_PROMPT),
+    ] {
+        for old in ["200 seconds", "200000 ms", "200 s ", "200 秒", "60 scenes"] {
+            assert!(!text.contains(old), "{name} still says {old:?}");
+        }
+    }
+    assert_eq!(crate::cut::MAX_TOTAL_MS, MAX_DURATION_MS);
 }
 
 #[test]
@@ -301,12 +324,15 @@ fn empty_inputs_are_errors() {
 
 #[test]
 fn total_over_limit_is_an_error() {
-    let scenes = [r#"{"text":"a","duration_ms":60000}"#; 4].join(",");
-    match convert(&base(&scenes)) {
-        Err(StoryboardError::TooLong { total_ms }) => assert_eq!(total_ms, 240_000),
+    let mut scenes = vec![r#"{"text":"a","duration_ms":60000}"#; 10];
+    scenes.push(r#"{"text":"a","duration_ms":1000}"#);
+    match convert(&base(&scenes.join(","))) {
+        Err(e @ StoryboardError::TooLong { total_ms: 601_000 }) => {
+            assert!(e.to_string().contains("the maximum is 600000 ms"), "{e}")
+        }
         other => panic!("{other:?}"),
     }
-    let exactly = [r#"{"text":"a","duration_ms":50000}"#; 4].join(",");
+    let exactly = [r#"{"text":"a","duration_ms":60000}"#; 10].join(",");
     assert!(convert(&base(&exactly)).is_ok());
 }
 

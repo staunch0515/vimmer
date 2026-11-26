@@ -38,7 +38,9 @@ import generate_storyboard as gs  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
-DEFAULT_MAX_TOKENS = 16000
+# Streaming request (see generate_storyboard.call_api): a long cut is up to 200 pieces of about
+# 120 tokens each, plus thinking.
+DEFAULT_MAX_TOKENS = 32000
 DEFAULT_PROMPT_FILE = os.path.join(HERE, "..", "prompts", "cut.md")
 LANGUAGE_NAMES = {"zh": "Simplified Chinese", "en": "English", "ja": "Japanese"}
 ORIENTATION_NAMES = {

@@ -353,6 +353,18 @@ impl Store {
         self.prefs = next.clone();
         Ok(next)
     }
+
+    /// Sets one key among [`Preferences::other`] (settings the preferences panel does not show,
+    /// so it keeps them when it saves) and saves.
+    pub fn set_other(&mut self, key: &str, value: Value) -> Result<Preferences, String> {
+        let mut next = self.prefs.clone();
+        next.other.insert(key.to_string(), value);
+        if let Some(file) = &self.file {
+            save(file, &next)?;
+        }
+        self.prefs = next.clone();
+        Ok(next)
+    }
 }
 
 fn store() -> &'static RwLock<Store> {
@@ -451,6 +463,31 @@ pub fn new_project_engine() -> Option<String> {
 /// Render defaults now.
 pub fn render_defaults() -> RenderMachineDefaults {
     render_defaults_with(&current())
+}
+
+/// The render cache's size bound in bytes (P4, `vimmer_scheduler::chunk_cache`), kept under this
+/// key among the preferences' other keys: the preferences panel does not show it and keeps it
+/// when it saves. `0`: no render cache.
+pub const RENDER_CACHE_MAX_KEY: &str = "renderCacheMaxBytes";
+
+/// The bound in `prefs`; missing or unreadable: the scheduler's default (4 GiB).
+pub fn render_cache_max_of(prefs: &Preferences) -> u64 {
+    prefs
+        .other
+        .get(RENDER_CACHE_MAX_KEY)
+        .and_then(Value::as_u64)
+        .unwrap_or(vimmer_scheduler::chunk_cache::DEFAULT_MAX_BYTES)
+}
+
+pub fn render_cache_max() -> u64 {
+    render_cache_max_of(&current())
+}
+
+/// Saves the bound (`None`: back to the default).
+pub fn set_render_cache_max(bytes: Option<u64>) -> Result<u64, String> {
+    let value = bytes.map_or(Value::Null, Value::from);
+    let saved = store().write().unwrap_or_else(|e| e.into_inner()).set_other(RENDER_CACHE_MAX_KEY, value)?;
+    Ok(render_cache_max_of(&saved))
 }
 
 /// Writes `engine` as the timeline's `settings.tts.engine` unless it names one already.
@@ -711,6 +748,25 @@ pub async fn endpoint_check() -> Result<crate::api_key::Reachability, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_render_cache_bound_survives_a_save_of_the_panel() {
+        let file = temp_dir("cache-bound").join("preferences.json");
+        let mut store = Store::open(file.clone());
+        assert_eq!(render_cache_max_of(store.get()), vimmer_scheduler::chunk_cache::DEFAULT_MAX_BYTES);
+        store.set_other(RENDER_CACHE_MAX_KEY, Value::from(1u64 << 30)).unwrap();
+        assert_eq!(render_cache_max_of(store.get()), 1 << 30);
+        // The preferences panel saves what it shows, without the key: it stays.
+        let shown = Preferences { render_jobs: Some(3), ..Preferences::default() };
+        store.update(|p| *p = shown).unwrap();
+        assert_eq!(render_cache_max_of(store.get()), 1 << 30);
+        assert_eq!(render_cache_max_of(&load(&file)), 1 << 30);
+        store.set_other(RENDER_CACHE_MAX_KEY, Value::from(0u64)).unwrap();
+        assert_eq!(render_cache_max_of(&load(&file)), 0);
+        store.set_other(RENDER_CACHE_MAX_KEY, Value::Null).unwrap();
+        assert_eq!(render_cache_max_of(&load(&file)), vimmer_scheduler::chunk_cache::DEFAULT_MAX_BYTES);
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
 
     fn none(_: &str) -> Option<String> {
         None

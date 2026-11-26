@@ -16,6 +16,7 @@ import { clipView, consecutive, peekClip, spreadRuns, trimGesture, trimReadout, 
 import { audioOffsetAfter, cueChanged, cueEdges, dragCue, snapDelta, type CueOp } from "../timelineDrag";
 import type { TimelineMedia } from "../timelineMedia";
 import { FileTiles, FileWave, SceneStrip } from "./TimelineMediaViews";
+import { ALL, inRange, rulerTicks, visibleRange, type XRange } from "../timelineWindow";
 
 // The track-label column: resizable, remembered like the studio's dividers.
 const LABEL_W = 116;
@@ -24,8 +25,9 @@ const LABEL_MAX = 280;
 const SNAP_PX = 8;
 const TRACK_H = 46;
 const MIN_DURATION_MS = 100;
-// Zoom (pixels per second): the slider's range, and the step of ⌘+ / ⌘−.
-const PPS_MIN = 4;
+// Zoom (pixels per second): the slider's range, and the step of ⌘+ / ⌘−. At 1 px/s a 10-minute
+// video (the length cap) fits a 600 px wide timeline.
+const PPS_MIN = 1;
 const PPS_MAX = 160;
 const ZOOM_STEP = 1.25;
 // A press on a scene block becomes a reorder drag after this many pixels.
@@ -142,6 +144,34 @@ export const EditorTimeline = ({
   const labelStart = useRef(LABEL_W);
   const labelW = labelLive ?? clamp(Math.round(labelStored.size), LABEL_MIN, LABEL_MAX);
   const keepLabel = (w: number) => saveLabel({ size: clamp(Math.round(w), LABEL_MIN, LABEL_MAX), basis: null, collapsed: false });
+
+  // The part of the tracks that is rendered (timelineWindow.ts): what shows plus a screen on each
+  // side, updated when the scroll has moved half a screen, so a long timeline renders only the
+  // blocks near the view on each edit and each playback frame.
+  const [view, setView] = useState<XRange>(ALL);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const next = visibleRange(el.scrollLeft, el.clientWidth, labelW);
+      const half = el.clientWidth / 2;
+      setView((prev) => (Math.abs(prev.lo - next.lo) < half && Math.abs(prev.hi - next.hi) < half ? prev : next));
+    };
+    const later = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    el.addEventListener("scroll", later, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", later);
+      ro?.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [labelW]);
 
   // While a scene's edge is dragged, the blocks after it move (the drop re-resolves); so do they
   // while the clip of a scene that follows its clip is trimmed.
@@ -506,7 +536,13 @@ export const EditorTimeline = ({
     );
   };
 
-  const ticks = Array.from({ length: Math.ceil(contentW / pps) + 1 }, (_, s) => s);
+  const ticks = rulerTicks(contentW, pps, view);
+  // Scenes kept rendered wherever they are: the selection and whatever a gesture holds.
+  const held = (i: number): boolean =>
+    picked.includes(i) ||
+    dropTarget === i ||
+    (!!drag && (drag.kind === "resize" || drag.kind === "press" || drag.kind === "reorder" || drag.kind === "trim" || drag.kind === "audio") &&
+      (drag.index === i || ("indices" in drag && drag.indices.includes(i))));
   const playheadPx = (frame / fps) * pps;
   // While a clip is dragged, the lane shows where it would land (the same rules as the commit).
   const shownTrack =
@@ -574,12 +610,12 @@ export const EditorTimeline = ({
           <div className="ruler-row">
             <div className="track-label ruler-label" />
             <div className="ruler" ref={rulerRef} style={{ width: contentW }} onPointerDown={onRulerDown}>
-              {ticks.map((s) => (
-                <div key={s} className={s % 5 === 0 ? "tick major" : "tick"} style={{ left: s * pps }}>
-                  {s % 5 === 0 && <span className="tick-label mono">{timecode(s * 1000).slice(0, 5)}</span>}
+              {ticks.map(({ s, labelled }) => (
+                <div key={s} className={labelled ? "tick major" : "tick"} style={{ left: s * pps }}>
+                  {labelled && <span className="tick-label mono">{timecode(s * 1000).slice(0, 5)}</span>}
                 </div>
               ))}
-              {beatMarks.map((b) => (
+              {beatMarks.filter((b) => inRange(view, (b.ms / 1000) * pps, (b.ms / 1000) * pps)).map((b) => (
                 <div
                   key={b.ms}
                   className={b.bar ? "beat-mark bar" : "beat-mark"}
@@ -598,6 +634,7 @@ export const EditorTimeline = ({
               const left = (sp.startMs / 1000) * pps;
               const len = sp.endMs - sp.startMs;
               const width = Math.max(4, (len / 1000) * pps - 2);
+              if (!inRange(view, left, left + width) && !held(i)) return null;
               const active = picked.includes(i);
               const focus = active && picked.length > 1 && selection.kind === "scene" && selection.index === i;
               const moving = drag?.kind === "reorder" && drag.indices.includes(i);
@@ -737,6 +774,8 @@ export const EditorTimeline = ({
                 const dragging = drag?.kind === "keyframe" && drag.sceneIndex === si && drag.index === ki;
                 const at = dragging ? drag.atMs : k.at_ms;
                 const active = selection.kind === "keyframe" && selection.sceneIndex === si && selection.index === ki;
+                const x = ((starts[si] + at) / 1000) * pps;
+                if (!active && !dragging && !inRange(view, x, x)) return null;
                 return (
                   <div
                     key={`kf-${si}-${ki}`}
@@ -785,6 +824,7 @@ export const EditorTimeline = ({
               const c = dragging ? dragging.next : c0;
               // Where the render shows it (beat sync moves cues with their scene).
               const at = cueSpan(map, c);
+              if (!active && !dragging && !inRange(view, (at.start / 1000) * pps, (at.end / 1000) * pps)) return null;
               const begin = (op: CueOp) => (e: ReactPointerEvent<HTMLDivElement>) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
@@ -851,6 +891,8 @@ export const EditorTimeline = ({
             {vo.clipsOf(shownTrack).map((clip, i) => {
               const active = selection.kind === "voiceover" && selection.index === i;
               const played = vo.playedMs(clip, lengths);
+              const voHeld = active || ((drag?.kind === "voMove" || drag?.kind === "voTrim") && drag.index === i);
+              if (!voHeld && !inRange(view, (clip.start_ms / 1000) * pps, ((clip.start_ms + played) / 1000) * pps)) return null;
               const known = lengths[clip.source] !== undefined;
               return (
                 <div
@@ -917,6 +959,8 @@ export const EditorTimeline = ({
               const dragging = drag?.kind === "audio" && drag.index === i ? drag : null;
               const offset = dragging ? dragging.offset : scene.audio.offset_ms;
               const len = Math.max(0, sceneLen(i) - offset);
+              const x0 = ((starts[i] + offset) / 1000) * pps;
+              if (!dragging && !held(i) && !inRange(view, x0, x0 + (len / 1000) * pps)) return null;
               const w = scene.audio.source ? media?.wave(scene.audio.source) : null;
               return (
                 <div

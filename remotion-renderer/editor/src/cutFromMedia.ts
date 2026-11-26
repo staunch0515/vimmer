@@ -6,6 +6,7 @@ import type { Scene, VideoTimeline } from "../../src/types/timeline";
 import type { EndpointReport } from "./endpoint";
 import { destinationText, formatUsd, understandingStateOf } from "./studio/assetInsight";
 import type { AssetInfo } from "./studio/types";
+import { MAX_DURATION_S } from "./limits";
 
 export const CUT_MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
@@ -116,7 +117,7 @@ export const parseSeconds = (text: string): number | null => {
   const t = text.trim();
   if (!t) return null;
   const n = Number(t);
-  return Number.isInteger(n) && n >= 3 && n <= 200 ? n : Number.NaN;
+  return Number.isInteger(n) && n >= 3 && n <= MAX_DURATION_S ? n : Number.NaN;
 };
 
 // ---- The confirmation ------------------------------------------------------------------------

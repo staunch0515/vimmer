@@ -235,7 +235,8 @@ export const App = () => {
   };
   const localProblems = useMemo(() => checkTimelineTagged(timeline), [timeline]);
   const fps = timeline.fps;
-  const text = serialize(timeline);
+  // Memoized: App re-renders on every playback frame, and a long timeline is ~100 KB of JSON.
+  const text = useMemo(() => serialize(timeline), [timeline]);
   const dirty = text !== saved;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
