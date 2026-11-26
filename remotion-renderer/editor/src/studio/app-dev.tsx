@@ -6,7 +6,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
-import { createFakeApi, fakeCompareSeen, fakeResolution } from "./fake";
+import { createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
 import type { GenerateArgs } from "./types";
 
 type Args = Record<string, any>;
@@ -133,6 +133,8 @@ const renderTime = (timelineJson: string, seen: unknown) => {
   const now = (fakeResolution(timelineJson, synthesized) as FakeJson).resolved as Parameters<typeof fakeCompareSeen>[1];
   return seen ? fakeCompareSeen(seen as Parameters<typeof fakeCompareSeen>[0], now) : { kind: "same" as const };
 };
+// 偏好设置, in memory (fake.ts).
+const prefs = createFakePreferences();
 const log: string[] = [];
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
 
@@ -188,6 +190,20 @@ const handlers: Record<string, (a: Args) => unknown> = {
   },
   cancel_generate: () => fake.cancelGenerate(),
 
+  // 偏好设置 (prefs.rs). `?noPrefs`: an older shell without the commands.
+  ...(query.has("noPrefs")
+    ? {}
+    : {
+        get_preferences: () => prefs.get(),
+        set_preferences: (a: Args) => {
+          const before = prefs.backgroundNarration();
+          const view = prefs.set(a.preferences);
+          if (view.stored.backgroundNarration !== before) background.setEnabled(view.stored.backgroundNarration);
+          return view;
+        },
+        preferences_status: () => prefs.status(),
+      }),
+
   // The editor's own commands
   asset_root: () => "",
   import_asset: () => "assets/sample.png",
@@ -206,7 +222,10 @@ const handlers: Record<string, (a: Args) => unknown> = {
     ? {}
     : {
         background_narration: () => background.view(),
-        set_background_narration: (a: Args) => background.setEnabled(!!a.enabled),
+        set_background_narration: (a: Args) => {
+          prefs.set({ ...prefs.get().stored, backgroundNarration: !!a.enabled });
+          return background.setEnabled(!!a.enabled);
+        },
       }),
   // A pretend render: progress, then a finished event like a real project render's. With `seen`
   // it measures first and may stop for a review (`?speechFactor=1.6`) or note small changes.

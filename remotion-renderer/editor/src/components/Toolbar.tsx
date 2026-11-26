@@ -1,3 +1,5 @@
+import { PreferencesButton } from "../studio/PreferencesDialog";
+
 type Props = {
   fileName: string;
   dirty: boolean;
@@ -30,6 +32,8 @@ export const Toolbar = (p: Props) => {
       </div>
       <div className="divider" />
       {p.onHome && <button className="btn ghost" onClick={p.onHome} title="All projects">Projects</button>}
+      {/* 偏好设置: the desktop app only (where there is a Projects button). */}
+      {p.onHome && <PreferencesButton />}
       <button className="btn ghost" onClick={p.onNew} title="New (⌘N)">New</button>
       <button className="btn ghost" onClick={p.onOpen} title="Open (⌘O)">Open</button>
       <button className="btn ghost" onClick={p.onSave} title="Save (⌘S)">Save</button>

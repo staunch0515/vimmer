@@ -10,13 +10,30 @@ import { RecordControls } from "./RecordControls";
 import { audioChanging } from "../mediaGate";
 import { TAIL_MS } from "../narration";
 
-export const SceneRecorder = ({ scene, index, dispatch }: { scene: Scene; index: number; dispatch: Dispatch<Action> }) => {
-  const [open, setOpen] = useState(false);
+export const SceneRecorder = ({
+  scene,
+  index,
+  dispatch,
+  keepPatch,
+  startOpen = false,
+  script: scriptOverride,
+}: {
+  scene: Scene;
+  index: number;
+  dispatch: Dispatch<Action>;
+  /** Also set when the take is kept (the 声音 section clears the narration: the take is the voice). */
+  keepPatch?: Partial<Scene>;
+  /** Shows the recorder at once instead of the 🎙 button. */
+  startOpen?: boolean;
+  /** What to read (default: the scene's spoken line, else its text). */
+  script?: string;
+}) => {
+  const [open, setOpen] = useState(startOpen);
   const rec = useRecorder();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [stretch, setStretch] = useState(true);
-  const script = scriptOf(scene);
+  const script = scriptOverride ?? scriptOf(scene);
   if (!open) {
     return (
       <button className="btn small" onClick={() => setOpen(true)} data-scene-record>
@@ -43,7 +60,7 @@ export const SceneRecorder = ({ scene, index, dispatch }: { scene: Scene; index:
     dispatch({
       type: "patchScene",
       index,
-      patch: { audio: { source: saved.path, offset_ms: 0 }, ...(longer && stretch ? { duration_ms: needed } : {}) },
+      patch: { ...keepPatch, audio: { source: saved.path, offset_ms: 0 }, ...(longer && stretch ? { duration_ms: needed } : {}) },
     });
     setOpen(false);
     return null;

@@ -191,7 +191,10 @@ export const timecode = (ms: number): string => {
 export const frameToMs = (frame: number, fps: number): number => Math.round((frame * 1000) / fps);
 
 export type Selection =
-  | { kind: "scene"; index: number }
+  // One or more scenes. `index` is the scene the inspector shows (and the anchor of a ⇧-click
+  // range); `scenes`, present only when more than one scene is selected, lists them all, sorted,
+  // `index` among them (sceneOps.ts selectedScenes / clickScene).
+  | { kind: "scene"; index: number; scenes?: number[] }
   | { kind: "subtitle"; index: number }
   | { kind: "keyframe"; sceneIndex: number; index: number }
   // `keyframe`: one of the layer's keyframes is selected too (its index in layer.keyframes).

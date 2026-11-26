@@ -23,7 +23,7 @@ import {
   type AvatarStatus,
 } from "../avatarUi";
 import { avatarEnv, avatarStatus, cancelAvatarGenerate, listenAvatar, probeFace, startAvatarGenerate, type ProbeResult } from "../avatar";
-import { Field, MediaInput } from "./Inspector";
+import { Field, MediaInput } from "./fields";
 
 export type AvatarJob =
   | { status: "idle" }

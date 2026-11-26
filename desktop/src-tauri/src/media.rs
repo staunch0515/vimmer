@@ -344,8 +344,12 @@ pub fn app_queue(app: &AppHandle) -> Arc<MediaQueue> {
     let emit: EmitFn = Arc::new(move |p| {
         let _ = emitter.emit(PROGRESS_EVENT, p);
     });
-    let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
-    MediaQueue::new(emit, derive_work(cache_root(&crate::assets::public_dir()), ffmpeg))
+    // ffmpeg is looked up per job (偏好设置 may change it while the app runs).
+    let root = cache_root(&crate::assets::public_dir());
+    let work: WorkFn = Arc::new(move |job: &Job, limits: &Limits, progress: &dyn Fn(f64)| {
+        derive_work(root.clone(), crate::prefs::ffmpeg())(job, limits, progress)
+    });
+    MediaQueue::new(emit, work)
 }
 
 /// Registers the queue and lets the webview load the cache (it is inside the public folder,

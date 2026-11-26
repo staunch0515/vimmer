@@ -3,7 +3,7 @@ import type { BeatSync, Music, Scene, SoundEffect } from "../../../src/types/tim
 import { DEFAULT_SFX_VOLUME } from "../../../src/motion/sfx";
 import { BUNDLED_SFX, type DetectedBeats } from "../beats";
 import type { Action } from "../state";
-import { Field, MediaInput } from "./Inspector";
+import { Field, MediaInput } from "./fields";
 import { refName } from "../studio/session";
 
 export type BeatStatus = { busy: boolean; error: string | null };

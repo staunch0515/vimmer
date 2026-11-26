@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import type { VideoTimeline } from "../../../src/types/timeline";
 import { msToFrames } from "../../../src/layout";
 import { timecode, type Selection } from "../model";
@@ -10,6 +10,7 @@ import { clamp, restore } from "./layout/layout";
 import * as vo from "../voiceover";
 import { ASSET_DRAG_TYPE, assetRefOf } from "../studio/AssetPanel";
 import { refName, refShortName, refTitle, useProjectFiles } from "../studio/session";
+import { gapAt, gapIsNoop, selectedScenes } from "../sceneOps";
 import { ROUNDING_MS, cueSpan, dragOutcome, dragPatch, draggedSavedMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, type TimeMap } from "../timeMap";
 
 // The track-label column: resizable, remembered like the studio's dividers.
@@ -19,6 +20,18 @@ const LABEL_MAX = 280;
 const SNAP_PX = 8;
 const TRACK_H = 46;
 const MIN_DURATION_MS = 100;
+// Zoom (pixels per second): the slider's range, and the step of ⌘+ / ⌘−.
+const PPS_MIN = 4;
+const PPS_MAX = 160;
+const ZOOM_STEP = 1.25;
+// A press on a scene block becomes a reorder drag after this many pixels.
+const DRAG_START_PX = 4;
+// Reorder drag: the pointer this close to the scroll area's edge scrolls it (up to EDGE_SPEED px a frame).
+const EDGE_PX = 48;
+const EDGE_SPEED = 18;
+
+/** What App.tsx can ask of the timeline (keyboard zoom). */
+export type TimelineApi = { zoom: (dir: -1 | 1) => void; fit: () => void };
 
 type Props = {
   timeline: VideoTimeline;
@@ -36,6 +49,15 @@ type Props = {
   lengths?: vo.Lengths;
   // An audio asset dropped on the voice-over lane, at a time in ms.
   onDropVoiceover?: (path: string, atMs: number) => void;
+  // A click on scene block `i` (⇧: range, ⌘/Ctrl: toggle). Default: select it alone.
+  onSceneClick?: (i: number, mods: { shift: boolean; toggle: boolean }) => void;
+  // The scenes `indices` dropped into gap `gap` (0..n of the current order). One undo step.
+  onReorder?: (indices: number[], gap: number) => void;
+  // The header's commands.
+  onSplit?: () => void;
+  onAddScene?: () => void;
+  onHelp?: () => void;
+  api?: MutableRefObject<TimelineApi | null>;
 };
 
 type Drag =
@@ -48,7 +70,12 @@ type Drag =
   | { kind: "resize"; index: number; startDuration: number; duration: number }
   // A voice-over clip: moved by its body, trimmed by its edges. Committed once, when the drag ends.
   | { kind: "voMove"; index: number; startX: number; startMs: number; atMs: number }
-  | { kind: "voTrim"; index: number; edge: "start" | "end"; startX: number; startTrim: number; trim: number };
+  | { kind: "voTrim"; index: number; edge: "start" | "end"; startX: number; startTrim: number; trim: number }
+  // A press on a scene block: a click until the pointer moves DRAG_START_PX, then a reorder drag of
+  // `indices` (the selected scenes when the pressed one is among them) to gap `gap` (display time,
+  // timeMap.ts spans). `alone`: on a click without moving, select the pressed scene alone.
+  | { kind: "press"; index: number; indices: number[]; startX: number; alone: boolean }
+  | { kind: "reorder"; index: number; indices: number[]; gap: number; clientX: number };
 
 // Magnetic snapping: a point within SNAP_PX of a boundary pulls onto it and shows a guide.
 const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide: number | null } => {
@@ -63,9 +90,14 @@ const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide:
 
 const NO_LENGTHS: vo.Lengths = {};
 
-export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover }: Props) => {
+export const EditorTimeline = ({
+  timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
+  onSceneClick, onReorder, onSplit, onAddScene, onHelp, api,
+}: Props) => {
   useProjectFiles();
   const [pps, setPps] = useState(60);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const picked = selectedScenes(selection);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [guide, setGuide] = useState<number | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
@@ -96,6 +128,58 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
     return Math.max(0, (clientX - rect.left) / (pps / 1000));
   };
 
+  // ⌘+ / ⌘− and ⇧Z (App.tsx): zoom about the playhead, and zoom to fit the whole video.
+  const zoomTo = (next: number) => {
+    const el = scrollRef.current;
+    const v = clamp(Math.round(next * 10) / 10, PPS_MIN, PPS_MAX);
+    if (el) {
+      // Keep the playhead where it is on screen.
+      const x = (frame / fps) * pps - el.scrollLeft;
+      requestAnimationFrame(() => (el.scrollLeft = Math.max(0, (frame / fps) * v - x)));
+    }
+    setPps(v);
+  };
+  if (api) {
+    api.current = {
+      zoom: (dir) => zoomTo(dir > 0 ? pps * ZOOM_STEP : pps / ZOOM_STEP),
+      fit: () => {
+        const el = scrollRef.current;
+        const room = (el?.clientWidth ?? 900) - labelW - 24;
+        setPps(clamp(Math.floor((room / Math.max(1, totalMs / 1000)) * 10) / 10, PPS_MIN, PPS_MAX));
+        if (el) el.scrollLeft = 0;
+      },
+    };
+  }
+
+  // Reorder drag: the gap under the pointer, and the scroll area following the pointer at its edges.
+  const gapFor = (clientX: number) => gapAt(map.spans, msFromClientX(clientX));
+  const reorderRef = useRef<Drag | null>(null);
+  reorderRef.current = drag;
+  const reordering = drag?.kind === "reorder";
+  useEffect(() => {
+    if (!reordering) return;
+    let raf = 0;
+    const step = () => {
+      const d = reorderRef.current;
+      const el = scrollRef.current;
+      if (d?.kind === "reorder" && el) {
+        const r = el.getBoundingClientRect();
+        const left = r.left + labelW;
+        const v = d.clientX < left + EDGE_PX ? -EDGE_SPEED * (1 - Math.max(0, d.clientX - left) / EDGE_PX) : d.clientX > r.right - EDGE_PX ? EDGE_SPEED * (1 - Math.max(0, r.right - d.clientX) / EDGE_PX) : 0;
+        if (v !== 0) {
+          const before = el.scrollLeft;
+          el.scrollLeft = Math.max(0, before + v);
+          if (el.scrollLeft !== before) setDrag({ ...d, gap: gapFor(d.clientX) });
+        }
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+    // gapFor reads the latest map through msFromClientX; restarting per render is not needed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reordering]);
+
   // Ruler scrubbing: pointer capture keeps the drag alive outside the element.
   const onRulerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -112,6 +196,15 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
     if (!drag) return;
     if (drag.kind === "scrub") {
       scrubTo(e.clientX);
+      return;
+    }
+    if (drag.kind === "press") {
+      if (Math.abs(e.clientX - drag.startX) < DRAG_START_PX || !onReorder) return;
+      setDrag({ kind: "reorder", index: drag.index, indices: drag.indices, gap: gapFor(e.clientX), clientX: e.clientX });
+      return;
+    }
+    if (drag.kind === "reorder") {
+      setDrag({ ...drag, gap: gapFor(e.clientX), clientX: e.clientX });
       return;
     }
     if (drag.kind === "keyframe") {
@@ -157,6 +250,8 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
   };
 
   const onPointerUp = () => {
+    if (drag?.kind === "press" && drag.alone) onSceneClick?.(drag.index, { shift: false, toggle: false });
+    if (drag?.kind === "reorder" && !gapIsNoop(drag.indices, drag.gap)) onReorder?.(drag.indices, drag.gap);
     if (drag?.kind === "resize") {
       const span = map.spans[drag.index];
       const patch = span ? dragPatch(span, drag.duration) : { duration_ms: drag.duration };
@@ -201,12 +296,30 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
         {Math.abs(map.savedTotalMs - map.totalMs) > ROUNDING_MS && <span className="dim mono" data-saved-total>（已保存 {timecode(map.savedTotalMs)}）</span>}
         {map.beatsPending && <span className="warn" data-beats-pending title="节拍还没检测：切点还没踩拍，渲染时可能会移动">节拍待检测</span>}
         <span className="spacer" />
-        <label className="zoom">
+        {onSplit && (
+          <button className="btn ghost small" onClick={onSplit} title="在播放头处分割场景（S 或 ⌘B）" data-split>
+            ✂ 分割
+          </button>
+        )}
+        {onAddScene && (
+          <button className="btn ghost small" onClick={onAddScene} title="在选中的场景（或播放头所在场景）之后加一个场景" data-add-scene>
+            + 场景
+          </button>
+        )}
+        <label className="zoom" title="缩放：⌘+ / ⌘−，⇧Z 适应窗口">
           <span className="dim">Zoom</span>
-          <input type="range" min={20} max={160} step={4} value={pps} onChange={(e) => setPps(Number(e.target.value))} />
+          <input type="range" min={PPS_MIN} max={PPS_MAX} step={1} value={pps} onChange={(e) => setPps(Number(e.target.value))} data-zoom />
         </label>
+        <button className="btn ghost small" onClick={() => api?.current?.fit()} title="缩放到适应窗口（⇧Z）" data-zoom-fit>
+          适应
+        </button>
+        {onHelp && (
+          <button className="btn ghost small" onClick={onHelp} title="快捷键（?）" aria-label="快捷键" data-shortcuts-button>
+            ?
+          </button>
+        )}
       </div>
-      <div className="timeline-scroll" onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <div className="timeline-scroll" ref={scrollRef} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <div className="timeline-canvas" style={{ width: contentW + labelW, ["--track-label-w" as string]: `${labelW}px` }}>
           <div className="ruler-row">
             <div className="track-label ruler-label" />
@@ -235,20 +348,36 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
               const left = (sp.startMs / 1000) * pps;
               const len = sp.endMs - sp.startMs;
               const width = Math.max(4, (len / 1000) * pps - 2);
-              const active = selection.kind === "scene" && selection.index === i;
+              const active = picked.includes(i);
+              const focus = active && picked.length > 1 && selection.kind === "scene" && selection.index === i;
+              const moving = drag?.kind === "reorder" && drag.indices.includes(i);
               const resizing = drag?.kind === "resize" && drag.index === i;
               const label = spanLabel(sp);
               // Where the saved length ends, when the block is longer (narration, beat sync, template default).
               const savedEnd = resizing ? drag.duration : sp.baseMs;
               const marker = savedEnd < len - ROUNDING_MS ? (savedEnd / 1000) * pps : null;
-              const classes = ["block", "scene", active && "active", sp.estimated && "estimated", sp.stale && "stale", label.differs && "differs"].filter(Boolean).join(" ");
+              const classes = ["block", "scene", active && "active", focus && "focus", moving && "moving", sp.estimated && "estimated", sp.stale && "stale", label.differs && "differs"].filter(Boolean).join(" ");
               return (
                 <div
                   key={`${scene.id}-${i}`}
                   className={classes}
                   style={{ left, width }}
-                  onPointerDown={() => onSelect({ kind: "scene", index: i })}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    const shift = e.shiftKey;
+                    const toggle = e.metaKey || e.ctrlKey;
+                    if (shift || toggle) {
+                      (onSceneClick ?? ((k) => onSelect({ kind: "scene", index: k })))(i, { shift, toggle });
+                      return;
+                    }
+                    // Pressing a selected scene keeps the set (it may be dragged); a click selects it alone.
+                    const inSet = picked.includes(i);
+                    if (!inSet) (onSceneClick ?? ((k) => onSelect({ kind: "scene", index: k })))(i, { shift: false, toggle: false });
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDrag({ kind: "press", index: i, indices: inSet ? picked : [i], startX: e.clientX, alone: inSet && picked.length > 1 });
+                  }}
                   title={label.title}
+                  data-selected={active ? "" : undefined}
                   data-scene-block={scene.id}
                   data-resolved-ms={len}
                   data-saved-ms={scene.duration_ms}
@@ -311,7 +440,11 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                       setDrag({ kind: "keyframe", sceneIndex: si, index: ki, atMs: k.at_ms, moved: false });
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Delete" || e.key === "Backspace") dispatch({ type: "deleteKeyframe", sceneIndex: si, index: ki });
+                      if (e.key === "Delete" || e.key === "Backspace") {
+                      // Handled here: the editor's Delete shortcut (scenes) leaves it alone.
+                      e.preventDefault();
+                      dispatch({ type: "deleteKeyframe", sceneIndex: si, index: ki });
+                    }
                     }}
                     tabIndex={0}
                   />
@@ -408,7 +541,11 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                     setDrag({ kind: "voMove", index: i, startX: e.clientX, startMs: clip.start_ms, atMs: clip.start_ms });
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Delete" || e.key === "Backspace") dispatch({ type: "deleteVoiceover", index: i });
+                    if (e.key === "Delete" || e.key === "Backspace") {
+                      // Handled here: the editor's Delete shortcut (scenes) leaves it alone.
+                      e.preventDefault();
+                      dispatch({ type: "deleteVoiceover", index: i });
+                    }
                   }}
                 >
                   <div
@@ -460,6 +597,14 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
             )}
           </Track>
 
+          {drag?.kind === "reorder" && !gapIsNoop(drag.indices, drag.gap) && (
+            <div
+              className="insert-mark"
+              style={{ left: labelW + ((drag.gap < map.spans.length ? map.spans[drag.gap].startMs : map.totalMs) / 1000) * pps }}
+              data-insert-gap={drag.gap}
+              aria-hidden
+            />
+          )}
           <div className="playhead" style={{ left: labelW + playheadPx }} aria-hidden>
             <span className="playhead-cap" />
           </div>
@@ -545,7 +690,11 @@ const LayerTrack = ({
               onStartDrag({ kind: "layerKeyframe", sceneIndex, index, keyframe: ki, atMs: k.at_ms, moved: false });
             }}
             onKeyDown={(e) => {
-              if (e.key === "Delete" || e.key === "Backspace") dispatch({ type: "deleteLayerKeyframe", sceneIndex, index, keyframe: ki });
+              if (e.key === "Delete" || e.key === "Backspace") {
+                      // Handled here: the editor's Delete shortcut (scenes) leaves it alone.
+                      e.preventDefault();
+                      dispatch({ type: "deleteLayerKeyframe", sceneIndex, index, keyframe: ki });
+                    }
             }}
             tabIndex={0}
           />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
-import type { VideoTimeline } from "../../src/types/timeline";
+import type { VideoClip, VideoTimeline } from "../../src/types/timeline";
 import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
 import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
@@ -13,7 +13,26 @@ import { exportSummary } from "./studio/format";
 import { Toolbar } from "./components/Toolbar";
 import { Preview, ProxyToggle } from "./components/Preview";
 import { Inspector, type InspectorTab } from "./components/Inspector";
-import { EditorTimeline } from "./components/EditorTimeline";
+import { EditorTimeline, type TimelineApi } from "./components/EditorTimeline";
+import { ShortcutsHelp } from "./components/ShortcutsHelp";
+import {
+  clickScene,
+  copyScenes,
+  deleteScenes,
+  duplicateScenes,
+  insertAfter,
+  insertScene,
+  moveScenesTo,
+  nudgeScenes,
+  parseScenesClip,
+  pasteScenes,
+  selectAllScenes,
+  selectedScenes,
+  splitScene,
+  type OpResult,
+  type RefContext,
+} from "./sceneOps";
+import { keepsDefault, routeKey, type Command } from "./shortcuts";
 import { RenderPanel } from "./components/RenderPanel";
 import { useAvatar } from "./components/AvatarFields";
 import { anySceneAvatar, avatarRenderWarning, overTextFix } from "./avatarUi";
@@ -79,7 +98,7 @@ import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
-import { assetFileUrl, clearOpenProject, draftProject, idOfPath, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
+import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
 import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./studio/types";
 import { mediaStore } from "./clipMedia";
@@ -680,53 +699,67 @@ export const App = () => {
 
   // Arrow keys nudge the subtitle box while a subtitle is selected: 1 px, 10 px with Shift.
   // Presses in a row are one undo step (like typing in a field).
-  const nudgeSubtitles = (key: string, shift: boolean): boolean => {
+  const nudgeSubtitles = (dx: number, dy: number): boolean => {
     if (state.selection.kind !== "subtitle") return false;
-    const step = shift ? 10 : 1;
-    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[key];
-    if (!d) return false;
-    const box = nudgeBox(boxOf(timeline.subtitle_box, timeline.resolution), d[0], d[1], timeline.resolution);
+    const box = nudgeBox(boxOf(timeline.subtitle_box, timeline.resolution), dx, dy, timeline.resolution);
     dispatch({ type: "coalesce", key: "nudge-subtitles", at: performance.now(), action: { type: "setSubtitleBox", box } });
     return true;
   };
 
-  // Shortcuts call the latest handlers through a ref, so the listener never sees stale state.
-  const actions = useRef({ doNew, doOpen, doSave, nudgeSubtitles });
-  actions.current = { doNew, doOpen, doSave, nudgeSubtitles };
+  // Shortcuts (shortcuts.ts routes a key to a command; `runCommand`, defined below, runs it) call
+  // the latest handlers through a ref, so the listeners never see stale state.
+  const actions = useRef<{ run: (c: Command) => void; covered: boolean; copyText: () => string | null; cutSelected: () => void; pasteText: (t: string | null) => void }>(null!);
 
   useEffect(() => {
+    const isTyping = (el: EventTarget | null): boolean =>
+      el instanceof HTMLElement && (el.matches("input, textarea, select, [contenteditable]") || el.isContentEditable);
     const onKey = (e: KeyboardEvent) => {
-      // The editor's shortcuts are off while the projects screen covers it.
-      if (screenRef.current !== "editor") return;
-      const target = e.target as HTMLElement;
-      const typing = target.matches("input, textarea, select, [contenteditable]");
-      const mod = e.metaKey || e.ctrlKey;
-      const key = e.key.toLowerCase();
-      if (mod && key === "s") {
-        e.preventDefault();
-        void actions.current.doSave(e.shiftKey);
-      } else if (mod && key === "o") {
-        e.preventDefault();
-        void actions.current.doOpen();
-      } else if (mod && key === "n") {
-        e.preventDefault();
-        void actions.current.doNew();
-      } else if (mod && key === "z" && !typing) {
-        e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
-      } else if (mod && key === "y" && !typing) {
-        e.preventDefault();
-        dispatch({ type: "redo" });
-      } else if (!typing && !mod && e.key.startsWith("Arrow") && actions.current.nudgeSubtitles(e.key, e.shiftKey)) {
-        e.preventDefault();
-      } else if (e.code === "Space" && !typing) {
-        e.preventDefault();
-        togglePlay();
-      }
+      const cmd = routeKey(
+        { key: e.key, code: e.code, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey },
+        {
+          typing: isTyping(e.target),
+          covered: screenRef.current !== "editor" || actions.current.covered,
+          selection: stateRef.current.selection.kind,
+          handled: e.defaultPrevented,
+        },
+      );
+      if (!cmd) return;
+      // Copy, cut and paste keep the key's own action: the browser then sends the copy / paste
+      // event, which carries the system clipboard (see below; a fallback runs when it does not come).
+      if (!keepsDefault(cmd)) e.preventDefault();
+      actions.current.run(cmd);
+    };
+    // The clipboard events of ⌘C / ⌘X / ⌘V (and Edit menu items) outside text fields: scenes as JSON
+    // text (sceneOps.ts). Text selected on the page is copied as text, as usual.
+    const onCopy = (e: ClipboardEvent) => {
+      if (screenRef.current !== "editor" || actions.current.covered || isTyping(document.activeElement)) return;
+      if (window.getSelection()?.toString()) return;
+      const text = actions.current.copyText();
+      if (text === null) return;
+      e.clipboardData?.setData("text/plain", text);
+      e.preventDefault();
+      clipEvent.current = e.type;
+      if (e.type === "cut") actions.current.cutSelected();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (screenRef.current !== "editor" || actions.current.covered || isTyping(document.activeElement)) return;
+      e.preventDefault();
+      clipEvent.current = "paste";
+      actions.current.pasteText(e.clipboardData?.getData("text/plain") ?? null);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("copy", onCopy);
+    document.addEventListener("cut", onCopy);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("copy", onCopy);
+      document.removeEventListener("cut", onCopy);
+      document.removeEventListener("paste", onPaste);
+    };
   }, []);
+  // Which clipboard event the last ⌘C / ⌘X / ⌘V brought (null: none yet; the fallback then runs).
+  const clipEvent = useRef<string | null>(null);
 
   // Edits made while typing in an Inspector field (or dragging one of its sliders) merge into one
   // undo step per field, until it loses focus or a second passes without input (history.ts).
@@ -857,6 +890,221 @@ export const App = () => {
     setTab("subtitles");
   };
 
+  // ---- Scene editing (P2 batch A, sceneOps.ts). Every operation is one undo step; what it did
+  // beyond the obvious (a transition dropped, a rule changed, a refusal) shows in a short note.
+  const [editNote, setEditNote] = useState<{ text: string; warn: boolean } | null>(null);
+  useEffect(() => {
+    if (!editNote) return;
+    const handle = window.setTimeout(() => setEditNote(null), 8000);
+    return () => window.clearTimeout(handle);
+  }, [editNote]);
+  const say = (notes: string[], warn = false) => setEditNote(notes.length ? { text: notes.join("；"), warn } : null);
+  const applyOp = (r: OpResult | null, done?: string): boolean => {
+    if (!r) return false;
+    if (!r.ok) {
+      say([r.reason], true);
+      return false;
+    }
+    dispatch({ type: "commitTimeline", timeline: r.timeline, selection: r.selection });
+    if (r.selection.kind === "scene" && tab !== "assistant") setTab("scene");
+    say(done ? [done, ...r.notes] : r.notes);
+    return true;
+  };
+  const pickedScenes = selectedScenes(state.selection);
+  const focusId = state.selection.kind === "scene" ? timeline.scenes[state.selection.index]?.id : undefined;
+  const playheadScene = () => sceneIndexAt(timeMap, frame);
+  const onSceneClick = (i: number, mods: { shift: boolean; toggle: boolean }) => select(clickScene(state.selection, i, mods));
+  const doAddScene = () => applyOp(insertScene(timeline, insertAfter(state.selection, timeline.scenes.length, playheadScene())));
+  const doDeleteScenes = () => applyOp(deleteScenes(timeline, pickedScenes));
+  const doDuplicateScenes = () => applyOp(duplicateScenes(timeline, pickedScenes));
+  const doNudgeScenes = (delta: -1 | 1) => applyOp(nudgeScenes(timeline, pickedScenes, delta, focusId));
+  const doReorder = (indices: number[], gap: number) => applyOp(moveScenesTo(timeline, indices, gap, focusId));
+
+  /** Splits the scene under the playhead at the playhead (S, ⌘B, the timeline's ✂ button). */
+  const doSplit = async () => {
+    const t = stateRef.current.timeline;
+    const i = playheadScene();
+    const sp = timeMap.spans[i];
+    const scene = t.scenes[i];
+    if (!sp || !scene) return;
+    // The lengths of the clips the cut crosses: from the resolution when it has them, else the file.
+    const res = good?.json.resolved.scenes[i];
+    const fit = res && res.id === scene.id ? res : undefined;
+    const clips: { clip: VideoClip; layer: string | null }[] = [];
+    if (scene.video) clips.push({ clip: scene.video, layer: null });
+    for (const l of scene.layers ?? []) if (l.kind === "video") clips.push({ clip: l, layer: l.id });
+    const lengths = new Map<string, number | null>();
+    for (const { clip, layer } of clips) {
+      const known = layer === null ? fit?.clip : fit?.layer_clips?.find((c) => c.layer === layer);
+      // `source_ms` is the trimmed part as played (cut at the end of the file): its end stands for the file's.
+      if (known && known.src === clip.src) lengths.set(layer ?? "", known.trim_start_ms + known.source_ms);
+      else lengths.set(layer ?? "", await clipFactsOf(clip.src).then((f) => f.ms, () => null));
+    }
+    if (stateRef.current.timeline !== t) return;
+    const heard = scene.audio?.source.trim() ? audioLengths[scene.audio.source] : undefined;
+    const r = splitScene(t, i, {
+      frames: sp.frames,
+      atFrame: frame - sp.startFrame,
+      speech: sp.speechNeed,
+      audioEndMs: heard !== undefined ? (scene.audio?.offset_ms ?? 0) + heard : null,
+      fileMs: (_clip, layer) => lengths.get(layer ?? "") ?? null,
+    });
+    applyOp(r, r.ok ? `已在 ${timecode(frameToMs(frame, fps))} 把“${scene.id}”分成两段` : undefined);
+  };
+
+  // Copy / cut / paste of scenes through the system clipboard (JSON text marked "vimmer/scenes").
+  // `lastCopied` is the same text kept in memory: pasted when the system clipboard cannot be read.
+  const lastCopied = useRef<string | null>(null);
+  const refContext = (): RefContext => ({ projectDir: projectRef.current?.dir ?? null, pathOfId, idOfPath, isProjectFile });
+  const copyText = (): string | null => {
+    if (pickedScenes.length === 0) return null;
+    const c = copyScenes(timeline, pickedScenes, refContext());
+    lastCopied.current = c.text;
+    say([`已复制 ${c.count} 个场景`, ...(c.missing.length ? [`其中 ${c.missing.length} 个文件在本工程里已缺失`] : [])]);
+    return c.text;
+  };
+  const pasteText = async (text: string | null) => {
+    const clip = text ? parseScenesClip(text) : null;
+    if (!clip) {
+      say(["剪贴板里没有场景（先选中场景按 ⌘C）"], true);
+      return;
+    }
+    const after = () => insertAfter(stateRef.current.selection, stateRef.current.timeline.scenes.length, playheadScene());
+    let r = pasteScenes(stateRef.current.timeline, clip, after(), refContext());
+    const extra: string[] = [];
+    // Files of another project: copied into this one first (desktop app, a project open).
+    if (r.ok && r.foreign.length && projectRef.current && inTauri()) {
+      const imported: Record<string, string> = {};
+      for (const f of r.foreign) {
+        try {
+          const ref = await importIntoOpenProject(f.absolute);
+          if (ref) imported[f.path] = ref;
+        } catch {
+          /* listed as missing below */
+        }
+      }
+      if (Object.keys(imported).length) extra.push(`已把 ${Object.keys(imported).length} 个文件从原工程复制进本工程`);
+      r = pasteScenes(stateRef.current.timeline, clip, after(), refContext(), imported);
+    }
+    if (!r.ok) {
+      say([r.reason], true);
+      return;
+    }
+    dispatch({ type: "commitTimeline", timeline: r.timeline, selection: r.selection });
+    if (tab !== "assistant") setTab("scene");
+    say([`已粘贴 ${clip.scenes.length} 个场景`, ...extra, ...r.notes]);
+  };
+  const cutSelected = () => {
+    if (pickedScenes.length === 0) return;
+    applyOp(deleteScenes(timeline, pickedScenes), `已剪切 ${pickedScenes.length} 个场景`);
+  };
+
+  // J / K / L. The Player cannot play backwards, so J steps back a second (or, while playing
+  // faster than 1×, slows down); L plays, and again while playing doubles the speed up to 4×.
+  const [rate, setRate] = useState(1);
+  const transport = (key: "j" | "k" | "l") => {
+    const p = playerRef.current;
+    if (!p) return;
+    if (key === "k") {
+      p.pause();
+      setRate(1);
+    } else if (key === "l") {
+      if (p.isPlaying()) setRate((r) => Math.min(4, r * 2));
+      else {
+        setRate(1);
+        togglePlay();
+      }
+    } else if (p.isPlaying() && rate > 1) setRate((r) => Math.max(1, r / 2));
+    else seek(frame - fps);
+  };
+  const stepTo = (f: number) => {
+    playerRef.current?.pause();
+    seek(f);
+  };
+  /** The previous (-1) or next (1) scene cut from the playhead (display frames, timeMap.ts). */
+  const jumpCut = (dir: -1 | 1) => {
+    const cuts = [...timeMap.spans.map((sp) => sp.startFrame), timeMap.totalFrames - 1];
+    const to = dir < 0 ? [...cuts].reverse().find((c) => c < frame) ?? 0 : cuts.find((c) => c > frame) ?? timeMap.totalFrames - 1;
+    stepTo(to);
+  };
+  const [helpOpen, setHelpOpen] = useState(false);
+  const timelineApi = useRef<TimelineApi | null>(null);
+  const runCommand = (c: Command) => {
+    switch (c.do) {
+      case "save":
+        return void doSave(c.as);
+      case "open":
+        return void doOpen();
+      case "new":
+        return void doNew();
+      case "undo":
+      case "redo":
+        return dispatch({ type: c.do });
+      case "togglePlay":
+        return togglePlay();
+      case "nudgeSubtitles":
+        return void nudgeSubtitles(c.dx, c.dy);
+      case "split":
+        return void doSplit();
+      case "delete":
+        return void doDeleteScenes();
+      case "duplicate":
+        return void doDuplicateScenes();
+      case "copy":
+      case "cut":
+      case "paste": {
+        // Text selected on the page is copied as text (the browser's own copy).
+        if (c.do !== "paste" && window.getSelection()?.toString()) return;
+        clipEvent.current = null;
+        const kind = c.do;
+        // When the key brings no clipboard event (no Edit menu item for it in the desktop shell,
+        // or a synthetic key press), the async clipboard API (or the in-memory copy) is used.
+        window.setTimeout(() => {
+          if (clipEvent.current === kind) return;
+          const a = actions.current;
+          if (kind === "paste") {
+            const read = navigator.clipboard?.readText?.();
+            if (!read) return a.pasteText(lastCopied.current);
+            void read.then(
+              (txt) => a.pasteText(parseScenesClip(txt) ? txt : lastCopied.current ?? txt),
+              () => a.pasteText(lastCopied.current),
+            );
+            return;
+          }
+          const text = a.copyText();
+          if (text !== null) void navigator.clipboard?.writeText?.(text).catch(() => undefined);
+          if (kind === "cut") a.cutSelected();
+        }, 0);
+        return;
+      }
+      case "selectAll":
+        return select(selectAllScenes(state.selection, timeline.scenes.length));
+      case "moveScenes":
+        return void doNudgeScenes(c.delta);
+      case "transport":
+        return transport(c.key);
+      case "step":
+        return stepTo(frame + c.frames);
+      case "home":
+        return stepTo(0);
+      case "end":
+        return stepTo(timeMap.totalFrames - 1);
+      case "jump":
+        return jumpCut(c.dir);
+      case "zoom":
+        return timelineApi.current?.zoom(c.dir);
+      case "zoomFit":
+        return timelineApi.current?.fit();
+      case "help":
+        return setHelpOpen((o) => !o);
+      case "escape":
+        if (helpOpen) setHelpOpen(false);
+        else select({ kind: "none" });
+        return;
+    }
+  };
+  actions.current = { run: runCommand, covered: prompter || leave !== null, copyText, cutSelected, pasteText: (t) => void pasteText(t) };
+
   const onAssetDrag = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return;
     e.preventDefault();
@@ -946,6 +1194,12 @@ export const App = () => {
           <button className="btn ghost small" onClick={() => setClipNote(null)}>Dismiss</button>
         </div>
       )}
+      {editNote && (
+        <div className={editNote.warn ? "problems error" : "problems"} role="status" data-edit-note>
+          <span>{editNote.text}</span>
+          <button className="btn ghost small" onClick={() => setEditNote(null)}>Dismiss</button>
+        </div>
+      )}
       {listed.length > 0 && (
         <div className="problems" role="status" data-problems>
           <strong>{listed.length} issue{listed.length > 1 ? "s" : ""}</strong>
@@ -995,6 +1249,7 @@ export const App = () => {
             durationInFrames={timeMap.totalFrames}
             assetRoot={assetRoot}
             playerRef={playerRef}
+            playbackRate={rate}
             onFrame={onPlayerFrame}
             audioLengths={audioLengths}
             avatarStatus={avatar.status}
@@ -1022,7 +1277,7 @@ export const App = () => {
             ) : null}
             <span className="spacer" />
             <ProxyToggle />
-            <span className="dim">Space play · ⌘S save · ⌘Z undo · ⇧⌘Z redo</span>
+            <span className="dim">Space play · S 分割 · ⌘S save · ⌘Z undo · <button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? 快捷键</button></span>
           </div>
           <NarrationBar
             counts={good ? speechCounts(good.json) : null}
@@ -1083,10 +1338,17 @@ export const App = () => {
           const err = addVoiceoverClip(path, atMs);
           if (err) setError(err);
         }}
+        onSceneClick={onSceneClick}
+        onReorder={doReorder}
+        onSplit={() => void doSplit()}
+        onAddScene={doAddScene}
+        onHelp={() => setHelpOpen((o) => !o)}
+        api={timelineApi}
       />
         }
       />
     </div>
+    {helpOpen && screen === "editor" && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
     {prompter && (
       <Teleprompter
         timeline={timeline}

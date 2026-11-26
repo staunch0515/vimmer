@@ -3,6 +3,7 @@ import { errorText, useStudioApi } from "./api";
 import { cardHue, filterProjects, formatDuration, formatWhen, importSummary } from "./format";
 import { GenerateDialog } from "./GenerateDialog";
 import { Modal } from "./Modal";
+import { PreferencesButton } from "./PreferencesDialog";
 import type { Lang, OpenedProject, Orientation, ProjectSummary, StudioSettings } from "./types";
 
 type Props = {
@@ -266,6 +267,8 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
             Open file…
           </button>
         )}
+        {/* 偏好设置; the projects folder may change there. */}
+        <PreferencesButton onClosed={() => void refresh()} />
         <button className="btn ghost" onClick={() => void importTimeline()} title="Make a project from a timeline file and the files it uses">
           Import timeline…
         </button>

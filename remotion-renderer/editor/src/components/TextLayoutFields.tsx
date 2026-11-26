@@ -1,6 +1,6 @@
 import type { Paging, TextLayout, TextPoint, TextPosition } from "../../../src/types/timeline";
 import { DEFAULT_TEXT_PX, MAX_TEXT_PX, MIN_TEXT_PX, type PagePreview } from "../../../src/textPages";
-import { Field } from "./Inspector";
+import { Field } from "./fields";
 import { DEFAULT_POINT, withPointAxis, type LayoutPart } from "../textLayout";
 import { isTextPoint } from "../../../src/textPages";
 

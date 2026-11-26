@@ -5,7 +5,6 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::assets::public_dir;
-use crate::render::{find_in_path, user_path};
 
 /// Detects the beats of `source` (public-relative). Returns what `vimmer beats --json` prints:
 /// `{"ok": true, "bpm", "confidence", "low_confidence", "downbeat", "duration_ms", "beats_ms"}` or
@@ -16,7 +15,7 @@ pub async fn detect_beats(source: String) -> Value {
         detect_in(
             &public_dir(),
             &source,
-            &find_in_path("ffmpeg", &user_path()),
+            &crate::prefs::ffmpeg(),
         )
     })
     .await

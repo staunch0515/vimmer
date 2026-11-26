@@ -418,7 +418,7 @@ fn now_ms() -> u64 {
 fn synth(app: &AppHandle) -> Option<tauri::State<'_, Synth>> {
     let s = app.try_state::<Synth>()?;
     s.prefs_loaded.get_or_init(|| {
-        let on = read_prefs(app).background_narration;
+        let on = crate::prefs::current().background_narration;
         lock(&s.machine).set_enabled(on);
     });
     Some(s)
@@ -568,35 +568,8 @@ async fn run(app: &AppHandle, generation: u64, request: Request, scenes: Vec<Str
     }
 }
 
-// ---- The preference -----------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Prefs {
-    #[serde(default = "on")]
-    background_narration: bool,
-}
-
-fn on() -> bool {
-    true
-}
-
-impl Default for Prefs {
-    fn default() -> Self {
-        Self { background_narration: true }
-    }
-}
-
-fn prefs_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("preferences.json"))
-}
-
-fn read_prefs(app: &AppHandle) -> Prefs {
-    prefs_file(app)
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
+// ---- The preference ----------------------------------------------------------------------------
+// Kept in 偏好设置 (`prefs.rs`, `preferences.json`, the file this switch always used).
 
 /// What the narration bar shows for the preference.
 #[derive(Debug, Clone, Serialize)]
@@ -615,19 +588,17 @@ pub fn background_narration(app: AppHandle) -> Result<BackgroundView, String> {
 
 #[tauri::command]
 pub fn set_background_narration(app: AppHandle, enabled: bool) -> Result<BackgroundView, String> {
-    let state = synth(&app).ok_or("Background synthesis is not set up.")?;
-    if let Some(file) = prefs_file(&app) {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let mut prefs = read_prefs(&app);
-        prefs.background_narration = enabled;
-        let body = serde_json::to_string_pretty(&prefs).map_err(|e| e.to_string())? + "\n";
-        std::fs::write(&file, body).map_err(|e| format!("{}: {e}", file.display()))?;
-    }
+    synth(&app).ok_or("Background synthesis is not set up.")?;
+    crate::prefs::update(|p| p.background_narration = enabled)?;
+    apply_enabled(&app, enabled)
+}
+
+/// Switches background synthesis on or off now (the preference is saved by the caller).
+pub fn apply_enabled(app: &AppHandle, enabled: bool) -> Result<BackgroundView, String> {
+    let state = synth(app).ok_or("Background synthesis is not set up.")?;
     let actions = lock(&state.machine).set_enabled(enabled);
-    apply(&app, &state, actions);
-    start_ticker(&app, &state);
+    apply(app, &state, actions);
+    start_ticker(app, &state);
     let m = lock(&state.machine);
     Ok(BackgroundView { enabled: m.enabled(), status: m.status() })
 }

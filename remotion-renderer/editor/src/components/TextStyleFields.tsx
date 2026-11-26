@@ -1,5 +1,5 @@
 import type { CustomShadow, TextBackground, TextBorder, TextOutline, TextShadow, TextStyle } from "../../../src/types/timeline";
-import { Field } from "./Inspector";
+import { Field } from "./fields";
 
 // Outline / box / shadow controls, shared by the Scene tab (scene text), the layer panel (text
 // layers: outline and shadow, next to their own Background) and the Brand tab (the default).

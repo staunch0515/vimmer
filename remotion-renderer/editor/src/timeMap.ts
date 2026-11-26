@@ -71,6 +71,12 @@ export type Span = {
   offBeat: string | null;
   /** Shown from the saved length: no resolution describes this scene as it is now. */
   stale: boolean;
+  /**
+   * The scene's speech as the resolution has it, in any length rule (固定 too): what it needs, its
+   * speech plus the 300 ms pause (`driver.ms` of kind "speech"), and whether that is an estimate.
+   * null: no speech, or no resolution describes the scene. Splitting uses it (sceneOps.ts).
+   */
+  speechNeed: { driverMs: number; estimated: boolean } | null;
 };
 
 export type TimeMap = {
@@ -159,6 +165,7 @@ export const buildTimeMap = (
         : null,
       offBeat: unchanged && snapped && !moved && snapped.reason ? snapped.reason : null,
       stale,
+      speechNeed: known?.driver?.kind === "speech" ? { driverMs: known.driver.ms, estimated: known.driver.estimated || stale } : null,
     });
     cursor += frames;
   });

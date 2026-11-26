@@ -746,3 +746,31 @@ input.ref-name.missing { color: var(--bad, #f87171); }
 .render-check.avatar-warning.warn strong { color: var(--amber); }
 .render-check.avatar-warning.bad strong { color: var(--danger); }
 .render-check.avatar-warning .row { margin-top: 6px; gap: 6px; }
+
+/* P2 batch A: several scenes selected (the one the inspector shows has a brighter ring), scenes
+   being dragged to a new place, and where they will land. */
+.block.scene.active.focus { box-shadow: 0 0 0 2px var(--accent), 0 0 20px var(--accent-soft); }
+.block.scene.moving { opacity: 0.45; }
+.insert-mark {
+  position: absolute; top: 22px; bottom: 0; width: 3px; margin-left: -1.5px;
+  background: var(--cyan); box-shadow: 0 0 10px rgba(34, 211, 238, 0.7); pointer-events: none; z-index: 6;
+}
+.insert-mark::before {
+  content: ""; position: absolute; top: -6px; left: -4px; width: 11px; height: 7px;
+  background: var(--cyan); clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* The keyboard shortcuts table (`?`). */
+.shortcuts-pop {
+  position: fixed; right: 16px; bottom: 16px; z-index: 50; width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto; padding: 12px 14px; border-radius: 10px;
+  background: #16162a; border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+}
+.shortcuts-pop h3 { margin: 10px 0 4px; font-size: 11px; color: var(--text-3); font-weight: 600; }
+.shortcuts-pop h3:first-of-type { margin-top: 4px; }
+.shortcuts-pop table { width: 100%; border-collapse: collapse; }
+.shortcuts-pop td { padding: 2px 0; vertical-align: top; }
+.shortcuts-pop td:first-child { width: 42%; white-space: nowrap; padding-right: 10px; }
+.shortcuts-pop kbd { font-family: inherit; font-size: 11px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
+.shortcuts-pop .head { display: flex; align-items: center; justify-content: space-between; }
+.linklike { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; }

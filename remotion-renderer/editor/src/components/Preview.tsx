@@ -41,6 +41,8 @@ type Props = {
   // The Player's length: the resolved timeline's `total_frames` (App.tsx). Missing: the sum of
   // the timeline's scene lengths.
   durationInFrames?: number;
+  // Play speed (J / L in App.tsx). Default 1.
+  playbackRate?: number;
 };
 
 // The shown subtitle box, in fractions of the frame: left, top, width, height.
@@ -227,7 +229,7 @@ const clipAudioLookup = (media: ClipMedia | null): ((src: string) => string | nu
 };
 
 // The preview is the real Remotion composition running in the Player, so what you see is what renders.
-export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus, durationInFrames: frames }: Props) => {
+export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus, durationInFrames: frames, playbackRate = 1 }: Props) => {
   // The composition is handed paths, as in a render: files of the project named by id
   // (`asset:<id>`) become their current paths here, at the one door into the Player.
   const files = useProjectFiles();
@@ -379,6 +381,7 @@ export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, select
         compositionWidth={width}
         compositionHeight={height}
         controls
+        playbackRate={playbackRate}
         clickToPlay={false}
         style={{ width: "100%", height: "100%" }}
         // No pooled <audio> tags: the composition draws none in the preview, and the Player would

@@ -41,7 +41,7 @@ pub async fn listen_narration(app: AppHandle, args: ListenArgs) -> Value {
         Err(e) => return json!({ "ok": false, "error": format!("No cache folder: {e}") }),
     };
     let path = user_path();
-    let ffmpeg = find_in_path("ffmpeg", &path);
+    let ffmpeg = crate::prefs::ffmpeg();
     let speech: Arc<dyn Speech> = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: ffmpeg.clone() });
     let probe: Arc<dyn AudioProbe> = Arc::new(FfmpegProbe { binary: ffmpeg.clone() });
     let setup = Setup { remotion_dir: default_remotion_dir(), work, ffmpeg, child_path: Some(path) };

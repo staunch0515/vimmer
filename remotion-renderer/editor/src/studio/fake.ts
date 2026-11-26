@@ -668,3 +668,84 @@ export const fakeCompareSeen = (seen: Seen, now: Now): { kind: "same" } | { kind
   if (Math.abs(delta) > fps) reasons.push({ kind: "total_beyond_tolerance", delta_frames: delta, tolerance_frames: fps });
   return reasons.length ? { kind: "review", review: { changes, reasons } } : { kind: "adjusted", changes };
 };
+
+// ---- 偏好设置 (desktop/src-tauri/src/prefs.rs), in memory ------------------------------------------
+// A pretend machine: Kokoro's Python comes from the login shell, whisper is not installed, no
+// API key. Setting a path makes that tool "found" (any absolute path), as a real check would
+// for a path that exists.
+
+type FakePrefs = Record<string, unknown> & { backgroundNarration: boolean };
+const FAKE_TOOLS: { key: string; env: string | null; builtin: string }[] = [
+  { key: "ffmpeg", env: null, builtin: "/opt/homebrew/bin/ffmpeg" },
+  { key: "whisperCli", env: "VIMMER_WHISPER_CLI", builtin: "whisper-cli" },
+  { key: "whisperModel", env: "VIMMER_WHISPER_MODEL", builtin: "/Users/you/.local/share/vimmer/models/ggml-large-v3-turbo-q5_0.bin" },
+  { key: "kokoroPython", env: "VIMMER_KOKORO_PYTHON", builtin: "/Users/you/.local/share/vimmer/kokoro-venv/bin/python" },
+  { key: "kokoroModels", env: "VIMMER_KOKORO_MODELS", builtin: "/Users/you/.local/share/vimmer/models/kokoro" },
+  { key: "llmPython", env: "VIMMER_LLM_PYTHON", builtin: "/Users/you/.local/share/vimmer/llm-venv/bin/python" },
+];
+
+export const createFakePreferences = (shell: Record<string, string> = { VIMMER_KOKORO_PYTHON: "/opt/kokoro/bin/python" }) => {
+  let stored: FakePrefs = { backgroundNarration: true };
+  const isSet = (v: unknown): v is string | number => v !== null && v !== undefined && String(v).trim() !== "";
+  const effective = () =>
+    FAKE_TOOLS.map((t) => {
+      const pref = stored[t.key];
+      if (isSet(pref)) return { key: t.key, env: t.env, value: String(pref).trim(), origin: "preference" };
+      if (t.env && shell[t.env]) return { key: t.key, env: t.env, value: shell[t.env], origin: "loginShell" };
+      return { key: t.key, env: t.env, value: t.builtin, origin: "default" };
+    });
+  const view = () => ({
+    stored: { ...stored },
+    effective: effective(),
+    newProjectEngine: (stored.newProjectEngine as string) ?? (shell.VIMMER_TTS || "kokoro"),
+    newProjectEngineOrigin: stored.newProjectEngine ? "preference" : shell.VIMMER_TTS ? "loginShell" : "default",
+    render: {
+      chunkMs: (stored.chunkMs as number) ?? 30000,
+      imageJobs: (stored.imageJobs as number) ?? 4,
+      renderJobs: (stored.renderJobs as number) ?? 2,
+      builtinChunkMs: 30000,
+      builtinImageJobs: 4,
+      builtinRenderJobs: 2,
+    },
+    file: "/Users/you/Library/Application Support/com.vimmer.studio/preferences.json",
+  });
+  return {
+    get: view,
+    set(next: FakePrefs) {
+      const clean: FakePrefs = { backgroundNarration: next.backgroundNarration !== false };
+      for (const [k, v] of Object.entries(next)) {
+        if (k === "backgroundNarration" || !isSet(v)) continue;
+        clean[k] = typeof v === "string" ? v.trim() : v;
+      }
+      if (clean.newProjectEngine && !["kokoro", "say"].includes(String(clean.newProjectEngine))) {
+        throw new Error(`Unknown voice engine \`${clean.newProjectEngine}\` (kokoro or say).`);
+      }
+      if (typeof clean.chunkMs === "number" && clean.chunkMs < 1000) throw new Error("The chunk length must be at least 1000 ms.");
+      for (const k of ["imageJobs", "renderJobs"]) {
+        const n = clean[k];
+        if (typeof n === "number" && (n < 1 || n > 32)) throw new Error(`The number of ${k === "imageJobs" ? "image" : "render"} jobs must be 1 to 32.`);
+      }
+      stored = clean;
+      return view();
+    },
+    backgroundNarration: () => stored.backgroundNarration,
+    status: async () => {
+      await new Promise((r) => window.setTimeout(r, 250));
+      const eff = Object.fromEntries(effective().map((e) => [e.key, e]));
+      const set = (k: string) => eff[k].origin !== "default";
+      const whisper = set("whisperCli");
+      return [
+        { id: "ffmpeg", label: "ffmpeg", found: true, path: eff.ffmpeg.value, version: "ffmpeg version 7.1.1 Copyright (c) 2000-2025", origin: eff.ffmpeg.origin, hint: null },
+        whisper
+          ? { id: "whisper", label: "whisper-cli", found: true, path: eff.whisperCli.value, version: "model ggml-large-v3-turbo-q5_0.bin", origin: eff.whisperCli.origin, hint: null }
+          : { id: "whisper", label: "whisper-cli", found: false, path: null, version: null, origin: "default", hint: "transcription error: `whisper-cli` was not found (install whisper.cpp so `whisper-cli` is on PATH, or pass --whisper-cli / set VIMMER_WHISPER_CLI)" },
+        { id: "kokoro", label: "Kokoro", found: true, path: eff.kokoroPython.value, version: `Python 3.11.9 · models ${eff.kokoroModels.value}`, origin: eff.kokoroPython.origin, hint: "speech error: Kokoro model file `…/kokoro/ja/…` is missing (needed for ja; install it with `rust-core/crates/vimmer-media/scripts/install_kokoro.sh` …)" },
+        set("llmPython")
+          ? { id: "llm", label: "Claude helper (Python)", found: true, path: eff.llmPython.value, version: "Python 3.12.4", origin: eff.llmPython.origin, hint: null }
+          : { id: "llm", label: "Claude helper (Python)", found: false, path: null, version: null, origin: "default", hint: "Python `/Users/you/.local/share/vimmer/llm-venv/bin/python` for Claude generation was not found (run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh, or pass --llm-python / set VIMMER_LLM_PYTHON)" },
+        { id: "apiKey", label: "ANTHROPIC_API_KEY", found: false, path: null, version: null, origin: "default", hint: "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again." },
+        { id: "say", label: "say (macOS)", found: true, path: "/usr/bin/say", version: null, origin: "default", hint: null },
+      ];
+    },
+  };
+};
