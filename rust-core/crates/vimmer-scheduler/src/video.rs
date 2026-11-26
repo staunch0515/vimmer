@@ -12,10 +12,18 @@
 //!
 //! Outputs are cached by a fingerprint of the source bytes and every parameter, so a second render
 //! of the same timeline reuses them.
+//!
+//! Which frames each clip covers and how its source fills them (trim, speed, stretch, cut) is
+//! `vimmer_dsl::clip_plan`, shared with `vimmer_dsl::resolve`; this module adds the ffmpeg side
+//! (probe, sizes, tone mapping, encoding).
 
 use std::path::Path;
 
-use vimmer_dsl::{clip_frames, FitTime, LayerContent, Resolution, VideoClip, VideoTimeline};
+use vimmer_dsl::clip_plan::{
+    clip_occurrences, describe_occurrence, normalized_clip, plan_clip_timing,
+    trim_past_file_warning, ClipOccurrence,
+};
+use vimmer_dsl::{FitTime, Resolution, VideoClip, VideoTimeline};
 use vimmer_media::{
     fingerprint, fingerprint_str, probe_video, tone_mapper, ClipJob, ToneMap, ToneMapper, VideoInfo,
 };
@@ -28,65 +36,10 @@ use crate::run::{run_process, SchedulerConfig, SchedulerError};
 pub const VIDEO_DIR: &str = "generated/videos";
 
 /// One clip of the timeline: where it is and the frames it covers in its scene.
-struct Occurrence {
-    scene: usize,
-    /// `None` for the scene background.
-    layer: Option<usize>,
-    /// First and end (exclusive) frame of the clip's time in its scene.
-    from: u64,
-    to: u64,
-    /// The box the clip is shown in, px.
-    target: Resolution,
-}
-
-fn ms_to_frames(ms: u64, fps: u32) -> u64 {
-    (ms * u64::from(fps) + 500) / 1000
-}
-
-fn frames_to_ms(frames: u64, fps: u32) -> u64 {
-    (frames * 1000 + u64::from(fps) / 2) / u64::from(fps)
-}
+type Occurrence = ClipOccurrence;
 
 fn occurrences(timeline: &VideoTimeline) -> Vec<Occurrence> {
-    let fps = timeline.fps;
-    let frame = timeline.resolution;
-    let px = |fraction: f32, of: u32| ((f64::from(fraction) * f64::from(of)).round() as u32).max(1);
-    let mut out = Vec::new();
-    for (si, scene) in timeline.scenes.iter().enumerate() {
-        let scene_frames = u64::from(scene.duration_frames(fps));
-        if scene.video.is_some() {
-            out.push(Occurrence {
-                scene: si,
-                layer: None,
-                from: 0,
-                to: scene_frames,
-                target: frame,
-            });
-        }
-        for (li, layer) in scene.layers.iter().enumerate() {
-            if matches!(layer.content, LayerContent::Video(_)) {
-                // Same rounding as `layerFrames` in remotion-renderer/src/motion/layers.ts.
-                let from = ms_to_frames(layer.start_ms, fps);
-                let to = layer
-                    .end_ms
-                    .map_or(scene_frames, |e| ms_to_frames(e, fps).min(scene_frames));
-                // The layer's box; a video layer always has a height (validation), the frame's
-                // height stands in otherwise.
-                let target = Resolution {
-                    width: px(layer.width, frame.width),
-                    height: layer.height.map_or(frame.height, |h| px(h, frame.height)),
-                };
-                out.push(Occurrence {
-                    scene: si,
-                    layer: Some(li),
-                    from,
-                    to,
-                    target,
-                });
-            }
-        }
-    }
-    out
+    clip_occurrences(timeline)
 }
 
 fn clip_mut<'a>(timeline: &'a mut VideoTimeline, o: &Occurrence) -> &'a mut VideoClip {
@@ -94,18 +47,14 @@ fn clip_mut<'a>(timeline: &'a mut VideoTimeline, o: &Occurrence) -> &'a mut Vide
     match o.layer {
         None => scene.video.as_mut().expect("scene video"),
         Some(li) => match &mut scene.layers[li].content {
-            LayerContent::Video(v) => v,
+            vimmer_dsl::LayerContent::Video(v) => v,
             _ => unreachable!("occurrence of a non-video layer"),
         },
     }
 }
 
 fn describe(timeline: &VideoTimeline, o: &Occurrence) -> String {
-    let scene = &timeline.scenes[o.scene];
-    match o.layer {
-        None => format!("scene `{}` video", scene.id),
-        Some(li) => format!("scene `{}` layer `{}`", scene.id, scene.layers[li].id),
-    }
+    describe_occurrence(timeline, o)
 }
 
 /// Fails early when a scene's background clip is missing (layer clips are checked with the other
@@ -162,36 +111,14 @@ pub fn plan_clip(
     warnings: &mut Vec<String>,
     what: &str,
 ) -> Result<ClipPlan, String> {
-    let span = place.span;
     let fps = timeline.fps;
-    let span = span.max(1);
     let file_ms = info.duration_ms;
-    if clip.trim_start_ms >= file_ms {
-        return Err(format!(
-            "trim_start_ms ({}) is at or after the end of the file ({file_ms} ms)",
-            clip.trim_start_ms
-        ));
+    let timing = plan_clip_timing(clip, file_ms, place.span, fps)?;
+    if let Some(e) = timing.trim_end_past_file {
+        warnings.push(trim_past_file_warning(what, clip, e, file_ms));
     }
-    let end = match clip.trim_end_ms {
-        Some(e) if e > file_ms => {
-            warnings.push(format!(
-                "{what}: trim_end_ms ({e}) is past the end of `{}` ({file_ms} ms); the clip ends with the file",
-                clip.src
-            ));
-            file_ms
-        }
-        Some(e) => e,
-        None => file_ms,
-    };
-    let source_ms = end - clip.trim_start_ms;
-    let span_ms = span as f64 * 1000.0 / f64::from(fps);
-    let (speed, frames) = match clip.fit_time {
-        FitTime::Stretch => (source_ms as f64 / span_ms, span),
-        _ => {
-            let speed = f64::from(clip.speed);
-            (speed, clip_frames(source_ms, speed, fps).min(span))
-        }
-    };
+    let (span, source_ms, speed, frames) =
+        (timing.span, timing.source_ms, timing.speed, timing.frames);
     let tone_map = match (info.is_hdr, place.tone_mapper) {
         (false, _) => None,
         (true, Some(mapper)) => Some(ToneMap {
@@ -225,19 +152,8 @@ pub fn plan_clip(
         fit: clip.fit,
         tone_map,
     };
-    let normalized = VideoClip {
-        src: String::new(), // set once the key is known
-        trim_start_ms: 0,
-        trim_end_ms: Some(frames_to_ms(frames, fps)),
-        speed: 1.0,
-        // A stretched clip is now exactly as long as its time, so holding is the same thing.
-        fit_time: match clip.fit_time {
-            FitTime::Stretch => FitTime::Freeze,
-            f => f,
-        },
-        fit: clip.fit,
-        volume: clip.volume,
-    };
+    // `src` is set once the key is known.
+    let normalized = normalized_clip(clip, frames, fps);
     Ok(ClipPlan {
         job,
         normalized,
@@ -540,6 +456,69 @@ mod tests {
             "s",
         );
         assert!(err.unwrap_err().contains("at or after the end"));
+    }
+
+    /// `plan_clip` on every clip of the final timeline (probes faked as in the golden test) and
+    /// `resolve` with the same facts give the same plans: frames, trim, speed, fill, normalized
+    /// length.
+    #[tokio::test]
+    async fn plan_clip_and_resolve_agree_on_the_clip_fixtures() {
+        use crate::beatsync::parity::{load, Sandbox, CLIPS};
+        for name in [
+            "video-clips-demo",
+            "video-clips-frames",
+            "video-narration-demo",
+        ] {
+            let sb = Sandbox::new(name);
+            let input = load(name);
+            let mut today = input.clone();
+            let m = sb.narrate(&mut today, &Default::default()).await;
+            let r = vimmer_dsl::resolve_timeline(&input, &m);
+            assert!(!r.has_errors(), "{name}: {:?}", r.issues);
+            let mut want = Vec::new();
+            for o in occurrences(&today) {
+                let clip = clip_mut(&mut today, &o).clone();
+                let &(_, ms, has_audio) = CLIPS.iter().find(|c| c.0 == clip.src).unwrap();
+                let mut w = Vec::new();
+                let p = plan_clip(
+                    &clip,
+                    &info(ms),
+                    Path::new("/p"),
+                    place(o.to - o.from),
+                    &today,
+                    &mut w,
+                    "x",
+                )
+                .unwrap();
+                want.push((
+                    o.scene,
+                    (o.from, o.to, p.span),
+                    (
+                        p.job.trim_start_ms,
+                        p.job.source_ms,
+                        p.job.speed,
+                        p.job.frames,
+                    ),
+                    (p.normalized.fit_time, p.normalized.trim_end_ms.unwrap()),
+                    clip.volume > 0.0 && has_audio,
+                ));
+            }
+            assert!(!want.is_empty(), "{name}");
+            let mut got = Vec::new();
+            for (i, s) in r.scenes.iter().enumerate() {
+                for f in s.clip.iter().chain(&s.layer_clips) {
+                    assert_eq!(f.hold_frames, f.span_frames - f.play_frames);
+                    got.push((
+                        i,
+                        (f.from_frame, f.to_frame, f.span_frames),
+                        (f.trim_start_ms, f.source_ms, f.speed, f.play_frames),
+                        (f.fit_time, f.trim_end_ms),
+                        f.heard,
+                    ));
+                }
+            }
+            assert_eq!(got, want, "{name}");
+        }
     }
 
     /// An iPhone portrait clip: coded 3840x2160 with a 90° display matrix, HLG.

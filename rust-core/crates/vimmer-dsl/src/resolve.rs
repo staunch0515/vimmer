@@ -14,19 +14,39 @@
 //!    becomes `max(duration_ms, speech + SPEECH_TAIL_MS)` and gets the narration file as its
 //!    audio, every other scene keeps `duration_ms`;
 //! 3. template expansion into layers, at the length `auto` uses (the saved one, as today);
-//! 4. validation of the result, including the total-length cap;
-//! 5. beat sync, 6. derived subtitles, 7. text page timing, 8. clip planning — **not yet**
-//!    (step 2 / step 11 of the plan); see the `EXTENSION POINT` comments in [`resolve`].
+//! 4. (validation: B.1 puts it here; it runs as stage 9, see there);
+//! 5. beat sync: the cuts move onto the music's beats ([`snap_to_beats`], the render's code),
+//!    each scene held at least as long as its sound and `freeze` clip need ([`sound_need`], from
+//!    `measurements`); user subtitle cues move with their scenes;
+//! 6. derived subtitles — **not yet** (step 11; see the `EXTENSION POINT` in [`resolve`]);
+//! 7. text page timing ([`time_text_pages`], the render's code), clocks from `measurements`;
+//! 8. clip planning ([`plan_clip_timing`], the render's code), from `measurements.clips`;
+//! 9. validation, once, of the result of all of the above (B.1 numbers it 4; it moved last so it
+//!    covers what beat sync and the later stages produce), plus the `auto` checks against the
+//!    saved length, and the total-length cap.
 //!
-//! Parity: for timelines without the (future) `duration_mode` field, stages 1–4 give the same
-//! lengths, millisecond for millisecond, as today's render path (`vimmer-scheduler`:
-//! `run.rs` expands templates and validates, then `narrate.rs::narrate_scenes` stretches).
+//! Parity: for timelines without the (future) `duration_mode` field, the stages give the same
+//! lengths, cuts, subtitle times, text pages and clip plans as today's render path
+//! (`vimmer-scheduler`: `run.rs` expands templates and validates, `narrate.rs::narrate_scenes`
+//! stretches, `beatsync.rs::apply_beat_sync` snaps, `pages.rs::add_text_pages` pages,
+//! `video.rs::plan_clip` plans), given the same measured values.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::{BTreeSet, HashMap};
+
+use crate::beatsync::{
+    manual_beats, snap_to_beats, sound_need, unclear_beats_warning, LOW_BEAT_CONFIDENCE,
+};
+use crate::clip_plan::{
+    clip_occurrences, describe_occurrence, normalized_clip, occurrence_clip, plan_clip_timing,
+    trim_past_file_warning,
+};
+use crate::layer::FitTime;
 use crate::model::{AudioMapping, Scene, VideoTimeline, MAX_DURATION_MS, MAX_FRAMES};
+use crate::page_timing::{own_narration, time_text_pages, PageTiming, PageWords};
 use crate::template::{expand_templates, template_info};
 use crate::validation::{validate, ValidationError};
 
@@ -44,18 +64,24 @@ pub struct Measurements {
     /// Narration of each scene that will be synthesized, by scene id.
     #[serde(default)]
     pub speech: BTreeMap<String, Measure>,
-    /// Lengths of audio files (scene audio, voiceover clips, music), by the path in the timeline.
-    /// Not read yet (step 2: beat-sync floors, `speech` policy with own audio).
+    /// Lengths of audio files (scene audio, voiceover clips, music), by the path in the timeline
+    /// (relative to the public dir). Read for: the beat-sync hold of a scene audio, the
+    /// narration clip a text page clock runs over, the music file of a hand-written beat grid.
+    /// A measured narration ([`Measure::source`]) needs no entry here: its `ms` stands in.
     #[serde(default)]
     pub audio_ms: BTreeMap<String, u64>,
-    /// Video files, by path. Not read yet (step 2: clip planning; step 9: `clip` policy).
+    /// Video files, by `src` in the timeline: clip planning, the beat-sync hold of a `freeze`
+    /// background clip (step 9: the `clip` policy).
     #[serde(default)]
     pub clips: BTreeMap<String, ClipFacts>,
-    /// Beats of the music when beat sync is on. Not read yet (step 2).
+    /// Beats of the music file when beat sync is on and the music has no hand-written grid
+    /// (`music.beats`), as detected. `None` then means "not detected yet": beat sync waits
+    /// ([`ResolvedTimeline::beats_pending`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beats: Option<Beats>,
-    /// Recognized words (relative to the audio's start), by speech-source key. Not read yet
-    /// (step 2: page timing; step 11: derived subtitles).
+    /// Recognized words, aligned to the script, in ms from the start of their audio file, by
+    /// that file's path (`scene.audio.source`, `generated/tts/…`). Read for text page timing
+    /// (step 11: derived subtitles). Only present when the render would recognize that file.
     #[serde(default)]
     pub words: BTreeMap<String, Vec<Word>>,
 }
@@ -123,6 +149,10 @@ pub struct ResolvedTimeline {
     /// Digest of every scene's frames and the keys of the measurements used: equal fingerprints
     /// mean the same resolved time.
     pub fingerprint: String,
+    /// Beat sync is on but the beats are not known yet (not detected, or the music file not
+    /// measured): the cuts have not been snapped, so they may still move. Implies `estimated`.
+    #[serde(default)]
+    pub beats_pending: bool,
 }
 
 impl ResolvedTimeline {
@@ -140,7 +170,9 @@ pub struct ResolvedScene {
     pub stored_ms: u64,
     /// The length the policy starts from: `stored_ms`, or the template default when that is 0.
     pub base_ms: u64,
-    /// The resolved length.
+    /// The length after the policy, before beat sync.
+    pub policy_ms: u64,
+    /// The resolved length (after beat sync).
     pub ms: u64,
     pub frames: u32,
     pub start_frame: u32,
@@ -152,13 +184,20 @@ pub struct ResolvedScene {
     /// The length rests on an estimate or on a missing measurement: it may change once the
     /// narration is synthesized. `false` when it comes from the file or from a measurement.
     pub estimated: bool,
-    /// EXTENSION POINT (step 2, beat sync): the cut before and after snapping.
+    /// Beat sync: what happened to the cut into this scene (every scene but the first, when
+    /// beat sync ran).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snapped: Option<Snap>,
-    /// EXTENSION POINT (step 2, clip planning): how the background clip fills the scene.
+    /// How the background clip fills the scene (when it has one and it was measured).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<ClipFit>,
-    /// EXTENSION POINT (step 2, text pages): page times rest on estimates. `false` until then.
+    /// How each video layer's clip fills its time, in layer order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layer_clips: Vec<ClipFit>,
+    /// The scene's text pages are timed from something that may still change: an estimated or
+    /// unmeasured narration, or a narration whose words are not recognized yet (pages then
+    /// follow the clip by length, and move to the words once they are). `false` for unpaged
+    /// scenes.
     #[serde(default)]
     pub pages_estimated: bool,
 }
@@ -191,21 +230,55 @@ pub enum DriverKind {
     Clip,
 }
 
-/// PROVISIONAL (step 2 owns its final shape): a cut moved onto a beat.
+/// Beat sync of the cut into a scene: [`crate::CutSnap`] without the scene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snap {
-    pub before_frames: u32,
-    pub after_frames: u32,
-    pub beat_ms: f64,
+    /// Where the cut was and is now, in frames from the video start.
+    pub from_frame: u32,
+    pub to_frame: u32,
+    /// The beat it is on (ms from the video start), or `None` when it stayed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beat_ms: Option<f64>,
+    /// Why it stayed off the beat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
-/// PROVISIONAL (step 2 owns its final shape): how a background clip fills its scene.
+impl Snap {
+    /// The cut moved (it can be on a beat without moving).
+    pub fn moved(&self) -> bool {
+        self.from_frame != self.to_frame
+    }
+}
+
+/// How a video clip fills its time in its scene: the plan the render normalizes the clip by
+/// (`vimmer-scheduler/src/video.rs` `plan_clip`, its `ClipJob` and the rewritten clip).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipFit {
-    pub play_frames: u32,
-    /// Frames held (freeze) or repeated (loop) after the clip's own length.
-    pub hold_frames: u32,
-    pub speed: f32,
+    /// The video layer's id; `None` for the scene background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    pub src: String,
+    /// First and end (exclusive) frame of the clip's time, in its scene.
+    pub from_frame: u64,
+    pub to_frame: u64,
+    /// Frames of that time (at least 1).
+    pub span_frames: u64,
+    /// Source ms used: from `trim_start_ms`, `source_ms` long (cut at the end of the file).
+    pub trim_start_ms: u64,
+    pub source_ms: u64,
+    /// Playback speed (for `stretch`, the one that fits the source into the span).
+    pub speed: f64,
+    /// Frames the clip itself plays (never more than the span).
+    pub play_frames: u64,
+    /// Frames after that, held on the last frame (`freeze`) or looped (`loop`).
+    pub hold_frames: u64,
+    /// How the rest is filled, as the renderer gets it (`stretch` is `freeze` by then).
+    pub fit_time: FitTime,
+    /// The normalized clip's `trim_end_ms` (its length, from whole frames).
+    pub trim_end_ms: u64,
+    /// The clip's own sound is mixed in (`volume > 0` and the file has sound).
+    pub heard: bool,
 }
 
 /// A problem of the resolved timeline.
@@ -395,16 +468,31 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
         }
     }
 
-    // EXTENSION POINT (step 2): beat sync — `snap_cuts` with floors from `measurements`
-    // (`beats`, `audio_ms`, `clips`); fill `ResolvedScene::snapped`; shift user subtitles.
-    // EXTENSION POINT (step 11): derived subtitles from `measurements.words`.
-    // EXTENSION POINT (step 2): text page timing (`timed_pages` clocks); `pages_estimated`.
-    // EXTENSION POINT (step 2): clip planning (`plan_clip`'s pure part); `ResolvedScene::clip`.
-    // Validation below then covers their results too (B.1 puts it before them; moving it after
-    // them is step 2's call once they can produce invalid input).
+    let mut cx = Cx {
+        m: measurements,
+        issues,
+        missing: BTreeSet::new(),
+    };
+    let policy_ms: Vec<u64> = tl.scenes.iter().map(|s| s.duration_ms).collect();
 
-    // Stage 4: validation, and the length cap with its estimate rule.
-    let mut seen = std::collections::BTreeSet::new();
+    // Stage 5: beat sync (today `run.rs` runs it right after narration). Moves cuts and user
+    // subtitle cues; validates each move itself.
+    let (snaps, beats_pending) = beat_sync(&mut tl, &lengths, &mut cx);
+
+    // EXTENSION POINT (step 11): derived subtitles from `measurements.words`.
+
+    // Stage 7: text page timing, on the final lengths and start frames.
+    let pages_estimated = text_pages(&mut tl, &lengths, &mut cx);
+
+    // Stage 8: clip planning, on the final frames.
+    let (mut backgrounds, mut layer_clips) = plan_clips(&tl, &mut cx);
+
+    let Cx { mut issues, .. } = cx;
+
+    // Stage 9: validation, once, of the final timeline (beat sync, pages and clips included),
+    // plus the `auto` checks against the saved length; then the length cap with its estimate
+    // rule.
+    let mut seen = BTreeSet::new();
     for checked in [&before_policy, &tl] {
         if let Err(errors) = validate(checked) {
             for e in errors {
@@ -431,33 +519,348 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
     let fps = tl.fps;
     let mut start_frame = 0u32;
     let mut scenes = Vec::with_capacity(tl.scenes.len());
-    for (i, (scene, len)) in tl.scenes.iter().zip(lengths).enumerate() {
+    for (i, ((scene, len), snapped)) in tl.scenes.iter().zip(lengths).zip(snaps).enumerate() {
         let frames = scene.duration_frames(fps);
         scenes.push(ResolvedScene {
             id: scene.id.clone(),
             stored_ms: stored[i],
             base_ms: base[i],
+            policy_ms: policy_ms[i],
             ms: scene.duration_ms,
             frames,
             start_frame,
             mode: len.mode,
             driver: len.driver,
             estimated: len.estimated,
-            snapped: None,
-            clip: None,
-            pages_estimated: false,
+            snapped,
+            clip: backgrounds[i].take(),
+            layer_clips: std::mem::take(&mut layer_clips[i]),
+            pages_estimated: pages_estimated[i],
         });
         start_frame = start_frame.saturating_add(frames);
     }
 
     ResolvedTimeline {
         total_frames: tl.total_frames(),
-        estimated: scenes.iter().any(|s| s.estimated),
+        estimated: beats_pending || scenes.iter().any(|s| s.estimated),
         fingerprint: fingerprint(&scenes),
         scenes,
         issues,
         timeline: tl,
+        beats_pending,
     }
+}
+
+/// What the stages after the policy share: the measurements and the issues found so far.
+struct Cx<'a> {
+    m: &'a Measurements,
+    issues: Vec<Issue>,
+    /// (scene, path) already reported as not measured.
+    missing: BTreeSet<(String, String)>,
+}
+
+impl Cx<'_> {
+    fn push(
+        &mut self,
+        code: &str,
+        severity: Severity,
+        scene: Option<&str>,
+        estimated: bool,
+        message: String,
+    ) {
+        self.issues.push(Issue {
+            code: code.into(),
+            severity,
+            scene: scene.map(String::from),
+            estimated,
+            message,
+        });
+    }
+
+    /// Reports once per scene and file that a length the resolution needs is not measured.
+    fn not_measured(&mut self, scene: &str, path: &str, effect: &str) {
+        if self.missing.insert((scene.to_string(), path.to_string())) {
+            self.push(
+                "measure.missing",
+                Severity::Warning,
+                Some(scene),
+                true,
+                format!("scene `{scene}`: the length of `{path}` is not measured, so {effect}"),
+            );
+        }
+    }
+
+    /// The length of a scene's audio file: `audio_ms`, else the scene's measured narration when
+    /// that is the file.
+    fn audio_len(&self, scene: &Scene, source: &str) -> Option<u64> {
+        self.m.audio_ms.get(source).copied().or_else(|| {
+            self.m
+                .speech
+                .get(&scene.id)
+                .filter(|s| !s.estimated && s.source.as_deref() == Some(source))
+                .map(|s| s.ms)
+        })
+    }
+}
+
+/// Stage 5, beat sync, as `vimmer-scheduler/src/beatsync.rs` `apply_beat_sync` does it with
+/// probed values: returns the snap record of each scene's cut and whether the beats are still
+/// unknown.
+fn beat_sync(
+    tl: &mut VideoTimeline,
+    lengths: &[PolicyLength],
+    cx: &mut Cx<'_>,
+) -> (Vec<Option<Snap>>, bool) {
+    let mut snaps = vec![None; tl.scenes.len()];
+    let Some(music) = tl.music.clone() else {
+        return (snaps, false);
+    };
+    let Some(sync) = music.beat_sync_on().copied() else {
+        return (snaps, false);
+    };
+    if tl.scenes.len() < 2 {
+        return (snaps, false);
+    }
+    let source = music.source_path();
+    let pending = |cx: &mut Cx<'_>, what: &str| {
+        cx.push(
+            "beat_sync.pending",
+            Severity::Warning,
+            None,
+            true,
+            format!("beat sync waits: {what}, so the cuts are not on the beat yet"),
+        );
+        true
+    };
+    let (beats, downbeat, file_ms) = match &music.beats {
+        // A hand-written grid needs only the file length.
+        Some(grid) => {
+            let file_ms =
+                cx.m.audio_ms
+                    .get(source)
+                    .map(|&ms| ms as f64)
+                    .or_else(|| cx.m.beats.as_ref().map(|b| b.file_ms));
+            match file_ms {
+                Some(file_ms) => (manual_beats(grid, file_ms), 0, file_ms),
+                None => {
+                    let p = pending(cx, &format!("the length of `{source}` is not measured"));
+                    return (snaps, p);
+                }
+            }
+        }
+        None => match &cx.m.beats {
+            None => {
+                let p = pending(cx, &format!("the beats of `{source}` are not detected yet"));
+                return (snaps, p);
+            }
+            Some(b) if b.confidence < LOW_BEAT_CONFIDENCE => {
+                let message = unclear_beats_warning(source, b.confidence);
+                cx.push("beat_sync.unclear", Severity::Warning, None, false, message);
+                return (snaps, false);
+            }
+            Some(b) => (b.beats_ms.clone(), b.downbeat, b.file_ms),
+        },
+    };
+
+    // Each scene's hold: `vimmer-scheduler/src/beatsync.rs` `scene_needs`, from measurements.
+    let mut needs = Vec::with_capacity(tl.scenes.len());
+    for (scene, len) in tl.scenes.iter().zip(lengths) {
+        let audio_ms = match &scene.audio {
+            Some(audio) => {
+                let ms = cx.audio_len(scene, &audio.source);
+                if ms.is_none() {
+                    cx.not_measured(
+                        &scene.id,
+                        &audio.source,
+                        "beat sync does not hold the scene for it",
+                    );
+                }
+                ms
+            }
+            None => None,
+        };
+        let clip_ms = match scene
+            .video
+            .as_ref()
+            .filter(|c| c.fit_time == FitTime::Freeze)
+        {
+            Some(clip) => {
+                let ms = cx.m.clips.get(&clip.src).map(|f| f.duration_ms);
+                if ms.is_none() {
+                    cx.not_measured(
+                        &scene.id,
+                        &clip.src,
+                        "beat sync does not hold the scene for it",
+                    );
+                }
+                ms
+            }
+            None => None,
+        };
+        let mut need = sound_need(scene, audio_ms, clip_ms);
+        // A narration only estimated so far is not the scene's audio yet; it holds the scene as
+        // the synthesized file will (no render has this case: it always synthesizes first).
+        if let Some(d) = len
+            .driver
+            .as_ref()
+            .filter(|d| d.estimated && scene.audio.is_none())
+        {
+            if d.ms > need.0 {
+                need = (d.ms, "its narration".into());
+            }
+        }
+        needs.push(need);
+    }
+
+    let fps = tl.fps;
+    let report = snap_to_beats(tl, &beats, downbeat, file_ms, &sync, &needs);
+    cx.push(
+        "beat_sync.summary",
+        Severity::Info,
+        None,
+        false,
+        report.summary(fps),
+    );
+    let stayed = report.cuts.iter().filter(|c| !c.snapped());
+    for (cut, warning) in stayed.zip(report.warnings(fps)) {
+        cx.push(
+            "beat_sync.off_beat",
+            Severity::Warning,
+            Some(&cut.scene_id),
+            false,
+            warning,
+        );
+    }
+    for cut in report.cuts {
+        snaps[cut.scene] = Some(Snap {
+            from_frame: cut.from_frame,
+            to_frame: cut.to_frame,
+            beat_ms: cut.beat_ms,
+            reason: cut.reason,
+        });
+    }
+    (snaps, false)
+}
+
+/// Stage 7, text page timing, as `vimmer-scheduler/src/pages.rs` `add_text_pages` does it with
+/// probed clip lengths and recognized words: returns, per scene, whether its pages rest on
+/// something that may still change.
+fn text_pages(tl: &mut VideoTimeline, lengths: &[PolicyLength], cx: &mut Cx<'_>) -> Vec<bool> {
+    let fps = u64::from(tl.fps);
+    let starts = tl.scene_start_frames();
+    let (brand, res) = (tl.brand.clone(), tl.resolution);
+    let mut narration = HashMap::new();
+    let mut words = PageWords::new();
+    // The clock may still change: estimated or unmeasured narration, or words not recognized.
+    let mut unsure = vec![false; tl.scenes.len()];
+    let mut no_words = vec![false; tl.scenes.len()];
+    for (i, (scene, len)) in tl.scenes.iter().zip(lengths).enumerate() {
+        if scene.text_page_texts(brand.as_ref(), res).len() <= 1 {
+            continue;
+        }
+        if let Some((source, offset)) = own_narration(scene) {
+            match cx.audio_len(scene, source) {
+                Some(clip_ms) => {
+                    narration.insert(i, (offset, clip_ms));
+                }
+                None => {
+                    unsure[i] = true;
+                    cx.not_measured(&scene.id, source, "its text pages are timed over the scene");
+                }
+            }
+            match cx.m.words.get(source) {
+                // The render's page words are in video time: the clip starts at the scene's
+                // first frame (in ms) plus the audio offset (`wordsubs.rs` `narration_clips`).
+                Some(ws) => {
+                    let at = (u64::from(starts[i]) * 1000 + fps / 2) / fps + offset;
+                    words.insert(
+                        i,
+                        ws.iter()
+                            .map(|w| (w.text.clone(), at + w.start_ms, at + w.end_ms))
+                            .collect(),
+                    );
+                }
+                None => no_words[i] = true,
+            }
+        } else if will_be_narrated(scene) && scene.spoken_text() == scene.text.as_deref() {
+            // Narration of the text that is not synthesized yet (estimated, or not measured at
+            // all): by length over the estimate, from the scene start, as the file will be.
+            unsure[i] = true;
+            if len.estimated {
+                if let Some(m) = cx.m.speech.get(&scene.id) {
+                    narration.insert(i, (0, m.ms));
+                }
+            }
+        }
+    }
+    let mut out = vec![false; tl.scenes.len()];
+    for paged in time_text_pages(tl, &words, &narration) {
+        let i = paged.scene;
+        out[i] = unsure[i] || (paged.timing != PageTiming::Words && no_words[i]);
+    }
+    out
+}
+
+/// Stage 8, clip planning, as `vimmer-scheduler/src/video.rs` `preprocess_videos` /
+/// `plan_clip` plan each clip from its probe: per scene, the background's fit and the video
+/// layers' fits.
+fn plan_clips(tl: &VideoTimeline, cx: &mut Cx<'_>) -> (Vec<Option<ClipFit>>, Vec<Vec<ClipFit>>) {
+    let fps = tl.fps;
+    let mut backgrounds = vec![None; tl.scenes.len()];
+    let mut layers: Vec<Vec<ClipFit>> = vec![Vec::new(); tl.scenes.len()];
+    for o in clip_occurrences(tl) {
+        let clip = occurrence_clip(tl, &o);
+        let scene = &tl.scenes[o.scene];
+        let what = describe_occurrence(tl, &o);
+        let Some(facts) = cx.m.clips.get(&clip.src).copied() else {
+            cx.not_measured(&scene.id, &clip.src, "its clip is not planned");
+            continue;
+        };
+        let timing = match plan_clip_timing(clip, facts.duration_ms, o.to - o.from, fps) {
+            Ok(t) => t,
+            Err(message) => {
+                cx.push(
+                    "clip.bad_trim",
+                    Severity::Error,
+                    Some(&scene.id),
+                    false,
+                    format!("{what}: {message}"),
+                );
+                continue;
+            }
+        };
+        if let Some(past) = timing.trim_end_past_file {
+            let message = trim_past_file_warning(&what, clip, past, facts.duration_ms);
+            cx.push(
+                "clip.trim_past_end",
+                Severity::Warning,
+                Some(&scene.id),
+                false,
+                message,
+            );
+        }
+        let normalized = normalized_clip(clip, timing.frames, fps);
+        let fit = ClipFit {
+            layer: o.layer.map(|li| scene.layers[li].id.clone()),
+            src: clip.src.clone(),
+            from_frame: o.from,
+            to_frame: o.to,
+            span_frames: timing.span,
+            trim_start_ms: timing.trim_start_ms,
+            source_ms: timing.source_ms,
+            speed: timing.speed,
+            play_frames: timing.frames,
+            hold_frames: timing.span - timing.frames,
+            fit_time: normalized.fit_time,
+            trim_end_ms: normalized.trim_end_ms.unwrap_or(0),
+            heard: clip.volume > 0.0 && facts.has_audio,
+        };
+        match o.layer {
+            None => backgrounds[o.scene] = Some(fit),
+            Some(_) => layers[o.scene].push(fit),
+        }
+    }
+    (backgrounds, layers)
 }
 
 /// Stage 1: a template scene saved with `duration_ms == 0` takes the template's default, as
@@ -998,7 +1401,7 @@ mod tests {
         assert_eq!(
             v["scenes"][0],
             json!({
-                "id": "a", "stored_ms": 3000, "base_ms": 3000, "ms": 4300, "frames": 129,
+                "id": "a", "stored_ms": 3000, "base_ms": 3000, "policy_ms": 4300, "ms": 4300, "frames": 129,
                 "start_frame": 0, "mode": "speech",
                 "driver": {"kind": "speech", "ms": 4300, "estimated": false, "key": "k-a"},
                 "estimated": false, "pages_estimated": false
@@ -1016,6 +1419,156 @@ mod tests {
         .unwrap();
         assert_eq!(m.speech["a"].source, None);
         assert!(m.beats.is_none() && m.clips.is_empty());
+    }
+
+    fn synced(scenes: serde_json::Value, music: serde_json::Value) -> VideoTimeline {
+        let mut tl = timeline(scenes);
+        tl.music = Some(serde_json::from_value(music).unwrap());
+        tl
+    }
+
+    fn grid_beats(period: f64, file_ms: f64) -> Beats {
+        let n = (file_ms / period) as usize;
+        Beats {
+            beats_ms: (0..n).map(|i| i as f64 * period).collect(),
+            downbeat: 0,
+            file_ms,
+            confidence: 0.9,
+        }
+    }
+
+    #[test]
+    fn beat_sync_moves_cuts_and_user_subtitles_as_snap_cuts_does() {
+        let mut tl = synced(
+            json!([
+                {"id": "a", "duration_ms": 1900, "text": "A"},
+                {"id": "b", "duration_ms": 2000, "text": "B"},
+                {"id": "c", "duration_ms": 2000, "text": "C"}
+            ]),
+            json!({"source": "m.m4a", "beat_sync": {"enabled": true}}),
+        );
+        tl.subtitles = vec![
+            crate::model::SubtitleCue::new(100, 1_500, "first"),
+            crate::model::SubtitleCue::new(1_900, 3_500, "second"),
+        ];
+        let m = Measurements {
+            beats: Some(grid_beats(1_000.0, 20_000.0)),
+            ..Measurements::default()
+        };
+        let r = resolve(&tl, &m);
+        let mut today = tl.clone();
+        let report = crate::beatsync::snap_to_beats(
+            &mut today,
+            &m.beats.as_ref().unwrap().beats_ms,
+            0,
+            20_000.0,
+            &crate::model::BeatSync::default(),
+            &[(0, String::new()), (0, String::new()), (0, String::new())],
+        );
+        assert_eq!(r.timeline.subtitles, today.subtitles);
+        assert_eq!(
+            (
+                r.timeline.subtitles[1].start_ms,
+                r.timeline.subtitles[1].end_ms
+            ),
+            (2_000, 3_600)
+        );
+        let snaps: Vec<_> = r.scenes.iter().map(|s| s.snapped.clone()).collect();
+        assert!(snaps[0].is_none());
+        for cut in &report.cuts {
+            let s = snaps[cut.scene].as_ref().unwrap();
+            assert_eq!(
+                (s.from_frame, s.to_frame, s.beat_ms),
+                (cut.from_frame, cut.to_frame, cut.beat_ms)
+            );
+        }
+        assert_eq!(r.scenes[0].policy_ms, 1_900);
+        assert_eq!(r.scenes[0].ms, 2_000);
+        assert_eq!(
+            r.total_frames,
+            tl.total_frames(),
+            "beat sync keeps the total"
+        );
+        assert!(!r.has_errors(), "{:?}", r.issues);
+    }
+
+    #[test]
+    fn an_estimated_narration_holds_its_scene_like_a_measured_one() {
+        let tl = synced(
+            json!([
+                {"id": "a", "duration_ms": 2100, "text": "A", "narration": {"voice": null}},
+                {"id": "b", "duration_ms": 2000, "text": "B"}
+            ]),
+            json!({"source": "m.m4a", "beat_sync": {"enabled": true}}),
+        );
+        // Needs 1750 + 300 = 2050 ms; the beat at 1950 ms would leave 1950.
+        let mut m = Measurements {
+            beats: Some(Beats {
+                beats_ms: vec![1_950.0],
+                downbeat: 0,
+                file_ms: 20_000.0,
+                confidence: 0.9,
+            }),
+            ..Measurements::default()
+        };
+        for estimated in [false, true] {
+            m.speech = speech(&[("a", 1_750, estimated)]).speech;
+            m.audio_ms.clear();
+            let r = resolve(&tl, &m);
+            let s = r.scenes[1].snapped.as_ref().unwrap();
+            assert!(!s.moved(), "estimated: {estimated}");
+            assert!(
+                s.reason
+                    .as_deref()
+                    .unwrap()
+                    .contains("its narration needs (2050 ms)"),
+                "{s:?}"
+            );
+            assert_eq!(r.estimated, estimated);
+        }
+    }
+
+    #[test]
+    fn a_hand_written_grid_needs_the_music_length() {
+        let tl = synced(
+            json!([
+                {"id": "a", "duration_ms": 1900, "text": "A"},
+                {"id": "b", "duration_ms": 2000, "text": "B"}
+            ]),
+            json!({"source": "m.m4a", "beats": {"bpm": 60, "offset_ms": 0}, "beat_sync": {"enabled": true}}),
+        );
+        let r = resolve(&tl, &Measurements::default());
+        assert!(r.beats_pending && r.estimated);
+        assert_eq!(r.scenes[1].ms, 2_000);
+        let mut m = Measurements::default();
+        m.audio_ms.insert("m.m4a".into(), 10_000);
+        let r = resolve(&tl, &m);
+        assert!(!r.beats_pending && !r.estimated);
+        assert_eq!(r.scenes[1].snapped.as_ref().unwrap().beat_ms, Some(2_000.0));
+        assert_eq!(r.scenes[0].ms, 2_000);
+    }
+
+    #[test]
+    fn unmeasured_scene_audio_is_reported_once() {
+        let tl = synced(
+            json!([
+                {"id": "a", "duration_ms": 2000, "text": "A", "audio": {"source": "rec.wav", "offset_ms": 0}},
+                {"id": "b", "duration_ms": 2000, "text": "B"}
+            ]),
+            json!({"source": "m.m4a", "beat_sync": {"enabled": true}}),
+        );
+        let m = Measurements {
+            beats: Some(grid_beats(500.0, 20_000.0)),
+            ..Measurements::default()
+        };
+        let r = resolve(&tl, &m);
+        let missing: Vec<_> = r
+            .issues
+            .iter()
+            .filter(|i| i.code == "measure.missing")
+            .collect();
+        assert_eq!(missing.len(), 1, "{:?}", r.issues);
+        assert_eq!(missing[0].scene.as_deref(), Some("a"));
     }
 
     #[test]

@@ -6,10 +6,12 @@
 pub mod avatar;
 pub mod beatsync;
 pub mod brand;
+pub mod clip_plan;
 pub mod layer;
 pub mod library;
 pub mod look;
 pub mod model;
+pub mod page_timing;
 pub mod resolve;
 pub mod srt;
 pub mod template;
@@ -23,8 +25,11 @@ pub use avatar::{
     SceneAvatar,
 };
 pub use beatsync::{
-    beat_grid, manual_beats, scene_floor, snap_cuts, CutSnap, SnapReport, MIN_SCENE_MS,
+    beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,
+    CutSnap, SnapReport, LOW_BEAT_CONFIDENCE, MIN_SCENE_MS,
 };
+pub use clip_plan::{clip_occurrences, plan_clip_timing, ClipOccurrence, ClipTiming};
+pub use page_timing::{PageTiming, PagedScene};
 pub use brand::{Brand, BrandColors, BrandFont, BrandFonts, Corner, FontRole, Logo};
 pub use layer::{
     clip_frame_at, clip_frames, clip_problems, count_frames, format_number, frame_progress,

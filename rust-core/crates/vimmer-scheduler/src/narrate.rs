@@ -62,22 +62,27 @@ fn engine_from_env(value: Option<&str>, warnings: &mut Vec<String>) -> TtsEngine
     }
 }
 
+/// The narration cache, under the public dir: `generated/tts/`.
+pub(crate) fn tts_dir(cfg: &SchedulerConfig) -> PathBuf {
+    cfg.public_dir.join("generated").join("tts")
+}
+
 /// A scene to narrate.
 #[derive(Clone)]
-struct Job {
-    index: usize,
-    text: String,
+pub(crate) struct Job {
+    pub(crate) index: usize,
+    pub(crate) text: String,
     /// The voice the scene asks for, if any.
-    voice: Option<String>,
+    pub(crate) voice: Option<String>,
 }
 
 /// A narration file ready for a scene.
-struct Narrated {
-    index: usize,
-    public_rel: String,
-    path: PathBuf,
+pub(crate) struct Narrated {
+    pub(crate) index: usize,
+    pub(crate) public_rel: String,
+    pub(crate) path: PathBuf,
     /// The file was already there: nothing was synthesized for it.
-    cached: bool,
+    pub(crate) cached: bool,
 }
 
 /// Synthesizes narration for every scene that asks for it and has no audio of its own.
@@ -92,7 +97,7 @@ pub async fn narrate_scenes(
     ctx: &RenderContext,
     warnings: &mut Vec<String>,
 ) -> Result<usize, SchedulerError> {
-    let tts_dir = cfg.public_dir.join("generated").join("tts");
+    let tts_dir = tts_dir(cfg);
     tokio::fs::create_dir_all(&tts_dir).await?;
 
     let jobs = collect_jobs(timeline, None);
@@ -125,7 +130,7 @@ pub async fn narrate_scenes(
 
 /// The scenes a render narrates: narration on, no audio of their own, something to say.
 /// `only`: just the scenes with these ids (a preview of some scenes).
-fn collect_jobs(timeline: &VideoTimeline, only: Option<&[String]>) -> Vec<Job> {
+pub(crate) fn collect_jobs(timeline: &VideoTimeline, only: Option<&[String]>) -> Vec<Job> {
     let mut jobs = Vec::new();
     for (index, scene) in timeline.scenes.iter().enumerate() {
         if only.is_some_and(|ids| !ids.contains(&scene.id)) {
@@ -153,7 +158,7 @@ fn collect_jobs(timeline: &VideoTimeline, only: Option<&[String]>) -> Vec<Job> {
 /// the engine that spoke: Kokoro when any scene used it, else `say`. With Kokoro (the default),
 /// scenes that name a `say` voice keep `say`; when the others need Kokoro and it cannot run, this
 /// fails with a message that says how to install it.
-async fn synthesize(
+pub(crate) async fn synthesize(
     timeline: &VideoTimeline,
     jobs: &[Job],
     cfg: &SchedulerConfig,
@@ -169,7 +174,7 @@ async fn synthesize(
     let (say_jobs, kokoro_jobs): (Vec<Job>, Vec<Job>) = jobs
         .iter()
         .cloned()
-        .partition(|j| engine_for_voice(TtsEngine::Kokoro, j.voice.as_deref()) == TtsEngine::Say);
+        .partition(|j| job_engine(TtsEngine::Kokoro, j) == TtsEngine::Say);
     let mut files = Vec::with_capacity(jobs.len());
     if !kokoro_jobs.is_empty() {
         match narrate_kokoro(timeline, &kokoro_jobs, cfg, tts_dir, ctx).await {
@@ -212,6 +217,12 @@ async fn synthesize(
         TtsEngine::Kokoro
     };
     Ok((files, engine))
+}
+
+/// The engine that speaks `job` when the render's engine is `engine`: with Kokoro, a scene that
+/// names a `say` voice keeps `say` (see [`engine_for_voice`]); with `say`, every scene is `say`.
+pub(crate) fn job_engine(engine: TtsEngine, job: &Job) -> TtsEngine {
+    engine_for_voice(engine, job.voice.as_deref())
 }
 
 /// How many narration previews may synthesize at the same time (per process). More wait their
@@ -291,7 +302,7 @@ async fn preview_jobs(
     ctx: &RenderContext,
 ) -> Result<NarrationPreview, SchedulerError> {
     ctx.check()?;
-    let tts_dir = cfg.public_dir.join("generated").join("tts");
+    let tts_dir = tts_dir(cfg);
     tokio::fs::create_dir_all(&tts_dir).await?;
     let mut warnings = Vec::new();
     let (files, engine) =
@@ -354,24 +365,9 @@ async fn narrate_say(
     let mut files = Vec::with_capacity(jobs.len());
     for job in jobs {
         let scene = &timeline.scenes[job.index];
-        let voice = match &job.voice {
-            // A Kokoro voice name would make `say` fail; it cannot speak it.
-            Some(v) if looks_like_kokoro_voice(v.trim()) => {
-                let fallback = default_voice_for(&job.text);
-                warnings.push(format!(
-                    "scene `{}`: voice `{v}` is a Kokoro voice, `say` uses {fallback} instead",
-                    scene.id
-                ));
-                fallback.to_string()
-            }
-            Some(v) => v.clone(),
-            None => default_voice_for(&job.text).to_string(),
-        };
-        let file = format!(
-            "{}-{:016x}.wav",
-            sanitize(&scene.id),
-            fnv1a(&format!("{voice}\n{}", job.text))
-        );
+        let (voice, warning) = say_voice(&scene.id, job);
+        warnings.extend(warning);
+        let file = say_file_name(&scene.id, &voice, &job.text);
         let dst = tts_dir.join(&file);
 
         ctx.emit(Progress::Stage {
@@ -394,15 +390,55 @@ async fn narrate_say(
     Ok(files)
 }
 
-/// Kokoro: every clip not in the cache, synthesized in one helper run. Returns the files and
-/// the warnings to show, which are only shown when Kokoro is actually used.
-async fn narrate_kokoro(
+/// The `say` voice for `job` and, when the scene names a Kokoro voice `say` cannot speak, the
+/// warning that says which voice is used instead.
+pub(crate) fn say_voice(scene_id: &str, job: &Job) -> (String, Option<String>) {
+    match &job.voice {
+        // A Kokoro voice name would make `say` fail; it cannot speak it.
+        Some(v) if looks_like_kokoro_voice(v.trim()) => {
+            let fallback = default_voice_for(&job.text);
+            (
+                fallback.to_string(),
+                Some(format!(
+                    "scene `{scene_id}`: voice `{v}` is a Kokoro voice, `say` uses {fallback} instead"
+                )),
+            )
+        }
+        Some(v) => (v.clone(), None),
+        None => (default_voice_for(&job.text).to_string(), None),
+    }
+}
+
+/// The `say` cache file name of a scene's clip (in `generated/tts/`), by voice and text.
+pub(crate) fn say_file_name(scene_id: &str, voice: &str, text: &str) -> String {
+    format!(
+        "{}-{:016x}.wav",
+        sanitize(scene_id),
+        fnv1a(&format!("{voice}\n{text}"))
+    )
+}
+
+/// Where Kokoro's clips for some jobs are in the cache, and what is still to be synthesized.
+pub(crate) struct KokoroFiles {
+    pub(crate) engine: KokoroSpeech,
+    /// The language of each job, in job order.
+    pub(crate) langs: Vec<KokoroLang>,
+    /// Voice replacement warnings, shown only when Kokoro is used.
+    pub(crate) notes: Vec<String>,
+    /// Every job's file, in job order.
+    pub(crate) files: Vec<Narrated>,
+    /// The clips not in the cache.
+    pub(crate) missing: Vec<KokoroItem>,
+}
+
+/// Locates Kokoro and names every job's cache file (engine, model files, voice, language, speed
+/// and text decide it), without synthesizing anything.
+pub(crate) fn kokoro_files(
     timeline: &VideoTimeline,
     jobs: &[Job],
     cfg: &SchedulerConfig,
     tts_dir: &Path,
-    ctx: &RenderContext,
-) -> Result<(Vec<Narrated>, Vec<String>), SchedulerError> {
+) -> Result<KokoroFiles, SchedulerError> {
     let tts = &cfg.tts;
     let mut engine = KokoroSpeech::locate(
         tts.kokoro_python.as_deref(),
@@ -411,7 +447,7 @@ async fn narrate_kokoro(
     )?;
     engine.ffmpeg = cfg.ffmpeg.clone();
 
-    let mut langs: Vec<KokoroLang> = jobs
+    let langs: Vec<KokoroLang> = jobs
         .iter()
         .map(|j| KokoroLang::from_text(&j.text))
         .collect();
@@ -446,6 +482,32 @@ async fn narrate_kokoro(
             cached,
         });
     }
+    Ok(KokoroFiles {
+        engine,
+        langs,
+        notes,
+        files,
+        missing,
+    })
+}
+
+/// Kokoro: every clip not in the cache, synthesized in one helper run. Returns the files and
+/// the warnings to show, which are only shown when Kokoro is actually used.
+async fn narrate_kokoro(
+    timeline: &VideoTimeline,
+    jobs: &[Job],
+    cfg: &SchedulerConfig,
+    tts_dir: &Path,
+    ctx: &RenderContext,
+) -> Result<(Vec<Narrated>, Vec<String>), SchedulerError> {
+    let tts = &cfg.tts;
+    let KokoroFiles {
+        engine,
+        mut langs,
+        mut notes,
+        files,
+        missing,
+    } = kokoro_files(timeline, jobs, cfg, tts_dir)?;
     if missing.is_empty() {
         return Ok((files, notes));
     }
@@ -529,7 +591,7 @@ fn sanitize(s: &str) -> String {
 }
 
 /// 64-bit FNV-1a: a stable, dependency-free cache key.
-fn fnv1a(s: &str) -> u64 {
+pub(crate) fn fnv1a(s: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in s.bytes() {
         hash ^= u64::from(byte);

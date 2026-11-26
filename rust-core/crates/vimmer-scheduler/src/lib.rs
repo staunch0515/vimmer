@@ -8,6 +8,7 @@ pub mod beatsync;
 pub mod control;
 pub mod duck;
 pub mod localize;
+pub mod measure;
 pub mod narrate;
 pub mod options;
 pub mod pages;
@@ -19,6 +20,10 @@ pub mod wordsubs;
 pub use align_scenes::{align_to_voiceover, Alignment, SceneChange};
 pub use avatar::{AvatarConfig, AvatarMode, RunStatus as AvatarRunStatus};
 pub use control::{CancelHandle, Progress, ProgressFn, RenderContext};
+pub use measure::{
+    measure as measure_timeline, speech_key, BeatsStatus, FileProblem, MeasureEnv, MeasureMode,
+    MeasureStats, Measured, ProbeMemo, LENGTH_INDEX_FILE,
+};
 pub use narrate::{
     preview_error, preview_narration, NarrationPreview, PreviewClip, TtsConfig, PREVIEW_SLOTS,
 };

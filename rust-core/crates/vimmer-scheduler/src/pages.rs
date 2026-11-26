@@ -9,111 +9,20 @@
 //!   by characters over the scene, at least `MIN_PAGE_MS` per page when the scene is long enough.
 //!
 //! Scenes without paging (or whose text fits one page) get no pages and render exactly as before.
+//!
+//! The rule itself ([`resolve_text_pages`]) is `vimmer_dsl::page_timing`, shared with
+//! `vimmer_dsl::resolve`; this module probes the narration clip lengths for it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use vimmer_dsl::text_layout::{timed_pages, PageClock};
-use vimmer_dsl::{Scene, VideoTimeline};
+use vimmer_dsl::page_timing::own_narration;
+pub use vimmer_dsl::page_timing::{resolve_text_pages, PageTiming};
+use vimmer_dsl::VideoTimeline;
 use vimmer_media::AudioProbe;
 
 use crate::run::{SchedulerConfig, SchedulerError};
 use crate::wordsubs::PageWords;
-
-/// How a scene's pages are timed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PageTiming {
-    Words,
-    Clip,
-    Scene,
-}
-
-impl PageTiming {
-    fn label(self) -> &'static str {
-        match self {
-            PageTiming::Words => "on the narration's words",
-            PageTiming::Clip => "by length over the narration",
-            PageTiming::Scene => "by length over the scene",
-        }
-    }
-}
-
-/// The synthesized narration of a scene that speaks its own text: (clip path, offset ms).
-fn own_narration(scene: &Scene) -> Option<(&str, u64)> {
-    let audio = scene.audio.as_ref()?;
-    if scene.narration.is_none() || !audio.source.starts_with("generated/tts/") {
-        return None;
-    }
-    (scene.spoken_text() == scene.text.as_deref()).then_some((audio.source.as_str(), audio.offset_ms))
-}
-
-/// Sets `text_pages` on every scene (cleared where there is no paging). `clip_ms` holds the
-/// narration clip length of the scenes that speak their own text, by scene index. Returns one
-/// note per paged scene.
-pub fn resolve_text_pages(
-    timeline: &mut VideoTimeline,
-    page_words: &PageWords,
-    clip_ms: &HashMap<usize, u64>,
-) -> Vec<String> {
-    let fps = u64::from(timeline.fps);
-    let starts = timeline.scene_start_frames();
-    let (brand, res) = (timeline.brand.clone(), timeline.resolution);
-    let mut notes = Vec::new();
-    for (i, scene) in timeline.scenes.iter_mut().enumerate() {
-        scene.text_pages.clear();
-        let pages = scene.text_page_texts(brand.as_ref(), res);
-        if pages.len() <= 1 {
-            continue;
-        }
-        // Where narration_clips puts the scene: its first frame, in ms.
-        let scene_start = (u64::from(starts[i]) * 1000 + fps / 2) / fps;
-        let narration = own_narration(scene).and_then(|(_, offset)| Some((offset, *clip_ms.get(&i)?)));
-        let words: Option<Vec<(String, u64, u64)>> = page_words.get(&i).map(|ws| {
-            ws.iter()
-                .map(|(t, at, end)| {
-                    (
-                        t.clone(),
-                        at.saturating_sub(scene_start),
-                        end.saturating_sub(scene_start),
-                    )
-                })
-                .collect()
-        });
-        let (clock, timing) = match (narration, &words) {
-            (Some((offset_ms, clip_ms)), Some(words)) => (
-                PageClock::Words {
-                    words,
-                    offset_ms,
-                    clip_ms,
-                },
-                PageTiming::Words,
-            ),
-            (Some((offset_ms, clip_ms)), None) => {
-                (PageClock::Clip { offset_ms, clip_ms }, PageTiming::Clip)
-            }
-            _ => (
-                PageClock::Scene {
-                    duration_ms: scene.duration_ms,
-                },
-                PageTiming::Scene,
-            ),
-        };
-        let timed = timed_pages(pages, &clock);
-        notes.push(format!(
-            "scene `{}`: text in {} pages, changing {} (at {} ms)",
-            scene.id,
-            timed.len(),
-            timing.label(),
-            timed
-                .iter()
-                .map(|p| p.start_ms.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-        scene.text_pages = timed;
-    }
-    notes
-}
 
 /// [`resolve_text_pages`] with the narration clip lengths probed from the files.
 pub async fn add_text_pages(
@@ -215,7 +124,11 @@ mod tests {
         // Clip length only: by characters over the clip.
         resolve_text_pages(&mut t, &PageWords::new(), &clip);
         assert_eq!(
-            t.scenes[1].text_pages.iter().map(|x| x.start_ms).collect::<Vec<_>>(),
+            t.scenes[1]
+                .text_pages
+                .iter()
+                .map(|x| x.start_ms)
+                .collect::<Vec<_>>(),
             vec![0, 4_400 * 7 / 23, 4_400 * 15 / 23]
         );
         // Words (video time): each page 150 ms before its first word.
@@ -223,13 +136,23 @@ mod tests {
         let words: Vec<(String, u64, u64)> = TEXT
             .chars()
             .enumerate()
-            .map(|(k, c)| (c.to_string(), 1_000 + 200 * k as u64, 1_120 + 200 * k as u64))
+            .map(|(k, c)| {
+                (
+                    c.to_string(),
+                    1_000 + 200 * k as u64,
+                    1_120 + 200 * k as u64,
+                )
+            })
             .collect();
         let pw = PageWords::from([(1usize, words)]);
         let notes = resolve_text_pages(&mut t, &pw, &clip);
         // Page 2 starts at character 8 (第二…), page 3 at character 17.
         assert_eq!(
-            t.scenes[1].text_pages.iter().map(|x| x.start_ms).collect::<Vec<_>>(),
+            t.scenes[1]
+                .text_pages
+                .iter()
+                .map(|x| x.start_ms)
+                .collect::<Vec<_>>(),
             vec![0, 200 * 8 - 150, 200 * 17 - 150]
         );
         assert!(notes[0].contains("on the narration's words"), "{notes:?}");
@@ -239,6 +162,74 @@ mod tests {
         let mut t = timeline(serde_json::json!([paged(other)]));
         resolve_text_pages(&mut t, &pw, &HashMap::new());
         assert_eq!(t.scenes[0].text_pages[1].start_ms, 1200 + 2400 * 7 / 23);
+    }
+
+    /// `add_text_pages` (narration faked as in the golden test, clip lengths probed) and
+    /// `resolve` with the same values give the same pages, by length over the narration without
+    /// words, and on the words with them.
+    #[tokio::test]
+    async fn add_text_pages_and_resolve_agree_on_the_paging_fixture() {
+        use crate::beatsync::parity::{load, Sandbox};
+        let sb = Sandbox::new("pages");
+        let input = load("text-layout-demo");
+        let mut today = input.clone();
+        let mut m = sb.narrate(&mut today, &Default::default()).await;
+        let mut notes = Vec::new();
+        add_text_pages(
+            &mut today,
+            &PageWords::new(),
+            &sb.cfg,
+            sb.probe.clone(),
+            &mut notes,
+        )
+        .await
+        .unwrap();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        let pages = |t: &VideoTimeline| -> Vec<Vec<TextPage>> {
+            t.scenes.iter().map(|s| s.text_pages.clone()).collect()
+        };
+        let r = vimmer_dsl::resolve_timeline(&input, &m);
+        assert!(!r.has_errors(), "{:?}", r.issues);
+        assert_eq!(pages(&r.timeline), pages(&today));
+
+        // With words: the render's page words are in video time, from the clip start.
+        let (i, scene) = today
+            .scenes
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.audio.is_some())
+            .unwrap();
+        let source = scene.audio.as_ref().unwrap().source.clone();
+        let text = scene.text.clone().unwrap();
+        let ms = m.speech[&scene.id].ms;
+        let ws: Vec<&str> = text.split_whitespace().collect();
+        let n = ws.len() as u64;
+        let words: Vec<vimmer_dsl::Word> = ws
+            .iter()
+            .enumerate()
+            .map(|(k, w)| vimmer_dsl::Word {
+                text: w.to_string(),
+                start_ms: k as u64 * ms / n,
+                end_ms: (k as u64 + 1) * ms / n,
+            })
+            .collect();
+        // The scene's first frame in ms (`wordsubs.rs` `narration_clips`), offset 0.
+        let fps = u64::from(today.fps);
+        let start = (u64::from(today.scene_start_frames()[i]) * 1000 + fps / 2) / fps;
+        let pw = PageWords::from([(
+            i,
+            words
+                .iter()
+                .map(|w| (w.text.clone(), start + w.start_ms, start + w.end_ms))
+                .collect(),
+        )]);
+        let clip_ms = HashMap::from([(i, ms)]);
+        let notes = resolve_text_pages(&mut today, &pw, &clip_ms);
+        assert!(notes[0].contains("on the narration's words"), "{notes:?}");
+        m.words.insert(source, words);
+        let r = vimmer_dsl::resolve_timeline(&input, &m);
+        assert_eq!(pages(&r.timeline), pages(&today));
+        assert!(r.scenes.iter().all(|s| !s.pages_estimated));
     }
 
     #[test]
