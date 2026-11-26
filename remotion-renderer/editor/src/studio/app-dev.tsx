@@ -166,6 +166,12 @@ const handlers: Record<string, (a: Args) => unknown> = {
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
   trash_asset: (a) => fake.trashAsset(a.dir, a.path, a.timelineJson),
   trash_unused_assets: (a) => fake.trashUnusedAssets(a.dir, a.timelineJson),
+  rename_asset: (a) => fake.renameAsset(a.dir, a.id, a.name),
+  replace_asset: (a) => fake.replaceAsset(a.dir, a.id, a.source),
+  asset_ids: async (a) => {
+    const assets = await fake.listAssets(a.dir, "{}");
+    return (a.paths as string[]).map((p) => assets.find((x) => x.path === p)?.id ?? null);
+  },
   ...(noMedia
     ? {}
     : {

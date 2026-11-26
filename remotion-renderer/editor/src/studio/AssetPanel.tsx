@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { ASSET_FILTERS, assetFacts, countAssets, filterAssets, usedByLabel, type AssetFilter } from "./format";
-import type { AssetInfo, AssetKind } from "./types";
+import type { AssetInfo, AssetKind, ChangedAsset } from "./types";
+import { assetRef } from "../mediaRefs";
 
 /**
  * The drag type of an asset dragged out of the panel; the data is `{path, kind, durationMs, width,
@@ -10,7 +11,10 @@ import type { AssetInfo, AssetKind } from "./types";
 export const ASSET_DRAG_TYPE = "application/x-vimmer-asset";
 
 /** What "use" does with each kind in the current scene; null: nothing to do from here. */
-export type AssetDrag = Pick<AssetInfo, "path" | "kind"> & Partial<Pick<AssetInfo, "durationMs" | "width" | "height" | "hasAudio">>;
+export type AssetDrag = Pick<AssetInfo, "path" | "kind"> & Partial<Pick<AssetInfo, "id" | "durationMs" | "width" | "height" | "hasAudio">>;
+
+/** How the timeline names a file of the panel: `asset:<id>` when it has an id, else its path. */
+export const assetRefOf = (a: { path: string; id?: string | null }): string => (a.id ? assetRef(a.id) : a.path);
 
 export const USE_LABEL: Record<AssetKind, string | null> = {
   image: "Use as scene image",
@@ -33,6 +37,13 @@ type Props = {
   refreshKey?: number;
   /** The project's media files, each time the list is read. */
   onAssets?: (dir: string, assets: AssetInfo[]) => void;
+  /**
+   * Before a rename or a replace: the editor names the project's files by id in its document (a
+   * reference by path would not follow the file). Returns how many references it changed.
+   */
+  onNameByIds?: () => number;
+  /** A file was renamed or replaced (same id). */
+  onChanged?: (change: ChangedAsset, how: "rename" | "replace", dir: string) => void;
 };
 
 const Tile = ({ asset, url }: { asset: AssetInfo; url: string }) => {
@@ -72,7 +83,7 @@ const Preview = ({ asset, url }: { asset: AssetInfo; url: string }) => {
   }
 };
 
-export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 0, onAssets }: Props) => {
+export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
   const api = useStudioApi();
   const [assets, setAssets] = useState<AssetInfo[] | null>(null);
   const [filter, setFilter] = useState<AssetFilter>("all");
@@ -80,6 +91,8 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The new name being typed for the selected file (null: not renaming). */
+  const [renaming, setRenaming] = useState<string | null>(null);
   const latest = useRef({ dir, timelineJson });
   latest.current = { dir, timelineJson };
   const report = useRef(onAssets);
@@ -108,6 +121,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
   useEffect(() => {
     setAssets(null);
     setSelected(null);
+    setRenaming(null);
     setError(null);
     setNote(null);
   }, [dir]);
@@ -174,6 +188,37 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
       setNote(`Moved ${removed.length} file${removed.length === 1 ? "" : "s"} to the Trash.`);
       setSelected(null);
     });
+  /** Names the document's references by id first, and says so when that changed it. */
+  const byIds = (): string => {
+    const n = onNameByIds?.() ?? 0;
+    return n ? ` The timeline now names ${n === 1 ? "it" : "its files"} by id (save to keep that).` : "";
+  };
+  const rename = (asset: AssetInfo, name: string) =>
+    run(async () => {
+      if (!asset.id) throw new Error("This file has no id yet; open the project again and retry.");
+      const trimmed = name.trim();
+      if (!trimmed || trimmed === asset.name) return;
+      const said = byIds();
+      const changed = await api.renameAsset(dir, asset.id, trimmed);
+      setRenaming(null);
+      setSelected(changed.path);
+      onChanged?.(changed, "rename", dir);
+      setNote(`Renamed to ${trimmed}. Every scene that uses it keeps it.${said}`);
+    });
+  const replace = (asset: AssetInfo) =>
+    run(async () => {
+      if (!asset.id) throw new Error("This file has no id yet; open the project again and retry.");
+      const [source] = await api.pickMediaFiles();
+      if (!source) return;
+      const users = asset.usedBy.length ? `\n\nUsed by ${asset.usedBy.join(", ")}: they show the new file, and scenes that follow the clip's length are timed again.` : "";
+      const yes = await api.confirm(`Replace “${asset.name}” with “${source.split("/").pop()}”?${users}`, "Replace");
+      if (!yes) return;
+      const said = byIds();
+      const changed = await api.replaceAsset(dir, asset.id, source);
+      setSelected(changed.path);
+      onChanged?.(changed, "replace", dir);
+      setNote(`Replaced. Its preview files are being made again.${said}`);
+    });
   const removeOne = (asset: AssetInfo) =>
     run(async () => {
       const yes = await api.confirm(`Move “${asset.name}” to the Trash?`, "Move to Trash");
@@ -234,7 +279,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
                 onClick={() => setSelected(selected === a.path ? null : a.path)}
                 draggable
                 onDragStart={(e) => {
-                  const drag: AssetDrag = { path: a.path, kind: a.kind, durationMs: a.durationMs, width: a.width, height: a.height, hasAudio: a.hasAudio };
+                  const drag: AssetDrag = { path: a.path, id: a.id, kind: a.kind, durationMs: a.durationMs, width: a.width, height: a.height, hasAudio: a.hasAudio };
                   e.dataTransfer.setData(ASSET_DRAG_TYPE, JSON.stringify(drag));
                   e.dataTransfer.setData("text/plain", a.path);
                   e.dataTransfer.effectAllowed = "copy";
@@ -255,9 +300,27 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
       {current && (
         <div className="st-asset-detail">
           <Preview asset={current} url={api.fileUrl(current.file, current.modifiedMs)} />
-          <div className="st-asset-detail-name" title={current.path}>
-            {current.name}
-          </div>
+          {renaming !== null ? (
+            <form
+              className="st-rename"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void rename(current, renaming);
+              }}
+            >
+              <input autoFocus value={renaming} aria-label="New file name" onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setRenaming(null)} />
+              <button className="btn small primary" type="submit" disabled={busy}>
+                Rename
+              </button>
+              <button className="btn small ghost" type="button" onClick={() => setRenaming(null)}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <div className="st-asset-detail-name" title={current.path}>
+              {current.name}
+            </div>
+          )}
           <div className="dim">{assetFacts(current)}</div>
           <div className={current.usedBy.length ? "" : "dim"}>{usedByLabel(current.usedBy)}</div>
           <div className="st-actions">
@@ -273,6 +336,16 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
             <button className="btn small" onClick={() => void run(() => api.reveal(current.file))}>
               Show in Finder
             </button>
+            {current.id && (
+              <>
+                <button className="btn small" disabled={busy} title="Rename the file; scenes that use it keep it" onClick={() => setRenaming(current.name)}>
+                  Rename…
+                </button>
+                <button className="btn small" disabled={busy} title="Put another file of the same kind in its place; scenes that use it follow" onClick={() => void replace(current)}>
+                  Replace file…
+                </button>
+              </>
+            )}
             <button
               className="btn small danger"
               disabled={busy || current.usedBy.length > 0}

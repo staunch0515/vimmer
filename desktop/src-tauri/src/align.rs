@@ -87,6 +87,7 @@ pub async fn align_in(
     cfg.child_path = setup.child_path.clone();
     cfg.public_dir = public_dir;
     cfg.asset_dirs = project.into_iter().collect();
+    crate::paths::resolve_ids(&mut timeline, cfg.asset_dirs.first().map(PathBuf::as_path))?;
     let mut notes = Vec::new();
     vimmer_scheduler::localize::stage_assets(&mut timeline, &cfg, &mut notes)
         .map_err(|e| format!("The voice-over file could not be read: {e}"))?;

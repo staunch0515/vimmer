@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useSyncExternalStore } from "react";
 import { inTauri } from "./project";
+import { openProjectDir } from "./studio/session";
 import { FALLBACK_DEFAULTS, toPanelArgs, type CheckReport, type RenderDefaults, type RenderOptions } from "./renderOptions";
 import { seenFor, type SeenDigest } from "./resolve";
 
@@ -154,7 +155,8 @@ export const loadRenderDefaults = async (): Promise<RenderDefaults> => {
 
 /** Runs the `vimmer check` rules on the timeline, sizing narration for the engine its settings ask for. */
 export const checkBeforeRender = (timelineJson: string): Promise<CheckReport> =>
-  invoke<CheckReport>("check_before_render", { args: { timelineJson } });
+  // The open project: its files (named by path or by id) are checked as the render reads them.
+  invoke<CheckReport>("check_before_render", { args: { timelineJson, projectDir: openProjectDir() } });
 
 export const cancelRender = (): Promise<boolean> => invoke<boolean>("cancel_render");
 

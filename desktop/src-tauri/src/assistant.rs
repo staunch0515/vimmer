@@ -61,10 +61,13 @@ pub struct ProjectMedia {
     pub assets: Vec<AssetEntry>,
 }
 
-/// What the asset panel knows about a file, as the assistant lists it: kind, and for video and
-/// audio the length, for images and videos the size.
+/// What the asset panel knows about a file, as the assistant lists it: its id (the timeline names
+/// a project file `asset:<id>`), kind, file size, and for video and audio the length, for images
+/// and videos the size.
 pub fn asset_entry(a: &crate::project_assets::AssetInfo) -> AssetEntry {
     let mut e = AssetEntry::new(a.path.clone(), a.kind, AssetOrigin::Project);
+    e.id = a.id.clone();
+    e.bytes = Some(a.bytes);
     if matches!(a.kind, "video" | "audio") {
         e.duration_ms = a.duration_ms;
     }

@@ -3,6 +3,7 @@
 // `vimmer tts` (see editor/assistant-server.ts). Either way the clips land in the render's TTS cache.
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./project";
+import { openProjectDir } from "./studio/session";
 import type { ListenResult, TtsChoice } from "./narration";
 
 const failed = (error: string): ListenResult => ({ ok: false, error });
@@ -16,7 +17,7 @@ export const listenNarration = async (timelineJson: string, sceneIds: string[], 
   try {
     const args = { timelineJson, sceneIds, ...(tts ? { tts } : {}) };
     if (inTauri()) {
-      return await invoke<ListenResult>("listen_narration", { args });
+      return await invoke<ListenResult>("listen_narration", { args: { ...args, projectDir: openProjectDir() } });
     }
     const res = await fetch("/__vimmer/tts", {
       method: "POST",

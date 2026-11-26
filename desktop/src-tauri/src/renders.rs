@@ -173,6 +173,9 @@ fn thumbnail_source(studio: &Studio, dir: &Path, meta: &ProjectMeta) -> Option<(
     let raw = fs::read_to_string(dir.join(TIMELINE_FILE)).ok()?;
     let timeline: Value = serde_json::from_str(&raw).ok()?;
     let image = timeline.get("scenes")?.as_array()?.iter().find_map(|s| s.get("image")?.as_str())?;
+    // A file named by id: its current path in the media list.
+    let resolved = vimmer_dsl::media_ref::path_of(image, crate::paths::project_index(dir).as_ref()).ok()?;
+    let image = resolved.as_str();
     if !is_local_relative(image) {
         return None;
     }

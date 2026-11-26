@@ -404,6 +404,48 @@ fn a_new_path_found_in_the_project_is_not_reported_missing() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn project_files_are_listed_with_their_ids_and_an_edit_may_name_them_by_id() {
+    let dir = std::env::temp_dir().join(format!("vimmer-edit-ids-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (public, project) = (dir.join("public"), dir.join("project"));
+    fs::create_dir_all(&public).unwrap();
+    fs::create_dir_all(project.join("assets")).unwrap();
+    fs::write(project.join("assets/mine.png"), b"a picture").unwrap();
+    // The media list, as the app or `vimmer assets scan` writes it.
+    let (manifest, _) = vimmer_media::refresh_manifest(
+        &project,
+        &mut |p| vimmer_media::quick_fingerprint(p).ok(),
+        &mut |_, _| vimmer_media::Probed::default(),
+        1,
+        true,
+    )
+    .unwrap();
+    let id = manifest.assets[0].id.clone();
+    let listed = list_project_assets(&project, std::path::Path::new("/nonexistent/ffmpeg"));
+    assert_eq!(
+        (listed[0].path.as_str(), listed[0].id.as_deref(), listed[0].bytes),
+        ("assets/mine.png", Some(id.as_str()), Some(9))
+    );
+    let edit = |value: String, project_dir: Option<PathBuf>| {
+        let patch = json!([{"op": "replace", "path": "/scenes/0/image", "value": value}]);
+        let check = EditCheck { public_dir: Some(public.clone()), project_dir };
+        crate::edit::apply_edit(&zh(), &patch, &check)
+    };
+    let ok = edit(format!("asset:{id}"), Some(project.clone())).unwrap();
+    assert!(ok.warnings.is_empty(), "{:?}", ok.warnings);
+    assert_eq!(ok.timeline["scenes"][0]["image"], format!("asset:{id}"));
+    let unknown = edit("asset:m_deadbeef".into(), Some(project.clone())).unwrap_err();
+    assert!(
+        unknown.problems[0].message.contains("`asset:m_deadbeef` is not a file of this project"),
+        "{:?}",
+        unknown.problems
+    );
+    let no_project = edit(format!("asset:{id}"), None).unwrap_err();
+    assert!(no_project.problems[0].message.contains("no project is open"), "{:?}", no_project.problems);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn chat() -> Conversation {
     serde_json::from_value(json!({
         "dropped": 1,

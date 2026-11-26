@@ -217,7 +217,8 @@ export const saveTake = async (stem: string, wav: Uint8Array): Promise<Saved> =>
     if (inTauri()) {
       const dir = openProjectDir();
       const got = await invoke<{ path: string }>("save_recording", { args: { dir, stem, wavBase64 } });
-      if (dir) addProjectFile(got.path);
+      // In a project the take is named by its id (`asset:<id>`), as every new project file.
+      if (dir) return { path: await addProjectFile(got.path) };
       return { path: got.path };
     }
     const res = await fetch("/__vimmer/recording", {

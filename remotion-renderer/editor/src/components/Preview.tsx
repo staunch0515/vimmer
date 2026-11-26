@@ -18,6 +18,8 @@ import { withPreviewAvatars, type AvatarStatus } from "../avatarUi";
 import { AudioLengthsContext } from "../../../src/voiceover";
 import { PreviewAudioContext, audioPlan } from "../../../src/audioPlan";
 import { previewMixer } from "../previewMixer";
+import { pathOfId, useProjectFiles } from "../studio/session";
+import { timelineToPaths } from "../mediaRefs";
 
 type Props = {
   timeline: VideoTimeline;
@@ -225,7 +227,12 @@ const clipAudioLookup = (media: ClipMedia | null): ((src: string) => string | nu
 };
 
 // The preview is the real Remotion composition running in the Player, so what you see is what renders.
-export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus, durationInFrames: frames }: Props) => {
+export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus, durationInFrames: frames }: Props) => {
+  // The composition is handed paths, as in a render: files of the project named by id
+  // (`asset:<id>`) become their current paths here, at the one door into the Player.
+  const files = useProjectFiles();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const timeline = useMemo(() => timelineToPaths(named, pathOfId), [named, files]);
   const frameRef = useRef<HTMLDivElement>(null);
   // While the subtitles are dragged, the Player draws them at the dragged place.
   const [dragBox, setDragBox] = useState<SubtitleBox | null>(null);

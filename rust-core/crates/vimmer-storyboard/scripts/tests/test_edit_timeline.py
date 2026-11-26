@@ -136,6 +136,27 @@ class EditHelperTest(unittest.TestCase):
         self.assertLess(user.index("assets/broken.mov"), library)
         self.assertLess(library, user.index("assets/sfx/pop.wav"))
 
+    def test_project_files_with_ids_are_listed_by_id_with_name_path_and_size(self):
+        req = request(assets=[
+            {"path": "assets/clips/IMG_3103.mp4", "id": "m_3f9a1c2e", "bytes": 62970330,
+             "kind": "video", "origin": "project", "duration_ms": 30327, "width": 1080, "height": 1920},
+            {"path": "assets/voice.wav", "id": "m_00000002", "bytes": 4096, "kind": "audio",
+             "origin": "project", "duration_ms": 3000},
+            {"path": "assets/sfx/pop.wav", "kind": "audio", "origin": "library"},
+        ])
+        user = et.build_user_message(req)
+        self.assertIn("name each by its `asset:` id", user)
+        self.assertIn(
+            "- asset:m_3f9a1c2e — IMG_3103.mp4 (assets/clips/IMG_3103.mp4), video, 30.3 s, 1080×1920, 60.1 MB", user)
+        self.assertIn("- asset:m_00000002 — voice.wav (assets/voice.wav), audio, 3.0 s, 4 KB", user)
+        self.assertIn("- assets/sfx/pop.wav — audio\n", user, "library files stay paths")
+
+    def test_prompt_says_project_files_are_named_by_id_and_library_files_by_path(self):
+        with open(PROMPT, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("is written `asset:m_3f9a1c2e` (its id; it keeps working when the file is renamed)", text)
+        self.assertIn("a shared library file by its path", text)
+
     def test_assets_without_a_project_keep_the_old_heading(self):
         user = et.build_user_message(request(assets=[{"path": "assets/a.png", "kind": "image", "origin": "library"}]))
         self.assertIn("Asset files available (use exactly these paths):\n- assets/a.png — image", user)

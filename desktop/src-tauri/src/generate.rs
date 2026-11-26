@@ -424,7 +424,9 @@ fn make_project(
         }
     }
     if illustrated > 0 {
-        write(TIMELINE_FILE, pretty(&*timeline))?;
+        // The pictures are files of the project: named by id, as everything the app writes.
+        let (named, _) = env.studio.with_ids(&dir, &pretty(&*timeline));
+        write(TIMELINE_FILE, named)?;
     }
 
     write(&format!("{SOURCE_DIR}/input.txt"), args.text.clone())?;

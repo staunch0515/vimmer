@@ -29,6 +29,10 @@ pub enum SchedulerError {
     Join(String),
     #[error("render cancelled")]
     Cancelled,
+    /// `asset:` references that name no file: no project media list, an unknown id, or a file
+    /// missing from the project (`vimmer_dsl::media_ref::RefError` texts).
+    #[error("{}", .0.join("; "))]
+    AssetRefs(Vec<String>),
     #[error("music file not found: {0}")]
     MusicMissing(String),
     #[error("{0}")]
@@ -365,6 +369,9 @@ pub async fn plan_render(
     ctx: &RenderContext,
 ) -> Result<RenderPlan, SchedulerError> {
     let (mut cfg, ctx) = (cfg.clone(), ctx.clone());
+    // Files named by id become their current paths before anything reads a path.
+    let mut id_notes = Vec::new();
+    crate::localize::resolve_asset_ids(&mut timeline, &cfg.asset_dirs, &mut id_notes)?;
     // Which scene audio files are recordings is read from their paths, before staging renames
     // them (word subtitles time recordings like narration).
     cfg.word_subtitles.recorded_scenes = crate::wordsubs::recorded_scenes(&timeline);
@@ -388,7 +395,7 @@ pub async fn plan_render(
     let avatar_signature = vimmer_dsl::avatar_plan_signature(&timeline);
     tokio::fs::create_dir_all(&cfg.work_dir).await?;
     let mut warnings = Vec::new();
-    let mut notes = Vec::new();
+    let mut notes = id_notes;
     ctx.check()?;
 
     // Files of a project (or next to the timeline) are staged into the public dir and their

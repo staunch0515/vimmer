@@ -211,7 +211,7 @@ pub fn sfx_problems(scene: &Scene) -> Vec<(usize, String)> {
         let mut push = |m: String| out.push((index, m));
         if let Some(p) = asset_path_problem(&fx.src) {
             push(format!("src: {p}"));
-        } else {
+        } else if !crate::media_ref::is_asset_ref(&fx.src) {
             let ext = fx
                 .src
                 .rsplit_once('.')
@@ -345,7 +345,14 @@ fn validate_keyframes(scene: &Scene, errors: &mut Vec<ValidationError>) {
 
 /// Why an asset path is not a plain relative path inside the public dir, if it is not. The same
 /// rules as the edit assistant's `check_asset_path`, without the file system part.
+///
+/// A reference by id (`asset:<id>`, see [`crate::media_ref`]) is accepted when the id is well
+/// formed; which file it names (and so its type) is known only with the project's media list,
+/// so the type checks below skip it and the render checks the file once the id is resolved.
 pub fn asset_path_problem(p: &str) -> Option<&'static str> {
+    if let Some(id) = crate::media_ref::asset_id(p) {
+        return crate::media_ref::id_problem(id);
+    }
     if p.trim().is_empty() {
         return Some("the path is empty");
     }
@@ -474,7 +481,9 @@ fn layer_problems(layer: &Layer, scene_ms: u64) -> Vec<String> {
         LayerContent::Icon(icon) => {
             if let Some(p) = asset_path_problem(&icon.src) {
                 out.push(format!("src: {p}"));
-            } else if !icon.src.to_ascii_lowercase().ends_with(".svg") {
+            } else if !crate::media_ref::is_asset_ref(&icon.src)
+                && !icon.src.to_ascii_lowercase().ends_with(".svg")
+            {
                 out.push("an icon's src must be an .svg file".to_string());
             }
             color("color", &icon.color, &mut out);

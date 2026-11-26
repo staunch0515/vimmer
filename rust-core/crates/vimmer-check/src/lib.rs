@@ -117,6 +117,29 @@ pub struct Finding {
     pub suggestion: Suggestion,
 }
 
+/// Findings for `asset:` references that name no file (`vimmer_dsl::media_ref::RefError`):
+/// errors at their scene, code `asset.id`.
+pub fn asset_id_findings(errors: &[vimmer_dsl::media_ref::RefError]) -> Vec<Finding> {
+    let mut out: Vec<Finding> = Vec::new();
+    for e in errors {
+        let message = e.to_string();
+        if out.iter().any(|f| f.message == message) {
+            continue;
+        }
+        let mut f = Finding::new(
+            Severity::Error,
+            "asset.id",
+            message,
+            Suggestion::text("Open the timeline in its project, or name the file by its path."),
+        );
+        if let Some(scene) = &e.site.scene {
+            f = f.scene(scene);
+        }
+        out.push(f);
+    }
+    out
+}
+
 impl Finding {
     pub fn new(
         severity: Severity,

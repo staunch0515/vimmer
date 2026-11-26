@@ -191,8 +191,17 @@ def avatar_summary(timeline):
     return [f"Narrator avatar (数字人讲解人) at {path}: {_clip(settings, 160)}"]
 
 
+def file_size(n):
+    """Bytes as `512 KB` / `3.4 MB`."""
+    if n < 1024 * 1024:
+        return f"{max(1, round(n / 1024))} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
 def asset_line(a):
-    """One asset as `path — kind, 12.4 s, 1080×1920` (a plain string is just the path)."""
+    """One asset as `path — kind, 12.4 s, 1080×1920` (a plain string is just the path). A project
+    file with an id is `asset:<id> — name (path), kind, 12.4 s, 1080×1920, 3.4 MB`: the timeline
+    names it by the id."""
     if isinstance(a, str):
         return f"- {a}"
     bits = [str(a.get("kind") or "file")]
@@ -200,6 +209,11 @@ def asset_line(a):
         bits.append(f"{a['duration_ms'] / 1000:.1f} s")
     if a.get("width") and a.get("height"):
         bits.append(f"{a['width']}×{a['height']}")
+    if a.get("bytes") is not None:
+        bits.append(file_size(a["bytes"]))
+    if a.get("id"):
+        name = a["path"].rsplit("/", 1)[-1]
+        return f"- asset:{a['id']} — {name} ({a['path']}), {', '.join(bits)}"
     return f"- {a['path']} — {', '.join(bits)}"
 
 
@@ -211,8 +225,13 @@ def asset_block(assets):
     rest = [a for a in assets if not (isinstance(a, dict) and a.get("origin") == "project")]
     out = []
     if project:
+        by_id = any(isinstance(a, dict) and a.get("id") for a in project)
         out.append(
-            "Project files (imported by the user into this project; use exactly these paths; "
+            "Project files (imported by the user into this project; name each by its `asset:` id "
+            "exactly as listed, its file name and path follow; kind, length, size in pixels, file "
+            "size as shown):"
+            if by_id
+            else "Project files (imported by the user into this project; use exactly these paths; "
             "kind, length, size in pixels as shown):"
         )
         out.extend(asset_line(a) for a in project)

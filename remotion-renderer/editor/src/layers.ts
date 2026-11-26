@@ -5,6 +5,7 @@ import type { Layer, LayerAnimationKind, LayerKind, Resolution, Scene, TextStyle
 import { MAX_CLIP_SPEED, MIN_CLIP_SPEED } from "../../src/motion/video";
 import { splitLayers } from "../../src/motion/layers";
 import { keyframeProblems } from "./layerKeyframes";
+import { assetIdOf, isAssetRef } from "./mediaRefs";
 
 export const LAYER_KINDS: LayerKind[] = ["text", "shape", "image", "icon", "video", "lower_third", "counter", "bar_chart", "progress_ring"];
 export const MAX_VIDEO_LAYERS = 4;
@@ -92,6 +93,8 @@ const withoutZ = (l: Layer): Layer => {
 const isColor = (c: unknown): boolean => typeof c === "string" && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(c);
 const assetProblem = (p: string): string | null => {
   if (!p.trim()) return "has no file";
+  // A file of the project named by id (its type is the file's; the render checks it).
+  if (assetIdOf(p) !== null) return isAssetRef(p) ? null : "names a project file with a bad id";
   if (/^[/~]/.test(p) || /^[^/]*:/.test(p) || p.split("/").some((s) => s === "" || s === "." || s === "..") || /[\\%]/.test(p)) {
     return "must be a path inside public/ (no URL, no leading /, no ..)";
   }
@@ -130,7 +133,7 @@ const numberFormat = (name: string, out: string[], decimals?: number, prefix?: s
 /** Problems with a video clip's fields (mirrors vimmer-dsl `clip_problems`). */
 export const checkClip = (name: string, c: VideoClip): string[] => {
   const out: string[] = [];
-  const p = assetProblem(c.src) ?? (/\.(mp4|mov|m4v|webm)$/i.test(c.src) ? null : "must be a .mp4, .mov, .m4v or .webm file");
+  const p = assetProblem(c.src) ?? (isAssetRef(c.src) || /\.(mp4|mov|m4v|webm)$/i.test(c.src) ? null : "must be a .mp4, .mov, .m4v or .webm file");
   if (p) out.push(`${name}: video ${p}.`);
   const start = c.trim_start_ms ?? 0;
   if (!(Number.isInteger(start) && start >= 0)) out.push(`${name}: trim start must be 0 ms or more.`);
@@ -219,7 +222,7 @@ export const checkLayers = (s: Scene): string[] => {
         break;
       }
       case "icon": {
-        const p = assetProblem(l.src) ?? (/\.svg$/i.test(l.src) ? null : "must be an .svg file");
+        const p = assetProblem(l.src) ?? (isAssetRef(l.src) || /\.svg$/i.test(l.src) ? null : "must be an .svg file");
         if (p) out.push(`${name}: icon ${p}.`);
         if (l.color !== undefined && !isColor(l.color)) out.push(`${name}: color must be #rgb, #rrggbb or #rrggbbaa.`);
         break;

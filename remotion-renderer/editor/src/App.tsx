@@ -65,7 +65,7 @@ import { blocksRender, isNote, mergeProblems } from "./problems";
 import { templateInfo } from "./templates";
 import { listenNarration } from "./listen";
 import { NarrationBar } from "./components/NarrationBar";
-import { useAudioLengths } from "./audioLengths";
+import { forgetAudio, useAudioLengths } from "./audioLengths";
 import { togglePlay } from "./mediaGate";
 import * as vo from "./voiceover";
 import type { VoicePanelProps } from "./components/VoiceoverPanel";
@@ -73,14 +73,16 @@ import { SceneRecorder } from "./components/SceneRecorder";
 import { Teleprompter } from "./components/Teleprompter";
 import { AlignScenes } from "./components/AlignScenes";
 import "./studio/studio.css";
-import { ASSET_DRAG_TYPE, type AssetDrag } from "./studio/AssetPanel";
+import { ASSET_DRAG_TYPE, assetRefOf, type AssetDrag } from "./studio/AssetPanel";
 import { errorText, tauriApi } from "./studio/api";
 import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
-import { clearOpenProject, draftProject, rememberDraftProject, setOpenProject, setProjectFiles } from "./studio/session";
-import type { AssetInfo, OpenedProject, ProjectSummary } from "./studio/types";
+import { assetFileUrl, clearOpenProject, draftProject, idOfPath, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
+import { toIds } from "./mediaRefs";
+import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./studio/types";
+import { mediaStore } from "./clipMedia";
 
 // Unsaved work is mirrored here so a crash or reload does not lose it. Cleared on save.
 const DRAFT_KEY = "vimmer-studio-draft";
@@ -121,6 +123,8 @@ const initial: EditorState = {
 
 export const App = () => {
   const [state, dispatch] = useReducer(reducer, initial);
+  // Names shown for files named by id follow the project's files (renames, imports).
+  useProjectFiles();
   const [frame, setFrame] = useState(0);
   const [tab, setTab] = useState<InspectorTab>("scene");
   const [path, setPath] = useState<string | null>(null);
@@ -235,7 +239,7 @@ export const App = () => {
       try {
         const opened = await tauriApi.openProject(dir);
         const assets = await tauriApi.listAssets(dir, opened.timelineJson).catch(() => []);
-        setOpenProject(dir, assets.map((a) => a.path), () => setAssetsKey((k) => k + 1));
+        setOpenProject(dir, assets, () => setAssetsKey((k) => k + 1));
         setProject(opened.project);
         setSaved(serialize(parseTimeline(opened.timelineJson)));
       } catch {
@@ -514,9 +518,20 @@ export const App = () => {
   const doSave = async (saveAs: boolean): Promise<boolean> => {
     try {
       if (project && !saveAs) {
-        setProject(await tauriApi.saveProject(project.dir, text));
-        setSaved(text);
+        // Files of the project are saved by id (`asset:<id>`, mediaRefs.ts): references by path
+        // that name one become ids first, here, so the document shown is the one written. The
+        // shell does the same for anything this missed (its answer is the text it wrote).
+        const named = toIds(state.timeline, idOfPath);
+        const sent = named.changed ? serialize(named.timeline) : text;
+        const { timelineJson: written, converted, ...summary } = await tauriApi.saveProject(project.dir, sent);
+        setProject(summary);
+        const final = written ?? sent;
+        if (final !== text) dispatch({ type: "replaceRefs", timeline: parseTimeline(final) });
+        setSaved(final);
         setError(null);
+        if (named.changed + (converted ?? 0) > 0) {
+          setSaveNote("Saved. The project's files are now referenced by id, so renaming or replacing a file keeps the timeline working.");
+        }
         return true;
       }
       // In a project, "Save as" writes a copy of the timeline elsewhere, with the project files it
@@ -549,7 +564,7 @@ export const App = () => {
     const dir = opened.project.dir;
     // Known before the timeline loads, so the preview finds the project's files at once.
     const assets = await tauriApi.listAssets(dir, opened.timelineJson).catch(() => [] as AssetInfo[]);
-    setOpenProject(dir, assets.map((a) => a.path), () => setAssetsKey((k) => k + 1));
+    setOpenProject(dir, assets, () => setAssetsKey((k) => k + 1));
     dispatch({ type: "load", timeline: t });
     setDocKey((k) => k + 1);
     setProject(opened.project);
@@ -571,7 +586,27 @@ export const App = () => {
   };
 
   const onProjectAssets = (dir: string, assets: AssetInfo[]) => {
-    setProjectFiles(dir, assets.map((a) => a.path));
+    setProjectFiles(dir, assets);
+    setFilesVersion((v) => v + 1);
+  };
+
+  /** Names the project's files by id in the document (before a rename or replace). */
+  const nameFilesByIds = (): number => {
+    const named = toIds(stateRef.current.timeline, idOfPath);
+    if (named.changed) dispatch({ type: "replaceRefs", timeline: named.timeline });
+    return named.changed;
+  };
+
+  /** A file renamed or replaced under its id: the preview and the time follow it. */
+  const onAssetChanged = (change: ChangedAsset, how: "rename" | "replace", dir: string) => {
+    if (how === "replace") {
+      for (const p of new Set([change.path, change.oldPath])) {
+        mediaStore().forget(`${dir}/${p}`);
+        if (assetRoot) forgetAudio(assetFileUrl(p, assetRoot));
+      }
+      setAudioVersion((v) => v + 1);
+    }
+    // Measured again: a replaced clip may fit its scene differently (duration_mode "clip").
     setFilesVersion((v) => v + 1);
   };
 
@@ -589,7 +624,7 @@ export const App = () => {
     let hasAudio: boolean | null = null;
     if (dir) {
       const assets = await tauriApi.listAssets(dir, serialize(stateRef.current.timeline)).catch(() => [] as AssetInfo[]);
-      const found = assets.find((a) => a.path === path);
+      const found = assets.find((a) => a.path === refPath(path));
       hasAudio = found?.hasAudio ?? null;
       if (found?.durationMs) return { ms: found.durationMs, hasAudio };
     }
@@ -619,12 +654,14 @@ export const App = () => {
     const scene = timeline.scenes[index];
     if (!scene) return;
     // The reducer keeps one background: an image removes the clip, a clip clears the image.
-    if (asset.kind === "image") dispatch({ type: "patchScene", index, patch: { image: asset.path } });
-    else if (asset.kind === "video") void assignSceneClip(index, asset.path, asset.durationMs ?? null, asset.hasAudio ?? null);
-    else if (asset.kind === "audio") dispatch({ type: "patchScene", index, patch: { audio: { offset_ms: scene.audio?.offset_ms ?? 0, source: asset.path } } });
+    // A project file is named by id (it survives a rename); anything else by path.
+    const ref = assetRefOf(asset);
+    if (asset.kind === "image") dispatch({ type: "patchScene", index, patch: { image: ref } });
+    else if (asset.kind === "video") void assignSceneClip(index, ref, asset.durationMs ?? null, asset.hasAudio ?? null);
+    else if (asset.kind === "audio") dispatch({ type: "patchScene", index, patch: { audio: { offset_ms: scene.audio?.offset_ms ?? 0, source: ref } } });
     else if (asset.kind === "icon") {
       dispatch({ type: "addLayer", sceneIndex: index, kind: "icon" });
-      dispatch({ type: "patchLayer", sceneIndex: index, index: scene.layers?.length ?? 0, patch: { src: asset.path } });
+      dispatch({ type: "patchLayer", sceneIndex: index, index: scene.layers?.length ?? 0, patch: { src: ref } });
     } else return;
     if (asset.kind !== "icon") select({ kind: "scene", index });
   };
@@ -779,7 +816,7 @@ export const App = () => {
 
   // The voice-over track: file lengths (measured from the files) and the 旁白 tab's commands.
   const audioAssetUrl = useMemo(() => (assetRoot ? assetUrlFor(assetRoot) : null), [assetRoot]);
-  const [audioVersion] = useState(0);
+  const [audioVersion, setAudioVersion] = useState(0);
   const [prompter, setPrompter] = useState(false);
   const audioLengths = useAudioLengths(timeline, audioAssetUrl, audioVersion);
   const addVoiceoverClip = (source: string, atMs: number): string | null => {
@@ -943,6 +980,8 @@ export const App = () => {
               rendersKey={rendersKey}
               onProjectChanged={setProject}
               onAssets={onProjectAssets}
+              onNameByIds={nameFilesByIds}
+              onAssetChanged={onAssetChanged}
               onHome={() => setScreen("home")}
             />
           ) : (

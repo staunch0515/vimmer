@@ -9,6 +9,7 @@ import { createContext, useContext } from "react";
 import { MEDIA_EXTENSIONS } from "./format";
 import type {
   AssetInfo,
+  ChangedAsset,
   Estimate,
   GenerateArgs,
   GenerateFinished,
@@ -25,6 +26,7 @@ import type {
   ProjectSummary,
   RenderRecord,
   RendersChanged,
+  SavedProject,
   StudioSettings,
 } from "./types";
 
@@ -36,7 +38,7 @@ export interface StudioApi {
   createProject(name: string, lang: Lang | null, orientation: Orientation): Promise<ProjectSummary>;
   openProject(dir: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
-  saveProject(dir: string, timelineJson: string): Promise<ProjectSummary>;
+  saveProject(dir: string, timelineJson: string): Promise<SavedProject>;
   renameProject(dir: string, name: string): Promise<ProjectSummary>;
   duplicateProject(dir: string): Promise<ProjectSummary>;
   /** Moves the project folder to the Trash. */
@@ -56,6 +58,10 @@ export interface StudioApi {
   trashAsset(dir: string, path: string, timelineJson: string): Promise<void>;
   /** Moves every unused file to the Trash; resolves to their paths. */
   trashUnusedAssets(dir: string, timelineJson: string): Promise<string[]>;
+  /** Renames the file of `id` (same folder) keeping its id: references by id keep working. */
+  renameAsset(dir: string, id: string, name: string): Promise<ChangedAsset>;
+  /** Puts the content of `source` under the id `id` (a new file of the same kind). */
+  replaceAsset(dir: string, id: string, source: string): Promise<ChangedAsset>;
 
   // Derived media (preview proxy, preview audio, strip, waveform; docs/P1-接口约定.md section 4)
   /** The project's media.json with each file's derived state; queues what is missing. */
@@ -115,6 +121,8 @@ export const tauriApi: StudioApi = {
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
   trashAsset: (dir, path, timelineJson) => invoke("trash_asset", { dir, path, timelineJson }),
   trashUnusedAssets: (dir, timelineJson) => invoke("trash_unused_assets", { dir, timelineJson }),
+  renameAsset: (dir, id, name) => invoke("rename_asset", { dir, id, name }),
+  replaceAsset: (dir, id, source) => invoke("replace_asset", { dir, id, source }),
 
   mediaManifest: (dir) => invoke("media_manifest", { dir }),
   mediaDerived: (file) => invoke("media_derived", { file }),

@@ -369,6 +369,7 @@ fn a_chat_that_is_too_long_is_an_input_error_before_the_key_is_read() {
 fn project_info(path: &str, kind: &'static str, w: Option<u32>, h: Option<u32>, ms: Option<u64>) -> crate::project_assets::AssetInfo {
     crate::project_assets::AssetInfo {
         path: path.into(),
+        id: None,
         name: path.rsplit('/').next().unwrap().into(),
         kind,
         bytes: 1,
@@ -391,8 +392,11 @@ fn the_project_media_is_listed_first_with_kind_length_and_size() {
     let seen = std::cell::RefCell::new(None);
     let project = |dir: &str, timeline: &str| {
         *seen.borrow_mut() = Some((dir.to_string(), timeline.len()));
+        let mut clip = project_info("assets/clip1.mp4", "video", Some(1080), Some(1920), Some(12_400));
+        // A project file with an id in the media list: listed with it (the timeline names it by it).
+        clip.id = Some("m_00000001".into());
         let infos = [
-            project_info("assets/clip1.mp4", "video", Some(1080), Some(1920), Some(12_400)),
+            clip,
             project_info("assets/voice.wav", "audio", None, None, Some(3000)),
             project_info("assets/star.svg", "icon", Some(24), Some(24), None),
         ];
@@ -409,9 +413,9 @@ fn the_project_media_is_listed_first_with_kind_length_and_size() {
     assert_eq!(
         last_request(&fx)["assets"],
         json!([
-            {"path": "assets/clip1.mp4", "kind": "video", "origin": "project", "duration_ms": 12400, "width": 1080, "height": 1920},
-            {"path": "assets/voice.wav", "kind": "audio", "origin": "project", "duration_ms": 3000},
-            {"path": "assets/star.svg", "kind": "icon", "origin": "project"},
+            {"path": "assets/clip1.mp4", "id": "m_00000001", "bytes": 1, "kind": "video", "origin": "project", "duration_ms": 12400, "width": 1080, "height": 1920},
+            {"path": "assets/voice.wav", "bytes": 1, "kind": "audio", "origin": "project", "duration_ms": 3000},
+            {"path": "assets/star.svg", "bytes": 1, "kind": "icon", "origin": "project"},
             {"path": "lib.png", "kind": "image", "origin": "library"}
         ])
     );

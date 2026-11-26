@@ -1341,6 +1341,21 @@ normal speed instead of seeking the original file on every frame; "流畅预览�
 preview turns that off (the old way), and it turns itself off if the app stopped responding while
 playing a video. Renders never use the proxy. The contract is `docs/P1-接口约定.md`.
 
+**Media by id.** A project's timeline names its own files by the id of `media.json`
+(`"asset:m_3f9a1c2e"` in the same fields that held a path), so renaming a file or replacing its
+content needs no change to the timeline; the shared library under `public/` (music, fonts, icons,
+sound effects) and timelines without a project keep paths. The editor shows the file's name, never
+the id. The asset panel has **Rename…** and **Replace file…** (same id, new content: every scene
+that uses it follows, preview files are made again). An older project opens unchanged; when it is
+saved, paths to its own files are written as ids (a one-line note says so). **Save as** and export
+outside the project turn ids back into paths. Ids become files in one place, the prepare stage of
+the render (also used by `resolve`, `check`, `tts`, listen and background synthesis); a file renamed
+outside the app is found again by its content. An id that cannot be resolved is an error naming
+the scene, the field, the id and the last known path. From the command line:
+`vimmer assets scan [DIR]`, `vimmer assets to-ids|to-paths <timeline> [--project DIR] [--write]`.
+Renaming an avatar photo or a talking scene's audio makes generated avatar clips stale (their
+signature uses the path).
+
 **Renders** (left sidebar, Renders tab). In a project, **Render…** does not ask for a path: the
 video goes to `renders/` and is added to the project's history with its time, options, size and
 length. The list plays a render in the app, shows it in Finder or deletes it (to the Trash).

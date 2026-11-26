@@ -7,6 +7,7 @@ import { timecode } from "../model";
 import type { Action } from "../state";
 import * as vo from "../voiceover";
 import { CommitNumField, Field, MediaInput } from "./Inspector";
+import { refShortName, refTitle } from "../studio/session";
 
 export type VoicePanelProps = {
   lengths: vo.Lengths;
@@ -84,7 +85,7 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
                 }}
               >
                 <span className="mono">{timecode(c.start_ms)}</span>
-                <span className="vo-name">{c.source.split("/").pop()}</span>
+                <span className="vo-name" title={refTitle(c.source)}>{refShortName(c.source)}</span>
                 <span className="dim mono">{(vo.playedMs(c, lengths) / 1000).toFixed(1)} s{lengths[c.source] === undefined ? "?" : ""}</span>
               </button>
             </li>
@@ -96,7 +97,7 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
         <>
           <div className="section-title">片段 {selected.id}</div>
           <Field label="文件 File">
-            <span className="mono small-text">{selected.source}</span>
+            <span className="mono small-text">{refTitle(selected.source)}</span>
           </Field>
           <CommitNumField
             label="开始 Start"

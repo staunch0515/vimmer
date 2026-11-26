@@ -87,7 +87,7 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
         }
         Ok(t)
     });
-    let timeline = match loaded {
+    let mut timeline = match loaded {
         Ok(t) => t,
         Err(e) => {
             if cli.json {
@@ -120,6 +120,19 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
         resolved: None,
     };
     let project = find_project(&cli);
+    // Files named by id become their current paths first, as in a render; an id that names no
+    // file is an error finding (the field then names no file the checks can read).
+    let mut id_findings = Vec::new();
+    {
+        let dirs: Vec<PathBuf> = project.iter().cloned().collect();
+        let mut id_notes = Vec::new();
+        let (_, errors) =
+            vimmer_scheduler::localize::resolve_asset_refs(&mut timeline, &dirs, &mut id_notes);
+        id_findings.extend(vimmer_check::asset_id_findings(&errors));
+        for n in id_notes {
+            id_findings.push(Finding::new(Severity::Info, "asset.renamed", n, Suggestion::text("")));
+        }
+    }
     // The time the render will use, from the timeline before staging (staging renames files,
     // not time). Without a public dir nothing can be measured: the check estimates as before.
     let mut notes = Vec::new();
@@ -143,7 +156,8 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
         }
         _ => Vec::new(),
     };
-    let mut findings = check_timeline(&checked, &opts);
+    let mut findings = id_findings;
+    findings.extend(check_timeline(&checked, &opts));
     findings.extend(notes);
     vimmer_check::restore_paths(&mut findings, &renamed);
     let report = Report::new(findings, Some(&cli.timeline), cli.rendered.as_deref());
@@ -251,7 +265,7 @@ fn find_project(cli: &CheckCli) -> Option<PathBuf> {
     }
     let dir = cli.timeline.parent()?;
     let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    dir.join("project.json").is_file().then(|| dir.to_path_buf())
+    crate::is_project_folder(dir).then(|| dir.to_path_buf())
 }
 
 fn find_public_dir(cli: &CheckCli) -> Option<PathBuf> {

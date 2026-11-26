@@ -7,6 +7,8 @@ import { sampleKeyframes } from "../../../src/motion/keyframes";
 import { boxOf } from "../subtitleBox";
 import type { Action } from "../state";
 import { canChooseMedia, chooseAndImport, type MediaKind } from "../media";
+import { assetIdOf } from "../mediaRefs";
+import { refName, refPath, refTitle, useProjectFiles } from "../studio/session";
 import { ClipFields } from "./ClipFields";
 import { DEFAULT_CLIP } from "../layers";
 import { useEffect, useState } from "react";
@@ -645,6 +647,48 @@ const BackgroundSelect = ({
   );
 };
 
+/**
+ * A media field's text: a path is typed as before; a file of the project named by id
+ * (`asset:<id>`) shows its current name (its path in the tooltip), never the id. "Path" turns it
+ * back into an editable path.
+ */
+export const RefText = ({
+  value,
+  placeholder,
+  onChange,
+  className,
+}: {
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  className?: string;
+}) => {
+  useProjectFiles();
+  if (assetIdOf(value) === null) {
+    return <input className={className} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  }
+  const known = refPath(value) !== value;
+  return (
+    <>
+      <input
+        className={`${className ?? ""} ref-name${known ? "" : " missing"}`}
+        readOnly
+        value={refName(value)}
+        title={refTitle(value)}
+        aria-label={`Project file ${refName(value)}`}
+      />
+      <button
+        type="button"
+        className="btn small ghost"
+        title={known ? "Type a path instead (renaming the file then breaks it)" : "Clear"}
+        onClick={() => onChange(known ? refPath(value) : "")}
+      >
+        {known ? "Path" : "Clear"}
+      </button>
+    </>
+  );
+};
+
 export const MediaInput = ({
   kind,
   value,
@@ -676,7 +720,7 @@ export const MediaInput = ({
   return (
     <div className="media-field">
       <div className="media-input">
-        <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        <RefText value={value} placeholder={placeholder} onChange={onChange} />
         <button
           type="button"
           className="btn small"

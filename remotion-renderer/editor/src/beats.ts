@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./project";
+import { refPath } from "./studio/session";
 import type { Music } from "../../src/types/timeline";
 
 /** What `vimmer beats --json` reports for a music file (beat times from the start of the file). */
@@ -24,7 +25,7 @@ const BEATS_ENDPOINT = "/__vimmer/beats";
 export const detectBeats = async (source: string): Promise<DetectedBeats | { error: string }> => {
   try {
     const reply = inTauri()
-      ? await invoke<BeatsReply>("detect_beats", { source })
+      ? await invoke<BeatsReply>("detect_beats", { source: refPath(source) })
       : await fetch(BEATS_ENDPOINT, {
           method: "POST",
           headers: { "content-type": "application/json" },

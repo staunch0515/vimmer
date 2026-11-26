@@ -10,6 +10,7 @@ pub mod clip_plan;
 pub mod layer;
 pub mod library;
 pub mod look;
+pub mod media_ref;
 pub mod model;
 pub mod page_timing;
 pub mod resolve;

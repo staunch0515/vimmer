@@ -26,6 +26,9 @@ pub struct ListenArgs {
     /// sends the panel's engine). Missing: as the render chooses it.
     #[serde(default)]
     pub tts: Option<String>,
+    /// The open project, whose media list turns files named by id into paths.
+    #[serde(default)]
+    pub project_dir: Option<String>,
 }
 
 /// Returns `{"ok": true, "engine", "clips": [...], "warnings": [...]}` (clips as in
@@ -75,6 +78,8 @@ async fn listen(
 ) -> Result<Value, String> {
     let mut timeline: VideoTimeline =
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
+    // Narration reads no files: ids are resolved where they can be (as the render does first).
+    crate::paths::resolve_ids_lenient(&mut timeline, args.project_dir.as_deref().map(std::path::Path::new));
     // A render narrates the expanded timeline; template errors are the render's to report.
     let _ = vimmer_dsl::expand_templates(&mut timeline);
     // The engine and voices as the render chooses them (an override from an older editor, else
@@ -155,6 +160,7 @@ mod tests {
             timeline_json: TIMELINE.into(),
             scene_ids: scenes.map(|s| s.iter().map(|id| id.to_string()).collect()),
             tts: tts.map(String::from),
+            project_dir: None,
         }
     }
 
@@ -212,7 +218,7 @@ mod tests {
     async fn problems_come_back_as_messages_async() {
         let s = setup("errors");
         let speech = Arc::new(CountingSpeech(AtomicUsize::new(0)));
-        let bad = ListenArgs { timeline_json: "{".into(), scene_ids: None, tts: None };
+        let bad = ListenArgs { timeline_json: "{".into(), scene_ids: None, tts: None, project_dir: None };
         let out = listen_in(bad, &s, speech.clone(), Arc::new(FixedProbe), &no_env).await;
         assert_eq!(out["ok"], false);
         assert!(out["error"].as_str().unwrap().starts_with("The timeline is not valid JSON"), "{out}");

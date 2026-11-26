@@ -102,7 +102,7 @@ pub struct Probed {
 }
 
 impl ManifestEntry {
-    fn set_probe(&mut self, p: Probed) {
+    pub(crate) fn set_probe(&mut self, p: Probed) {
         self.duration_ms = p.duration_ms;
         self.width = p.width;
         self.height = p.height;

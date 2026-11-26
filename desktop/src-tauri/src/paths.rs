@@ -1,66 +1,56 @@
 //! The asset paths of a timeline, walked on the JSON as the editor holds it (so nothing else in
-//! the document is touched when a path is rewritten). Visits the same fields as the scheduler's
-//! `localize::for_each_asset_path`; a test keeps the two in step.
+//! the document is touched when a path is rewritten): `vimmer_dsl::media_ref`'s JSON visitor,
+//! which visits the same fields as the typed one the scheduler uses (`localize::for_each_asset_path`);
+//! tests there and here keep the two in step. A field may name a file by path or, for a file of
+//! a project, by id (`asset:<id>`); the helpers below turn ids into paths with the project's
+//! media list.
+
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use vimmer_dsl::media_ref::{for_each_media_ref_json, MediaIndex};
+use vimmer_dsl::VideoTimeline;
 
-/// Who uses a path: a scene (by id), the music or the brand.
-pub const USER_MUSIC: &str = "Music";
-pub const USER_BRAND: &str = "Brand";
-pub const USER_VOICEOVER: &str = "Voice-over";
-pub const USER_AVATAR: &str = "Avatar";
-
-/// Calls `f(path, user)` on every asset path: scene images, audio, video clips, layer images,
-/// icons and clips, sound effects, the music file, voice-over clips, brand fonts and the logo.
+/// Calls `f(reference, user)` on every media field: scene images, audio, video clips, layer
+/// images, icons and clips, sound effects, avatar photos, the music file, voice-over clips, the
+/// avatar, brand fonts, the logo and the brand's avatar.
 pub fn for_each_asset(timeline: &mut Value, f: &mut dyn FnMut(&mut String, &str)) {
-    if let Some(scenes) = timeline.get_mut("scenes").and_then(Value::as_array_mut) {
-        for (index, scene) in scenes.iter_mut().enumerate() {
-            let user = scene
-                .get("id")
-                .and_then(Value::as_str)
-                .map(String::from)
-                .unwrap_or_else(|| format!("scene {}", index + 1));
-            visit(scene.get_mut("image"), &user, f);
-            visit(scene.get_mut("audio").and_then(|a| a.get_mut("source")), &user, f);
-            visit(scene.get_mut("video").and_then(|v| v.get_mut("src")), &user, f);
-            if let Some(layers) = scene.get_mut("layers").and_then(Value::as_array_mut) {
-                for layer in layers {
-                    let kind = layer.get("kind").and_then(Value::as_str).unwrap_or("");
-                    if matches!(kind, "image" | "icon" | "video") {
-                        visit(layer.get_mut("src"), &user, f);
-                    }
-                }
-            }
-            if let Some(sfx) = scene.get_mut("sfx").and_then(Value::as_array_mut) {
-                for fx in sfx {
-                    visit(fx.get_mut("src"), &user, f);
-                }
-            }
-            visit(scene.get_mut("avatar").and_then(|a| a.get_mut("photo")), &user, f);
-        }
-    }
-    visit(timeline.get_mut("music").and_then(|m| m.get_mut("source")), USER_MUSIC, f);
-    if let Some(clips) = timeline.get_mut("voiceover").and_then(Value::as_array_mut) {
-        for clip in clips {
-            visit(clip.get_mut("source"), USER_VOICEOVER, f);
-        }
-    }
-    visit(timeline.get_mut("avatar").and_then(|a| a.get_mut("photo")), USER_AVATAR, f);
-    if let Some(brand) = timeline.get_mut("brand") {
-        if let Some(fonts) = brand.get_mut("fonts") {
-            for role in ["heading", "body"] {
-                visit(fonts.get_mut(role).and_then(|font| font.get_mut("src")), USER_BRAND, f);
-            }
-        }
-        visit(brand.get_mut("logo").and_then(|l| l.get_mut("src")), USER_BRAND, f);
-        visit(brand.get_mut("avatar").and_then(|a| a.get_mut("photo")), USER_BRAND, f);
+    for_each_media_ref_json(timeline, &mut |site, r| f(r, site.user()));
+}
+
+/// The project's media list as it is on disk (not refreshed), with entries whose file is gone
+/// counted as missing. `None` without a readable `media.json`.
+pub fn project_index(dir: &Path) -> Option<MediaIndex> {
+    match vimmer_media::read_manifest(dir) {
+        vimmer_media::ManifestRead::Read(m) => Some(m.index(Some(dir))),
+        _ => None,
     }
 }
 
-fn visit(value: Option<&mut Value>, user: &str, f: &mut dyn FnMut(&mut String, &str)) {
-    if let Some(Value::String(path)) = value {
-        f(path, user);
-    }
+/// Files the timeline names by id become their current paths, read from the project's media
+/// list (the prepare stage's first step, for commands that read files outside a render or a
+/// resolve, which do it themselves). An id that names no file is an error naming the field.
+pub fn resolve_ids(timeline: &mut VideoTimeline, project: Option<&Path>) -> Result<(), String> {
+    let dirs: Vec<PathBuf> = project.map(Path::to_path_buf).into_iter().collect();
+    vimmer_scheduler::localize::resolve_asset_ids(timeline, &dirs, &mut Vec::new())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// [`resolve_ids`] for commands that do not need the files (narration): what can be resolved
+/// is, the rest is left as it is.
+pub fn resolve_ids_lenient(timeline: &mut VideoTimeline, project: Option<&Path>) {
+    let dirs: Vec<PathBuf> = project.map(Path::to_path_buf).into_iter().collect();
+    let _ = vimmer_scheduler::localize::resolve_asset_refs(timeline, &dirs, &mut Vec::new());
+}
+
+/// The timeline JSON with ids turned into paths (`dir`'s media list); unknown ids stay.
+pub fn ids_to_paths(dir: Option<&Path>, value: &mut Value) -> usize {
+    let index = dir.and_then(|d| match vimmer_media::read_manifest(d) {
+        vimmer_media::ManifestRead::Read(m) => Some(m.index(None)),
+        _ => None,
+    });
+    vimmer_dsl::media_ref::json_ids_to_paths(value, index.as_ref()).0
 }
 
 /// True for a path that names a local file relative to a project or the public dir.

@@ -4,6 +4,7 @@ import { DEFAULT_SFX_VOLUME } from "../../../src/motion/sfx";
 import { BUNDLED_SFX, type DetectedBeats } from "../beats";
 import type { Action } from "../state";
 import { Field, MediaInput } from "./Inspector";
+import { refName } from "../studio/session";
 
 export type BeatStatus = { busy: boolean; error: string | null };
 
@@ -119,7 +120,7 @@ export const BeatSyncFields = ({
   );
 };
 
-const describe = (src: string) => BUNDLED_SFX.find((s) => s.src === src)?.label ?? src;
+const describe = (src: string) => BUNDLED_SFX.find((s) => s.src === src)?.label ?? refName(src);
 
 /** The scene's sound effects: what, when (a time or a layer event), how loud. */
 export const SfxList = ({ scene, index, dispatch }: { scene: Scene; index: number; dispatch: Dispatch<Action> }) => {

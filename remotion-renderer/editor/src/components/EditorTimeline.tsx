@@ -8,7 +8,8 @@ import { keyframeRange, layerSpan } from "../layerKeyframes";
 import { ResizeHandle, usePersistedSize } from "./layout/Split";
 import { clamp, restore } from "./layout/layout";
 import * as vo from "../voiceover";
-import { ASSET_DRAG_TYPE } from "../studio/AssetPanel";
+import { ASSET_DRAG_TYPE, assetRefOf } from "../studio/AssetPanel";
+import { refName, refShortName, refTitle, useProjectFiles } from "../studio/session";
 import { ROUNDING_MS, cueSpan, dragOutcome, dragPatch, draggedSavedMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, type TimeMap } from "../timeMap";
 
 // The track-label column: resizable, remembered like the studio's dividers.
@@ -63,6 +64,7 @@ const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide:
 const NO_LENGTHS: vo.Lengths = {};
 
 export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover }: Props) => {
+  useProjectFiles();
   const [pps, setPps] = useState(60);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [guide, setGuide] = useState<number | null>(null);
@@ -356,9 +358,9 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                 className={selection.kind === "music" ? "block music active" : "block music"}
                 style={{ left: 0, width: Math.max(4, (totalMs / 1000) * pps - 2) }}
                 onPointerDown={() => onSelect({ kind: "music" })}
-                title={timeline.music.source ?? `music by mood: ${timeline.music.pick?.mood ?? ""}`}
+                title={timeline.music.source ? refTitle(timeline.music.source) : `music by mood: ${timeline.music.pick?.mood ?? ""}`}
               >
-                <span className="block-title">♪ {timeline.music.source || (timeline.music.pick ? `mood: ${timeline.music.pick.mood}` : "music")}</span>
+                <span className="block-title">♪ {(timeline.music.source && refName(timeline.music.source)) || (timeline.music.pick ? `mood: ${timeline.music.pick.mood}` : "music")}</span>
               </div>
             )}
           </Track>
@@ -379,8 +381,8 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                 e.preventDefault();
                 e.stopPropagation();
                 try {
-                  const asset = JSON.parse(raw) as { path: string; kind: string };
-                  if (asset.kind === "audio") onDropVoiceover(asset.path, Math.round(msFromClientX(e.clientX)));
+                  const asset = JSON.parse(raw) as { path: string; kind: string; id?: string | null };
+                  if (asset.kind === "audio") onDropVoiceover(assetRefOf(asset), Math.round(msFromClientX(e.clientX)));
                 } catch {
                   /* not one of ours */
                 }
@@ -398,7 +400,7 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                   data-voiceover-clip={clip.id}
                   className={`block voiceover${active ? " active" : ""}${known ? "" : " unknown"}`}
                   style={{ left: (clip.start_ms / 1000) * pps, width: Math.max(6, (played / 1000) * pps - 2) }}
-                  title={`${clip.id} · ${clip.source} · ${(clip.start_ms / 1000).toFixed(2)} s, ${(played / 1000).toFixed(2)} s`}
+                  title={`${clip.id} · ${refTitle(clip.source)} · ${(clip.start_ms / 1000).toFixed(2)} s, ${(played / 1000).toFixed(2)} s`}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -421,7 +423,7 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                     }}
                   />
                   <span className="block-title">
-                    🎙 {clip.source.split("/").pop()} · {(played / 1000).toFixed(2)} s{clip.gain !== undefined && clip.gain !== 1 ? ` · ×${clip.gain}` : ""}
+                    🎙 {refShortName(clip.source)} · {(played / 1000).toFixed(2)} s{clip.gain !== undefined && clip.gain !== 1 ? ` · ×${clip.gain}` : ""}
                   </span>
                   <div
                     className="trim-handle right"
@@ -450,9 +452,9 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                     width: Math.max(4, ((sceneLen(i) - scene.audio.offset_ms) / 1000) * pps - 2),
                   }}
                   onPointerDown={() => onSelect({ kind: "scene", index: i })}
-                  title={scene.audio.source}
+                  title={refTitle(scene.audio.source)}
                 >
-                  <span className="block-title">{scene.audio.source || "audio"}</span>
+                  <span className="block-title">{(scene.audio.source && refName(scene.audio.source)) || "audio"}</span>
                 </div>
               ) : null,
             )}

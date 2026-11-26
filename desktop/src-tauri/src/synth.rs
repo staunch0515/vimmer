@@ -431,7 +431,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Called by `resolve_timeline` after a successful `fast` resolution.
 pub fn observe(app: &AppHandle, request: Request, public_dir: PathBuf, speech: Vec<SpeechItem>) {
     let Some(state) = synth(app) else { return };
-    let Ok(timeline) = serde_json::from_str::<VideoTimeline>(&request.timeline_json) else { return };
+    let Ok(mut timeline) = serde_json::from_str::<VideoTimeline>(&request.timeline_json) else { return };
+    // Measurement keys are made from paths, as the resolve that called this made them.
+    crate::paths::resolve_ids_lenient(&mut timeline, request.project.as_deref());
     let Ok(env) = crate::resolve::measure_env(&request.options, timeline.settings.as_ref(), request.project.clone(), public_dir, Arc::default()) else {
         return;
     };
@@ -519,10 +521,11 @@ async fn run(app: &AppHandle, generation: u64, request: Request, scenes: Vec<Str
     let ticket = resolve.strict_lane().begin();
     lock(&state.jobs).insert(generation, ticket.cancel.clone());
     let public_dir = crate::render::default_remotion_dir().join("public");
-    let timeline: VideoTimeline = match serde_json::from_str(&request.timeline_json) {
+    let mut timeline: VideoTimeline = match serde_json::from_str(&request.timeline_json) {
         Ok(t) => t,
         Err(e) => return Outcome::Failed(format!("The timeline is not valid JSON: {e}")),
     };
+    crate::paths::resolve_ids_lenient(&mut timeline, request.project.as_deref());
     let mut env = match crate::resolve::measure_env(&request.options, timeline.settings.as_ref(), request.project.clone(), public_dir.clone(), Arc::default()) {
         Ok(env) => env,
         Err(e) => return Outcome::Failed(e),

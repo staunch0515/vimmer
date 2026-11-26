@@ -22,6 +22,9 @@ export type EditorState = {
 
 export type Action =
   | { type: "load"; timeline: VideoTimeline }
+  // The same document with its media references written another way (paths of project files as
+  // ids, on save): no undo step, the selection stays.
+  | { type: "replaceRefs"; timeline: VideoTimeline }
   | { type: "select"; selection: Selection }
   // A scene keeps exactly one background: setting a clip clears the image and the other way round
   // (background.ts withBackground).
@@ -109,6 +112,8 @@ export const reducer = (state: EditorState, action: Action): EditorState => {
   switch (action.type) {
     case "load":
       return { timeline: action.timeline, selection: { kind: "none" }, history: [], future: [], merge: null };
+    case "replaceRefs":
+      return { ...state, timeline: action.timeline };
     case "select":
       return { ...state, selection: action.selection };
     case "undo":
@@ -221,6 +226,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
   const t = state.timeline;
   switch (action.type) {
     case "load":
+    case "replaceRefs":
     case "select":
     case "undo":
     case "redo":
