@@ -14,6 +14,7 @@ pub mod narrate;
 pub mod options;
 pub mod pages;
 pub mod plan;
+pub mod resolution;
 pub mod run;
 pub mod shadow;
 pub mod video;
@@ -31,6 +32,10 @@ pub use narrate::{
 };
 pub use options::RenderOptions;
 pub use plan::{plan_chunks, Chunk, DEFAULT_CHUNK_MS};
+pub use resolution::{
+    failure_json as resolve_failure_json, measure_and_resolve, resolve_without_render, Problem,
+    ProblemSource, Resolution, RESOLVE_SCHEMA,
+};
 pub use run::{
     render_timeline, render_timeline_with, resolve_music, RunReport, SchedulerConfig,
     SchedulerError, TimePath, RESOLVE_ENV,

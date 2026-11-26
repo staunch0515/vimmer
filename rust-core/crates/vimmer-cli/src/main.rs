@@ -17,6 +17,7 @@ mod edit_cmd;
 mod expand_cmd;
 mod music_cmd;
 mod rasterize_cmd;
+mod resolve_cmd;
 mod tts_cmd;
 
 use clap::{Args, Parser, ValueEnum};
@@ -330,6 +331,8 @@ async fn main() -> ExitCode {
         return music_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "avatar") {
         return avatar_cmd::main(args).await;
+    } else if args.get(1).is_some_and(|a| a == "resolve") {
+        return resolve_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "tts") {
         return tts_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {

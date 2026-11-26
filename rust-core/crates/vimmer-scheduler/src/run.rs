@@ -265,6 +265,7 @@ pub async fn render_timeline_with(
         avatar,
         stopped_early,
         shadow: _,
+        resolved: _,
     } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
     if stopped_early {
         return Ok(RunReport {
@@ -349,6 +350,9 @@ pub struct RenderPlan {
     /// (`VIMMER_RESOLVE=off`); `None` on the resolved path and when it is switched off
     /// (`VIMMER_RESOLVE_SHADOW=off`). Its mismatch lines are also the last notes.
     pub shadow: Option<crate::shadow::ShadowReport>,
+    /// What `measure(Strict)` + `resolve` decided, on the resolved path (`None` on the old one).
+    /// The same value [`crate::resolution::resolve_without_render`] gives outside a render.
+    pub resolved: Option<vimmer_dsl::resolve::ResolvedTimeline>,
 }
 
 /// The part of [`render_timeline_with`] before the chunks are rendered. `cfg` must be
@@ -686,6 +690,7 @@ pub async fn plan_render_via(
             avatar,
             stopped_early: true,
             shadow,
+            resolved: resolution.map(|r| r.resolved),
         });
     }
     placements.extend(voiceover);
@@ -722,6 +727,7 @@ pub async fn plan_render_via(
         avatar,
         stopped_early: false,
         shadow,
+        resolved: resolution.map(|r| r.resolved),
     })
 }
 
@@ -744,7 +750,7 @@ async fn resolve_time(
     warnings: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Result<Resolution, SchedulerError> {
-    use vimmer_dsl::resolve::{resolve, will_be_narrated};
+    use vimmer_dsl::resolve::will_be_narrated;
 
     // `narrate_scenes` made the narration cache even with nothing to narrate.
     tokio::fs::create_dir_all(crate::narrate::tts_dir(cfg)).await?;
@@ -757,10 +763,10 @@ async fn resolve_time(
         project_dir: None,
         memo: Arc::default(),
     };
-    let measured =
-        crate::measure::measure(timeline, &env, crate::measure::MeasureMode::Strict).await?;
-    ctx.check()?;
-    let resolved = resolve(timeline, &measured.measurements);
+    // The same function every caller outside the render resolves with (`crate::resolution`).
+    let (measured, resolved) =
+        crate::resolution::measure_and_resolve(timeline, &env, crate::measure::MeasureMode::Strict)
+            .await?;
 
     // Narration: its warnings, then the stretches, as `narrate_scenes` gave them.
     warnings.extend(measured.warnings.iter().cloned());
