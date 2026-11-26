@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { VideoTimeline } from "../../src/types/timeline";
 import { inTauri } from "./project";
 import type { Conversation } from "./chat";
+import type { MediaChoice } from "./mediaChoice";
 
 // The editing assistant: Claude proposes a JSON Patch, the Rust core checks it (the desktop app
 // runs that in-process; the dev server runs `vimmer edit --dry-run --json`, same JSON), and the
@@ -31,6 +32,8 @@ export type EditProposal = {
   explanation: string;
   patch: unknown[];
   outcome: { timeline: VideoTimeline; summary: string[]; warnings: string[]; changed: boolean };
+  /** The scenes whose picture changes, with the chosen file and the reason (P3-2); absent from an older backend. */
+  media?: MediaChoice[];
   usage: EditUsage;
   retries: number;
 };
@@ -79,7 +82,12 @@ export const proposeEdit = async (args: ProposeArgs): Promise<EditResult> => {
 };
 
 /** A clear next step for the common setup problems. */
-export const failureHint = (f: EditFailure): string | null => {
+export const failureHint = (f: EditFailure, endpoint?: { custom: boolean; endpoint: string | null; credentialVar: string } | null): string | null => {
+  // A custom ANTHROPIC_BASE_URL (endpoint report): say which address and credential, not Anthropic.
+  if (endpoint?.custom && (f.error.kind === "no_api_key" || f.error.kind === "auth" || f.error.kind === "connection")) {
+    const where = `${endpoint.endpoint ?? "无法解析的地址"}（ANTHROPIC_BASE_URL）`;
+    return `当前使用自定义接口 ${where}，凭据为 ${endpoint.credentialVar}。请确认该服务在运行、凭据有效；助手脚本另要求 ANTHROPIC_API_KEY 非空。`;
+  }
   switch (f.error.kind) {
     case "no_api_key":
       return "Set ANTHROPIC_API_KEY in ~/.zshrc, then restart the editor. The rest of the editor works without it.";

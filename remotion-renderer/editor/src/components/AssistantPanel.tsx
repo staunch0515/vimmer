@@ -1,4 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type Dispatch } from "react";
+import { endpointReport } from "../prefs";
+import type { EndpointReport } from "../endpoint";
 import type { VideoTimeline } from "../../../src/types/timeline";
 import type { Selection } from "../model";
 import type { Action } from "../state";
@@ -19,6 +21,12 @@ import {
 } from "../scope";
 import { SavedPrompts, useSavedPrompts, type SaveDraft } from "./SavedPrompts";
 import { ScopeControl } from "./ScopeControl";
+import { useStudioApi } from "../studio/api";
+import type { AssetInfo } from "../studio/types";
+import { analysisHint, choiceRows } from "../mediaChoice";
+import { requestAnalysis } from "../analysisRequest";
+import { MediaThumb } from "./MediaThumb";
+import "./mediaChoice.css";
 
 type Props = {
   timeline: VideoTimeline;
@@ -91,6 +99,48 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
   const current = serialize(timeline);
   const busy = isBusy(chat);
   const conversation = buildConversation(chat.exchanges);
+
+  // The open project's files (P3-2): names and thumbnails of the files a proposal chooses, and
+  // whether some are not analyzed yet. Read again after each answer and each finished analysis.
+  const api = useStudioApi();
+  const projectDir = openProjectDir();
+  const [projectAssets, setProjectAssets] = useState<AssetInfo[]>([]);
+  const answered = chat.exchanges.filter((e) => e.result !== null).length;
+  const [analysesDone, setAnalysesDone] = useState(0);
+  const latestTimeline = useRef(current);
+  latestTimeline.current = current;
+  useEffect(() => {
+    if (!projectDir) {
+      setProjectAssets([]);
+      return;
+    }
+    let alive = true;
+    api.listAssets(projectDir, latestTimeline.current).then(
+      (list) => alive && setProjectAssets(list),
+      () => alive && setProjectAssets([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, projectDir, docKey, answered, analysesDone]);
+  useEffect(() => {
+    if (!projectDir) return;
+    let off: (() => void) | undefined;
+    let closed = false;
+    api
+      .onUnderstandingProgress((p) => {
+        if (p.state === "finished") setAnalysesDone((n) => n + 1);
+      })
+      .then(
+        (u) => (closed ? u() : (off = u)),
+        () => undefined,
+      );
+    return () => {
+      closed = true;
+      off?.();
+    };
+  }, [api, projectDir]);
+  const hint = analysisHint(projectAssets);
 
   useEffect(() => {
     chatDispatch({ type: "openDocument", doc: docKey });
@@ -206,6 +256,8 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
             onAccept={accept}
             onReject={(id) => chatDispatch({ type: "reject", id })}
             scope={sentScopes[e.id]}
+            assets={projectAssets}
+            fileUrl={(a) => api.fileUrl(a.file, a.modifiedMs)}
             onSave={(ex) => {
               const sent = sentScopes[ex.id];
               setSaveDraft(sent ? { text: sent.raw, scope: sent.mode } : { text: ex.instruction, scope: ex.sceneId ? "one" : "all" });
@@ -214,6 +266,15 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
         ))}
         <div ref={logEnd} />
       </div>
+
+      {hint && (
+        <div className="assistant-hint" data-analysis-hint>
+          <span>{hint.text}</span>
+          <button className="btn small" onClick={requestAnalysis} title="打开素材面板的“分析素材”确认框（先显示将发送的内容和费用）" data-analysis-open>
+            分析素材…
+          </button>
+        </div>
+      )}
 
       <SavedPrompts
         prompts={prompts}
@@ -289,11 +350,20 @@ type ExchangeProps = {
   onReject: (id: number) => void;
   onSave: (e: Exchange) => void;
   scope?: SentScope;
+  /** The open project's files (for the names and thumbnails of chosen files). */
+  assets: AssetInfo[];
+  fileUrl: (a: AssetInfo) => string;
 };
 
-const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope }: ExchangeProps) => {
+const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope, assets, fileUrl }: ExchangeProps) => {
+  // Where requests go (a custom endpoint is named in failure hints); null outside the desktop app.
+  const [endpoint, setEndpoint] = useState<EndpointReport | null>(null);
+  useEffect(() => {
+    void endpointReport().then(setEndpoint, () => setEndpoint(null));
+  }, []);
   const failure = failureOf(e);
   const open = openProposal(e);
+  const answer = e.result?.ok ? e.result : null;
   const stale = open !== null && e.base !== current;
   // The 选几幕 line is shown dimmed above the user's own words.
   const line = scope?.line && e.instruction.startsWith(`${scope.line}\n`) ? scope.line : null;
@@ -314,7 +384,7 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope 
         <div className="assistant-card bad" role="alert">
           <div className="assistant-status">Assistant unavailable 助手不可用</div>
           <div>{failure.error.message}</div>
-          {failureHint(failure) && <div className="dim">{failureHint(failure)}</div>}
+          {failureHint(failure, endpoint) && <div className="dim">{failureHint(failure, endpoint)}</div>}
           <div className="dim mono small">
             {shortModel(e.model)}
             {failure.usage && failure.usage.cost_usd > 0 ? ` · ${formatCost(failure.usage)}` : ""}
@@ -325,6 +395,23 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope 
         <div className={`assistant-card ${e.result.status} ${e.decision}`} data-decision={e.result.status === "edited" ? e.decision : undefined}>
           <div className="assistant-status">{STATUS_LABEL[e.result.status]}</div>
           <div>{e.result.explanation}</div>
+          {e.result.status === "edited" && e.result.media && e.result.media.length > 0 && (
+            <ul className="mc-choices" data-media-choices>
+              {choiceRows(e.result.media, e.result.outcome.timeline, assets).map((r) => (
+                <li key={`${r.sceneId}:${r.place}`} className="mc-choice" data-media-choice={r.name}>
+                  <MediaThumb asset={r.asset} url={r.asset ? fileUrl(r.asset) : null} atMs={r.thumbAtMs} />
+                  <div className="mc-choice-body">
+                    <span>
+                      <span className="dim">{r.scene} · {r.place}：</span>
+                      <span className="mc-choice-name">{r.name}</span>
+                      {r.trim && <span className="dim"> · {r.trim}</span>}
+                    </span>
+                    <span className="mc-choice-reason">{r.reason ?? answer?.explanation}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
           {e.result.outcome.summary.length > 0 && (
             <ul className="assistant-diff">
               {e.result.outcome.summary.map((line) => <li key={line} className="mono">{line}</li>)}

@@ -394,7 +394,10 @@ fn describe_for_real(studio: &Studio, dir: &str, id: &str, limits: &Limits) -> R
             Ok(usd)
         }
         Err(f) => {
-            let message = crate::api_key::scrub(&f.message, key.secret());
+            let mut message = crate::api_key::scrub(&f.message, key.secret());
+            if f.kind == "connection" {
+                message = crate::api_key::with_endpoint_note(&message, &crate::api_key::endpoint_report());
+            }
             Err((message, f.usage.cost_usd, f.is_fatal()))
         }
     }
@@ -685,6 +688,8 @@ pub struct EstimateView {
     #[serde(flatten)]
     pub estimate: Estimate,
     pub problem: Option<String>,
+    /// Where the requests would go (no secret value): the confirmation says so.
+    pub endpoint: crate::api_key::EndpointReport,
 }
 
 /// What would be sent for `ids` and what it would cost with the preferred model. No request.
@@ -700,7 +705,7 @@ pub async fn understanding_estimate(app: AppHandle, dir: String, ids: Vec<String
             Ok(_) if crate::api_key::helper_key().is_none() => Some(crate::api_key::NO_KEY_MESSAGE.to_string()),
             Ok(_) => None,
         };
-        Ok(EstimateView { estimate, problem })
+        Ok(EstimateView { estimate, problem, endpoint: crate::api_key::endpoint_report() })
     })
     .await
 }

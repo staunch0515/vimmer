@@ -1,6 +1,7 @@
 // What the asset panel shows of P3 (docs/P3-接口约定.md): state labels, the search over names,
 // summaries, tags and transcripts, which files "分析素材" covers, and the confirmation text that
 // says plainly what is sent. Pure functions (tested in test/editor-asset-insight.test.ts).
+import type { EndpointReport } from "../endpoint";
 import type { AssetInfo, TranscriptState, UnderstandingEstimate, UnderstandingModel, UnderstandingState } from "./types";
 
 export const UNDERSTANDING_MODELS: { value: UnderstandingModel; label: string }[] = [
@@ -95,6 +96,13 @@ export const formatUsd = (usd: number): string => {
   return `$${usd.toFixed(2)}`;
 };
 
+/** Where the confirmation says the frames go: Anthropic's API, or the configured custom address. */
+export const destinationText = (r: EndpointReport | null | undefined): string => {
+  if (!r || !r.custom) return "Anthropic 的 API";
+  const source = r.baseUrlOrigin === "loginShell" ? "登录 shell 的 ANTHROPIC_BASE_URL" : "ANTHROPIC_BASE_URL";
+  return `你配置的接口 ${r.endpoint ?? "（地址无法解析）"}（来自 ${source}，不是 Anthropic 官方）`;
+};
+
 /** The confirmation's facts, from an estimate (`names`: id → file name). */
 export const confirmFacts = (e: UnderstandingEstimate, names: Record<string, string>) => {
   const images = e.items.reduce((n, i) => n + i.images, 0);
@@ -111,7 +119,7 @@ export const confirmFacts = (e: UnderstandingEstimate, names: Record<string, str
     statement:
       `将把 ${e.items.length} 个文件的 ${images} 张画面截图` +
       (withTranscript ? `、${withTranscript} 段本机转写文字` : "") +
-      `和文件名、时长、尺寸发送到 Anthropic 的 API（${modelLabel(e.model)}），预计费用 ${formatUsd(e.totalUsd)}。` +
+      `和文件名、时长、尺寸发送到 ${destinationText(e.endpoint)}（${modelLabel(e.model)}），预计费用 ${formatUsd(e.totalUsd)}。` +
       "不发送原始文件、文件路径、工程名或其他素材。",
   };
 };

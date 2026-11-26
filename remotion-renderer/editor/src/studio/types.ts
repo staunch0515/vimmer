@@ -1,6 +1,8 @@
 // Shapes shared by the Studio screens. They mirror the Rust structs in
 // desktop/src-tauri/src/{studio,project_assets,renders,generate}.rs (serde camelCase).
 
+import type { EndpointReport } from "../endpoint";
+
 export type Lang = "zh" | "ja" | "en";
 export type Orientation = "landscape" | "portrait";
 export type Origin = "blank" | "generated" | "imported";
@@ -132,6 +134,8 @@ export type UnderstandingEstimate = {
   skipped: { id: string; reason: string }[];
   /** What stops a start (no API key, no Python helper); null when it can start. */
   problem: string | null;
+  /** Where the requests go (no secret); missing from an older shell: Anthropic's own. */
+  endpoint?: EndpointReport;
 };
 
 /** `understanding-progress`: one file's state, or (`finished`) the job's totals. */

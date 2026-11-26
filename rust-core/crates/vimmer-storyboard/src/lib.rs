@@ -5,11 +5,13 @@
 //! through a Python helper (`scripts/generate_storyboard.py`) and validates the reply.
 
 mod convert;
+pub mod cut;
 pub mod edit;
 pub mod edit_claude;
 mod estimate;
 pub mod generate;
 pub mod illustrate;
+pub mod media_catalog;
 mod model;
 pub mod understand;
 
@@ -22,6 +24,8 @@ pub use model::{Language, MoodMusic, Orientation, SceneSpec, Storyboard, Storybo
 
 #[cfg(test)]
 mod edit_claude_tests;
+#[cfg(test)]
+mod edit_media_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]

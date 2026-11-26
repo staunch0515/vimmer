@@ -9,6 +9,8 @@ import { Modal } from "./Modal";
 import type { AssetInfo, AssetKind, ChangedAsset, UnderstandingEstimate } from "./types";
 import { assetRef } from "../mediaRefs";
 import { openTalkEditor } from "../talkOpen";
+import { subscribeAnalysis, takeAnalysisRequest } from "../analysisRequest";
+import { openCutFromMedia } from "../cutOpen";
 import "./assetInsight.css";
 
 /**
@@ -386,6 +388,21 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const counts = countAssets(assets ?? []);
   const shown = searchAssets(filterAssets(assets ?? [], filter), query);
   const pendingAnalysis = unanalyzed(assets ?? []);
+  // P3-2: the assistant panel's "分析素材…" hint opens this panel's own confirmation.
+  const pendingRef = useRef(pendingAnalysis);
+  pendingRef.current = pendingAnalysis;
+  const runningRef = useRef(run);
+  runningRef.current = run;
+  useEffect(() => {
+    const open = () => {
+      if (!takeAnalysisRequest()) return;
+      if (runningRef.current) return;
+      if (pendingRef.current.length) setAnalyzing(pendingRef.current);
+      else setRunNote("所有能分析的素材都已分析。");
+    };
+    if (assets !== null) open();
+    return subscribeAnalysis(open);
+  }, [assets !== null]);
   const current = assets?.find((a) => a.path === selected) ?? null;
 
   const removeUnused = () =>
@@ -484,6 +501,16 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               onClick={() => setAnalyzing(pendingAnalysis)}
             >
               分析 {pendingAnalysis.length} 个未分析的…
+            </button>
+          )}
+          {(assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
+            <button
+              className="btn small"
+              data-cut-from-media
+              title="按素材出片：用已分析的素材（可改选）和一句话要求剪出一条视频；只发送文字描述和转写，先显示费用"
+              onClick={() => openCutFromMedia(dir, null)}
+            >
+              按素材出片…
             </button>
           )}
         </div>
@@ -606,6 +633,16 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             {current.id && (current.transcriptState === "failed" || current.transcriptState === "unavailable" || current.transcriptState === "stale") && (
               <button className="btn small" title="用本机 whisper 再转写一次（不外发）" onClick={() => void run_(() => api.transcribeAssets(dir, [current.id!]))}>
                 重新转写
+              </button>
+            )}
+            {current.id && (current.kind === "video" || current.kind === "image") && (
+              <button
+                className="btn small"
+                data-cut-from-asset
+                title="按素材出片：从这个文件（可再勾选其他文件）剪出一条视频；只发送文字描述和转写，先显示费用"
+                onClick={() => openCutFromMedia(dir, [current.id!])}
+              >
+                按素材出片…
               </button>
             )}
             {current.kind === "video" && current.hasAudio !== false && (

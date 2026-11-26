@@ -7,9 +7,10 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  TOOL_FIELDS, getPreferences, originText, preferencesStatus, setPreferences,
+  TOOL_FIELDS, endpointCheck, endpointReport, getPreferences, originText, preferencesStatus, setPreferences,
   type Engine, type Preferences, type PreferencesView, type ToolKey, type ToolStatus,
 } from "../prefs";
+import { endpointNotes, endpointStatusText, reachabilityText, type EndpointReport } from "../endpoint";
 import { errorText, useStudioApi } from "./api";
 import { DEFAULT_UNDERSTANDING_MODEL, UNDERSTANDING_MODELS } from "./assetInsight";
 import { Modal } from "./Modal";
@@ -30,10 +31,24 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
+  const [endpoint, setEndpoint] = useState<EndpointReport | null>(null);
+  const [probe, setProbe] = useState<{ busy: boolean; text: string | null; ok: boolean }>({ busy: false, text: null, ok: false });
+  const testConnection = async () => {
+    setProbe({ busy: true, text: null, ok: false });
+    try {
+      const r = await endpointCheck();
+      setProbe({ busy: false, text: reachabilityText(r), ok: r.state === "reachable" });
+    } catch (e) {
+      setProbe({ busy: false, text: errorText(e), ok: false });
+    }
+  };
+
   const check = async () => {
     setChecking(true);
     try {
       setStatus(await preferencesStatus());
+      // Older shells have no endpoint report: the plain wording is used.
+      setEndpoint(await endpointReport().catch(() => null));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -253,10 +268,26 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
                 <li key={s.id} className={s.found ? "ok" : "missing"} data-tool={s.id} data-found={s.found}>
                   <span className="prefs-mark" aria-label={s.found ? "found" : "missing"}>{s.found ? "✓" : "✗"}</span>
                   <span className="prefs-tool">{s.label}</span>
-                  <span className="dim small-text">{s.id === "apiKey" ? (s.found ? `已找到（${originText(s.origin, "ANTHROPIC_API_KEY")}；不保存在这里）` : "未找到") : originText(s.origin, null)}</span>
+                  <span className="dim small-text">{s.id === "apiKey"
+                      ? endpoint
+                        ? endpointStatusText(endpoint, originText(s.origin, s.label))
+                        : s.found ? `已找到（${originText(s.origin, "ANTHROPIC_API_KEY")}；不保存在这里）` : "未找到"
+                      : originText(s.origin, null)}</span>
                   {s.path && <span className="mono small-text prefs-path" title={s.path}>{s.path}</span>}
                   {s.version && <span className="dim small-text prefs-path" title={s.version}>{s.version}</span>}
                   {s.hint && <span className={`small-text prefs-hint${s.found ? " dim" : ""}`}>{s.hint}</span>}
+                  {s.id === "apiKey" && endpoint && endpointNotes(endpoint).map((n) => <span key={n} className="small-text prefs-hint" data-endpoint-note>{n}</span>)}
+                  {s.id === "apiKey" && endpoint && (
+                    <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn ghost small" disabled={probe.busy} onClick={() => void testConnection()} data-endpoint-test>
+                        {probe.busy ? "测试中…" : "测试连接"}
+                      </button>
+                      <span className="dim small-text">
+                        {endpoint.custom ? "只尝试连接上面的地址" : "只尝试连接 api.anthropic.com:443"}，不发送任何内容，也不带密钥。
+                      </span>
+                      {probe.text && <span className={`small-text${probe.ok ? "" : " prefs-hint"}`} role="status" data-endpoint-result>{probe.text}</span>}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

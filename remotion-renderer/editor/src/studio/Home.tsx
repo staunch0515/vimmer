@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { cardHue, filterProjects, formatDuration, formatWhen, importSummary } from "./format";
 import { GenerateDialog } from "./GenerateDialog";
+import { openCutFromMedia } from "../cutOpen";
 import { Modal } from "./Modal";
 import { PreferencesButton } from "./PreferencesDialog";
 import type { Lang, OpenedProject, Orientation, ProjectSummary, StudioSettings } from "./types";
@@ -167,7 +168,7 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ dir: string; name: string } | null>(null);
-  const [dialog, setDialog] = useState<"new" | "generate" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "generate" | "cut" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const now = useMemo(() => Date.now(), [projects]);
 
@@ -274,6 +275,9 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
         </button>
         <button className="btn" onClick={() => setDialog("new")}>
           New project
+        </button>
+        <button className="btn" onClick={() => setDialog("cut")} title="按素材出片：用一个项目里已导入的素材和一句话要求剪出视频" data-home-cut>
+          按素材出片…
         </button>
         <button className="btn primary" onClick={() => setDialog("generate")}>
           Generate from text
@@ -435,6 +439,34 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
       )}
 
       {dialog === "new" && <NewProjectDialog onClose={() => setDialog(null)} onCreate={create} />}
+      {dialog === "cut" && (
+        <Modal title="按素材出片：选择项目" onClose={() => setDialog(null)}>
+          <div className="st-form" data-home-cut-projects>
+            <p className="dim">用这个项目里已导入（最好已分析）的视频和图片剪出一条视频。打开项目后选素材、写一句要求，确认费用后才发送。</p>
+            {(projects ?? []).length === 0 ? (
+              <p className="dim">还没有项目。先新建项目并导入素材。</p>
+            ) : (
+              <div className="st-row top" style={{ flexDirection: "column", alignItems: "stretch" }}>
+                {(projects ?? []).map((p) => (
+                  <button
+                    key={p.dir}
+                    className="btn ghost"
+                    style={{ justifyContent: "flex-start" }}
+                    data-home-cut-project={p.name}
+                    onClick={() => {
+                      setDialog(null);
+                      openCutFromMedia(p.dir, null);
+                      void open(p.dir);
+                    }}
+                  >
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
       {dialog === "generate" && (
         <GenerateDialog
           onClose={() => {

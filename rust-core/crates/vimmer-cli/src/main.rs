@@ -15,6 +15,7 @@ mod assets_cmd;
 mod avatar_cmd;
 mod beats_cmd;
 mod check_cmd;
+mod cut_cmd;
 mod edit_cmd;
 mod expand_cmd;
 mod music_cmd;
@@ -45,7 +46,7 @@ use vimmer_storyboard::{convert_for, Language, Orientation, Storyboard};
 #[command(
     name = "vimmer",
     version,
-    after_help = "Generate from text: vimmer generate <input.txt> --lang zh -o out.mp4 (see `vimmer generate --help`)\nAdd illustrations to a saved storyboard: vimmer illustrate <storyboard.json> (see `vimmer illustrate --help`)"
+    after_help = "Generate from text: vimmer generate <input.txt> --lang zh -o out.mp4 (see `vimmer generate --help`)\nAdd illustrations to a saved storyboard: vimmer illustrate <storyboard.json> (see `vimmer illustrate --help`)\nCut a video from a project's own files: vimmer generate-from-media <project> --intent \"…\" (see `vimmer generate-from-media --help`)"
 )]
 struct Cli {
     /// Timeline JSON (see fixtures/sample-timeline.json).
@@ -349,6 +350,8 @@ async fn main() -> ExitCode {
         return tts_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "assets") {
         return assets_cmd::main(args).await;
+    } else if args.get(1).is_some_and(|a| a == "generate-from-media") {
+        return cut_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
         return align_cmd::main(args).await;
     } else {

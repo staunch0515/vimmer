@@ -311,7 +311,13 @@ fn run(
                 FailureKind::TimedOut => "timed_out",
                 FailureKind::Cancelled => "cancelled",
             };
-            return GenerateFinished::failed(kind, failure.message.clone(), &failure.usage);
+            let message = match &failure.kind {
+                FailureKind::Api(k) if k == "connection" => {
+                    crate::api_key::with_endpoint_note(&failure.message, &crate::api_key::endpoint_report())
+                }
+                _ => failure.message.clone(),
+            };
+            return GenerateFinished::failed(kind, message, &failure.usage);
         }
     };
     let mut usage = generated.usage;

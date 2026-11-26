@@ -588,19 +588,16 @@ pub fn status() -> Vec<ToolStatus> {
         },
     });
 
-    let key = crate::api_key::helper_key();
+    // Presence only: which credential variable the helpers will use, never its value.
+    let endpoint = crate::api_key::endpoint_report();
     out.push(ToolStatus {
         id: "apiKey",
-        label: "ANTHROPIC_API_KEY",
-        found: key.is_some(),
+        label: endpoint.credential_var,
+        found: endpoint.credential_present,
         path: None,
         version: None,
-        origin: match key {
-            Some(crate::api_key::HelperKey::Inherited) => Origin::Environment,
-            Some(crate::api_key::HelperKey::FromShell(_)) => Origin::LoginShell,
-            None => Origin::Default,
-        },
-        hint: key.is_none().then(|| crate::api_key::NO_KEY_MESSAGE.to_string()),
+        origin: endpoint.credential_origin,
+        hint: (!endpoint.credential_present).then(|| crate::api_key::NO_KEY_MESSAGE.to_string()),
     });
 
     let say = crate::render::find_in_path("say", &path);
@@ -667,6 +664,25 @@ pub fn set_preferences(app: tauri::AppHandle, preferences: Preferences) -> Resul
 #[tauri::command]
 pub async fn preferences_status() -> Result<Vec<ToolStatus>, String> {
     tauri::async_runtime::spawn_blocking(status).await.map_err(|e| format!("The status check stopped: {e}"))
+}
+
+/// Where the Claude helpers will send requests and which credential they use (no secret value).
+#[tauri::command]
+pub async fn endpoint_report() -> Result<crate::api_key::EndpointReport, String> {
+    tauri::async_runtime::spawn_blocking(crate::api_key::endpoint_report)
+        .await
+        .map_err(|e| format!("The endpoint check stopped: {e}"))
+}
+
+/// "测试连接": a TCP connect to the endpoint's host and port (3 s timeout), off the UI thread.
+/// No request is sent and no credential is read into the request.
+#[tauri::command]
+pub async fn endpoint_check() -> Result<crate::api_key::Reachability, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::api_key::check_reachability(&crate::api_key::endpoint_report(), std::time::Duration::from_secs(3))
+    })
+    .await
+    .map_err(|e| format!("The connection test stopped: {e}"))
 }
 
 #[cfg(test)]

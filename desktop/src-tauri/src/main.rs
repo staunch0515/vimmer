@@ -9,6 +9,7 @@ mod assets;
 mod assistant;
 mod avatar;
 mod beats;
+mod cut_media;
 mod generate;
 mod media;
 mod music;
@@ -33,6 +34,7 @@ fn main() {
         .manage(synth::Synth::default())
         .manage(generate::GenerateState::default())
         .manage(avatar::AvatarState::default())
+        .manage(cut_media::CutState::default())
         .setup(|app| {
             // 偏好设置 first: everything below may read a tool path.
             if let Ok(dir) = app.path().app_config_dir() {
@@ -54,6 +56,8 @@ fn main() {
             prefs::get_preferences,
             prefs::set_preferences,
             prefs::preferences_status,
+            prefs::endpoint_report,
+            prefs::endpoint_check,
             beats::detect_beats,
             music::music_library,
             music::music_pick,
@@ -69,6 +73,9 @@ fn main() {
             assets::asset_root,
             assets::clip_audio,
             assistant::propose_edit,
+            cut_media::cut_from_media_estimate,
+            cut_media::cut_from_media_start,
+            cut_media::cut_from_media_cancel,
             studio::studio_settings,
             studio::set_projects_root,
             studio::list_projects,

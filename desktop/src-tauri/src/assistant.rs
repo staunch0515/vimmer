@@ -78,6 +78,17 @@ pub fn asset_entry(a: &crate::project_assets::AssetInfo) -> AssetEntry {
     e
 }
 
+/// The entry with what the project's media list knows about its content (P3: description,
+/// transcript), for the description lines under it.
+pub fn with_insight(mut e: AssetEntry, manifest: Option<&vimmer_media::Manifest>) -> AssetEntry {
+    e.insight = e
+        .id
+        .as_deref()
+        .and_then(|id| manifest?.entry(id))
+        .map(vimmer_storyboard::media_catalog::MediaInsight::of);
+    e
+}
+
 fn failure(kind: &str, message: impl Into<String>) -> Value {
     json!({"ok": false, "error": {"kind": kind, "message": message.into()}})
 }
@@ -134,6 +145,11 @@ fn classify(f: &GenerateFailure) -> (String, String) {
             format!("Claude rejected the API key: {m}. Check ANTHROPIC_API_KEY in ~/.zshrc."),
         ),
         FailureKind::Api(k) if k == "refusal" => (k.clone(), m.to_string()),
+        // A connection failure names the endpoint when a custom one is configured.
+        FailureKind::Api(k) if k == "connection" => (
+            k.clone(),
+            crate::api_key::with_endpoint_note(&format!("The Claude API call failed: {m}"), &crate::api_key::endpoint_report()),
+        ),
         FailureKind::Api(k) => (k.clone(), format!("The Claude API call failed: {m}")),
         FailureKind::Invalid => ("invalid".into(), m.to_string()),
         FailureKind::TimedOut => ("timed_out".into(), m.to_string()),
@@ -252,7 +268,12 @@ pub async fn propose_edit(app: tauri::AppHandle, args: ProposeArgs) -> Value {
             project: &|dir, timeline_json| {
                 let studio = studio.as_ref().map_err(Clone::clone)?;
                 let folder = studio.project(dir)?;
-                let assets = studio.assets(dir, timeline_json)?.iter().map(asset_entry).collect();
+                let manifest = studio.project_manifest(&folder).ok();
+                let assets = studio
+                    .assets(dir, timeline_json)?
+                    .iter()
+                    .map(|a| with_insight(asset_entry(a), manifest.as_ref()))
+                    .collect();
                 Ok(ProjectMedia { dir: folder, assets })
             },
             key: &helper_key,

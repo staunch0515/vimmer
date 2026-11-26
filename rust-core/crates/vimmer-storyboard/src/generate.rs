@@ -46,6 +46,10 @@ pub const EDIT_SCRIPT: &str = include_str!("../scripts/edit_timeline.py");
 pub const UNDERSTAND_SCRIPT: &str = include_str!("../scripts/understand_media.py");
 /// System prompt for timeline editing, with the field reference.
 pub const EDIT_PROMPT: &str = include_str!("../prompts/edit.md");
+/// "按素材出片" helper (a storyboard over the project's own files); imports the storyboard helper.
+pub const CUT_SCRIPT: &str = include_str!("../scripts/cut_from_media.py");
+/// System prompt of "按素材出片".
+pub const CUT_PROMPT: &str = include_str!("../prompts/cut.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
 /// (`music`, `voice`, `image`), which this flow never fills.
 pub const STORYBOARD_SCHEMA: &str = include_str!("../schema/storyboard.schema.json");
@@ -291,6 +295,12 @@ impl LlmHelper {
     pub fn understand_script_path(&self) -> PathBuf {
         self.dir.join("understand_media.py")
     }
+    pub fn cut_script_path(&self) -> PathBuf {
+        self.dir.join("cut_from_media.py")
+    }
+    pub fn cut_prompt_path(&self) -> PathBuf {
+        self.dir.join("cut.md")
+    }
 
     /// Writes the embedded helper files unless identical copies are already there.
     pub fn install_files(&self) -> std::io::Result<()> {
@@ -303,6 +313,8 @@ impl LlmHelper {
             (self.edit_script_path(), EDIT_SCRIPT),
             (self.edit_prompt_path(), EDIT_PROMPT),
             (self.understand_script_path(), UNDERSTAND_SCRIPT),
+            (self.cut_script_path(), CUT_SCRIPT),
+            (self.cut_prompt_path(), CUT_PROMPT),
         ] {
             if fs::read_to_string(&path).is_ok_and(|s| s == body) {
                 continue;
@@ -349,6 +361,22 @@ impl LlmHelper {
         cmd
     }
 
+    /// The "按素材出片" helper invocation (see [`crate::cut`]).
+    pub fn cut_command(&self, request: &Path, record: Option<&Path>) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I")
+            .arg(self.cut_script_path())
+            .arg("--request")
+            .arg(request)
+            .arg("--prompt-file")
+            .arg(self.cut_prompt_path());
+        if let Some(path) = record {
+            cmd.arg("--record").arg(path);
+        }
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
     /// The illustration helper invocation (see [`crate::illustrate`]).
     pub fn illustrate_command(&self, request: &Path, record: Option<&Path>) -> Command {
         let mut cmd = Command::new(&self.python);
@@ -366,7 +394,7 @@ impl LlmHelper {
 
 fn default_helper_dir() -> PathBuf {
     let key = format!(
-        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}"
+        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}\0{CUT_SCRIPT}\0{CUT_PROMPT}"
     );
     std::env::temp_dir().join(format!("vimmer-llm-{:016x}", fnv1a(&key)))
 }

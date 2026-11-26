@@ -2,6 +2,7 @@
 // ./dev.tsx and screenshots. Nothing is read from or written to disk, and "generate" calls no
 // API: it plays canned progress and makes a demo project. File "paths" are URLs the dev server
 // serves from remotion-renderer/public.
+import type { EndpointReport } from "../endpoint";
 import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
 import { msToFrames } from "../../../src/layout";
@@ -184,6 +185,8 @@ export type FakeOptions = {
   understandingModel?: () => string | null | undefined;
   /** P3: no ANTHROPIC_API_KEY (the analyze dialog explains, nothing starts). */
   noApiKey?: boolean;
+  /** P3: the endpoint report the analyze confirmation shows (default: Anthropic's own). */
+  endpoint?: EndpointReport;
   /** P3: milliseconds one fake description takes. */
   describeMs?: number;
 };
@@ -319,6 +322,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     return {
       model, items, totalUsd: Math.round(total * 1e6) / 1e6, skipped,
       problem: options.noApiKey ? "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again." : null,
+      ...(options.endpoint ? { endpoint: options.endpoint } : {}),
     };
   };
   const setAsset = (p: FakeProject, id: string, change: Partial<AssetInfo>) => {

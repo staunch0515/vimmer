@@ -50,7 +50,7 @@ OPS = ("add", "remove", "replace", "move", "copy", "test")
 EDIT_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["status", "explanation", "patch"],
+    "required": ["status", "explanation", "patch", "media"],
     "properties": {
         "status": {"type": "string", "enum": list(STATUSES)},
         "explanation": {
@@ -72,6 +72,23 @@ EDIT_SCHEMA = {
                         "type": "string",
                         "description": "The value as JSON text for add/replace/test, else empty.",
                     },
+                },
+            },
+        },
+        "media": {
+            "type": "array",
+            "description": "One entry per scene whose image or clip the patch sets to a file: "
+            "the scene id, the file exactly as the patch writes it, and why it fits (one short "
+            "sentence in the user's language, citing what the file shows or says). Empty when "
+            "no scene gets a new file.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["scene_id", "asset", "reason"],
+                "properties": {
+                    "scene_id": {"type": "string"},
+                    "asset": {"type": "string", "description": "e.g. asset:m_3f9a1c2e"},
+                    "reason": {"type": "string"},
                 },
             },
         },
@@ -201,9 +218,16 @@ def file_size(n):
 def asset_line(a):
     """One asset as `path — kind, 12.4 s, 1080×1920` (a plain string is just the path). A project
     file with an id is `asset:<id> — name (path), kind, 12.4 s, 1080×1920, 3.4 MB`: the timeline
-    names it by the id."""
+    names it by the id. Its `about` lines (what it shows and says, written by the Rust side under
+    a size budget) follow, indented."""
     if isinstance(a, str):
         return f"- {a}"
+    line = _asset_head(a)
+    about = [str(x) for x in a.get("about") or []]
+    return "\n".join([line] + ["    " + x for x in about])
+
+
+def _asset_head(a):
     bits = [str(a.get("kind") or "file")]
     if a.get("duration_ms") is not None:
         bits.append(f"{a['duration_ms'] / 1000:.1f} s")
@@ -217,8 +241,9 @@ def asset_line(a):
     return f"- {a['path']} — {', '.join(bits)}"
 
 
-def asset_block(assets):
-    """The asset list: the project's own files first, then the shared library."""
+def asset_block(assets, note=None):
+    """The asset list: the project's own files first, then the shared library. `note` (from the
+    Rust side: descriptions shortened, files not analyzed) follows the project files."""
     if not assets:
         return ["Asset files available: only the paths already used in the timeline."]
     project = [a for a in assets if isinstance(a, dict) and a.get("origin") == "project"]
@@ -235,6 +260,8 @@ def asset_block(assets):
             "kind, length, size in pixels as shown):"
         )
         out.extend(asset_line(a) for a in project)
+        if note:
+            out.append("(" + str(note).strip() + ")")
         if rest:
             out.append("Shared library files (bundled with Vimmer):")
             out.extend(asset_line(a) for a in rest)
@@ -274,7 +301,7 @@ def build_user_message(req):
         out.append(f"Selected scene: {scene_id} (\"this scene\" means this one).")
     else:
         out.append("Selected scene: none.")
-    out.extend(asset_block(req.get("assets") or []))
+    out.extend(asset_block(req.get("assets") or [], req.get("media_note")))
     tracks = req.get("music_tracks") or []
     if tracks:
         out.append(

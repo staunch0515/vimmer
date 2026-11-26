@@ -440,3 +440,39 @@ fn without_a_project_the_library_is_listed_as_before_and_a_bad_project_is_an_inp
     assert!(message(&got).contains("no project"), "{}", message(&got));
     assert_eq!(fx.runs(), runs);
 }
+
+#[test]
+fn project_files_carry_what_the_media_list_knows_about_them() {
+    let fx = Fixture::new("insight", Some(slower()));
+    let manifest: vimmer_media::Manifest = serde_json::from_value(json!({"version": 1, "assets": [
+        {"id": "m_00000001", "path": "assets/clip1.mp4", "kind": "video", "key": "k1", "bytes": 1, "modifiedMs": 1, "durationMs": 12400,
+         "hasAudio": true,
+         "understanding": {"key": "k1", "summary": "海边日落", "tags": ["海"], "shots": [{"startMs": 0, "endMs": 4000, "text": "远景"}]},
+         "transcript": {"key": "k1", "text": "你好", "segments": [{"startMs": 500, "endMs": 1500, "text": "你好"}]}},
+        {"id": "m_00000002", "path": "assets/old.mp4", "kind": "video", "key": "k2", "bytes": 1, "modifiedMs": 1, "durationMs": 3000,
+         "understanding": {"key": "before-replace", "summary": "旧的描述", "tags": [], "shots": []}}
+    ]}))
+    .unwrap();
+    let project = |_: &str, _: &str| {
+        let mut clip = project_info("assets/clip1.mp4", "video", Some(1080), Some(1920), Some(12_400));
+        clip.id = Some("m_00000001".into());
+        let mut old = project_info("assets/old.mp4", "video", Some(1080), Some(1920), Some(3000));
+        old.id = Some("m_00000002".into());
+        let assets = [clip, old].iter().map(|a| with_insight(asset_entry(a), Some(&manifest))).collect();
+        Ok(ProjectMedia { dir: fx.dir.join("project"), assets })
+    };
+    let helper = || Ok(fx.helper());
+    let key = || Some(HelperKey::FromShell(FAKE_KEY.into()));
+    let mut env = fx.env(&key, &helper);
+    env.project = &project;
+    let got = propose(&env, &from_editor(json!({"projectDir": "/projects/p1"})));
+    assert_eq!(got["ok"], true, "{got}");
+    let req = last_request(&fx);
+    assert_eq!(
+        req["assets"][0]["about"],
+        json!(["content: 海边日落", "tags: 海", "shots: [0.0–4.0 s] 远景", "speech: [0.5–1.5 s] 你好"])
+    );
+    assert!(req["assets"][1]["about"][0].as_str().unwrap().starts_with("NOT ANALYZED (its analysis is out of date"));
+    assert!(!req.to_string().contains("旧的描述"), "a stale description is not sent");
+    assert!(req["media_note"].as_str().unwrap().contains("NOT ANALYZED"));
+}
