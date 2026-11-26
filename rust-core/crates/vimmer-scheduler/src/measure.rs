@@ -455,7 +455,12 @@ async fn measure_speech(
     let dir = tts_dir(cfg);
     let mut index = LengthIndex::load(&dir);
     let mut warnings = Vec::new();
-    let engine = cfg.tts.resolve_engine(&mut warnings);
+    // `Strict` calls `synthesize`, which gives the "$VIMMER_TTS is not an engine" warning itself
+    // (as `narrate_scenes` did); asking here too would say it twice.
+    let engine = match mode {
+        MeasureMode::Strict => cfg.tts.resolve_engine(&mut Vec::new()),
+        MeasureMode::Fast => cfg.tts.resolve_engine(&mut warnings),
+    };
 
     // Each job's file, in job order (`None`: not in the cache and not made: estimate).
     let files: Vec<Option<Narrated>> = match mode {

@@ -23,9 +23,11 @@
 //!
 //! `VIMMER_BLESS=1 cargo test -p vimmer-scheduler --test golden` rewrites the files.
 //!
-//! Every fixture also runs the shadow comparison with `measure` + `resolve`
-//! (`vimmer_scheduler::shadow`, step 4a): any `resolve mismatch` fails the test, blessing or not,
-//! and so does a second synthesis (each narrated scene is synthesized exactly once).
+//! The render decides time with `measure(Strict)` + `resolve` (step 4b), and that is what the
+//! goldens are made from; a second synthesis fails the test, blessing or not (each narrated scene
+//! is synthesized exactly once). The old path (`VIMMER_RESOLVE=off`, kept until step 12) must give
+//! the same files, with its shadow comparison (`vimmer_scheduler::shadow`, step 4a) finding no
+//! `resolve mismatch`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -37,7 +39,9 @@ use serde_json::{json, Value};
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{AudioProbe, MediaError, Speech, TtsEngine};
 use vimmer_scheduler::plan::chunk_props;
-use vimmer_scheduler::run::{plan_render_shadowed, RenderPlan, SchedulerConfig};
+use vimmer_scheduler::run::{
+    plan_render, plan_render_via, RenderPlan, SchedulerConfig, TimePath, RESOLVE_ENV,
+};
 use vimmer_scheduler::{AutoSubtitles, RenderContext};
 
 /// One fixture and how it is rendered.
@@ -454,11 +458,18 @@ fn load_fixture(name: &str) -> VideoTimeline {
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 
-/// The golden files of a fixture and what its shadow comparison found wrong.
-fn run_fixture(f: &Fixture) -> (Files, Vec<String>) {
-    let run = run_timeline(f, f.name, &load_fixture(f.name), true, &|_, _| {});
+/// The golden files of a fixture on `path` and what was found wrong.
+fn run_fixture(f: &Fixture, path: TimePath) -> (Files, Vec<String>) {
+    let tag = match path {
+        TimePath::Resolved => f.name.to_string(),
+        TimePath::Old { .. } => format!("old-{}", f.name),
+    };
+    let run = run_timeline(f, &tag, &load_fixture(f.name), Some(path), &|_, _| {});
     (run.files, run.wrong)
 }
+
+/// The old path with its shadow comparison.
+const OLD: TimePath = TimePath::Old { shadow: true };
 
 /// One run of [`run_timeline`].
 struct Run {
@@ -470,13 +481,14 @@ struct Run {
     shadow: Option<vimmer_scheduler::shadow::ShadowReport>,
 }
 
-/// Plans `input` as fixture `f` in a sandbox of its own (`tag`), with the shadow comparison on
-/// or off; `tweak` may change the config or the sandbox before the run.
+/// Plans `input` as fixture `f` in a sandbox of its own (`tag`), on `path` (`None`: the path the
+/// environment chooses, [`plan_render`]); `tweak` may change the config or the sandbox before the
+/// run.
 fn run_timeline(
     f: &Fixture,
     tag: &str,
     input: &VideoTimeline,
-    shadow: bool,
+    path: Option<TimePath>,
     tweak: &dyn Fn(&mut SchedulerConfig, &Sandbox),
 ) -> Run {
     let input = input.clone();
@@ -515,14 +527,16 @@ fn run_timeline(
         .enable_all()
         .build()
         .unwrap();
-    let result = runtime.block_on(plan_render_shadowed(
-        input.clone(),
-        &cfg,
-        probe,
-        speech.clone(),
-        &RenderContext::silent(),
-        shadow,
-    ));
+    let ctx = RenderContext::silent();
+    let result = runtime.block_on(async {
+        match path {
+            Some(path) => {
+                plan_render_via(input.clone(), &cfg, probe, speech.clone(), &ctx, path).await
+            }
+            None => plan_render(input.clone(), &cfg, probe, speech.clone(), &ctx).await,
+        }
+    });
+    let shadow = path.unwrap_or_else(TimePath::from_env) == OLD;
     let mut files = Vec::new();
     let calls = speech.calls.load(Ordering::SeqCst);
     let plan = match result {
@@ -789,14 +803,14 @@ fn frames_table(all: &[(&Fixture, Files)]) -> Vec<u8> {
     out.into_bytes()
 }
 
-#[test]
-fn golden_render_plans() {
-    let bless = std::env::var("VIMMER_BLESS").is_ok_and(|v| v == "1");
-    // Fixtures are independent: run them on a few threads (image normalization is slow in debug).
+/// Every fixture on `path`, on a few threads (fixtures are independent; image normalization is
+/// slow in debug). Fails on anything found wrong (a shadow mismatch, a second synthesis), before
+/// any file is compared or blessed: such a run is never blessed into the goldens.
+fn run_all(path: TimePath) -> Vec<(&'static Fixture, Files)> {
     let runs: Vec<(&Fixture, (Files, Vec<String>))> = std::thread::scope(|s| {
         let handles: Vec<_> = FIXTURES
             .iter()
-            .map(|f| (f, s.spawn(move || run_fixture(f))))
+            .map(|f| (f, s.spawn(move || run_fixture(f, path))))
             .collect();
         handles
             .into_iter()
@@ -808,22 +822,23 @@ fn golden_render_plans() {
             })
             .collect()
     });
-    // Shadow mode (step 4a): `resolve` must agree with the old path on every fixture. Checked
-    // first, and also when blessing: a mismatch is never blessed into the goldens.
-    let mismatches: Vec<&String> = runs.iter().flat_map(|(_, (_, w))| w).collect();
+    let wrong: Vec<&String> = runs.iter().flat_map(|(_, (_, w))| w).collect();
     assert!(
-        mismatches.is_empty(),
-        "shadow comparison with measure + resolve failed ({} line(s)):\n{}",
-        mismatches.len(),
-        mismatches
+        wrong.is_empty(),
+        "{path:?}: {} line(s) wrong:\n{}",
+        wrong.len(),
+        wrong
             .iter()
             .map(|m| m.as_str())
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let results: Vec<(&Fixture, Files)> =
-        runs.into_iter().map(|(f, (files, _))| (f, files)).collect();
+    runs.into_iter().map(|(f, (files, _))| (f, files)).collect()
+}
 
+/// Compares `results` with the golden files (or rewrites them, `bless`); returns the differences.
+/// `frames.md` is compared only when `results` holds every fixture.
+fn compare_with_goldens(results: &[(&Fixture, Files)], bless: bool) -> Vec<String> {
     let root = golden_dir();
     let mut failures = Vec::new();
     let check = |failures: &mut Vec<String>, rel: String, got: &[u8]| {
@@ -841,7 +856,7 @@ fn golden_render_plans() {
             )),
         }
     };
-    for (f, files) in &results {
+    for (f, files) in results {
         let dir = root.join(f.name);
         let names: Vec<&String> = files.iter().map(|(n, _)| n).collect();
         // Chunk files that the plan no longer has.
@@ -868,7 +883,18 @@ fn golden_render_plans() {
             check(&mut failures, format!("{}/{name}", f.name), bytes);
         }
     }
-    check(&mut failures, "frames.md".into(), &frames_table(&results));
+    if results.len() == FIXTURES.len() {
+        check(&mut failures, "frames.md".into(), &frames_table(results));
+    }
+    failures
+}
+
+/// The render's own path (`measure` + `resolve`) against the goldens.
+#[test]
+fn golden_render_plans() {
+    let bless = std::env::var("VIMMER_BLESS").is_ok_and(|v| v == "1");
+    let results = run_all(TimePath::Resolved);
+    let failures = compare_with_goldens(&results, bless);
     assert!(
         failures.is_empty(),
         "golden render plans changed ({} file(s)); if intended, rerun with VIMMER_BLESS=1\n\n{}",
@@ -877,12 +903,28 @@ fn golden_render_plans() {
     );
 }
 
+/// The old path (`VIMMER_RESOLVE=off`, kept until step 12) gives the very same files, byte for
+/// byte, and its shadow comparison with `measure` + `resolve` finds no mismatch on any fixture.
+/// Never blesses: the goldens are the resolved path's.
+#[test]
+fn old_path_agrees_with_the_goldens() {
+    let results = run_all(OLD);
+    let failures = compare_with_goldens(&results, false);
+    assert!(
+        failures.is_empty(),
+        "the old path differs from the goldens ({} file(s)):\n\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
 /// Shadow mode (step 4a), beyond the goldens: the fixtures' time-changing stages combined in ways
 /// no single fixture has (text pages and clips after beat sync moved their scenes, pages without
 /// recognized words, a hand-written beat grid, unclear beats, the `later` snap mode with
-/// subtitles across the cuts). Each variant runs with the shadow comparison on and off: on, it
-/// must find no mismatch and synthesize each narrated scene once; off, the plan must be byte for
-/// byte the same as on. Images are left out (they do not decide time, and are slow in debug).
+/// subtitles across the cuts). Each variant runs three times: on the render's resolved path, and
+/// on the old path with the shadow comparison on and off. The old path with the comparison must
+/// find no mismatch; all three must synthesize each narrated scene once and give the same plan,
+/// byte for byte. Images are left out (they do not decide time, and are slow in debug).
 #[test]
 fn shadow_agrees_on_combined_stages() {
     type Edit = fn(&mut Value);
@@ -975,21 +1017,29 @@ fn shadow_agrees_on_combined_stages() {
                     let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
                     let mut raw = serde_json::to_value(load_fixture(name)).unwrap();
                     edit(&mut raw);
-                    for scene in raw["scenes"].as_array_mut().unwrap() {
-                        let shown = scene.get("text").is_some_and(|t| t.is_string())
-                            || scene.get("video").is_some_and(|v| !v.is_null())
-                            || scene
-                                .get("layers")
-                                .is_some_and(|l| l.as_array().is_some_and(|l| !l.is_empty()));
-                        if shown {
-                            scene.as_object_mut().unwrap().remove("image");
-                        }
-                    }
+                    without_images(&mut raw);
                     let input: VideoTimeline = serde_json::from_value(raw).unwrap();
-                    let on = run_timeline(f, &format!("shadow-{tag}-on"), &input, true, &tweak);
-                    let off = run_timeline(f, &format!("shadow-{tag}-off"), &input, false, &tweak);
-                    let mut wrong = on.wrong;
+                    let new = run_timeline(
+                        f,
+                        &format!("shadow-{tag}-new"),
+                        &input,
+                        Some(TimePath::Resolved),
+                        &tweak,
+                    );
+                    let on = run_timeline(f, &format!("shadow-{tag}-on"), &input, Some(OLD), &tweak);
+                    let off = run_timeline(
+                        f,
+                        &format!("shadow-{tag}-off"),
+                        &input,
+                        Some(TimePath::Old { shadow: false }),
+                        &tweak,
+                    );
+                    let mut wrong = new.wrong;
+                    wrong.extend(on.wrong);
                     wrong.extend(off.wrong);
+                    if new.shadow.is_some() {
+                        wrong.push(format!("{tag}: the resolved path ran a shadow comparison"));
+                    }
                     match &on.shadow {
                         Some(shadow) if !expect(&shadow.compared) => wrong.push(format!(
                             "{tag}: compared less than the variant is for: {:?}",
@@ -998,10 +1048,10 @@ fn shadow_agrees_on_combined_stages() {
                         Some(_) => {}
                         None => wrong.push(format!("{tag}: the render failed: {:?}", on.files)),
                     }
-                    if on.calls != off.calls {
+                    if (new.calls, off.calls) != (on.calls, on.calls) {
                         wrong.push(format!(
-                            "{tag}: {} synthesis call(s) with the shadow on, {} off",
-                            on.calls, off.calls
+                            "{tag}: {} synthesis call(s) on the resolved path, {} on the old path with the shadow on, {} off",
+                            new.calls, on.calls, off.calls
                         ));
                     }
                     // The sandbox paths are scrubbed, but they name the sandbox: compare without.
@@ -1014,11 +1064,15 @@ fn shadow_agrees_on_combined_stages() {
                             })
                             .collect()
                     };
-                    if strip(&on.files, &format!("shadow-{tag}-on"))
-                        != strip(&off.files, &format!("shadow-{tag}-off"))
-                    {
+                    let on_files = strip(&on.files, &format!("shadow-{tag}-on"));
+                    if strip(&off.files, &format!("shadow-{tag}-off")) != on_files {
                         wrong.push(format!(
-                            "{tag}: the plan differs with the shadow comparison on and off"
+                            "{tag}: the old path's plan differs with the shadow comparison on and off"
+                        ));
+                    }
+                    if strip(&new.files, &format!("shadow-{tag}-new")) != on_files {
+                        wrong.push(format!(
+                            "{tag}: the resolved path's plan differs from the old path's"
                         ));
                     }
                     wrong
@@ -1028,6 +1082,177 @@ fn shadow_agrees_on_combined_stages() {
         handles
             .into_iter()
             .flat_map(|h| h.join().expect("variant panicked"))
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Leaves out the images of every scene that shows something else (they do not decide time, and
+/// are slow in debug).
+fn without_images(raw: &mut Value) {
+    for scene in raw["scenes"].as_array_mut().unwrap() {
+        let shown = scene.get("text").is_some_and(|t| t.is_string())
+            || scene.get("video").is_some_and(|v| !v.is_null())
+            || scene
+                .get("layers")
+                .is_some_and(|l| l.as_array().is_some_and(|l| !l.is_empty()));
+        if shown {
+            scene.as_object_mut().unwrap().remove("image");
+        }
+    }
+}
+
+/// The emergency switch: with `VIMMER_RESOLVE=off`, [`plan_render`] takes the old path (with its
+/// shadow comparison, which finds nothing) and gives the golden files byte for byte; without it,
+/// the resolved path, the same files. (Only this test reads the variable: every other run here
+/// names its path.)
+#[test]
+fn the_emergency_switch_takes_the_old_path() {
+    for name in ["beats-sfx-demo", "video-narration-demo"] {
+        let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
+        let input = load_fixture(name);
+        std::env::set_var(RESOLVE_ENV, "off");
+        assert_eq!(
+            TimePath::from_env(),
+            TimePath::Old {
+                shadow: vimmer_scheduler::shadow::enabled()
+            }
+        );
+        let off = run_timeline(f, &format!("switch-off-{name}"), &input, None, &|_, _| {});
+        std::env::remove_var(RESOLVE_ENV);
+        assert_eq!(TimePath::from_env(), TimePath::Resolved);
+        let on = run_timeline(f, &format!("switch-on-{name}"), &input, None, &|_, _| {});
+        assert!(off.wrong.is_empty(), "{:#?}", off.wrong);
+        assert!(on.wrong.is_empty(), "{:#?}", on.wrong);
+        if vimmer_scheduler::shadow::enabled() {
+            assert!(
+                off.shadow.is_some(),
+                "{name}: the old path ran without its shadow"
+            );
+        }
+        assert!(
+            on.shadow.is_none(),
+            "{name}: the resolved path ran a shadow"
+        );
+        for (what, run) in [("off", &off), ("on", &on)] {
+            let failures = compare_with_goldens(&[(f, run.files.clone())], false);
+            assert!(
+                failures.is_empty(),
+                "{name} with the switch {what}:\n{}",
+                failures.join("\n")
+            );
+        }
+    }
+    assert_eq!(
+        TimePath::from_env_values(Some(" OFF "), Some("no")),
+        TimePath::Old { shadow: false }
+    );
+    assert_eq!(
+        TimePath::from_env_values(Some("0"), None),
+        TimePath::Old { shadow: true }
+    );
+    for on in [None, Some(""), Some("on"), Some("1")] {
+        assert_eq!(
+            TimePath::from_env_values(on, Some("off")),
+            TimePath::Resolved
+        );
+    }
+}
+
+/// Renders that fail, fail alike on both paths, with the same message: a timeline invalid before
+/// narration stretches it (and after: only the first failing stage speaks), one that only the
+/// stretch makes invalid (over 200 s), a beat detection that fails, and a clip trim past its
+/// file.
+#[test]
+fn both_paths_fail_alike() {
+    type Edit = fn(&mut Value);
+    type Tweak = fn(&mut SchedulerConfig, &Sandbox);
+    fn no_tweak(_: &mut SchedulerConfig, _: &Sandbox) {}
+    // A 199 s scene, then a narrated one the stretch takes past 200 s in all.
+    fn too_long_once_narrated(t: &mut Value) {
+        t["scenes"] = json!([
+            {"id": "long", "duration_ms": 199_000, "text": "Long"},
+            {"id": "said", "duration_ms": 1_000, "text": "Hello there, all of you", "narration": {}}
+        ]);
+    }
+    let cases: &[(&str, &str, Edit, Tweak, &str)] = &[
+        (
+            "invalid-before-and-after",
+            "sample-timeline",
+            |t| {
+                too_long_once_narrated(t);
+                t["scenes"].as_array_mut().unwrap().push(json!(
+                    {"id": "empty", "duration_ms": 0, "text": "Nothing"}
+                ));
+            },
+            no_tweak,
+            "timeline is invalid: scene `empty` has zero duration",
+        ),
+        (
+            "invalid-after-stretch",
+            "sample-timeline",
+            too_long_once_narrated,
+            no_tweak,
+            "timeline is invalid: timeline is 201",
+        ),
+        (
+            "beats-detection-fails",
+            "beats-sfx-demo",
+            |_| {},
+            |_, sb| std::fs::remove_dir_all(sb.public.join("generated/beats")).unwrap(),
+            "decoding is not faked",
+        ),
+        (
+            "trim-past-the-file",
+            "video-clips-demo",
+            |t| t["scenes"][1]["video"]["trim_start_ms"] = json!(2_500),
+            no_tweak,
+            "scene `loop` video: trim_start_ms (2500) is at or after the end of the file (2000 ms)",
+        ),
+    ];
+    let failures: Vec<String> = std::thread::scope(|s| {
+        let handles: Vec<_> = cases
+            .iter()
+            .map(|&(tag, name, edit, tweak, want)| {
+                s.spawn(move || {
+                    let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
+                    let mut raw = serde_json::to_value(load_fixture(name)).unwrap();
+                    edit(&mut raw);
+                    without_images(&mut raw);
+                    let input: VideoTimeline = serde_json::from_value(raw).unwrap();
+                    let error = |path: TimePath, label: &str| -> String {
+                        let run = run_timeline(
+                            f,
+                            &format!("fail-{tag}-{label}"),
+                            &input,
+                            Some(path),
+                            &tweak,
+                        );
+                        let plan: Value = serde_json::from_slice(
+                            &run.files.iter().find(|(n, _)| n == "plan.json").unwrap().1,
+                        )
+                        .unwrap();
+                        plan["error"].as_str().unwrap_or("(no error)").to_string()
+                    };
+                    let new = error(TimePath::Resolved, "new");
+                    let old = error(TimePath::Old { shadow: false }, "old");
+                    let mut wrong = Vec::new();
+                    if new != old {
+                        wrong.push(format!("{tag}: old `{old}`, new `{new}`"));
+                    }
+                    if !new.contains(want) {
+                        wrong.push(format!("{tag}: `{new}` does not say `{want}`"));
+                    }
+                    if tag == "invalid-before-and-after" && new.contains("maximum") {
+                        wrong.push(format!("{tag}: `{new}` names a later stage too"));
+                    }
+                    wrong
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("case panicked"))
             .collect()
     });
     assert!(failures.is_empty(), "{}", failures.join("\n"));

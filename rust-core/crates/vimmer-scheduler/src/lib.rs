@@ -1,5 +1,6 @@
-//! Orchestration: validate → narrate → snap cuts to the music's beats → time subtitles word by word → time text pages → preprocess assets →
-//! plan chunks → render chunks (silent) → concatenate → mix the soundtrack once.
+//! Orchestration: validate → measure and resolve time once (narration stretch, cuts on the music's
+//! beats, clip plans; `run.rs` `TimePath`) → time subtitles word by word → time text pages →
+//! preprocess assets → plan chunks → render chunks (silent) → concatenate → mix the soundtrack once.
 
 pub mod align_scenes;
 pub mod audio;
@@ -32,6 +33,6 @@ pub use options::RenderOptions;
 pub use plan::{plan_chunks, Chunk, DEFAULT_CHUNK_MS};
 pub use run::{
     render_timeline, render_timeline_with, resolve_music, RunReport, SchedulerConfig,
-    SchedulerError,
+    SchedulerError, TimePath, RESOLVE_ENV,
 };
 pub use wordsubs::{AutoSubtitles, WordSubtitleConfig};

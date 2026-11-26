@@ -23,6 +23,7 @@ use vimmer_dsl::clip_plan::{
     clip_occurrences, describe_occurrence, normalized_clip, plan_clip_timing,
     trim_past_file_warning, ClipOccurrence,
 };
+use vimmer_dsl::resolve::{ClipFit, ResolvedTimeline};
 use vimmer_dsl::{FitTime, Resolution, VideoClip, VideoTimeline};
 use vimmer_media::{
     fingerprint, fingerprint_str, probe_video, tone_mapper, ClipJob, ToneMap, ToneMapper, VideoInfo,
@@ -117,8 +118,31 @@ pub fn plan_clip(
     if let Some(e) = timing.trim_end_past_file {
         warnings.push(trim_past_file_warning(what, clip, e, file_ms));
     }
-    let (span, source_ms, speed, frames) =
-        (timing.span, timing.source_ms, timing.speed, timing.frames);
+    Ok(clip_plan_from(
+        clip,
+        info,
+        src,
+        place,
+        (timing.span, timing.source_ms, timing.speed, timing.frames),
+        fps,
+        warnings,
+        what,
+    ))
+}
+
+/// The plan of a clip whose timing is decided: `(span, source_ms, speed, frames)`. Adds what only
+/// the probe tells (sizes, tone mapping, with its warning).
+#[allow(clippy::too_many_arguments)]
+fn clip_plan_from(
+    clip: &VideoClip,
+    info: &VideoInfo,
+    src: &Path,
+    place: ClipPlace,
+    (span, source_ms, speed, frames): (u64, u64, f64, u64),
+    fps: u32,
+    warnings: &mut Vec<String>,
+    what: &str,
+) -> ClipPlan {
     let tone_map = match (info.is_hdr, place.tone_mapper) {
         (false, _) => None,
         (true, Some(mapper)) => Some(ToneMap {
@@ -154,11 +178,105 @@ pub fn plan_clip(
     };
     // `src` is set once the key is known.
     let normalized = normalized_clip(clip, frames, fps);
-    Ok(ClipPlan {
+    ClipPlan {
         job,
         normalized,
         span,
-    })
+    }
+}
+
+/// [`plan_clip`] on the render's resolved path: the timing is the [`ClipFit`] `resolve` planned
+/// for this occurrence, and its trim warning (or trim error) is `resolve`'s issue; only sizes and
+/// tone mapping come from the probe. A fit that does not cover the occurrence's frames, or a plan
+/// that would not play the fit's frames, is [`SchedulerError::TimeDrift`].
+#[allow(clippy::too_many_arguments)]
+fn plan_resolved_clip(
+    clip: &VideoClip,
+    info: &VideoInfo,
+    src: &Path,
+    place: ClipPlace,
+    o: &Occurrence,
+    resolved: &ResolvedTimeline,
+    timeline: &VideoTimeline,
+    warnings: &mut Vec<String>,
+    what: &str,
+) -> Result<ClipPlan, SchedulerError> {
+    let scene = &timeline.scenes[o.scene];
+    let drift = |detail: String| SchedulerError::TimeDrift {
+        scene: scene.id.clone(),
+        detail,
+    };
+    // `resolve`'s issue for this occurrence: its message starts with `what` ("scene `a` video",
+    // "scene `a` layer `pip`"), exactly as the render's own message did.
+    let prefix = format!("{what}: ");
+    let issue = |code: &str| {
+        resolved
+            .issues
+            .iter()
+            .filter(|i| i.code == code && i.scene.as_deref() == Some(scene.id.as_str()))
+            .find_map(|i| i.message.strip_prefix(&prefix).map(str::to_string))
+    };
+    let rs = resolved
+        .scenes
+        .get(o.scene)
+        .filter(|rs| rs.id == scene.id)
+        .ok_or_else(|| drift("is not where `resolve` put it".into()))?;
+    let layer = o.layer.map(|li| scene.layers[li].id.as_str());
+    let fit: Option<&ClipFit> = match layer {
+        None => rs.clip.as_ref(),
+        Some(id) => rs
+            .layer_clips
+            .iter()
+            .find(|f| f.layer.as_deref() == Some(id)),
+    };
+    let Some(fit) = fit else {
+        // A trim `resolve` could not plan fails as `plan_clip` did, with its message.
+        if let Some(message) = issue("clip.bad_trim") {
+            return Err(SchedulerError::Video {
+                what: what.to_string(),
+                message,
+            });
+        }
+        return Err(drift(format!("{what}: `resolve` has no plan for it")));
+    };
+    if (fit.src.as_str(), fit.from_frame, fit.to_frame) != (clip.src.as_str(), o.from, o.to) {
+        return Err(drift(format!(
+            "{what}: `{}` covers frames {}..{}, resolved `{}` over {}..{}",
+            clip.src, o.from, o.to, fit.src, fit.from_frame, fit.to_frame
+        )));
+    }
+    if let Some(warning) = issue("clip.trim_past_end").filter(|m| m.starts_with("trim_end_ms (")) {
+        warnings.push(format!("{prefix}{warning}"));
+    }
+    let plan = clip_plan_from(
+        clip,
+        info,
+        src,
+        place,
+        (fit.span_frames, fit.source_ms, fit.speed, fit.play_frames),
+        timeline.fps,
+        warnings,
+        what,
+    );
+    // The normalized clip plays exactly the planned frames (design B.1, 0 frames of tolerance).
+    let normalized = (
+        plan.normalized.fit_time,
+        plan.normalized.trim_end_ms.unwrap_or(0),
+        plan.span - plan.job.frames,
+        plan.job.trim_start_ms,
+    );
+    let planned = (
+        fit.fit_time,
+        fit.trim_end_ms,
+        fit.hold_frames,
+        fit.trim_start_ms,
+    );
+    if normalized != planned {
+        return Err(drift(format!(
+            "{what}: the normalized clip (fit, trim end ms, held frames, trim start ms) is {normalized:?}, resolved {planned:?}"
+        )));
+    }
+    Ok(plan)
 }
 
 async fn run_ffmpeg(
@@ -217,12 +335,16 @@ pub(crate) struct PlannedClip {
 /// Normalizes every clip of the timeline (see the module docs) and rewrites the clips in place to
 /// the normalized files. Returns how many clip files were encoded (not cached) and the clip sounds
 /// to mix. Each clip's plan is appended to `planned` (for `crate::shadow`).
+///
+/// `resolved`: the render's resolved path; each clip's timing is the one `resolve` planned
+/// ([`plan_resolved_clip`]). `None`: the old path, planned here from the probe ([`plan_clip`]).
 pub(crate) async fn preprocess_videos(
     timeline: &mut VideoTimeline,
     cfg: &SchedulerConfig,
     ctx: &RenderContext,
     warnings: &mut Vec<String>,
     planned: &mut Vec<PlannedClip>,
+    resolved: Option<&ResolvedTimeline>,
 ) -> Result<(usize, Vec<ClipSound>), SchedulerError> {
     let occ = occurrences(timeline);
     if occ.is_empty() {
@@ -285,13 +407,17 @@ pub(crate) async fn preprocess_videos(
             tone_mapper,
         };
         let warned = warnings.len();
-        let mut plan =
-            plan_clip(&clip, &info, &src, place, timeline, warnings, &what).map_err(|message| {
-                SchedulerError::Video {
+        let mut plan = match resolved {
+            Some(r) => {
+                plan_resolved_clip(&clip, &info, &src, place, o, r, timeline, warnings, &what)?
+            }
+            None => plan_clip(&clip, &info, &src, place, timeline, warnings, &what).map_err(
+                |message| SchedulerError::Video {
                     what: what.clone(),
                     message,
-                }
-            })?;
+                },
+            )?,
+        };
         let plan_warnings = warnings[warned..].to_vec();
         let key = fingerprint_str(&format!("{src_fp}|{}", plan.job.key()));
         let file = format!("{key}.mp4");

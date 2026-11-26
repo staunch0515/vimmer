@@ -1,6 +1,12 @@
-//! Shadow mode of "time is resolved once" (`docs/P1-时间解析设计.md` C.2 item 2): the render still
-//! takes its old path (`narrate_scenes` → `apply_beat_sync` → word subtitles → `add_text_pages` →
-//! `preprocess_videos`), and afterwards [`run`] measures the same prepared timeline with
+//! Shadow mode of "time is resolved once" (`docs/P1-时间解析设计.md` C.2 item 2).
+//!
+//! Since step 4b the render decides time with `measure(Strict)` + `resolve` (`run.rs`
+//! `TimePath::Resolved`), and its own guard is `run.rs` `check_no_time_drift`. This module now
+//! serves the old path only (`VIMMER_RESOLVE=off`, kept until step 12): the tests run every fixture
+//! down the old path with this comparison on and require both agreement here and the same plan as
+//! the resolved path. On the old path the render takes `narrate_scenes` → `apply_beat_sync` →
+//! word subtitles → `add_text_pages` → `preprocess_videos`, and afterwards [`run`] measures the
+//! same prepared timeline with
 //! `measure(Strict)` and resolves it with `vimmer_dsl::resolve::resolve`, then compares, item by
 //! item, what both decided:
 //!
@@ -30,7 +36,7 @@
 //! `generated/tts/lengths.json`), one per scene audio, voice-over and music file, one `ffprobe` per
 //! distinct clip file, and reading the music file once for the beat cache key.
 //!
-//! `VIMMER_RESOLVE_SHADOW=off` (or `0`, `false`, `no`) switches it off.
+//! `VIMMER_RESOLVE_SHADOW=off` (or `0`, `false`, `no`) switches it off on the old path.
 
 use std::sync::Arc;
 
@@ -123,7 +129,8 @@ impl OldPath {
 
 /// The message a render fails with when the beats could not be had: today `apply_beat_sync`
 /// returns the detection's `MediaError`, whose text `measure` keeps in `BeatsStatus::Failed`.
-/// `None` for every other status. (The switch, step 4b, turns this into the render's error.)
+/// `None` for every other status. The resolved path (`run.rs` `resolve_time`) fails the render with
+/// it (`SchedulerError::Measure`).
 pub fn beats_failure(status: &BeatsStatus) -> Option<&str> {
     match status {
         BeatsStatus::Failed(reason) => Some(reason),
