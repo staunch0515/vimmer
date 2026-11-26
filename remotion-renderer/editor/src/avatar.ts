@@ -8,7 +8,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./project";
-import { openProjectDir } from "./studio/session";
+import { openProjectDir, refPath } from "./studio/session";
 import { BROWSER_ENV, type AvatarEnv, type AvatarRun, type AvatarStatus } from "./avatarUi";
 import type { RenderProgress } from "./render";
 
@@ -40,7 +40,7 @@ export const avatarStatus = async (timelineJson: string): Promise<AvatarStatus |
   if (m) return m.status ?? null;
   if (!inTauri()) return null;
   try {
-    return await invoke<AvatarStatus>("avatar_status", { args: { timelineJson } });
+    return await invoke<AvatarStatus>("avatar_status", { args: { timelineJson, projectDir: openProjectDir() } });
   } catch (e) {
     return { ok: false, error: String(e) };
   }
@@ -51,7 +51,8 @@ export const probeFace = async (photo: string): Promise<ProbeResult> => {
   if (m) return m.probe ?? { ok: true, state: "found", zh: "✓ 找到清晰的正脸" };
   if (!inTauri()) return { ok: true, state: "unavailable", zh: "浏览器编辑器不能检查人脸；在桌面应用里会检查。" };
   try {
-    return await invoke<ProbeResult>("avatar_probe", { args: { photo, projectDir: openProjectDir() } });
+    // A photo named by id is asked for by its current path in the project.
+    return await invoke<ProbeResult>("avatar_probe", { args: { photo: refPath(photo), projectDir: openProjectDir() } });
   } catch (e) {
     return { ok: false, error: String(e) };
   }

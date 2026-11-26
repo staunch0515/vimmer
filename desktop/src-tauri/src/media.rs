@@ -19,11 +19,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use vimmer_media::{
-    cache_dir, has_derived_files, quick_fingerprint, read_meta, FileFacts, Limits, ManifestEntry, ManifestRead,
+    cache_dir, has_derived_files, quick_fingerprint, read_meta, Limits, Manifest, ManifestEntry, ManifestRead,
     MediaError, Probed, PruneReport, AUDIO_FILE, MEDIA_CACHE_DIR, PROXY_FILE, STRIP_FILE, WAVE_FILE,
 };
 
-use crate::project_assets::{kind_of, media_files};
+use crate::project_assets::kind_of;
 use crate::renders::modified_ms;
 use crate::studio::{blocking, now_ms, studio, Studio};
 
@@ -413,39 +413,13 @@ fn needs_work(cache_root: &Path, key: &str, kind: &str) -> bool {
     has_derived_files(kind) && read_meta(&cache_dir(cache_root, key)).is_none()
 }
 
-/// What a file is, for the media list.
+/// What a file is, for the media list (`vimmer_media::probe_facts`).
 fn probe_facts(ffmpeg: &Path, file: &Path, kind: &str) -> Probed {
-    match kind {
-        "image" => match image::image_dimensions(file) {
-            Ok((w, h)) => Probed { width: Some(w), height: Some(h), ..Probed::default() },
-            Err(_) => Probed::default(),
-        },
-        "video" => match vimmer_media::probe_video(ffmpeg, file) {
-            Ok(info) => Probed {
-                duration_ms: Some(info.duration_ms),
-                width: Some(info.width),
-                height: Some(info.height),
-                rotation: Some(info.rotation),
-                fps: info.fps,
-                has_audio: Some(info.has_audio),
-                hdr: Some(info.is_hdr),
-            },
-            Err(_) => Probed::default(),
-        },
-        "audio" => {
-            use vimmer_media::AudioProbe;
-            let probe = vimmer_media::FfmpegProbe { binary: ffmpeg.to_path_buf() };
-            match probe.duration_ms(file) {
-                Ok(ms) => Probed { duration_ms: Some(ms), has_audio: Some(true), ..Probed::default() },
-                Err(_) => Probed::default(),
-            }
-        }
-        _ => Probed::default(),
-    }
+    vimmer_media::probe_facts(ffmpeg, file, kind)
 }
 
 /// The content key of a file, remembered for as long as its size and change time stay the same.
-fn key_of(file: &Path) -> Option<String> {
+pub(crate) fn key_of(file: &Path) -> Option<String> {
     type Keys = Mutex<HashMap<(PathBuf, u64, u64), String>>;
     static KEYS: OnceLock<Keys> = OnceLock::new();
     let keys = KEYS.get_or_init(Default::default);
@@ -463,46 +437,36 @@ fn key_of(file: &Path) -> Option<String> {
 static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Hidden copy of a `media.json` that could not be read, kept before it is rebuilt.
-pub const UNREADABLE_MANIFEST: &str = ".media.json.unreadable";
+pub use vimmer_media::UNREADABLE_MANIFEST;
+
+/// Runs `f` while no other call reads, changes or writes a media list.
+pub fn with_manifest_lock<T>(f: impl FnOnce() -> T) -> T {
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    f()
+}
 
 impl Studio {
+    /// The project's media list brought in line with its files, and saved when it changed
+    /// (`vimmer_media::refresh_manifest`). `dir` is a project folder already checked.
+    pub fn project_manifest(&self, dir: &Path) -> Result<Manifest, String> {
+        with_manifest_lock(|| {
+            vimmer_media::refresh_manifest(
+                dir,
+                &mut |p| key_of(p),
+                &mut |p, kind| probe_facts(&self.ffmpeg, p, kind),
+                now_ms(),
+                true,
+            )
+            .map(|(m, _)| m)
+        })
+    }
+
     /// The project's media list, brought in line with its files (and saved when it changed), with
     /// each file's preview files; files without finished ones are queued.
     pub fn media_manifest(&self, dir: &str, queue: &Arc<MediaQueue>) -> Result<Vec<MediaAsset>, String> {
         let dir = self.project(dir)?;
         let root = cache_root(&self.public_dir);
-        let manifest = {
-            let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let (mut manifest, mut changed) = match vimmer_media::read_manifest(&dir) {
-                ManifestRead::Read(m) => (m, false),
-                ManifestRead::Absent => (Default::default(), true),
-                ManifestRead::Unreadable(text) => {
-                    let _ = fs::write(dir.join(UNREADABLE_MANIFEST), text);
-                    (Default::default(), true)
-                }
-            };
-            let files: Vec<FileFacts> = media_files(&dir)
-                .into_iter()
-                .filter_map(|rel| {
-                    let file = dir.join(&rel);
-                    let kind = kind_of(&file)?;
-                    let bytes = fs::metadata(&file).ok()?.len();
-                    Some(FileFacts { kind: kind.to_string(), bytes, modified_ms: modified_ms(&file), path: rel })
-                })
-                .collect();
-            changed |= vimmer_media::reconcile(
-                &mut manifest,
-                &files,
-                &mut |f| key_of(&dir.join(&f.path)),
-                &mut |f| probe_facts(&self.ffmpeg, &dir.join(&f.path), &f.kind),
-                now_ms(),
-            );
-            if changed {
-                vimmer_media::write_manifest(&dir, &manifest)
-                    .map_err(|e| format!("Could not write the media list of {}: {e}", dir.display()))?;
-            }
-            manifest
-        };
+        let manifest = self.project_manifest(&dir)?;
         Ok(manifest.assets.into_iter().map(|entry| self.asset_view(&dir, &root, entry, queue)).collect())
     }
 

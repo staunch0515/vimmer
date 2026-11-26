@@ -213,6 +213,25 @@ export class MediaStore {
     }, POLL_MS);
   }
 
+  /**
+   * The file's content changed under the same name (a "Replace file…"): what was known of it is
+   * dropped and, when the timeline uses it, its derived files are asked for again (they are made
+   * for the new content's key).
+   */
+  forget(file: string): void {
+    if (!this.map.has(file)) return;
+    this.map.delete(file);
+    this.metaAsked.delete(file);
+    this.legacyAsked.delete(file);
+    for (const asked of this.manifestAsked.values()) asked.forEach((p) => file.endsWith(`/${p}`) && asked.delete(p));
+    this.changed();
+    if (this.wanted.has(file)) {
+      this.map.set(file, unknownSource(file));
+      this.askDerived(file);
+      this.schedulePoll();
+    }
+  }
+
   /** The preview failed to play a proxy (decode error): use the original file for it from now on. */
   proxyBroken(file: string, error: string): void {
     const m = this.map.get(file);

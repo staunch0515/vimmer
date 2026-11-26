@@ -70,6 +70,10 @@ pub fn avatar_env() -> Value {
 #[serde(rename_all = "camelCase")]
 pub struct StatusArgs {
     pub timeline_json: String,
+    /// The open project: files named by id are its files (the render resolves them before it
+    /// computes the plan's signature).
+    #[serde(default)]
+    pub project_dir: Option<String>,
 }
 
 /// The clips of `timeline` as recorded in `public_dir`'s status file:
@@ -113,10 +117,11 @@ fn speaks(t: &VideoTimeline, i: usize) -> bool {
 
 #[tauri::command]
 pub async fn avatar_status(args: StatusArgs) -> Value {
-    let timeline: VideoTimeline = match serde_json::from_str(&args.timeline_json) {
+    let mut timeline: VideoTimeline = match serde_json::from_str(&args.timeline_json) {
         Ok(t) => t,
         Err(e) => return json!({ "ok": false, "error": format!("The timeline is not valid JSON: {e}") }),
     };
+    crate::paths::resolve_ids_lenient(&mut timeline, args.project_dir.as_deref().map(Path::new));
     let public = crate::assets::public_dir();
     tauri::async_runtime::spawn_blocking(move || status_in(&timeline, &public))
         .await

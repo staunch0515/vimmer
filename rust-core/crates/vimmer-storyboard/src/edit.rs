@@ -1744,6 +1744,12 @@ pub fn apply_ops(
         if old_assets.contains(&value) {
             continue;
         }
+        if let Some(id) = vimmer_dsl::media_ref::asset_id(&value) {
+            if let Some(e) = project_id_problem(id, check.project_dir.as_deref()) {
+                problems.push(problem(None, format!("{place}: {e}")));
+            }
+            continue;
+        }
         match check_asset_path(&value, check.public_dir.as_deref()) {
             Ok(Some(_)) if in_project(&value, check.project_dir.as_deref()) => {}
             Ok(Some(w)) => warnings.push(format!("{place}: {w}")),
@@ -2002,50 +2008,28 @@ pub fn retime_subtitles(
 
 /// Every asset path in a timeline, with where it is.
 fn asset_refs(t: &VideoTimeline) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for s in &t.scenes {
-        if let Some(image) = &s.image {
-            out.push((format!("scene `{}` image", s.id), image.clone()));
-        }
-        if let Some(video) = &s.video {
-            out.push((format!("scene `{}` video.src", s.id), video.src.clone()));
-        }
-        if let Some(audio) = &s.audio {
-            out.push((
-                format!("scene `{}` audio.source", s.id),
-                audio.source.clone(),
-            ));
-        }
-        for layer in &s.layers {
-            if let Some(src) = layer.content.asset() {
-                out.push((
-                    format!("scene `{}` layer `{}` src", s.id, layer.id),
-                    src.to_string(),
-                ));
-            }
-        }
-        for (k, fx) in s.sfx.iter().enumerate() {
-            out.push((format!("scene `{}` sfx {k} src", s.id), fx.src.clone()));
-        }
-        if let Some(photo) = s.avatar.as_ref().and_then(|a| a.photo.as_ref()) {
-            out.push((format!("scene `{}` avatar photo", s.id), photo.clone()));
-        }
+    // Every media field of the model (`vimmer_dsl::media_ref`, the one visitor).
+    vimmer_dsl::media_ref::media_refs(t)
+        .into_iter()
+        .map(|(site, r)| (site.to_string(), r))
+        .collect()
+}
+
+/// Why `asset:<id>` does not name a file of the open project, if it does not: the id must be in
+/// the project's media list (`media.json`) and its file there.
+fn project_id_problem(id: &str, project_dir: Option<&Path>) -> Option<String> {
+    let Some(dir) = project_dir else {
+        return Some(format!("`asset:{id}` names a project file, but no project is open; use a path from the asset list"));
+    };
+    let index = match vimmer_media::read_manifest(dir) {
+        vimmer_media::ManifestRead::Read(m) => m.index(Some(dir)),
+        _ => return Some(format!("`asset:{id}` names a project file, but the project has no media list")),
+    };
+    match index.get(id) {
+        None => Some(format!("`asset:{id}` is not a file of this project; use an id from the asset list")),
+        Some(e) if e.missing => Some(format!("`asset:{id}` ({}) is missing from the project", e.path)),
+        Some(_) => None,
     }
-    if let Some(source) = t.music.as_ref().and_then(|m| m.source.as_ref()) {
-        out.push(("music.source".into(), source.clone()));
-    }
-    for clip in &t.voiceover {
-        out.push((format!("voice-over clip `{}` source", clip.id), clip.source.clone()));
-    }
-    if let Some(a) = &t.avatar {
-        out.push(("avatar photo".into(), a.photo.clone()));
-    }
-    if let Some(b) = &t.brand {
-        for (what, src) in b.assets() {
-            out.push((format!("brand {what}"), src.to_string()));
-        }
-    }
-    out
 }
 
 /// A changed `music.pick` must name a mood the library has (checked when the public dir is

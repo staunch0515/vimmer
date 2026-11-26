@@ -126,6 +126,32 @@ pub async fn resolve_without_render(
     let mut problems = Vec::new();
     let mut prepared = timeline.clone();
 
+    // Prepare: files named by id become their current paths (as a render does first). A reference
+    // that names no file is an error here, at its scene and layer; its file is not measured.
+    let mut id_notes = Vec::new();
+    let (by_id, id_errors) =
+        crate::localize::resolve_asset_refs(&mut prepared, &env.cfg.asset_dirs, &mut id_notes);
+    for e in &id_errors {
+        problems.push(Problem {
+            code: "asset.id".into(),
+            severity: Severity::Error,
+            scene: e.site.scene.clone(),
+            layer: e.site.layer().map(String::from),
+            path: Some(vimmer_dsl::media_ref::asset_ref(&e.id)),
+            estimated: false,
+            message: e.to_string(),
+            from: ProblemSource::Prepare,
+        });
+    }
+    // Paths in problems are given as the timeline names the file.
+    let as_named = |path: &str| -> String {
+        by_id
+            .iter()
+            .find(|(_, p)| p == path)
+            .map(|(r, _)| r.clone())
+            .unwrap_or_else(|| path.to_string())
+    };
+
     // Prepare: the music pick, with the render's function and words.
     let (mut notes, mut warnings) = (Vec::new(), Vec::new());
     let picked = crate::run::resolve_music(
@@ -158,10 +184,19 @@ pub async fn resolve_without_render(
             .into_iter()
             .map(|n| prepare("music.picked", Severity::Info, n)),
     );
+    problems.extend(
+        id_notes
+            .into_iter()
+            .map(|n| prepare("asset.renamed", Severity::Info, n)),
+    );
 
     let (measured, resolved) = measure_and_resolve(&prepared, env, mode).await?;
 
     for p in &measured.problems {
+        if vimmer_dsl::media_ref::asset_id(&p.path).is_some() {
+            // Reported above, where the id could not be resolved.
+            continue;
+        }
         for user in &p.used_by {
             let (scene, layer) = location(user);
             problems.push(Problem {
@@ -170,7 +205,7 @@ pub async fn resolve_without_render(
                 severity: Severity::Error,
                 scene,
                 layer,
-                path: Some(p.path.clone()),
+                path: Some(as_named(&p.path)),
                 estimated: false,
                 message: format!("{user}: {}", p.reason),
                 from: ProblemSource::Measure,
@@ -183,7 +218,7 @@ pub async fn resolve_without_render(
             severity: Severity::Error,
             scene: None,
             layer: None,
-            path: prepared.music.as_ref().map(|m| m.source_path().to_string()),
+            path: prepared.music.as_ref().map(|m| as_named(m.source_path())),
             estimated: false,
             message: format!("the music's beats could not be found: {reason}"),
             from: ProblemSource::Measure,

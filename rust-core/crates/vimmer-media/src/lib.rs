@@ -13,6 +13,7 @@ pub mod kokoro;
 pub mod media_cache;
 pub mod media_manifest;
 pub mod process;
+pub mod project_media;
 pub mod speech;
 pub mod svg;
 pub mod transcribe;
@@ -50,6 +51,10 @@ pub use media_manifest::{
     Probed, MANIFEST_FILE,
 };
 pub use process::{run_limited, Limits};
+pub use project_media::{
+    file_facts, kind_of, media_files, probe_facts, refresh_manifest, rename_media, replace_media, Replaced,
+    UNREADABLE_MANIFEST,
+};
 pub use speech::{default_voice_for, SaySpeech, Speech};
 pub use svg::{
     check_png, find_chrome, preflight_chrome, rasterize_svg, rasterize_svg_with, sanitize_svg,

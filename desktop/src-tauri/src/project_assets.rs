@@ -20,14 +20,20 @@ use tauri::AppHandle;
 use vimmer_media::{needs_mp4_conversion, AudioProbe, Limits, MediaError};
 
 use crate::paths::for_each_asset;
+use vimmer_dsl::media_ref::MediaIndex;
 use crate::renders::modified_ms;
-use crate::studio::{blocking, studio, Studio, ASSETS_DIR, PROJECT_FILE, RENDERS_DIR, SOURCE_DIR, THUMB_FILE, TIMELINE_FILE};
+use crate::studio::{blocking, studio, Studio, ASSETS_DIR};
+#[cfg(test)]
+use crate::studio::{PROJECT_FILE, THUMB_FILE, TIMELINE_FILE};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetInfo {
-    /// Project-relative path, as the timeline names the file.
+    /// Project-relative path (the file's current place).
     pub path: String,
+    /// Its id in the project's media list: the timeline names the file `asset:<id>`. `None` when
+    /// the list could not be read or written.
+    pub id: Option<String>,
     pub name: String,
     /// `image`, `icon` (SVG), `video`, `audio` or `font`.
     pub kind: &'static str,
@@ -50,29 +56,28 @@ pub struct ImportedAsset {
     pub source: String,
     /// Project-relative path of the file in the project.
     pub path: String,
+    /// Its id in the project's media list (`None` when the list could not be written): new
+    /// references to it are `asset:<id>`.
+    pub id: Option<String>,
     /// The file was already in the project; nothing was copied.
     pub reused: bool,
 }
 
 /// The kind of a file by its extension; `None` for anything a timeline cannot use.
-pub fn kind_of(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" => "image",
-        "svg" => "icon",
-        "mp4" | "mov" | "m4v" | "webm" => "video",
-        "wav" | "mp3" | "m4a" | "aac" | "aif" | "aiff" => "audio",
-        "ttf" | "otf" | "woff" | "woff2" => "font",
-        _ => return None,
-    })
-}
+pub use vimmer_media::kind_of;
 
-/// Which scenes (and `Music`, `Brand`) use each path of the timeline.
-pub fn usage(timeline_json: &str) -> BTreeMap<String, Vec<String>> {
+/// Which scenes (and `Music`, `Brand`, ...) use each file of the timeline, by its current path:
+/// a reference by id counts for the file the media list `index` gives it (an id it does not know
+/// is listed under the reference itself).
+pub fn usage(timeline_json: &str, index: Option<&MediaIndex>) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if let Ok(mut timeline) = serde_json::from_str::<Value>(timeline_json) {
-        for_each_asset(&mut timeline, &mut |path, user| {
-            let users = out.entry(path.clone()).or_default();
+        for_each_asset(&mut timeline, &mut |reference, user| {
+            let path = match vimmer_dsl::media_ref::asset_id(reference) {
+                Some(id) => index.and_then(|i| i.get(id)).map(|e| e.path.clone()).unwrap_or_else(|| reference.clone()),
+                None => reference.clone(),
+            };
+            let users = out.entry(path).or_default();
             if !users.iter().any(|u| u == user) {
                 users.push(user.to_string());
             }
@@ -82,33 +87,8 @@ pub fn usage(timeline_json: &str) -> BTreeMap<String, Vec<String>> {
 }
 
 /// Media files of the project, relative to its folder: everything under it except the renders,
-/// the generation sources, the thumbnail, the project's own two files and hidden files.
-pub(crate) fn media_files(dir: &Path) -> Vec<String> {
-    fn walk(dir: &Path, rel: &Path, out: &mut Vec<String>) {
-        let Ok(entries) = fs::read_dir(dir.join(rel)) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(text) = name.to_str() else { continue };
-            if text.starts_with('.') {
-                continue;
-            }
-            let top = rel.as_os_str().is_empty();
-            if top && matches!(text, RENDERS_DIR | SOURCE_DIR | THUMB_FILE | PROJECT_FILE | TIMELINE_FILE) {
-                continue;
-            }
-            let child = rel.join(&name);
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => walk(dir, &child, out),
-                Ok(kind) if kind.is_file() && kind_of(&child).is_some() => out.push(child.display().to_string()),
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, Path::new(""), &mut out);
-    out.sort();
-    out
-}
+/// the generation sources, the thumbnail, the project's own files and hidden files.
+pub(crate) use vimmer_media::media_files;
 
 /// Width, height and length of a file, where it has them.
 type Probed = (Option<u32>, Option<u32>, Option<u64>, Option<bool>);
@@ -237,7 +217,10 @@ impl Studio {
     /// document, saved or not).
     pub fn assets(&self, dir: &str, timeline_json: &str) -> Result<Vec<AssetInfo>, String> {
         let dir = self.project(dir)?;
-        let users = usage(timeline_json);
+        let manifest = self.project_manifest(&dir).ok();
+        let index = manifest.as_ref().map(|m| m.index(Some(&dir)));
+        let users = usage(timeline_json, index.as_ref());
+        let id_of = |rel: &str| index.as_ref().and_then(|i| i.id_of(rel)).map(String::from);
         Ok(media_files(&dir)
             .into_iter()
             .filter_map(|rel| {
@@ -257,6 +240,7 @@ impl Studio {
                     has_audio,
                     used_by: users.get(&rel).cloned().unwrap_or_default(),
                     file: file.display().to_string(),
+                    id: id_of(&rel),
                     path: rel,
                 })
             })
@@ -281,7 +265,7 @@ impl Studio {
                     return Err(format!("Could not read {source}: file not found"));
                 }
                 let (file, reused) = import_converted(&self.ffmpeg, &folder, src)?;
-                out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{file}"), reused });
+                out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{file}"), id: None, reused });
                 continue;
             }
             if kind_of(src).is_none() {
@@ -293,13 +277,20 @@ impl Studio {
                 fs::metadata(&file).is_ok_and(|m| m.len() == bytes) && same_content(&file, src)
             });
             if let Some(path) = existing {
-                out.push(ImportedAsset { source: source.clone(), path, reused: true });
+                out.push(ImportedAsset { source: source.clone(), path, id: None, reused: true });
                 continue;
             }
             let candidate = free_name(&folder, name);
             let target = folder.join(&candidate);
             fs::copy(src, &target).map_err(|e| format!("Could not copy to {}: {e}", target.display()))?;
-            out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{candidate}"), reused: false });
+            out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{candidate}"), id: None, reused: false });
+        }
+        // Registered at once, so the editor can name the new files by id.
+        if let Ok(manifest) = self.project_manifest(&dir) {
+            let index = manifest.index(Some(&dir));
+            for a in &mut out {
+                a.id = index.id_of(&a.path).map(String::from);
+            }
         }
         Ok(out)
     }
@@ -310,7 +301,8 @@ impl Studio {
         if !inside(path) || !media_files(&dir).iter().any(|rel| rel == path) {
             return Err(format!("{path} is not a media file of this project."));
         }
-        if let Some(users) = usage(timeline_json).get(path) {
+        let index = crate::paths::project_index(&dir);
+        if let Some(users) = usage(timeline_json, index.as_ref()).get(path) {
             return Err(format!("{path} is used by {}.", users.join(", ")));
         }
         (self.trash)(&dir.join(path))
@@ -322,7 +314,8 @@ impl Studio {
         if serde_json::from_str::<Value>(timeline_json).is_err() {
             return Err("The timeline is not valid JSON, so what it uses is unknown.".into());
         }
-        let users = usage(timeline_json);
+        let index = self.project_manifest(&dir).ok().map(|m| m.index(Some(&dir)));
+        let users = usage(timeline_json, index.as_ref());
         let mut removed = Vec::new();
         for rel in media_files(&dir) {
             if !users.contains_key(&rel) {
@@ -332,6 +325,78 @@ impl Studio {
         }
         Ok(removed)
     }
+}
+
+/// A file renamed or replaced under the same id.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedAsset {
+    pub id: String,
+    /// The file's path now.
+    pub path: String,
+    /// Its path before.
+    pub old_path: String,
+    /// Its content key now (new after a replace: the derived files are made for it).
+    pub key: String,
+}
+
+impl Studio {
+    /// Renames the file of `id` (in its folder) to `name`, keeping its id: every reference by id
+    /// keeps working with no change to the timeline. The media list is written with the move.
+    pub fn rename_asset(&self, dir: &str, id: &str, name: &str) -> Result<ChangedAsset, String> {
+        let dir = self.project(dir)?;
+        let manifest = self.project_manifest(&dir)?;
+        let old_path = manifest.entry(id).map(|e| e.path.clone()).ok_or_else(|| format!("No file with id {id} in the project."))?;
+        let entry = crate::media::with_manifest_lock(|| vimmer_media::rename_media(&dir, id, name))?;
+        Ok(ChangedAsset { id: entry.id, path: entry.path, old_path, key: entry.key })
+    }
+
+    /// Puts the content of `source` under the id `id` (see `vimmer_media::replace_media`); the
+    /// previous file goes to the Trash when the new content got another extension.
+    pub fn replace_asset(&self, dir: &str, id: &str, source: &str) -> Result<ChangedAsset, String> {
+        let dir = self.project(dir)?;
+        let manifest = self.project_manifest(&dir)?;
+        let old_path = manifest.entry(id).map(|e| e.path.clone()).ok_or_else(|| format!("No file with id {id} in the project."))?;
+        let replaced = crate::media::with_manifest_lock(|| {
+            vimmer_media::replace_media(&dir, id, Path::new(source), &mut |p| crate::media::key_of(p), &mut |p, kind| {
+                vimmer_media::probe_facts(&self.ffmpeg, p, kind)
+            })
+        })?;
+        if let Some(old) = &replaced.old_file {
+            (self.trash)(&dir.join(old))?;
+        }
+        let e = replaced.entry;
+        Ok(ChangedAsset { id: e.id, path: e.path, old_path, key: e.key })
+    }
+}
+
+#[tauri::command]
+pub async fn rename_asset(app: AppHandle, dir: String, id: String, name: String) -> Result<ChangedAsset, String> {
+    let studio = studio(&app)?;
+    blocking(move || studio.rename_asset(&dir, &id, &name)).await
+}
+
+/// Also queues the new content's preview files (in the background).
+#[tauri::command]
+pub async fn replace_asset(app: AppHandle, dir: String, id: String, source: String) -> Result<ChangedAsset, String> {
+    let studio = studio(&app)?;
+    let project = dir.clone();
+    let changed = blocking(move || studio.replace_asset(&dir, &id, &source)).await?;
+    crate::media::refresh_in_background(&app, project);
+    Ok(changed)
+}
+
+/// The ids of project files by path (`None` for a path the media list does not have), after the
+/// list is brought in line with the folder: for a file the editor just wrote (a recording).
+#[tauri::command]
+pub async fn asset_ids(app: AppHandle, dir: String, paths: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    let studio = studio(&app)?;
+    blocking(move || {
+        let dir = studio.project(&dir)?;
+        let index = studio.project_manifest(&dir)?.index(Some(&dir));
+        Ok(paths.iter().map(|p| index.id_of(p).map(String::from)).collect())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -546,4 +611,49 @@ mod tests {
         assert!(dir.join("assets/pic.png").is_file() && dir.join("assets/pop.wav").is_file());
         assert!(dir.join(TIMELINE_FILE).is_file() && dir.join(PROJECT_FILE).is_file());
     }
+
+    #[test]
+    fn files_named_by_id_are_used_renamed_and_replaced_without_touching_the_timeline() {
+        let fx = Fixture::new("assets-ids");
+        let made = fx.studio.create("P", None, "landscape").unwrap();
+        let dir = PathBuf::from(&made.dir);
+        let outside = fx.root.join("downloads");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("pic.png"), tiny_png()).unwrap();
+        fs::write(outside.join("other.png"), b"unused").unwrap();
+        let s = |name: &str| outside.join(name).display().to_string();
+
+        let got = fx.studio.import_assets(&made.dir, &[s("pic.png"), s("other.png")]).unwrap();
+        let id = got[0].id.clone().expect("an imported file gets an id at once");
+        assert!(id.starts_with("m_") && got[1].id.is_some() && got[1].id != got[0].id, "{got:?}");
+        let timeline = format!(r#"{{"scenes":[{{"id":"intro","image":"asset:{id}"}}],"brand":{{"logo":{{"src":"asset:{id}"}}}}}}"#);
+
+        let pic = |assets: &[AssetInfo]| assets.iter().find(|a| a.id.as_deref() == Some(&id)).cloned().unwrap();
+        let listed = fx.studio.assets(&made.dir, &timeline).unwrap();
+        assert_eq!(pic(&listed).used_by, ["intro", "Brand"]);
+        assert_eq!(pic(&listed).path, "assets/pic.png");
+        assert!(fx.studio.trash_asset(&made.dir, "assets/pic.png", &timeline).unwrap_err().contains("used by intro, Brand"));
+
+        // Rename: the same id, the file and the list moved together, still used.
+        let renamed = fx.studio.rename_asset(&made.dir, &id, "face.png").unwrap();
+        assert_eq!((renamed.old_path.as_str(), renamed.path.as_str()), ("assets/pic.png", "assets/face.png"));
+        assert!(dir.join("assets/face.png").is_file() && !dir.join("assets/pic.png").exists());
+        let listed = fx.studio.assets(&made.dir, &timeline).unwrap();
+        assert_eq!((pic(&listed).path.as_str(), pic(&listed).used_by.len()), ("assets/face.png", 2));
+        assert!(fx.studio.rename_asset(&made.dir, &id, "other.png").unwrap_err().contains("already exists"));
+
+        // Replace: new content under the same id (and the same path), a new key.
+        fs::write(outside.join("new.png"), b"new picture bytes").unwrap();
+        let replaced = fx.studio.replace_asset(&made.dir, &id, &s("new.png")).unwrap();
+        assert_eq!((replaced.id.as_str(), replaced.path.as_str()), (id.as_str(), "assets/face.png"));
+        assert_ne!(replaced.key, renamed.key);
+        assert_eq!(fs::read(dir.join("assets/face.png")).unwrap(), b"new picture bytes");
+        assert!(fx.trashed().is_empty(), "nothing is thrown away by a same-type replace");
+
+        // Removing the unused files keeps the one used by id.
+        let removed = fx.studio.trash_unused_assets(&made.dir, &timeline).unwrap();
+        assert_eq!(removed, ["assets/other.png"]);
+        assert!(dir.join("assets/face.png").is_file());
+    }
+
 }

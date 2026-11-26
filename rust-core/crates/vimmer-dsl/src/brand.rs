@@ -319,6 +319,9 @@ fn file_problem(src: &str, exts: &[&str], what: &str) -> Option<String> {
     if let Some(p) = asset_path_problem(src) {
         return Some(p.to_string());
     }
+    if crate::media_ref::is_asset_ref(src) {
+        return None;
+    }
     let ext = src
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())

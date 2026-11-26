@@ -84,6 +84,18 @@ pub struct ProjectMeta {
     pub thumb_source: Option<String>,
 }
 
+/// What saving a project wrote.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedProject {
+    #[serde(flatten)]
+    pub project: ProjectSummary,
+    /// The timeline as written: files of the project named by id (`asset:<id>`).
+    pub timeline_json: String,
+    /// How many references by path were written as ids (0: the text was written as given).
+    pub converted: usize,
+}
+
 /// What the Home screen shows for a project.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -495,7 +507,28 @@ impl Studio {
 
     /// Saves the timeline (atomically) and brings `project.json` and the thumbnail up to date.
     pub fn save(&self, dir: &str, timeline_json: &str) -> Result<ProjectSummary, String> {
+        self.save_with_ids(dir, timeline_json).map(|s| s.project)
+    }
+
+    /// The text of a project timeline with every path that names a file of the project's media
+    /// list written as `asset:<id>` (same meaning; formatting kept where it can be). Text that is
+    /// not JSON, or a project whose list cannot be read or written, is returned as it is.
+    pub fn with_ids(&self, dir: &Path, timeline_json: &str) -> (String, usize) {
+        if serde_json::from_str::<Value>(timeline_json).is_err() {
+            return (timeline_json.to_string(), 0);
+        }
+        let Ok(manifest) = self.project_manifest(dir) else { return (timeline_json.to_string(), 0) };
+        let index = manifest.index(Some(dir));
+        vimmer_dsl::media_ref::rewrite_json_text(timeline_json, &|v| vimmer_dsl::media_ref::json_paths_to_ids(v, &index))
+            .unwrap_or_else(|_| (timeline_json.to_string(), 0))
+    }
+
+    /// [`Self::save`], saying what was written: files of the project are named by id in the
+    /// saved timeline (P1 stage 3: an older project's paths become ids on its first save).
+    pub fn save_with_ids(&self, dir: &str, timeline_json: &str) -> Result<SavedProject, String> {
         let dir = self.project(dir)?;
+        let (timeline_json, converted) = self.with_ids(&dir, timeline_json);
+        let timeline_json = timeline_json.as_str();
         write_atomic(&dir.join(TIMELINE_FILE), timeline_json.as_bytes())?;
         let mut meta = read_meta(&dir)?;
         meta.updated_ms = now_ms();
@@ -504,7 +537,8 @@ impl Studio {
             meta.orientation = orientation.into();
         }
         write_meta(&dir, &meta)?;
-        self.touch_thumbnail(&dir)
+        let project = self.touch_thumbnail(&dir)?;
+        Ok(SavedProject { project, timeline_json: timeline_json.to_string(), converted })
     }
 
     /// Renames the project and its folder.
@@ -564,12 +598,29 @@ impl Studio {
 
     /// Makes a project from a timeline file. Every file the timeline names is copied into the
     /// project at the same relative path (from next to the timeline first, then from the public
-    /// folder), so the timeline itself is stored unchanged. The shipped music library stays where
-    /// it is.
+    /// folder); then the project's files are registered and the timeline names them by id (files
+    /// it named by id in a project of its own are first given their paths there). The shipped
+    /// music library stays where it is.
     pub fn import_timeline(&self, path: &str) -> Result<ImportedProject, String> {
         let file = Path::new(path);
         let raw = fs::read_to_string(file).map_err(|e| format!("Could not read {path}: {e}"))?;
         let mut value: Value = serde_json::from_str(&raw).map_err(|e| format!("{path} is not JSON: {e}"))?;
+        // A timeline of another project names its files by id: by path from here on.
+        let source_folder = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let raw = if vimmer_dsl::media_ref::json_has_asset_refs(&value) {
+            let index = match vimmer_media::read_manifest(source_folder) {
+                vimmer_media::ManifestRead::Read(m) => Some(m.index(None)),
+                _ => None,
+            };
+            let (text, _) = vimmer_dsl::media_ref::rewrite_json_text(&raw, &|v| {
+                vimmer_dsl::media_ref::json_ids_to_paths(v, index.as_ref()).0
+            })
+            .map_err(|e| format!("{path} is not JSON: {e}"))?;
+            value = serde_json::from_str(&text).map_err(|e| format!("{path} is not JSON: {e}"))?;
+            text
+        } else {
+            raw
+        };
         serde_json::from_value::<vimmer_dsl::VideoTimeline>(value.clone())
             .map_err(|e| format!("{path} is not a timeline: {e}"))?;
         let folder = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -622,6 +673,10 @@ impl Studio {
             fs::copy(&source, &target).map_err(|e| format!("Could not copy {}: {e}", source.display()))?;
             copied.push(rel);
         }
+        let (named, converted) = self.with_ids(&dir, &raw);
+        if converted > 0 {
+            write_atomic(&dir.join(TIMELINE_FILE), named.as_bytes())?;
+        }
         let project = self.touch_thumbnail(&dir)?;
         Ok(ImportedProject { project, copied, missing, borrowed })
     }
@@ -632,6 +687,15 @@ impl Studio {
     pub fn export_timeline(&self, dir: &str, path: &str, contents: &str) -> Result<ExportedTimeline, String> {
         let dir = self.project(dir)?;
         let target = Path::new(path);
+        serde_json::from_str::<Value>(contents).map_err(|e| format!("The timeline is not JSON: {e}"))?;
+        // Outside the project there is no media list: files are named by their current paths
+        // (the `-files` folder below keeps them at those paths).
+        let index = crate::paths::project_index(&dir);
+        let (contents, _) = vimmer_dsl::media_ref::rewrite_json_text(contents, &|v| {
+            vimmer_dsl::media_ref::json_ids_to_paths(v, index.as_ref()).0
+        })
+        .map_err(|e| format!("The timeline is not JSON: {e}"))?;
+        let contents = contents.as_str();
         let mut value: Value = serde_json::from_str(contents).map_err(|e| format!("The timeline is not JSON: {e}"))?;
         write_atomic(target, contents.as_bytes())?;
         let files_dir = export_files_dir(target);
@@ -691,7 +755,10 @@ fn find_in_projects(projects: &[ProjectSummary], rel: &str) -> Option<(PathBuf, 
         let names = fs::read_to_string(dir.join(TIMELINE_FILE))
             .ok()
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .is_some_and(|mut v| local_assets(&mut v).iter().any(|r| r == rel));
+            .is_some_and(|mut v| {
+                crate::paths::ids_to_paths(Some(dir), &mut v);
+                local_assets(&mut v).iter().any(|r| r == rel)
+            });
         if names {
             found.push((file, p.name.clone()));
         }
@@ -799,9 +866,9 @@ pub async fn open_project(app: AppHandle, dir: String) -> Result<OpenedProject, 
 }
 
 #[tauri::command]
-pub async fn save_project(app: AppHandle, dir: String, timeline_json: String) -> Result<ProjectSummary, String> {
+pub async fn save_project(app: AppHandle, dir: String, timeline_json: String) -> Result<SavedProject, String> {
     let studio = studio(&app)?;
-    blocking(move || studio.save(&dir, &timeline_json)).await
+    blocking(move || studio.save_with_ids(&dir, &timeline_json)).await
 }
 
 #[tauri::command]
@@ -1068,6 +1135,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn saving_names_project_files_by_id_and_save_as_names_them_by_path() {
+        let fx = Fixture::new("save-ids");
+        let made = fx.studio.create("P", None, "landscape").unwrap();
+        let dir = PathBuf::from(&made.dir);
+        fs::write(dir.join("assets/pic.png"), b"pic").unwrap();
+        let old = "{\n  \"fps\": 30,\n  \"resolution\": {\"width\": 1920, \"height\": 1080},\n  \"scenes\": [{\"id\": \"a\", \"duration_ms\": 1000, \"image\": \"assets/pic.png\"}],\n  \"music\": {\"source\": \"assets/music/library/calm.mp3\"}\n}\n";
+        // Opening does not touch the document.
+        fs::write(dir.join(TIMELINE_FILE), old).unwrap();
+        assert_eq!(fx.studio.open(&made.dir).unwrap().timeline_json, old);
+        assert_eq!(fs::read_to_string(dir.join(TIMELINE_FILE)).unwrap(), old);
+
+        let saved = fx.studio.save_with_ids(&made.dir, old).unwrap();
+        assert_eq!(saved.converted, 1, "the project file; the library track keeps its path");
+        let vimmer_media::ManifestRead::Read(m) = vimmer_media::read_manifest(&dir) else { panic!() };
+        let id = m.assets.iter().find(|e| e.path == "assets/pic.png").unwrap().id.clone();
+        let with_id = old.replace("assets/pic.png", &format!("asset:{id}"));
+        assert_eq!(saved.timeline_json, with_id, "formatting kept");
+        assert_eq!(fs::read_to_string(dir.join(TIMELINE_FILE)).unwrap(), with_id);
+        let again = fx.studio.save_with_ids(&made.dir, &with_id).unwrap();
+        assert_eq!((again.converted, again.timeline_json.as_str()), (0, with_id.as_str()));
+
+        // Save as: outside the project the file is named by its path (and carried along).
+        let out = fx.root.join("out/v1.json");
+        fs::create_dir_all(out.parent().unwrap()).unwrap();
+        let exported = fx.studio.export_timeline(&made.dir, &out.display().to_string(), &with_id).unwrap();
+        assert_eq!(fs::read_to_string(&out).unwrap(), old);
+        assert_eq!(exported.copied, ["assets/pic.png"]);
+        // Imported again: a new project, its own ids.
+        let back = fx.studio.import_timeline(&out.display().to_string()).unwrap();
+        let stored = fs::read_to_string(Path::new(&back.project.dir).join(TIMELINE_FILE)).unwrap();
+        assert!(stored.contains("\"image\": \"asset:m_"), "{stored}");
+    }
+
+    #[test]
     fn importing_a_timeline_copies_what_it_names_and_keeps_the_document() {
         let fx = Fixture::new("import");
         let old = fx.root.join("old");
@@ -1098,7 +1199,18 @@ pub(crate) mod tests {
         assert_eq!(got.copied, ["assets/pic.png", "generated/illustrations/a.png", "assets/logo.png"]);
         assert_eq!(got.missing, ["assets/nowhere.png"]);
         let dir = Path::new(&got.project.dir);
-        assert_eq!(fs::read_to_string(dir.join(TIMELINE_FILE)).unwrap(), raw, "byte for byte");
+        // The files copied into the project are named by id; everything else stays byte for byte.
+        let stored = fs::read_to_string(dir.join(TIMELINE_FILE)).unwrap();
+        let vimmer_media::ManifestRead::Read(manifest) = vimmer_media::read_manifest(dir) else { panic!("no media list") };
+        let id = |p: &str| format!("asset:{}", manifest.assets.iter().find(|e| e.path == p).unwrap().id);
+        let mut expected = raw.to_string();
+        for p in ["assets/pic.png", "generated/illustrations/a.png", "assets/logo.png"] {
+            expected = expected.replace(&format!("\"{p}\""), &format!("\"{}\"", id(p)));
+        }
+        assert_eq!(stored, expected, "only the copied files' references change, in place");
+        let mut back: Value = serde_json::from_str(&stored).unwrap();
+        crate::paths::ids_to_paths(Some(dir), &mut back);
+        assert_eq!(back, serde_json::from_str::<Value>(raw).unwrap(), "the same files");
         assert_eq!(fs::read(dir.join("assets/pic.png")).unwrap(), b"next to the timeline");
         assert_eq!(fs::read(dir.join("generated/illustrations/a.png")).unwrap(), b"drawn");
         assert!(!dir.join("assets/music").exists(), "library tracks stay in the public folder");

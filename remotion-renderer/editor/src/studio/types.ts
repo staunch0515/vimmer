@@ -35,6 +35,10 @@ export type RenderRecord = {
   missing: boolean;
 };
 
+/** What saving a project wrote: the summary, the text as written (files of the project named by
+ * id) and how many path references became ids. An older shell answers the summary alone. */
+export type SavedProject = ProjectSummary & { timelineJson?: string; converted?: number };
+
 export type OpenedProject = {
   project: ProjectSummary;
   timelineJson: string;
@@ -67,8 +71,11 @@ export type StudioSettings = {
 export type AssetKind = "image" | "icon" | "video" | "audio" | "font";
 
 export type AssetInfo = {
-  /** Project-relative path, as the timeline names the file (`assets/pic.png`). */
+  /** Project-relative path: the file's current place (`assets/pic.png`). */
   path: string;
+  /** Its id in the project's media list: the timeline names it `asset:<id>` (never shown). Null or
+   * absent when the list could not be read (an older shell: the timeline names files by path). */
+  id?: string | null;
   name: string;
   kind: AssetKind;
   bytes: number;
@@ -84,7 +91,11 @@ export type AssetInfo = {
   file: string;
 };
 
-export type ImportedAsset = { source: string; path: string; reused: boolean };
+/** `id`: the file's id in the project's media list (the timeline names it `asset:<id>`); null when it could not be registered. */
+export type ImportedAsset = { source: string; path: string; id?: string | null; reused: boolean };
+
+/** A file renamed or replaced under the same id (`rename_asset`, `replace_asset`). */
+export type ChangedAsset = { id: string; path: string; oldPath: string; key: string };
 
 export type RendersChanged = { project: ProjectSummary; renders: RenderRecord[] };
 

@@ -1159,3 +1159,105 @@ fn failing_renders_say_why() {
     });
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A project timeline that names its files by id (`asset:<id>`, P1 stage 3) is planned exactly
+/// as the same timeline naming them by path: the same chunk props and plan, byte for byte — and
+/// both equal the committed goldens. The project is the sandbox's public dir (its files are the
+/// committed assets, so the fake probe knows their lengths); its `media.json` is built by the
+/// real code (`reconcile` with content keys) and written there before each run. No golden file
+/// is added or changed.
+#[test]
+fn files_named_by_id_plan_as_files_named_by_path() {
+    let names = ["video-clips-demo", "voiceover-demo", "brand-templates-demo", "beats-sfx-demo", "layers-demo"];
+    // One thread per fixture (each runs twice; image normalization is slow in a debug build).
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = names
+            .iter()
+            .map(|&name| scope.spawn(move || ids_versus_paths(name)))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("fixture panicked"))
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// [`files_named_by_id_plan_as_files_named_by_path`] for one fixture: what differs.
+fn ids_versus_paths(name: &str) -> Vec<String> {
+    use vimmer_dsl::media_ref::{for_each_media_ref_json, is_asset_ref, json_paths_to_ids};
+    use vimmer_media::{reconcile, write_manifest, FileFacts, Manifest, Probed};
+
+    let public = repo().join("remotion-renderer/public");
+    let mut failures = Vec::new();
+    {
+
+        let f = FIXTURES.iter().find(|f| f.name == name).unwrap();
+        let raw = std::fs::read_to_string(repo().join(format!("fixtures/{name}.json"))).unwrap();
+        let mut doc: Value = serde_json::from_str(&raw).unwrap();
+        // The media list: every local file the fixture names.
+        let mut paths = Vec::new();
+        for_each_media_ref_json(&mut doc, &mut |_, p| {
+            if public.join(p.as_str()).is_file() && !paths.contains(p) {
+                paths.push(p.clone());
+            }
+        });
+        let files: Vec<FileFacts> = paths
+            .iter()
+            .map(|p| FileFacts {
+                path: p.clone(),
+                kind: vimmer_media::kind_of(Path::new(p)).unwrap_or("audio").into(),
+                bytes: std::fs::metadata(public.join(p)).unwrap().len(),
+                modified_ms: 1,
+            })
+            .collect();
+        let mut manifest = Manifest::default();
+        reconcile(
+            &mut manifest,
+            &files,
+            &mut |f| vimmer_media::quick_fingerprint(&public.join(&f.path)).ok(),
+            &mut |_| Probed::default(),
+            1,
+        );
+        assert_eq!(manifest.assets.len(), paths.len(), "{name}");
+        let converted = json_paths_to_ids(&mut doc, &manifest.index(None));
+        let mut by_id = 0;
+        for_each_media_ref_json(&mut doc, &mut |_, r| by_id += usize::from(is_asset_ref(r)));
+        if converted == 0 || by_id != converted {
+            failures.push(format!("{name}: {converted} converted, {by_id} by id"));
+            return failures;
+        }
+        let with_ids: VideoTimeline = serde_json::from_value(doc).unwrap();
+        let manifest = &manifest;
+        let project = move |cfg: &mut SchedulerConfig, sandbox: &Sandbox| {
+            write_manifest(&sandbox.public, manifest).unwrap();
+            cfg.asset_dirs = vec![sandbox.public.clone()];
+        };
+        let by_path = run_timeline(f, &format!("{name}-paths"), &load_fixture(name), &project);
+        let by_ids = run_timeline(f, &format!("{name}-ids"), &with_ids, &project);
+        if by_ids.plan.is_none() {
+            let error = String::from_utf8_lossy(&by_ids.files[0].1).into_owned();
+            failures.push(format!("{name}: the id version failed: {error}"));
+            return failures;
+        }
+        failures.extend(by_path.wrong.into_iter().chain(by_ids.wrong));
+        if by_ids.files != by_path.files {
+            let (a, b) = (&by_path.files, &by_ids.files);
+            for ((na, fa), (_, fb)) in a.iter().zip(b) {
+                if fa != fb {
+                    failures.push(diff(&format!("{name}/{na} (ids vs paths)"), fa, fb));
+                }
+            }
+            if a.len() != b.len() {
+                failures.push(format!("{name}: {} files by path, {} by id", a.len(), b.len()));
+            }
+        }
+        for (file, bytes) in &by_path.files {
+            let want = std::fs::read(golden_dir().join(name).join(file)).unwrap_or_default();
+            if &want != bytes {
+                failures.push(diff(&format!("{name}/{file} (project paths vs golden)"), &want, bytes));
+            }
+        }
+    }
+    failures
+}

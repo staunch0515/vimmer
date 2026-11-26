@@ -6,6 +6,7 @@ import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
 import { msToFrames } from "../../../src/layout";
 import { TAIL_MS } from "../narration";
+import { assetIdOf, forEachMediaRef, toIds, toPaths } from "../mediaRefs";
 import type {
   AssetInfo,
   Estimate,
@@ -49,8 +50,13 @@ const timelineWith = (name: string, images: string[], portrait = false): string 
     2,
   ) + "\n";
 
+/** A stable fake id for a file first seen at `path` (it keeps it when renamed, as media.json does). */
+const fakeId = (path: string): string =>
+  `m_${(Math.abs([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) >>> 0).toString(16).padStart(8, "0").slice(0, 8)}`;
+
 const asset = (path: string, bytes: number, extra: Partial<AssetInfo> = {}): AssetInfo => ({
   path,
+  id: fakeId(path),
   name: path.split("/").pop()!,
   kind: kindOfFile(path) ?? "image",
   bytes,
@@ -64,14 +70,15 @@ const asset = (path: string, bytes: number, extra: Partial<AssetInfo> = {}): Ass
   ...extra,
 });
 
-const usedBy = (timelineJson: string, path: string): string[] => {
+/** Who uses the file at `path` (named by path or by its id `id`), as the shell's `usage`. */
+const usedBy = (timelineJson: string, path: string, id?: string | null): string[] => {
   try {
-    const t = JSON.parse(timelineJson) as {
-      scenes: { id: string; image?: string | null; video?: { src: string } | null; audio?: { source: string } | null }[];
-      voiceover?: { source: string }[];
-    };
-    const scenes = t.scenes.filter((s) => s.image === path || s.video?.src === path || s.audio?.source === path).map((s) => s.id);
-    return (t.voiceover ?? []).some((c) => c.source === path) ? [...scenes, "Voice-over"] : scenes;
+    const users: string[] = [];
+    forEachMediaRef(JSON.parse(timelineJson), (ref, site) => {
+      const hit = ref === path || (id != null && assetIdOf(ref) === id);
+      if (hit && !users.includes(site.user)) users.push(site.user);
+    });
+    return users;
   } catch {
     return [];
   }
@@ -227,7 +234,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     return p;
   };
   const withUsage = (p: FakeProject, timelineJson: string): AssetInfo[] =>
-    p.assets.map((a) => ({ ...a, usedBy: usedBy(timelineJson, a.path) }));
+    p.assets.map((a) => ({ ...a, usedBy: usedBy(timelineJson, a.path, a.id) }));
   const sorted = (): ProjectSummary[] => [...projects].sort((a, b) => b.summary.updatedMs - a.summary.updatedMs).map((p) => p.summary);
   const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -322,9 +329,12 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     saveProject: async (dir, timelineJson) => {
       const p = find(dir);
-      p.timelineJson = timelineJson;
-      p.summary = { ...p.summary, updatedMs: Date.now(), durationMs: durationOf(timelineJson) || p.summary.durationMs };
-      return p.summary;
+      // As the shell: the project's files are named by id in what is written.
+      const { timeline, changed } = toIds(JSON.parse(timelineJson) as unknown, (path) => p.assets.find((a) => a.path === path)?.id);
+      const written = changed ? JSON.stringify(timeline, null, 2) + "\n" : timelineJson;
+      p.timelineJson = written;
+      p.summary = { ...p.summary, updatedMs: Date.now(), durationMs: durationOf(written) || p.summary.durationMs };
+      return { ...p.summary, timelineJson: written, converted: changed };
     },
     renameProject: async (dir, name) => {
       const p = find(dir);
@@ -359,8 +369,10 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       p.assets = [asset("assets/sample.jpeg", 184_000, { width: 1600, height: 900 })];
       return { project: p.summary, copied: ["assets/sample.jpeg"], missing: [], borrowed: [] };
     },
-    exportTimeline: async (dir, path) => {
-      find(dir);
+    exportTimeline: async (dir, path, contents) => {
+      const p = find(dir);
+      // Outside the project, files are named by path.
+      void toPaths(JSON.parse(contents) as unknown, (id) => p.assets.find((a) => a.id === id)?.path);
       return { path, filesDir: path.replace(/\.json$/, "") + "-files", copied: ["assets/sample.jpeg"], missing: [] };
     },
     reveal: async () => undefined,
@@ -371,24 +383,47 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return sources.map((source) => {
         const name = source.split("/").pop()!;
         const existing = p.assets.find((a) => a.name === name);
-        if (existing) return { source, path: existing.path, reused: true };
+        if (existing) return { source, path: existing.path, id: existing.id, reused: true };
         // A file from the dev server's own assets/ keeps its place, so the editor's preview finds it.
         const path = source.startsWith("/assets/") ? source.slice(1) : `assets/${name}`;
-        p.assets = [...p.assets, asset(path, 150_000, { file: source.startsWith("/") ? source : `/${path}`, modifiedMs: Date.now() })];
-        return { source, path, reused: false };
+        const added = asset(path, 150_000, { file: source.startsWith("/") ? source : `/${path}`, modifiedMs: Date.now() });
+        p.assets = [...p.assets, added];
+        return { source, path, id: added.id, reused: false };
       });
     },
     trashAsset: async (dir, path, timelineJson) => {
       const p = find(dir);
-      const users = usedBy(timelineJson, path);
+      const users = usedBy(timelineJson, path, p.assets.find((a) => a.path === path)?.id);
       if (users.length) throw new Error(`${path} is used by ${users.join(", ")}.`);
       p.assets = p.assets.filter((a) => a.path !== path);
     },
     trashUnusedAssets: async (dir, timelineJson) => {
       const p = find(dir);
-      const unused = p.assets.filter((a) => usedBy(timelineJson, a.path).length === 0).map((a) => a.path);
+      const unused = p.assets.filter((a) => usedBy(timelineJson, a.path, a.id).length === 0).map((a) => a.path);
       p.assets = p.assets.filter((a) => !unused.includes(a.path));
       return unused;
+    },
+    renameAsset: async (dir, id, name) => {
+      const p = find(dir);
+      const a = p.assets.find((x) => x.id === id);
+      if (!a) throw new Error(`No file with id ${id} in the project.`);
+      if (!name.trim() || name.includes("/")) throw new Error(`“${name}” cannot be a file name.`);
+      const folder = a.path.includes("/") ? a.path.slice(0, a.path.lastIndexOf("/") + 1) : "";
+      const path = folder + name;
+      if (p.assets.some((x) => x !== a && x.path === path)) throw new Error(`${path} already exists in the project.`);
+      const oldPath = a.path;
+      // The dev server still serves the file at its old URL (`file`): only the name changes here.
+      p.assets = p.assets.map((x) => (x === a ? { ...x, path, name, modifiedMs: Date.now() } : x));
+      return { id, path, oldPath, key: keyOf(a.file) };
+    },
+    replaceAsset: async (dir, id, source) => {
+      const p = find(dir);
+      const a = p.assets.find((x) => x.id === id);
+      if (!a) throw new Error(`No file with id ${id} in the project.`);
+      if (kindOfFile(source) !== a.kind) throw new Error(`A ${a.kind} can only be replaced by a ${a.kind}.`);
+      const file = source.startsWith("/") ? source : `/${source}`;
+      p.assets = p.assets.map((x) => (x === a ? { ...x, file, modifiedMs: Date.now() } : x));
+      return { id, path: a.path, oldPath: a.path, key: keyOf(file) };
     },
 
     mediaManifest: async (dir) => {
@@ -397,7 +432,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
         const file = `${dir}/${a.path}`;
         const facts = CLIP_FACTS[baseName(a.path)];
         return {
-          id: `m_${(Math.abs([...a.path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) >>> 0).toString(16).padStart(8, "0").slice(0, 8)}`,
+          id: a.id ?? fakeId(a.path),
           path: a.path,
           kind: a.kind,
           key: keyOf(file),

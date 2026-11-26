@@ -5,7 +5,7 @@ import type { Action } from "../state";
 import type { Selection } from "../model";
 import { pickToOpen, saveTimeline } from "../project";
 import { CATALOG, parseBrand, templateInfo, type ParamSpec } from "../templates";
-import { Field, MediaInput } from "./Inspector";
+import { Field, MediaInput, RefText } from "./Inspector";
 import { TextStyleFields, withPart } from "./TextStyleFields";
 import { TextLayoutFields } from "./TextLayoutFields";
 import { withLayoutPart } from "../textLayout";
@@ -136,11 +136,11 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
               />
             </Field>
             <Field label="Font file" hint=".ttf .otf .woff .woff2 under public/">
-              <input
+              <RefText
                 className="mono"
                 value={font?.src ?? ""}
                 placeholder="assets/fonts/MyFont.woff2"
-                onChange={(e) => setFont(role, { ...(font ?? { family: "" }), src: e.target.value || null })}
+                onChange={(v) => setFont(role, { ...(font ?? { family: "" }), src: v || null })}
               />
             </Field>
           </div>

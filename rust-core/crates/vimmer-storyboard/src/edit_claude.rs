@@ -112,11 +112,19 @@ pub enum AssetOrigin {
     Library,
 }
 
-/// One media file offered to Claude: its path exactly as the timeline names it, its kind
-/// (`image`, `video`, `audio`, `icon` for SVG, `font`) and what is cheaply known about it.
+/// One media file offered to Claude: its path, its kind (`image`, `video`, `audio`, `icon` for
+/// SVG, `font`) and what is cheaply known about it. A project file also has its id in the
+/// project's media list: the timeline names it `asset:<id>` (library files are named by path).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AssetEntry {
     pub path: String,
+    /// The project file's id (`m_3f9a1c2e`); `None` for a library file, or a project without a
+    /// media list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// File size in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub kind: String,
     pub origin: AssetOrigin,
     /// Video and audio length in milliseconds.
@@ -133,6 +141,8 @@ impl AssetEntry {
     pub fn new(path: impl Into<String>, kind: impl Into<String>, origin: AssetOrigin) -> Self {
         Self {
             path: path.into(),
+            id: None,
+            bytes: None,
             kind: kind.into(),
             origin,
             duration_ms: None,
@@ -201,12 +211,21 @@ pub fn list_project_assets(project_dir: &Path, ffmpeg: &Path) -> Vec<AssetEntry>
     walk(project_dir, Path::new(""), &mut files);
     files.sort();
     files.truncate(MAX_LISTED_ASSETS);
+    // The ids of the project's media list (read, not changed: `vimmer assets scan` or the app
+    // registers new files).
+    let index = match vimmer_media::read_manifest(project_dir) {
+        vimmer_media::ManifestRead::Read(m) => Some(m.index(Some(project_dir))),
+        _ => None,
+    };
     files
         .into_iter()
         .filter_map(|rel| {
             let file = project_dir.join(&rel);
             let kind = asset_kind(&file)?;
+            let id = index.as_ref().and_then(|i| i.id_of(&rel)).map(String::from);
             let mut e = AssetEntry::new(rel, kind, AssetOrigin::Project);
+            e.id = id;
+            e.bytes = std::fs::metadata(&file).ok().map(|m| m.len());
             match kind {
                 "image" => {
                     if let Ok((w, h)) = image::image_dimensions(&file) {

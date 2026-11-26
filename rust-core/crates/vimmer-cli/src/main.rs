@@ -10,6 +10,7 @@ use std::{
 };
 
 mod align_cmd;
+mod assets_cmd;
 mod avatar_cmd;
 mod beats_cmd;
 mod check_cmd;
@@ -345,6 +346,8 @@ async fn main() -> ExitCode {
         return resolve_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "tts") {
         return tts_cmd::main(args).await;
+    } else if args.get(1).is_some_and(|a| a == "assets") {
+        return assets_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
         return align_cmd::main(args).await;
     } else {
@@ -393,8 +396,25 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 /// folder only supplies files the public dir does not have.
 pub(crate) fn timeline_assets(timeline: &Path) -> Option<(PathBuf, bool)> {
     let folder = std::path::absolute(timeline).ok()?.parent()?.to_path_buf();
-    let is_project = folder.join("project.json").is_file();
+    let is_project = is_project_folder(&folder);
     Some((folder, is_project))
+}
+
+/// A Studio project folder: it has a `project.json` or a media list (`media.json`).
+pub(crate) fn is_project_folder(folder: &Path) -> bool {
+    folder.join("project.json").is_file() || folder.join(vimmer_media::MANIFEST_FILE).is_file()
+}
+
+/// Files the timeline names by id (`asset:<id>`) become their current paths, read from the media
+/// list of the first of `dirs` that has one: the prepare stage's first step, for the commands
+/// that read files of a timeline outside a render (a render does it itself).
+pub(crate) fn resolve_ids(timeline: &mut VideoTimeline, dirs: &[PathBuf]) -> Result<(), String> {
+    let mut notes = Vec::new();
+    vimmer_scheduler::localize::resolve_asset_ids(timeline, dirs, &mut notes).map_err(|e| e.to_string())?;
+    for n in notes {
+        eprintln!("note: {n}");
+    }
+    Ok(())
 }
 
 async fn render(

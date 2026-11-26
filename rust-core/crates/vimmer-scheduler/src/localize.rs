@@ -18,64 +18,127 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use vimmer_dsl::{LayerContent, VideoTimeline};
+use vimmer_dsl::VideoTimeline;
 
 use crate::run::{SchedulerConfig, SchedulerError};
 
 /// Where staged files go, under the public dir.
 pub const STAGE_DIR: &str = "generated/project";
 
-/// Calls `f` on every asset path of the timeline: scene images, audio, video clips, layer
-/// images, icons and clips, sound effects, avatar photos, the music file, voice-over clips, brand fonts,
-/// the logo and the brand's avatar photo.
+/// Calls `f` on every asset path of the timeline: every field
+/// [`vimmer_dsl::media_ref::for_each_media_ref`] visits, in its order.
 pub fn for_each_asset_path(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&mut String)) {
-    for scene in &mut timeline.scenes {
-        if let Some(image) = &mut scene.image {
-            f(image);
+    vimmer_dsl::media_ref::for_each_media_ref(timeline, &mut |_, path| f(path));
+}
+
+/// The project folder of a config: the first of `asset_dirs` that has a media list.
+pub fn project_with_manifest(dirs: &[PathBuf]) -> Option<&Path> {
+    dirs.iter()
+        .map(PathBuf::as_path)
+        .find(|d| d.join(vimmer_media::MANIFEST_FILE).is_file())
+}
+
+/// The prepare stage's first step: every `asset:<id>` reference becomes the current path of its
+/// file (`docs/P1-接口约定.md` section 3), so everything after it — staging, measuring,
+/// resolving, checking, rendering — sees paths exactly as before ids existed. The media list is
+/// read from the first of `dirs` that has one (a project's folder: `cfg.asset_dirs`).
+///
+/// A timeline without ids is not touched and nothing is read. When a file is not where the list
+/// says (renamed or moved outside the app), the list is brought in line with the folder in
+/// memory first (a renamed file keeps its id when its content key matches); the list on disk is
+/// left to the app. Returns `(reference, path)` for every id resolved, and adds a note for each
+/// file found under a new name. Fails with [`SchedulerError::AssetRefs`] naming every reference
+/// that cannot be resolved.
+pub fn resolve_asset_ids(
+    timeline: &mut VideoTimeline,
+    dirs: &[PathBuf],
+    notes: &mut Vec<String>,
+) -> Result<Vec<(String, String)>, SchedulerError> {
+    let (done, errors) = resolve_asset_refs(timeline, dirs, notes);
+    if errors.is_empty() {
+        return Ok(done);
+    }
+    let mut messages: Vec<String> = Vec::new();
+    for e in errors {
+        let m = e.to_string();
+        if !messages.contains(&m) {
+            messages.push(m);
         }
-        if let Some(audio) = &mut scene.audio {
-            f(&mut audio.source);
-        }
-        if let Some(video) = &mut scene.video {
-            f(&mut video.src);
-        }
-        for layer in &mut scene.layers {
-            match &mut layer.content {
-                LayerContent::Image(l) => f(&mut l.src),
-                LayerContent::Icon(l) => f(&mut l.src),
-                LayerContent::Video(l) => f(&mut l.src),
-                _ => {}
+    }
+    Err(SchedulerError::AssetRefs(messages))
+}
+
+/// [`resolve_asset_ids`] that resolves what it can and returns the references it could not
+/// resolve (left as they are) instead of failing: for `resolve_without_render`, which reports
+/// them as problems.
+pub fn resolve_asset_refs(
+    timeline: &mut VideoTimeline,
+    dirs: &[PathBuf],
+    notes: &mut Vec<String>,
+) -> (Vec<(String, String)>, Vec<vimmer_dsl::media_ref::RefError>) {
+    use vimmer_dsl::media_ref::{asset_id, media_refs, resolve_ids};
+    let wanted: Vec<String> = media_refs(timeline)
+        .into_iter()
+        .filter_map(|(_, r)| asset_id(&r).map(String::from))
+        .collect();
+    if wanted.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let project = project_with_manifest(dirs);
+    let manifest = project.and_then(|dir| match vimmer_media::read_manifest(dir) {
+        vimmer_media::ManifestRead::Read(m) => Some(m),
+        _ => None,
+    });
+    let mut index = manifest.as_ref().zip(project).map(|(m, dir)| m.index(Some(dir)));
+    if let (Some(dir), Some(before)) = (project, &manifest) {
+        let lost = wanted
+            .iter()
+            .any(|id| index.as_ref().and_then(|i| i.get(id)).is_none_or(|e| e.missing));
+        if lost {
+            // Follow renames and moves made outside the app, without writing the list.
+            let now = before.assets.iter().map(|e| e.modified_ms).max().unwrap_or(0);
+            if let Ok((fresh, _)) = vimmer_media::refresh_manifest(
+                dir,
+                &mut |p| vimmer_media::quick_fingerprint(p).ok(),
+                &mut |_, _| vimmer_media::Probed::default(),
+                now,
+                false,
+            ) {
+                for id in &wanted {
+                    let (Some(old), Some(new)) = (before.entry(id), fresh.entry(id)) else { continue };
+                    if old.path != new.path && !new.missing {
+                        notes.push(format!(
+                            "assets: `asset:{id}` was `{}` and is now `{}` (the project's media list is updated when the project is opened in the app)",
+                            old.path, new.path
+                        ));
+                    }
+                }
+                index = Some(fresh.index(Some(dir)));
             }
         }
-        for fx in &mut scene.sfx {
-            f(&mut fx.src);
+    }
+    match resolve_ids(timeline, index.as_ref()) {
+        Ok(done) => (done, Vec::new()),
+        Err(errors) => {
+            // What could be resolved was; list those too.
+            let done = wanted_pairs(&wanted, index.as_ref());
+            (done, errors)
         }
-        if let Some(photo) = scene.avatar.as_mut().and_then(|a| a.photo.as_mut()) {
-            f(photo);
-        }
     }
-    if let Some(source) = timeline.music.as_mut().and_then(|m| m.source.as_mut()) {
-        f(source);
-    }
-    for clip in &mut timeline.voiceover {
-        f(&mut clip.source);
-    }
-    if let Some(avatar) = &mut timeline.avatar {
-        f(&mut avatar.photo);
-    }
-    if let Some(brand) = &mut timeline.brand {
-        for font in [&mut brand.fonts.heading, &mut brand.fonts.body] {
-            if let Some(src) = font.as_mut().and_then(|f| f.src.as_mut()) {
-                f(src);
+}
+
+/// `(asset:id, path)` for the ids of `wanted` the index resolves.
+fn wanted_pairs(wanted: &[String], index: Option<&vimmer_dsl::media_ref::MediaIndex>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for id in wanted {
+        let r = vimmer_dsl::media_ref::asset_ref(id);
+        if let Ok(path) = vimmer_dsl::media_ref::path_of(&r, index) {
+            if !out.iter().any(|(from, _)| *from == r) {
+                out.push((r, path));
             }
         }
-        if let Some(logo) = &mut brand.logo {
-            f(&mut logo.src);
-        }
-        if let Some(avatar) = &mut brand.avatar {
-            f(&mut avatar.photo);
-        }
     }
+    out
 }
 
 /// True for a path this pass may resolve: relative, not empty, not a URL.
@@ -226,6 +289,7 @@ fn content_hash(path: &Path) -> std::io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vimmer_dsl::LayerContent;
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("vimmer-localize-{}-{name}", std::process::id()));

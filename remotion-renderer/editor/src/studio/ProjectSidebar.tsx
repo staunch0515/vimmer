@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AssetPanel } from "./AssetPanel";
 import { RendersPanel } from "./RendersPanel";
-import type { AssetInfo, ProjectSummary } from "./types";
+import type { AssetInfo, ChangedAsset, ProjectSummary } from "./types";
 
 type Props = {
   project: ProjectSummary;
@@ -17,12 +17,14 @@ type Props = {
   /** Leaves the editor for the Home screen. */
   onHome?: () => void;
   onAssets?: (dir: string, assets: AssetInfo[]) => void;
+  onNameByIds?: () => number;
+  onAssetChanged?: (change: ChangedAsset, how: "rename" | "replace", dir: string) => void;
 };
 
 type Tab = "assets" | "renders";
 
 /** The editor's left sidebar for a project: its files and its renders. */
-export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets }: Props) => {
+export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged }: Props) => {
   const [tab, setTab] = useState<Tab>("assets");
   // A finished render brings its history forward once.
   const [seenRenders, setSeenRenders] = useState(rendersKey);
@@ -51,7 +53,7 @@ export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, 
         </button>
       </div>
       {tab === "assets" ? (
-        <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} refreshKey={assetsKey} onAssets={onAssets} />
+        <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
       ) : (
         <RendersPanel dir={project.dir} refreshKey={rendersKey} onProjectChanged={onProjectChanged} />
       )}

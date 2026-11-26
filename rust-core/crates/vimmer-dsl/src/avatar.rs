@@ -202,6 +202,9 @@ fn photo_problems(photo: &str) -> Vec<String> {
     if let Some(problem) = crate::validation::asset_path_problem(p) {
         return vec![format!("photo `{p}`: {problem}")];
     }
+    if crate::media_ref::is_asset_ref(p) {
+        return vec![];
+    }
     let ext = p.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext {
         Some(e) if AVATAR_PHOTO_EXTENSIONS.contains(&e.as_str()) => vec![],

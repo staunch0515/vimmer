@@ -99,6 +99,16 @@ async fn run(cli: AlignCli) -> Result<serde_json::Value, String> {
     if let Some(dir) = cli.assets {
         cfg.asset_dirs = vec![dir];
     }
+    if cfg.asset_dirs.is_empty()
+        && cli.timeline.as_os_str() != "-"
+        && vimmer_dsl::media_ref::has_asset_refs(&timeline)
+    {
+        // Files named by id are files of the timeline's own project.
+        if let Some((dir, true)) = crate::timeline_assets(&cli.timeline) {
+            cfg.project_files_first(dir);
+        }
+    }
+    crate::resolve_ids(&mut timeline, &cfg.asset_dirs)?;
     let mut notes = Vec::new();
     vimmer_scheduler::localize::stage_assets(&mut timeline, &cfg, &mut notes)
         .map_err(|e| format!("the voice-over file could not be read: {e}"))?;

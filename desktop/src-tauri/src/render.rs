@@ -229,8 +229,13 @@ pub async fn check_with_public_dir(
     project: Option<PathBuf>,
     public_dir: Option<PathBuf>,
 ) -> Result<Report, String> {
-    let timeline: VideoTimeline =
+    let mut timeline: VideoTimeline =
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
+    // Files named by id become their current paths first, as in the render; an id that names no
+    // file is an error finding.
+    let dirs: Vec<PathBuf> = project.iter().cloned().collect();
+    let (_, id_errors) = vimmer_scheduler::localize::resolve_asset_refs(&mut timeline, &dirs, &mut Vec::new());
+    let id_findings = vimmer_check::asset_id_findings(&id_errors);
     let panel = PanelOptions { tts: args.tts.clone(), ..PanelOptions::default() };
     let tts = render_options(&panel, &vimmer_env)?.effective(timeline.settings.as_ref(), &vimmer_env).tts;
     let ffmpeg = find_in_path("ffmpeg", &user_path());
@@ -248,7 +253,8 @@ pub async fn check_with_public_dir(
             }
             _ => Vec::new(),
         };
-        let mut findings = check_timeline(&timeline, &opts);
+        let mut findings = id_findings;
+        findings.extend(check_timeline(&timeline, &opts));
         vimmer_check::restore_paths(&mut findings, &renamed);
         Report::new(findings, None, None)
     })

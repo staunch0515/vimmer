@@ -92,6 +92,11 @@ async fn run(cli: TtsCli) -> Result<serde_json::Value, String> {
     .map_err(|e| format!("cannot read the timeline: {e}"))?;
     let mut timeline: VideoTimeline =
         serde_json::from_str(&raw).map_err(|e| format!("the timeline is not valid: {e}"))?;
+    // Files named by id are found in the timeline's project, as a render finds them.
+    let folder = (cli.timeline.as_os_str() != "-")
+        .then(|| crate::timeline_assets(&cli.timeline))
+        .flatten();
+    crate::resolve_ids(&mut timeline, &folder.into_iter().map(|(d, _)| d).collect::<Vec<_>>())?;
     // A render narrates the expanded timeline; template params errors are the render's to report.
     let _ = vimmer_dsl::expand_templates(&mut timeline);
 

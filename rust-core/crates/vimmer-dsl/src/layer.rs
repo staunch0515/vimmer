@@ -796,7 +796,7 @@ pub fn clip_problems(clip: &VideoClip) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(p) = crate::validation::asset_path_problem(&clip.src) {
         out.push(format!("src: {p}"));
-    } else {
+    } else if !crate::media_ref::is_asset_ref(&clip.src) {
         let ext = clip
             .src
             .rsplit_once('.')
