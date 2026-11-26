@@ -10,6 +10,9 @@ import type {
   GenerateArgs,
   GenerateFinished,
   GenerateProgress,
+  MediaAsset,
+  MediaDerived,
+  MediaProgress,
   ProjectSummary,
   RenderRecord,
 } from "./types";
@@ -154,12 +157,34 @@ export type FakeOptions = {
   generateError?: string;
   /** Milliseconds between the fake generation's steps. */
   stepMs?: number;
+  /**
+   * Derived media: file names whose preview proxy is made on first ask (pending, progress events,
+   * then ready after `mediaMs`), and file names whose processing fails. Every other video is ready
+   * at once, its "proxy" being the file itself.
+   */
+  mediaPending?: string[];
+  mediaFail?: string[];
+  mediaMs?: number;
+};
+
+// The dev server's test clips (public/assets/clips/README.md): length, size, sound.
+const CLIP_FACTS: Record<string, { durationMs: number; width: number; height: number; hasAudio: boolean }> = {
+  "counter-6s.mp4": { durationMs: 6000, width: 640, height: 360, hasAudio: false },
+  "gradients-2s.mp4": { durationMs: 2000, width: 480, height: 270, hasAudio: false },
+  "life-tone-4s.mp4": { durationMs: 4000, width: 320, height: 180, hasAudio: true },
+  "pip-cellauto-2s.webm": { durationMs: 2000, width: 480, height: 270, hasAudio: false },
 };
 
 export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
   let projects = options.empty ? [] : seed(Date.now());
   let root = ROOT;
   let recent: string[] = projects.slice(0, 3).map((p) => p.summary.dir);
+  const mediaListeners = new Set<(p: MediaProgress) => void>();
+  // Derived state by file, once asked (pending files turn ready on a timer).
+  const mediaState = new Map<string, MediaDerived>();
+  const mediaPending = new Set(options.mediaPending ?? ["life-tone-4s.mp4"]);
+  const mediaFail = new Set(options.mediaFail ?? []);
+  const mediaMs = options.mediaMs ?? 4000;
   const generateListeners = new Set<{ progress: (p: GenerateProgress) => void; finished: (f: GenerateFinished) => void }>();
   let running: { cancelled: boolean } | null = null;
   const stepMs = options.stepMs ?? 900;
@@ -203,6 +228,48 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     p.assets.map((a) => ({ ...a, usedBy: usedBy(timelineJson, a.path) }));
   const sorted = (): ProjectSummary[] => [...projects].sort((a, b) => b.summary.updatedMs - a.summary.updatedMs).map((p) => p.summary);
   const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+  const baseName = (file: string) => file.split("/").pop() ?? file;
+  const keyOf = (file: string) => `fake-${baseName(file)}`;
+  const derivedOf = (file: string): MediaDerived => {
+    const known = mediaState.get(file);
+    if (known) return known;
+    const name = baseName(file);
+    const kind = kindOfFile(name);
+    const none: MediaDerived = { state: "none", error: null, proxy: null, audio: null, strip: null, wave: null };
+    if (kind !== "video") {
+      mediaState.set(file, none);
+      return none;
+    }
+    const facts = CLIP_FACTS[name];
+    const ready: MediaDerived = { ...none, state: "ready", proxy: file, audio: facts?.hasAudio ? file : null };
+    const say = (state: MediaProgress["state"], progress: number, error: string | null = null) =>
+      mediaListeners.forEach((l) => l({ key: keyOf(file), file, state, progress, error }));
+    if (mediaFail.has(name)) {
+      const failed: MediaDerived = { ...none, state: "failed", error: "ffmpeg exited with status 1: Invalid data found when processing input" };
+      mediaState.set(file, { ...none, state: "pending" });
+      window.setTimeout(() => {
+        mediaState.set(file, failed);
+        say("failed", 0, failed.error);
+      }, mediaMs / 2);
+      return { ...none, state: "pending" };
+    }
+    if (mediaPending.has(name)) {
+      const pending: MediaDerived = { ...none, state: "pending" };
+      mediaState.set(file, pending);
+      const steps = 4;
+      for (let i = 1; i <= steps; i += 1) {
+        window.setTimeout(() => {
+          if (i < steps) return say("pending", i / steps);
+          mediaState.set(file, ready);
+          say("ready", 1);
+        }, (mediaMs * i) / steps);
+      }
+      return pending;
+    }
+    mediaState.set(file, ready);
+    return ready;
+  };
 
   const estimate = (args: GenerateArgs): Estimate => {
     if (!args.text.trim()) throw new Error("The text is empty.");
@@ -320,6 +387,37 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       const unused = p.assets.filter((a) => usedBy(timelineJson, a.path).length === 0).map((a) => a.path);
       p.assets = p.assets.filter((a) => !unused.includes(a.path));
       return unused;
+    },
+
+    mediaManifest: async (dir) => {
+      const p = find(dir);
+      return p.assets.map((a): MediaAsset => {
+        const file = `${dir}/${a.path}`;
+        const facts = CLIP_FACTS[baseName(a.path)];
+        return {
+          id: `m_${(Math.abs([...a.path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) >>> 0).toString(16).padStart(8, "0").slice(0, 8)}`,
+          path: a.path,
+          kind: a.kind,
+          key: keyOf(file),
+          bytes: a.bytes,
+          modifiedMs: a.modifiedMs,
+          durationMs: facts?.durationMs ?? a.durationMs,
+          width: facts?.width ?? a.width,
+          height: facts?.height ?? a.height,
+          rotation: a.kind === "video" ? 0 : null,
+          fps: a.kind === "video" ? 30 : null,
+          hasAudio: facts?.hasAudio ?? a.hasAudio ?? null,
+          hdr: a.kind === "video" ? false : null,
+          missing: false,
+          file,
+          derived: derivedOf(file),
+        };
+      });
+    },
+    mediaDerived: async (file) => derivedOf(file),
+    onMediaProgress: async (handler) => {
+      mediaListeners.add(handler);
+      return () => void mediaListeners.delete(handler);
     },
 
     listRenders: async (dir) => [...find(dir).renders].reverse(),

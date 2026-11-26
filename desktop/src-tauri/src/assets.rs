@@ -77,52 +77,44 @@ pub fn import_into(public: &Path, src: &Path, ffmpeg: &Path) -> Result<String, S
     }
 }
 
-/// Where the sound of video clips goes for the editor's preview, under the public folder.
-pub const PREVIEW_AUDIO_DIR: &str = "generated/preview-audio";
-
 /// The sound track of the video `file` (an absolute path) as an `.m4a` the preview can decode, or
 /// `None` when the video has no sound. The system WebView cannot decode the audio inside a video
-/// file such as an iPhone `.MOV` (`decodeAudioData` fails), so ffmpeg extracts it once into
-/// `public/generated/preview-audio/<key>.m4a`; the key follows the file's content, so the same
-/// file is extracted once. Returns the absolute path of the audio file.
+/// file such as an iPhone `.MOV` (`decodeAudioData` fails), so it is the media cache's
+/// `audio.m4a` (`public/generated/media/<key>/audio.m4a`, see `media.rs`): the import-time
+/// processing usually has made it already; if not, it is extracted here and now. Returns the
+/// absolute path of the audio file.
 #[tauri::command]
 pub async fn clip_audio(file: String) -> Result<Option<String>, String> {
     crate::studio::blocking(move || {
         let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
-        extract_clip_audio(&public_dir().join(PREVIEW_AUDIO_DIR), Path::new(&file), &ffmpeg)
+        extract_clip_audio(&crate::media::cache_root(&public_dir()), Path::new(&file), &ffmpeg)
             .map(|p| p.map(|p| p.display().to_string()))
     })
     .await
 }
 
-/// The extraction behind [`clip_audio`], into `dir`.
-pub fn extract_clip_audio(dir: &Path, src: &Path, ffmpeg: &Path) -> Result<Option<PathBuf>, String> {
+/// The extraction behind [`clip_audio`], into the media cache `root` (`<root>/<key>/audio.m4a`).
+pub fn extract_clip_audio(root: &Path, src: &Path, ffmpeg: &Path) -> Result<Option<PathBuf>, String> {
     let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("the video").to_string();
+    let key = vimmer_media::quick_fingerprint(src).map_err(|e| format!("Could not read {name}: {e}"))?;
+    let dir = vimmer_media::cache_dir(root, &key);
+    let target = dir.join(vimmer_media::AUDIO_FILE);
+    if target.is_file() {
+        return Ok(Some(target));
+    }
+    if vimmer_media::read_meta(&dir).is_some_and(|m| !m.has_audio) {
+        return Ok(None);
+    }
     let info = vimmer_media::probe_video(ffmpeg, src).map_err(|e| format!("{name}: {e}"))?;
     if !info.has_audio {
         return Ok(None);
     }
-    let key = crate::project_assets::quick_fingerprint(src).map_err(|e| format!("Could not read {name}: {e}"))?;
-    let target = dir.join(format!("{key}.m4a"));
-    if target.is_file() {
-        return Ok(Some(target));
-    }
-    fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
-    let part = dir.join(format!("{key}.{}.part.m4a", std::process::id()));
-    let out = std::process::Command::new(ffmpeg)
-        .args(["-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-i"])
-        .arg(src)
-        .args(["-vn", "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-c:a", "aac", "-b:a", "160k"])
-        .arg(&part)
-        .output()
-        .map_err(|e| format!("Could not run ffmpeg: {e}"))?;
-    if !out.status.success() {
-        let _ = fs::remove_file(&part);
-        let why = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("The sound of {name} could not be read: {}", why.lines().last().unwrap_or("").trim()));
-    }
-    fs::rename(&part, &target).map_err(|e| format!("Could not write {}: {e}", target.display()))?;
-    Ok(Some(target))
+    vimmer_media::ensure_audio(ffmpeg, src, &dir, &vimmer_media::Limits::none())
+        .map(Some)
+        .map_err(|e| match e {
+            vimmer_media::MediaError::Video { reason, .. } => format!("The sound of {name} could not be read: {reason}"),
+            other => format!("The sound of {name} could not be read: {other}"),
+        })
 }
 
 /// Lets the webview load files from the public folder through Tauri's asset protocol.
@@ -163,7 +155,9 @@ mod tests {
         let stamp = fs::metadata(&first).unwrap().modified().unwrap();
         assert_eq!(extract_clip_audio(&out, &loud, &ffmpeg).unwrap(), Some(first.clone()));
         assert_eq!(fs::metadata(&first).unwrap().modified().unwrap(), stamp, "not extracted twice");
-        assert_eq!(fs::read_dir(&out).unwrap().count(), 1, "no .part file left");
+        assert_eq!(fs::read_dir(&out).unwrap().count(), 1, "one cache folder");
+        assert_eq!(fs::read_dir(first.parent().unwrap()).unwrap().count(), 1, "no .part file left");
+        assert_eq!(first.file_name().and_then(|n| n.to_str()), Some("audio.m4a"));
         assert_eq!(extract_clip_audio(&out, &silent, &ffmpeg).unwrap(), None);
         assert!(extract_clip_audio(&out, &root.join("missing.mp4"), &ffmpeg).is_err());
     }

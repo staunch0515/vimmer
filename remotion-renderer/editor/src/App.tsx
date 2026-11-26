@@ -10,7 +10,7 @@ import { boxOf, nudgeBox } from "./subtitleBox";
 import { baseName, confirmDiscard, guardClose, parseTimeline, pickSavePath, pickToOpen, saveTimeline, serialize, setWindowTitle } from "./project";
 import { exportSummary } from "./studio/format";
 import { Toolbar } from "./components/Toolbar";
-import { Preview } from "./components/Preview";
+import { Preview, ProxyToggle } from "./components/Preview";
 import { Inspector, type InspectorTab } from "./components/Inspector";
 import { EditorTimeline } from "./components/EditorTimeline";
 import { RenderPanel } from "./components/RenderPanel";
@@ -877,6 +877,7 @@ export const App = () => {
             <span className="dim mono">/ {timecode(totalMs(timeline))}</span>
             <span className="dim">frame {frame} of {frameCount(timeline)}</span>
             <span className="spacer" />
+            <ProxyToggle />
             <span className="dim">Space play · ⌘S save · ⌘Z undo · ⇧⌘Z redo</span>
           </div>
           <NarrationBar

@@ -134,3 +134,55 @@ export type GenerateFinished = {
   errorKind: string | null;
   error: string | null;
 };
+
+// Derived media (docs/P1-接口约定.md section 4): the import pipeline's preview proxy, preview
+// audio, thumbnail strip and waveform of each file, from `media_manifest` / `media_derived`.
+
+/** `none`: this kind of file has no derived files. */
+export type MediaDerivedState = "ready" | "pending" | "failed" | "none";
+
+export type MediaStrip = { file: string; tiles: number; tileWidth: number; tileHeight: number; intervalMs: number };
+
+export type MediaDerived = {
+  state: MediaDerivedState;
+  error: string | null;
+  /** Absolute paths; null when not made (yet) or not applicable. */
+  proxy: string | null;
+  audio: string | null;
+  strip: MediaStrip | null;
+  wave: string | null;
+};
+
+/** One entry of the project's media.json, with its derived files' current state. */
+export type MediaAsset = {
+  id: string;
+  /** Project-relative, as the timeline names the file. */
+  path: string;
+  kind: AssetKind;
+  key: string;
+  bytes: number;
+  modifiedMs: number;
+  durationMs: number | null;
+  /** Display size (upright). */
+  width: number | null;
+  height: number | null;
+  rotation: number | null;
+  fps: number | null;
+  hasAudio: boolean | null;
+  hdr: boolean | null;
+  missing: boolean;
+  /** Absolute path. */
+  file: string;
+  derived: MediaDerived;
+};
+
+/** The `media-progress` event: a file's derived files changed state. */
+export type MediaProgress = {
+  key: string;
+  /** Absolute path of the source file. */
+  file: string;
+  state: "pending" | "ready" | "failed";
+  /** 0..1 */
+  progress: number;
+  error: string | null;
+};

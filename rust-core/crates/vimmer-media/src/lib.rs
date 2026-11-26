@@ -10,6 +10,8 @@ pub mod chrome_local;
 pub mod estimate;
 pub mod image_norm;
 pub mod kokoro;
+pub mod media_cache;
+pub mod media_manifest;
 pub mod process;
 pub mod speech;
 pub mod svg;
@@ -36,6 +38,16 @@ pub use kokoro::{
     batch_timeout, engine_for_voice, is_say_voice, looks_like_kokoro_voice, resolve_kokoro_voice,
     KokoroItem, KokoroLang, KokoroSpeech, TtsEngine, ENV_KOKORO_MODELS, ENV_KOKORO_PYTHON, ENV_TTS,
     KOKORO_INSTALL_HINT,
+};
+pub use media_cache::{
+    cache_dir, cache_size, derive_media, ensure_audio, has_derived_files, part_path,
+    prune_cache, quick_fingerprint, read_meta, strip_geometry, write_atomic, DerivedMeta,
+    PruneReport, StripGeometry, AUDIO_FILE, MEDIA_CACHE_DIR, META_FILE, PROXY_FILE, STRIP_FILE,
+    WAVE_FILE,
+};
+pub use media_manifest::{
+    read_manifest, reconcile, write_manifest, FileFacts, Manifest, ManifestEntry, ManifestRead,
+    Probed, MANIFEST_FILE,
 };
 pub use process::{run_limited, Limits};
 pub use speech::{default_voice_for, SaySpeech, Speech};
