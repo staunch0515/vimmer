@@ -1,0 +1,79 @@
+// 偏好设置 (application preferences, desktop app only): the shapes of desktop/src-tauri/src/prefs.rs
+// and its three commands. Machine settings only — nothing here is in a timeline.
+import { invoke } from "@tauri-apps/api/core";
+
+/** Where an effective value comes from: 偏好设置 > environment variable > login shell > built-in. */
+export type Origin = "preference" | "environment" | "loginShell" | "default";
+
+export type Engine = "kokoro" | "say";
+
+/** `preferences.json` (every field optional; unset fields are left out). */
+export type Preferences = {
+  backgroundNarration: boolean;
+  ffmpeg?: string | null;
+  whisperCli?: string | null;
+  whisperModel?: string | null;
+  kokoroPython?: string | null;
+  kokoroModels?: string | null;
+  llmPython?: string | null;
+  newProjectEngine?: Engine | null;
+  chunkMs?: number | null;
+  imageJobs?: number | null;
+  renderJobs?: number | null;
+};
+
+export type ToolKey = "ffmpeg" | "whisperCli" | "whisperModel" | "kokoroPython" | "kokoroModels" | "llmPython";
+
+export type Effective = { key: ToolKey; env: string | null; value: string | null; origin: Origin };
+
+export type RenderMachineDefaults = {
+  chunkMs: number;
+  imageJobs: number;
+  renderJobs: number;
+  builtinChunkMs: number;
+  builtinImageJobs: number;
+  builtinRenderJobs: number;
+};
+
+export type PreferencesView = {
+  stored: Preferences;
+  effective: Effective[];
+  newProjectEngine: Engine;
+  newProjectEngineOrigin: Origin;
+  render: RenderMachineDefaults;
+  file: string | null;
+};
+
+export type ToolStatus = {
+  id: string;
+  label: string;
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  origin: Origin;
+  hint: string | null;
+};
+
+export const TOOL_FIELDS: { key: ToolKey; label: string; kind: "program" | "file" | "folder"; hint: string }[] = [
+  { key: "ffmpeg", label: "ffmpeg", kind: "program", hint: "转码、探测、预览代理、录音转换" },
+  { key: "whisperCli", label: "whisper-cli", kind: "program", hint: "语音识别（自动字幕、逐字字幕、对齐）" },
+  { key: "whisperModel", label: "whisper 模型文件", kind: "file", hint: "ggml-*.bin" },
+  { key: "kokoroPython", label: "Kokoro Python", kind: "program", hint: "合成旁白（Kokoro 引擎）" },
+  { key: "kokoroModels", label: "Kokoro 模型文件夹", kind: "folder", hint: "含 kokoro-v1.0 等模型" },
+  { key: "llmPython", label: "Claude 助手 Python", kind: "program", hint: "文案生成、编辑助手（装有 anthropic SDK）" },
+];
+
+export const ORIGIN_LABEL: Record<Origin, string> = {
+  preference: "偏好设置",
+  environment: "环境变量",
+  loginShell: "登录 shell",
+  default: "默认",
+};
+
+/** "环境变量 $VIMMER_KOKORO_PYTHON" etc. */
+export const originText = (origin: Origin, env: string | null): string =>
+  (origin === "environment" || origin === "loginShell") && env ? `${ORIGIN_LABEL[origin]} $${env}` : ORIGIN_LABEL[origin];
+
+export const getPreferences = (): Promise<PreferencesView> => invoke("get_preferences");
+export const setPreferences = (preferences: Preferences): Promise<PreferencesView> => invoke("set_preferences", { preferences });
+export const preferencesStatus = (): Promise<ToolStatus[]> => invoke("preferences_status");

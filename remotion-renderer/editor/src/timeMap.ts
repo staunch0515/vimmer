@@ -71,6 +71,12 @@ export type Span = {
   offBeat: string | null;
   /** Shown from the saved length: no resolution describes this scene as it is now. */
   stale: boolean;
+  /**
+   * The scene's speech as the resolution has it, in any length rule (固定 too): what it needs, its
+   * speech plus the 300 ms pause (`driver.ms` of kind "speech"), and whether that is an estimate.
+   * null: no speech, or no resolution describes the scene. Splitting uses it (sceneOps.ts).
+   */
+  speechNeed: { driverMs: number; estimated: boolean } | null;
 };
 
 export type TimeMap = {
@@ -159,6 +165,7 @@ export const buildTimeMap = (
         : null,
       offBeat: unchanged && snapped && !moved && snapped.reason ? snapped.reason : null,
       stale,
+      speechNeed: known?.driver?.kind === "speech" ? { driverMs: known.driver.ms, estimated: known.driver.estimated || stale } : null,
     });
     cursor += frames;
   });
@@ -288,6 +295,24 @@ export const withDraggedLength = (map: TimeMap, index: number, savedMs: number):
     const startFrame = i === index ? s.startFrame : s.startFrame + delta;
     const f = i === index ? frames : s.frames;
     return { ...s, startFrame, frames: f, ...(i === index ? { beatChanged: false } : {}), startMs: frameMs(startFrame, map.fps), endMs: frameMs(startFrame + f, map.fps), ...(i === index ? { savedMs } : {}) };
+  });
+  const totalFrames = Math.max(1, map.totalFrames + delta);
+  return { ...map, spans, totalFrames, totalMs: frameMs(totalFrames, map.fps), shift: null };
+};
+
+/**
+ * The map while scene `index` is shown `frames` long (a trim of a clip the scene follows, P2 batch
+ * B): later scenes move by the difference; beat sync is not re-run until the drop.
+ */
+export const withSpanFrames = (map: TimeMap, index: number, frames: number): TimeMap => {
+  const sp = map.spans[index];
+  if (!sp || frames === sp.frames) return map;
+  const delta = frames - sp.frames;
+  const spans = map.spans.map((s, i) => {
+    if (i < index) return s;
+    const startFrame = i === index ? s.startFrame : s.startFrame + delta;
+    const f = i === index ? frames : s.frames;
+    return { ...s, startFrame, frames: f, startMs: frameMs(startFrame, map.fps), endMs: frameMs(startFrame + f, map.fps) };
   });
   const totalFrames = Math.max(1, map.totalFrames + delta);
   return { ...map, spans, totalFrames, totalMs: frameMs(totalFrames, map.fps), shift: null };

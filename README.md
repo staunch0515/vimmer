@@ -2059,6 +2059,35 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
   and shows only the brand background with a note.
 - The draft autosaves to localStorage. Export JSON, then render it with the CLI.
 
+### Editing on the timeline
+
+- **Scenes.** Click selects; ⇧-click a range, ⌘-click adds, ⌘A all. Drag a block (or ⌥←/→) to
+  reorder; `+ 场景` inserts after the selection. ⌘C / ⌘X / ⌘V copy, cut and paste scenes through
+  the system clipboard, also into another project (its files are imported there). ⌘D duplicates,
+  Delete removes (never the last scene).
+- **Split** (`S`, ⌘B, ✂): cuts the scene under the playhead in two. A background clip continues
+  across the cut, keyframes and layers are divided, sound effects go to the half they fall in;
+  a cut inside speech is refused; the total length does not change.
+- **Clips.** A scene with a background clip shows its thumbnails; a frozen tail and each loop
+  are marked. The **片段 Clip** row shows the whole file of the selected scene: drag its ends to
+  set the in and out points, its middle (or ⌥-drag the scene block) to slip both; the preview
+  follows the handle. A scene that follows its clip changes length with it; any other keeps its
+  length. **铺到所选场景** lays one file under several selected scenes with trims that continue
+  from one to the next (it stops when the file runs out); after a length change the block offers
+  ⟲ 重新铺开.
+- **Sound and subtitles.** Scene audio, voice-over clips and audible clips draw their waveforms.
+  Scene audio can be dragged (its offset), subtitle cues moved and trimmed; an automatic cue that
+  is moved becomes yours. Drags snap to cuts, the playhead and beats.
+- **Keys.** `L` plays and speeds up (2×, 4×), `K` pauses, `J` slows down or steps back a second
+  (the player cannot play backwards); ←/→ one frame (⇧: ten), ↑/↓ previous / next cut, Home / End,
+  ⌘+ / ⌘− zoom, ⇧Z fit. `?` lists them. No key acts while a text field has focus.
+- **Inspector and preferences.** The scene inspector has six collapsible sections (画面, 文字,
+  声音, 时长与编排, 图层, 数字人) with a one-line summary each; a scene's voice is one choice
+  (合成旁白 / 录音 / 音频文件 / 无). **偏好设置** (toolbar and Home) holds the tool paths, the
+  default engine for new projects, background synthesis, render defaults and the projects folder,
+  and shows which tools were found; a preference wins over the environment variable of the same
+  purpose and takes effect without a restart.
+
 ## Quality check
 
 `vimmer check` finds quality problems in a timeline before rendering, and in its MP4 after.

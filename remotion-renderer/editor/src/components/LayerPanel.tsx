@@ -7,7 +7,7 @@ import { sampleKeyframes } from "../../../src/motion/keyframes";
 import { MAX_LAYER_KEYFRAMES, fieldError, layerSpan, timeError, type PoseField } from "../layerKeyframes";
 import { EASINGS } from "../model";
 import type { Action } from "../state";
-import { Field, MediaInput, NumField } from "./Inspector";
+import { Field, MediaInput, NumField } from "./fields";
 import { ClipFields } from "./ClipFields";
 import { canChooseMedia, chooseAndImport } from "../media";
 import { TextStyleFields } from "./TextStyleFields";

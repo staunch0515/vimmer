@@ -6,7 +6,7 @@ import type { Selection } from "../model";
 import { timecode } from "../model";
 import type { Action } from "../state";
 import * as vo from "../voiceover";
-import { CommitNumField, Field, MediaInput } from "./Inspector";
+import { CommitNumField, Field, MediaInput } from "./fields";
 import { refShortName, refTitle } from "../studio/session";
 
 export type VoicePanelProps = {

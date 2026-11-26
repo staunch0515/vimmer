@@ -1,6 +1,8 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use tauri::Manager;
+
 mod align;
 mod api_key;
 mod assets;
@@ -12,6 +14,7 @@ mod media;
 mod music;
 mod narration;
 mod paths;
+mod prefs;
 mod project;
 mod project_assets;
 mod recording;
@@ -30,6 +33,10 @@ fn main() {
         .manage(generate::GenerateState::default())
         .manage(avatar::AvatarState::default())
         .setup(|app| {
+            // 偏好设置 first: everything below may read a tool path.
+            if let Ok(dir) = app.path().app_config_dir() {
+                prefs::init(dir.join(prefs::FILE_NAME));
+            }
             assets::allow_public_dir(app);
             media::setup(app);
             studio::allow_root(app.handle());
@@ -42,6 +49,9 @@ fn main() {
             resolve::resolve_timeline,
             synth::background_narration,
             synth::set_background_narration,
+            prefs::get_preferences,
+            prefs::set_preferences,
+            prefs::preferences_status,
             beats::detect_beats,
             music::music_library,
             music::music_pick,

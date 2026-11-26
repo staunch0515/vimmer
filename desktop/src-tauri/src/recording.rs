@@ -15,7 +15,6 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::render::{find_in_path, user_path};
 use crate::studio::{blocking, studio};
 
 /// Where takes go, relative to the project (or public) folder.
@@ -218,7 +217,7 @@ pub async fn save_recording(app: AppHandle, args: SaveArgs) -> Result<SavedRecor
         }
         None => crate::assets::public_dir(),
     };
-    let ffmpeg = find_in_path("ffmpeg", &user_path());
+    let ffmpeg = crate::prefs::ffmpeg();
     blocking(move || {
         let wav = decode_base64(&args.wav_base64)?;
         save_into(&base, &args.stem, &wav, &ffmpeg)
@@ -334,7 +333,7 @@ mod tests {
 
     #[test]
     fn another_format_is_converted_with_ffmpeg() {
-        let ffmpeg = find_in_path("ffmpeg", &user_path());
+        let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
         if Command::new(&ffmpeg).arg("-version").output().is_err() {
             eprintln!("ffmpeg not found; skipped");
             return;

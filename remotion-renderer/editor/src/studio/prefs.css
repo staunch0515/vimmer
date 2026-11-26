@@ -1,0 +1,24 @@
+/* 偏好设置 (PreferencesDialog.tsx). */
+.prefs { max-height: min(78vh, 760px); overflow: auto; }
+.prefs-group { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.prefs-title { font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.prefs-row .media-input input { flex: 1; min-width: 0; }
+.prefs-origin {
+  margin-left: auto; font-size: 11px; padding: 0 6px; border-radius: 999px;
+  border: 1px solid var(--border-strong); color: var(--text-2); white-space: nowrap;
+}
+.prefs-origin.preference { color: var(--accent); border-color: var(--accent-glow); }
+.prefs-origin.environment, .prefs-origin.loginShell { color: var(--cyan); }
+.prefs-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.prefs-status { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.prefs-status li {
+  display: grid; grid-template-columns: 16px minmax(0, 150px) minmax(0, 1fr); column-gap: 8px; row-gap: 2px;
+  align-items: baseline; padding: 6px 8px; border-radius: var(--radius); background: var(--elevated);
+}
+.prefs-status li > :nth-child(n + 4) { grid-column: 2 / -1; }
+.prefs-mark { font-weight: 700; }
+.prefs-status li.ok .prefs-mark { color: var(--emerald); }
+.prefs-status li.missing .prefs-mark { color: var(--danger); }
+.prefs-tool { font-weight: 500; }
+.prefs-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prefs-hint { white-space: pre-line; overflow-wrap: anywhere; }

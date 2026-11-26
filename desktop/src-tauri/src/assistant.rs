@@ -256,7 +256,7 @@ pub async fn propose_edit(app: tauri::AppHandle, args: ProposeArgs) -> Value {
                 Ok(ProjectMedia { dir: folder, assets })
             },
             key: &helper_key,
-            helper: &|| LlmHelper::locate(None),
+            helper: &crate::prefs::llm_helper,
         };
         let v = propose(&env, &args);
         if v["error"]["kind"] == "cancelled" && over() {

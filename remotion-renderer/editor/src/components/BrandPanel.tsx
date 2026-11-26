@@ -3,9 +3,10 @@ import type { Brand, BrandColors, BrandFont, Logo, LogoCorner, SceneTemplate, Vi
 import { BUILTIN } from "../../../src/brand";
 import type { Action } from "../state";
 import type { Selection } from "../model";
+import { insertAfter } from "../sceneOps";
 import { pickToOpen, saveTimeline } from "../project";
 import { CATALOG, parseBrand, templateInfo, type ParamSpec } from "../templates";
-import { Field, MediaInput, RefText } from "./Inspector";
+import { Field, MediaInput, RefText } from "./fields";
 import { TextStyleFields, withPart } from "./TextStyleFields";
 import { TextLayoutFields } from "./TextLayoutFields";
 import { withLayoutPart } from "../textLayout";
@@ -84,12 +85,20 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
     }
   };
 
-  const after = selection.kind === "scene" ? selection.index : selection.kind === "layer" || selection.kind === "keyframe" ? selection.sceneIndex : timeline.scenes.length - 1;
+  // After the selected scene(s) (the last of them), as "+ 场景" does (sceneOps.ts insertAfter).
+  const after = insertAfter(selection, timeline.scenes.length);
 
   return (
     <div className="form" data-brand-panel>
-      <div className="section-title">Brand kit</div>
-      <div className="dim">Defaults for every scene: an element's own color always wins.</div>
+      <div className="style-intro">
+        <div className="style-intro-title">本片样式 · This video's style</div>
+        <div className="dim">
+          这个视频所有场景的默认外观：品牌色、字体与 Logo，默认文字，画面氛围，数字人讲解人。保存在这个工程里；某一幕自己的设置（场景页）总是优先。
+        </div>
+      </div>
+
+      <div className="style-group-title" data-style-group="brand">品牌 Brand kit</div>
+      <div className="dim">Colors, fonts and logo of every scene; an element's own color always wins. brand.json carries this page's brand kit, default text and avatar to another video.</div>
       <div className="row">
         <button className="btn small" onClick={() => void load()} data-brand-load>Load brand.json</button>
         <button className="btn small" onClick={() => void save()} disabled={!timeline.brand}>Save brand.json</button>
@@ -181,8 +190,7 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         </>
       )}
 
-      {av && <AvatarSection timeline={timeline} dispatch={dispatch} av={av} />}
-
+      <div className="style-group-title" data-style-group="text">默认文字 Default text</div>
       <div className="section-title">Text style</div>
       <div className="dim">Default outline, box and shadow of the scene text and text layers; a scene or layer's own style wins, part by part.</div>
       <TextStyleFields
@@ -192,7 +200,7 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         onChange={(part, value) => set({ ...brand, text_style: withPart(brand.text_style, part, value) })}
       />
 
-      <div className="section-title">文字 Text</div>
+      <div className="section-title">文字版式 Layout</div>
       <div className="dim">Default size, position and paging of every scene text; a scene's own setting wins, part by part.</div>
       <TextLayoutFields
         name="brand"
@@ -200,8 +208,24 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         onChange={(part, value) => set({ ...brand, text_layout: withLayoutPart(brand.text_layout, part, value) })}
       />
 
-      <div className="section-title">Insert template scene</div>
-      <div className="dim">Added after the selected scene; edit its text in the Scene tab.</div>
+      <div className="style-group-title" data-style-group="look">画面氛围 Look · 全片</div>
+      <div className="dim">The default grade and overlays of every scene. A scene can override them in 场景 → 画面 → 高级.</div>
+      <LookFields
+        scope="timeline"
+        look={timeline.look}
+        autoAs={autoPreset(timeline)}
+        onChange={(look) => dispatch({ type: "setLook", look: look ?? null })}
+      />
+
+      {av && (
+        <>
+          <div className="style-group-title" data-style-group="avatar">数字人讲解人 · 全片</div>
+          <AvatarSection timeline={timeline} dispatch={dispatch} av={av} />
+        </>
+      )}
+
+      <div className="style-group-title" data-style-group="insert">插入模板场景 Insert template scene</div>
+      <div className="dim">Not a style: adds a scene after the selected one; edit its text in the Scene tab. Its colors and fonts follow this page.</div>
       <div className="template-grid">
         {CATALOG.map((t) => (
           <button
@@ -215,14 +239,6 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
           </button>
         ))}
       </div>
-      <div className="section-title">画面氛围 Look · all scenes</div>
-      <div className="dim">The default grade and overlays of every scene. A scene can override them in its own Look section.</div>
-      <LookFields
-        scope="timeline"
-        look={timeline.look}
-        autoAs={autoPreset(timeline)}
-        onChange={(look) => dispatch({ type: "setLook", look: look ?? null })}
-      />
     </div>
   );
 };

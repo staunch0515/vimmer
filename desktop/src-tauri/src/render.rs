@@ -97,23 +97,40 @@ pub struct RenderDefaults {
 
 /// Environment variables the scheduler reads. A GUI app started from Finder does not inherit
 /// them, so values from the login shell fill the gaps (only these names are ever read).
-const SHELL_VARS: [&str; 6] = [
+const SHELL_VARS: [&str; 7] = [
     "VIMMER_TTS",
     "VIMMER_AVATAR_HOME",
     "VIMMER_KOKORO_PYTHON",
     "VIMMER_KOKORO_MODELS",
     "VIMMER_WHISPER_CLI",
     "VIMMER_WHISPER_MODEL",
+    "VIMMER_LLM_PYTHON",
 ];
 
 /// Turns the panel's choices into render options (overrides only where the panel gave one).
-/// `env` looks up a `VIMMER_*` variable.
+/// `env` looks up a `VIMMER_*` variable. Machine values the panel leaves at "default" (chunk
+/// length, image and render jobs) come from 偏好设置 (`prefs.rs`), else the CLI's defaults.
 pub fn render_options(panel: &PanelOptions, env: &dyn Fn(&str) -> Option<String>) -> Result<RenderOptions, String> {
+    render_options_with(panel, env, &crate::prefs::render_defaults())
+}
+
+/// [`render_options`] with given machine defaults.
+pub fn render_options_with(
+    panel: &PanelOptions,
+    env: &dyn Fn(&str) -> Option<String>,
+    machine: &crate::prefs::RenderMachineDefaults,
+) -> Result<RenderOptions, String> {
     let tts = match panel.tts.as_deref() {
         Some(name) => Some(TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?),
         None => None,
     };
-    let mut opts = RenderOptions { tts, ..RenderOptions::default() };
+    let mut opts = RenderOptions {
+        tts,
+        chunk_ms: machine.chunk_ms,
+        preprocess_jobs: machine.image_jobs,
+        render_jobs: machine.render_jobs,
+        ..RenderOptions::default()
+    };
     if let Some(mode) = &panel.auto_subtitles {
         opts.auto_subtitles = Some(match mode.as_str() {
             "off" => AutoSubtitles::Off,
@@ -177,12 +194,13 @@ pub(crate) fn default_engine(env: &dyn Fn(&str) -> Option<String>) -> (TtsEngine
 #[tauri::command]
 pub fn render_defaults() -> RenderDefaults {
     let (engine, from_env) = default_engine(&vimmer_env);
-    let d = RenderOptions::default();
+    // The panel's "default" is the preference when one is set (偏好设置), else the CLI's.
+    let d = crate::prefs::render_defaults();
     RenderDefaults {
         tts: engine.as_str(),
         tts_from_env: from_env,
         chunk_ms: d.chunk_ms,
-        preprocess_jobs: d.preprocess_jobs,
+        preprocess_jobs: d.image_jobs,
         render_jobs: d.render_jobs,
     }
 }
@@ -238,7 +256,7 @@ pub async fn check_with_public_dir(
     let id_findings = vimmer_check::asset_id_findings(&id_errors);
     let panel = PanelOptions { tts: args.tts.clone(), ..PanelOptions::default() };
     let tts = render_options(&panel, &vimmer_env)?.effective(timeline.settings.as_ref(), &vimmer_env).tts;
-    let ffmpeg = find_in_path("ffmpeg", &user_path());
+    let ffmpeg = crate::prefs::ffmpeg();
     let resolved = match &public_dir {
         Some(public) => resolve_for_check(&timeline, &panel, project.as_deref(), public, &ffmpeg).await,
         None => None,
@@ -395,7 +413,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
             cfg.project_files_first(dir.clone());
         }
         let path = user_path();
-        cfg.ffmpeg = find_in_path("ffmpeg", &path);
+        cfg.ffmpeg = crate::prefs::ffmpeg();
         let speech: Arc<dyn Speech> = Arc::new(SaySpeech {
             say: find_in_path("say", &path),
             ffmpeg: cfg.ffmpeg.clone(),
@@ -546,12 +564,19 @@ pub(crate) fn user_path() -> String {
     .clone()
 }
 
-/// A `VIMMER_*` variable: this process's value, else the login shell's.
+/// A `VIMMER_*` variable: the preference that stands for it (偏好设置, `prefs.rs`), else this
+/// process's value, else the login shell's. Every scheduler config is built with this lookup,
+/// and it reads the preferences on each call: a changed path needs no restart.
 pub(crate) fn vimmer_env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.is_empty()).or_else(|| {
-        let i = SHELL_VARS.iter().position(|v| *v == name)?;
-        shell_vars()[i].clone()
-    })
+    crate::prefs::env_override(name)
+        .or_else(|| std::env::var(name).ok().filter(|v| !v.is_empty()))
+        .or_else(|| shell_var(name))
+}
+
+/// The login shell's value of one of `SHELL_VARS` (asked once).
+pub(crate) fn shell_var(name: &str) -> Option<String> {
+    let i = SHELL_VARS.iter().position(|v| *v == name)?;
+    shell_vars()[i].clone()
 }
 
 /// The login shell's values of `SHELL_VARS`, asked once. Only these names are expanded, so no

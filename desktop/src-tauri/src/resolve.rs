@@ -144,7 +144,7 @@ pub(crate) fn measure_env(
     )?;
     cfg.public_dir = public_dir;
     let path = user_path();
-    cfg.ffmpeg = find_in_path("ffmpeg", &path);
+    cfg.ffmpeg = crate::prefs::ffmpeg();
     cfg.child_path = Some(path.clone());
     if let Some(dir) = &project {
         // As a project render (`render.rs` `start_render`).

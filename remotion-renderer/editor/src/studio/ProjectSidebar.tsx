@@ -9,6 +9,9 @@ type Props = {
   timelineJson: string;
   sceneLabel?: string | null;
   onUseAsset?: (asset: AssetInfo) => void;
+  /** Spreads a video over the selected scenes (present when consecutive scenes are selected). */
+  onSpreadAsset?: (asset: AssetInfo) => void;
+  spreadCount?: number;
   /** Bumped when project files changed outside the sidebar. */
   assetsKey?: number;
   /** Bumped when a render finished; also switches to the Renders tab. */
@@ -24,7 +27,7 @@ type Props = {
 type Tab = "assets" | "renders";
 
 /** The editor's left sidebar for a project: its files and its renders. */
-export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged }: Props) => {
+export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, onSpreadAsset, spreadCount, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged }: Props) => {
   const [tab, setTab] = useState<Tab>("assets");
   // A finished render brings its history forward once.
   const [seenRenders, setSeenRenders] = useState(rendersKey);
@@ -53,7 +56,7 @@ export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, 
         </button>
       </div>
       {tab === "assets" ? (
-        <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
+        <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} onSpread={onSpreadAsset} spreadCount={spreadCount} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
       ) : (
         <RendersPanel dir={project.dir} refreshKey={rendersKey} onProjectChanged={onProjectChanged} />
       )}

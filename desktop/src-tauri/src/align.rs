@@ -13,7 +13,7 @@ use vimmer_media::{AudioProbe, FfmpegProbe};
 use vimmer_scheduler::{align_to_voiceover, RenderContext};
 
 use crate::narration::Setup;
-use crate::render::{default_remotion_dir, find_in_path, scheduler_config, user_path, vimmer_env, PanelOptions};
+use crate::render::{default_remotion_dir, scheduler_config, user_path, vimmer_env, PanelOptions};
 use crate::studio::{blocking, studio};
 
 #[derive(Debug, Deserialize)]
@@ -51,7 +51,7 @@ pub async fn align_scenes(app: AppHandle, args: AlignArgs) -> Value {
         None => None,
     };
     let path = user_path();
-    let ffmpeg = find_in_path("ffmpeg", &path);
+    let ffmpeg = crate::prefs::ffmpeg();
     let probe: Arc<dyn AudioProbe> = Arc::new(FfmpegProbe { binary: ffmpeg.clone() });
     let setup = Setup { remotion_dir: default_remotion_dir(), work, ffmpeg, child_path: Some(path) };
     match align_in(&args, project, crate::assets::public_dir(), &setup, probe, &vimmer_env).await {

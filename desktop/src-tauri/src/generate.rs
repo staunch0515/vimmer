@@ -192,7 +192,7 @@ pub fn estimate(args: &GenerateArgs) -> Result<Estimate, String> {
         storyboard,
         illustrate: pictures,
         total,
-        problem: LlmHelper::locate(None).err(),
+        problem: crate::prefs::llm_helper().err(),
     })
 }
 
@@ -397,6 +397,8 @@ fn make_project(
     // their project paths.
     let name = args.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(generated.storyboard.title.as_str());
     // Every file is scrubbed of the key: a helper message kept in `usage.json` must not carry it.
+    // A new project: the engine 偏好设置 names for new projects goes into its settings.
+    crate::prefs::stamp_engine_typed(timeline, crate::prefs::new_project_engine().as_deref());
     let draft = scrub(&pretty(&*timeline), secret);
     let dir = env.studio.create_with(&scrub(name, secret), &draft, Some(&args.lang), "generated", None)?;
     let write = |rel: &str, body: String| {
@@ -488,7 +490,7 @@ pub fn start_generate(app: AppHandle, state: State<'_, GenerateState>, args: Gen
                 return GenerateFinished::failed("no_api_key", NO_KEY_MESSAGE, &none);
             };
             let secret = key.secret().map(str::to_string);
-            let mut helper = match LlmHelper::locate(None) {
+            let mut helper = match crate::prefs::llm_helper() {
                 Ok(h) => h,
                 Err(e) => return GenerateFinished::failed("helper", e, &none),
             };
@@ -501,7 +503,10 @@ pub fn start_generate(app: AppHandle, state: State<'_, GenerateState>, args: Gen
                 chrome: vimmer_media::find_chrome(&remotion_dir),
                 remotion_dir,
                 work_dir: work_dir.clone(),
-                tts: crate::render::default_engine(&crate::render::vimmer_env).0,
+                // The engine of new projects (偏好设置), else the render's default.
+                tts: crate::prefs::new_project_engine()
+                    .and_then(|e| TtsEngine::parse(&e))
+                    .unwrap_or_else(|| crate::render::default_engine(&crate::render::vimmer_env).0),
                 timeout: vimmer_storyboard::generate::DEFAULT_TIMEOUT,
             };
             let flag = cancelled.clone();

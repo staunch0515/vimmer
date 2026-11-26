@@ -1,6 +1,6 @@
 import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, TimelineSettings, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { templateScene } from "./templates";
-import { checkedScene, emptyScene, type Selection } from "./model";
+import { checkedScene, type Selection } from "./model";
 import { clampLayers, moveInStack, newLayer } from "./layers";
 import { patchCue } from "../../src/subtitles/words";
 import * as kfs from "./layerKeyframes";
@@ -10,6 +10,7 @@ import * as vo from "./voiceover";
 import { withAvatar, withSceneAvatar } from "./avatarUi";
 import { withBackground, withoutCarriedTrims } from "./background";
 import { allowAll, deleteCue, ownCue, regenerate, syncDerived } from "./derivedSubtitles";
+import { deleteScenes, duplicateScenes, insertScene, keptSceneSelection } from "./sceneOps";
 
 export type EditorState = {
   timeline: VideoTimeline;
@@ -29,7 +30,9 @@ export type Action =
   // A scene keeps exactly one background: setting a clip clears the image and the other way round
   // (background.ts withBackground).
   | { type: "patchScene"; index: number; patch: Partial<Scene> }
-  | { type: "addScene" }
+  // A new scene after scene `after` (-1: first); without `after`, at the end.
+  | { type: "addScene"; after?: number }
+  // The last remaining scene is never deleted.
   | { type: "deleteScene"; index: number }
   | { type: "duplicateScene"; index: number }
   | { type: "moveScene"; index: number; delta: -1 | 1 }
@@ -140,7 +143,7 @@ export const reducer = (state: EditorState, action: Action): EditorState => {
 const keptSelection = (sel: Selection, t: VideoTimeline): Selection => {
   switch (sel.kind) {
     case "scene":
-      return t.scenes[sel.index] ? sel : { kind: "none" };
+      return keptSceneSelection(sel, t.scenes.length);
     case "keyframe":
       return t.scenes[sel.sceneIndex]?.keyframes?.[sel.index] ? sel : { kind: "none" };
     case "layer": {
@@ -360,18 +363,17 @@ const edit = (state: EditorState, action: Action): EditorState => {
       return commit(state, withLayers(t, action.sceneIndex, next), { kind: "layer", sceneIndex: action.sceneIndex, index });
     }
     case "addScene": {
-      const scene = emptyScene(t.scenes.length);
-      return commit(state, { ...t, scenes: [...t.scenes, scene] }, { kind: "scene", index: t.scenes.length });
+      const made = insertScene(t, action.after ?? t.scenes.length - 1);
+      return made.ok ? commit(state, { ...made.timeline, scenes: normalizeScenes(made.timeline.scenes) }, made.selection) : state;
     }
     case "deleteScene": {
-      const scenes = t.scenes.filter((_, i) => i !== action.index);
-      return commit(state, { ...t, scenes: normalizeScenes(scenes) }, { kind: "none" });
+      const made = deleteScenes(t, [action.index]);
+      return made.ok ? commit(state, { ...made.timeline, scenes: normalizeScenes(made.timeline.scenes) }, { kind: "none" }) : state;
     }
     case "duplicateScene": {
-      const src = t.scenes[action.index];
-      const copy = { ...src, id: `${src.id}-copy`, highlights: [...(src.highlights ?? [])], ...(src.layers ? { layers: [...src.layers] } : {}) };
-      const scenes = [...t.scenes.slice(0, action.index + 1), copy, ...t.scenes.slice(action.index + 1)];
-      return commit(state, { ...t, scenes }, { kind: "scene", index: action.index + 1 });
+      // The copy gets a free id (`<id>-2`…), so duplicating twice never makes two equal ids.
+      const made = duplicateScenes(t, [action.index]);
+      return made.ok ? commit(state, made.timeline, made.selection) : state;
     }
     case "moveScene": {
       const target = action.index + action.delta;

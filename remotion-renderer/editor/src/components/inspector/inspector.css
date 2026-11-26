@@ -1,0 +1,34 @@
+/* The scene inspector's sections (components/inspector/Section.tsx). */
+.scene-sections { gap: 8px; }
+.insp-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.insp-section.open { background: transparent; }
+.insp-head {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0;
+  background: transparent; border: 0; color: var(--text); font: inherit; text-align: left;
+  padding: 8px 10px; cursor: pointer; border-radius: var(--radius);
+}
+.insp-head:hover { background: var(--hover); }
+.insp-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.insp-caret { color: var(--text-3); width: 10px; flex: none; }
+.insp-title { font-weight: 600; flex: none; }
+.insp-summary {
+  color: var(--text-2); font-size: 12px; min-width: 0; flex: 1;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.insp-body { padding: 4px 10px 12px; }
+.insp-advanced { border-top: 1px dashed var(--border-strong); padding-top: 6px; }
+.insp-adv-head {
+  background: transparent; border: 0; padding: 2px 0; font: inherit; font-size: 12px;
+  color: var(--text-2); cursor: pointer; text-align: left;
+}
+.insp-adv-head:hover { color: var(--text); }
+.insp-adv-body { padding-top: 8px; }
+[data-voice-source] .seg { white-space: nowrap; padding: 4px 10px; }
+
+/* The 样式 tab (BrandPanel.tsx): this video's style, in groups. */
+.style-intro { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.style-intro-title { font-weight: 600; font-size: 14px; }
+.style-group-title {
+  font-weight: 600; color: var(--text); margin-top: 14px; padding-top: 10px;
+  border-top: 1px solid var(--border-strong);
+}

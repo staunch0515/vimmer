@@ -27,7 +27,7 @@ pub fn asset_root() -> Result<String, String> {
 #[tauri::command]
 pub async fn import_asset(source: String) -> Result<String, String> {
     crate::studio::blocking(move || {
-        let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
+        let ffmpeg = crate::prefs::ffmpeg();
         import_into(&public_dir(), Path::new(&source), &ffmpeg)
     })
     .await
@@ -86,7 +86,7 @@ pub fn import_into(public: &Path, src: &Path, ffmpeg: &Path) -> Result<String, S
 #[tauri::command]
 pub async fn clip_audio(file: String) -> Result<Option<String>, String> {
     crate::studio::blocking(move || {
-        let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
+        let ffmpeg = crate::prefs::ffmpeg();
         extract_clip_audio(&crate::media::cache_root(&public_dir()), Path::new(&file), &ffmpeg)
             .map(|p| p.map(|p| p.display().to_string()))
     })

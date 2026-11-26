@@ -12,7 +12,7 @@ import {
   withPreset,
   withStrength,
 } from "../look";
-import { Field } from "./Inspector";
+import { Field } from "./fields";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const gradeLabel = (preset: string | undefined) => GRADE_CHOICES.find((c) => c.value === preset)?.label ?? preset ?? "";

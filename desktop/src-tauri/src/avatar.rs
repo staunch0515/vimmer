@@ -242,7 +242,7 @@ pub fn generate_setup(
         cfg.project_files_first(dir);
     }
     let path = user_path();
-    cfg.ffmpeg = find_in_path("ffmpeg", &path);
+    cfg.ffmpeg = crate::prefs::ffmpeg();
     cfg.avatar.home = home();
     let speech: Arc<dyn Speech> = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
     cfg.child_path = Some(path);

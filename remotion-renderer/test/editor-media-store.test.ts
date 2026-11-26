@@ -119,3 +119,25 @@ test("a proxy the preview could not play is dropped (falls back to the original)
   assert.equal(store.get("/pub/b.mp4")!.state, "failed");
   assert.equal(store.get("/pub/b.mp4")!.proxy, null);
 });
+
+test("P2 batch B: the preview and the timeline want files side by side; strips and waves are kept", async () => {
+  const shell = fakeShell();
+  const strip = { file: "/cache/k/strip.jpg", tiles: 6, tileWidth: 160, tileHeight: 90, intervalMs: 1000 };
+  shell.state.set("/pub/v.mp4", derived({ proxy: "/cache/k/proxy.mp4", strip, wave: "/cache/k/wave.json" }));
+  shell.state.set("/pub/a.wav", derived({ wave: "/cache/a/wave.json" }));
+  const store = new MediaStore(shell.api);
+  store.want([{ path: "v.mp4", file: "/pub/v.mp4", inProject: false }], null, "preview");
+  store.want([{ path: "v.mp4", file: "/pub/v.mp4", inProject: false }, { path: "a.wav", file: "/pub/a.wav", inProject: false }], null, "timeline");
+  await tick();
+  await tick();
+  assert.deepEqual(store.get("/pub/v.mp4")?.strip, strip);
+  assert.equal(store.get("/pub/v.mp4")?.wave, "/cache/k/wave.json");
+  assert.equal(store.get("/pub/a.wav")?.wave, "/cache/a/wave.json");
+  // The preview asking again for its own list does not drop the timeline's file from what is wanted.
+  store.want([{ path: "v.mp4", file: "/pub/v.mp4", inProject: false }], null, "preview");
+  shell.state.set("/pub/a.wav", derived({ wave: "/cache/a2/wave.json" }));
+  store.forget("/pub/a.wav");
+  await tick();
+  await tick();
+  assert.equal(store.get("/pub/a.wav")?.wave, "/cache/a2/wave.json");
+});

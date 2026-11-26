@@ -460,9 +460,24 @@ impl Studio {
         Ok(dir)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn create(&self, name: &str, lang: Option<&str>, orientation: &str) -> Result<ProjectSummary, String> {
+        self.create_with_engine(name, lang, orientation, None)
+    }
+
+    /// [`Studio::create`], with `engine` (偏好设置's engine for new projects) written into the
+    /// new timeline's `settings.tts.engine`.
+    pub fn create_with_engine(
+        &self,
+        name: &str,
+        lang: Option<&str>,
+        orientation: &str,
+        engine: Option<&str>,
+    ) -> Result<ProjectSummary, String> {
         let display = if name.trim().is_empty() { "Untitled" } else { name.trim() };
-        let timeline = serde_json::to_string_pretty(&blank_timeline(display, orientation)).expect("serializes") + "\n";
+        let mut blank = blank_timeline(display, orientation);
+        crate::prefs::stamp_engine(&mut blank, engine);
+        let timeline = serde_json::to_string_pretty(&blank).expect("serializes") + "\n";
         let dir = self.create_with(display, &timeline, lang, "blank", None)?;
         self.touch_thumbnail(&dir)
     }
@@ -802,7 +817,7 @@ pub fn studio(app: &AppHandle) -> Result<Studio, String> {
     Ok(Studio {
         settings_file: config.join("studio.json"),
         public_dir: crate::assets::public_dir(),
-        ffmpeg: crate::render::find_in_path("ffmpeg", &crate::render::user_path()),
+        ffmpeg: crate::prefs::ffmpeg(),
         home,
         trash: Arc::new(move_to_trash),
     })
@@ -854,7 +869,8 @@ pub async fn create_project(
     orientation: String,
 ) -> Result<ProjectSummary, String> {
     let studio = studio(&app)?;
-    let made = blocking(move || studio.create(&name, lang.as_deref(), &orientation)).await?;
+    let engine = crate::prefs::new_project_engine();
+    let made = blocking(move || studio.create_with_engine(&name, lang.as_deref(), &orientation, engine.as_deref())).await?;
     allow_root(&app);
     Ok(made)
 }

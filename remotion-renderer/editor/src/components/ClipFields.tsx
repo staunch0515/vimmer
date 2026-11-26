@@ -1,6 +1,6 @@
 import type { FitTime, VideoClip } from "../../../src/types/timeline";
 import { MAX_CLIP_SPEED, MIN_CLIP_SPEED } from "../../../src/motion/video";
-import { Field, MediaInput, NumField } from "./Inspector";
+import { Field, MediaInput, NumField } from "./fields";
 
 const FIT_TIMES: { value: FitTime; label: string }[] = [
   { value: "freeze", label: "freeze (hold last frame)" },
@@ -12,15 +12,18 @@ const FIT_TIMES: { value: FitTime; label: string }[] = [
  * The fields of a video clip, for a scene background or a video layer. `patch` sets keys; a key set
  * to undefined goes back to its default (and is left out of the JSON). `onChosen`: a file picked
  * with Choose (default: patch the src; the reducer drops the old file's trims either way).
+ * `hideVolume`: the clip's sound is edited elsewhere (a scene background: 声音 → 视频原声).
  */
 export const ClipFields = ({
   clip,
   patch,
   onChosen,
+  hideVolume,
 }: {
   clip: VideoClip;
   patch: (p: Record<string, unknown>) => void;
   onChosen?: (src: string) => void;
+  hideVolume?: boolean;
 }) => {
   const stretch = clip.fit_time === "stretch";
   return (
@@ -76,14 +79,16 @@ export const ClipFields = ({
             <option value="contain">contain</option>
           </select>
         </Field>
-        <NumField
-          label="Volume"
-          hint="0 = muted"
-          value={clip.volume ?? 0}
-          step={0.1}
-          validate={(v) => (v >= 0 && v <= 1 ? null : "0 to 1")}
-          onCommit={(v) => patch({ volume: v || undefined })}
-        />
+        {!hideVolume && (
+          <NumField
+            label="Volume"
+            hint="0 = muted"
+            value={clip.volume ?? 0}
+            step={0.1}
+            validate={(v) => (v >= 0 && v <= 1 ? null : "0 to 1")}
+            onCommit={(v) => patch({ volume: v || undefined })}
+          />
+        )}
       </div>
     </>
   );
