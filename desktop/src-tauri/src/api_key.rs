@@ -59,20 +59,41 @@ impl std::fmt::Debug for HelperKey {
 }
 
 /// The key for the helper, or `None` when neither this process nor the login shell has it.
+///
+/// This process's key wins, with one exception: when requests go to Anthropic and that key does
+/// not look like an Anthropic key while the login shell's does, the shell's is used. A terminal
+/// opened before `~/.zshrc` was edited (and the app started from it) still carries the old value;
+/// without this the app would keep sending it until that terminal is closed.
 pub fn helper_key() -> Option<HelperKey> {
-    if key_in_env() {
-        return Some(HelperKey::Inherited);
+    let to_anthropic = crate::prefs::api_endpoint() == EndpointMode::Anthropic;
+    let env_key = std::env::var(ENV_API_KEY).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if let Some(k) = &env_key {
+        if !to_anthropic || looks_like_anthropic(k) {
+            return Some(HelperKey::Inherited);
+        }
     }
     let mut cached = SHELL_KEY.lock().unwrap_or_else(|e| e.into_inner());
-    if cached.is_none() {
+    // Read again while what is remembered would not work, so an edit to ~/.zshrc is picked up.
+    if cached.as_deref().is_none_or(|k| to_anthropic && !looks_like_anthropic(k)) {
         *cached = read_key_from_shell();
     }
-    cached.clone().map(HelperKey::FromShell)
+    choose_key(env_key.is_some(), cached.clone(), to_anthropic)
 }
 
-fn key_in_env() -> bool {
-    std::env::var_os(ENV_API_KEY).is_some_and(|v| !v.to_string_lossy().trim().is_empty())
+fn looks_like_anthropic(key: &str) -> bool {
+    key.starts_with("sk-ant-")
 }
+
+/// Which key to use once this process's key (if any) was found not to look like Anthropic's (or
+/// there is none): the shell's when it helps, else the inherited one, else the shell's as it is.
+fn choose_key(env_has_key: bool, shell: Option<String>, to_anthropic: bool) -> Option<HelperKey> {
+    match shell {
+        Some(k) if !env_has_key || (to_anthropic && looks_like_anthropic(&k)) => Some(HelperKey::FromShell(k)),
+        _ if env_has_key => Some(HelperKey::Inherited),
+        other => other.map(HelperKey::FromShell),
+    }
+}
+
 
 /// `$ANTHROPIC_API_KEY` as a login shell that has read `~/.zshrc` sees it. Only stdout is read;
 /// nothing is logged.
@@ -402,8 +423,14 @@ pub fn endpoint_report() -> EndpointReport {
 }
 
 pub fn endpoint_report_for(mode: EndpointMode) -> EndpointReport {
+    // The key the helper will really get: when this process's key is passed over for the login
+    // shell's (see `helper_key`), the report must describe the shell's, not the stale one.
+    let from_shell = matches!(helper_key(), Some(HelperKey::FromShell(_)));
     // Credentials from this process are reduced to a marker before the report code sees them.
     let env = |name: &str| {
+        if name == ENV_API_KEY && from_shell {
+            return None;
+        }
         let v = std::env::var_os(name)?.to_string_lossy().trim().to_string();
         if v.is_empty() {
             return None;
@@ -527,6 +554,22 @@ fn reachability_target(r: &EndpointReport) -> Result<(String, u16), Reachability
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stale_key_in_this_process_gives_way_to_a_real_one_in_the_shell() {
+        let real = || Some("sk-ant-fake-for-test".to_string());
+        let other = || Some("other-service-fake".to_string());
+        // The process has a key that is not Anthropic's; the shell has a real one: the shell's.
+        assert!(matches!(choose_key(true, real(), true), Some(HelperKey::FromShell(_))));
+        // Neither looks right, or the shell has none: the inherited one, as before.
+        assert_eq!(choose_key(true, other(), true), Some(HelperKey::Inherited));
+        assert_eq!(choose_key(true, None, true), Some(HelperKey::Inherited));
+        // Following the environment, the process's key is never replaced.
+        assert_eq!(choose_key(true, real(), false), Some(HelperKey::Inherited));
+        // No key in the process: the shell's, whatever it is.
+        assert!(matches!(choose_key(false, other(), true), Some(HelperKey::FromShell(_))));
+        assert_eq!(choose_key(false, None, true), None);
+    }
+
     use super::*;
     use crate::prefs::Origin;
 
