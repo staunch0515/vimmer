@@ -238,7 +238,7 @@ pub async fn check_with_public_dir(
         Some(public) => resolve_for_check(&timeline, &panel, project.as_deref(), public, &ffmpeg).await,
         None => None,
     };
-    let opts = CheckOptions { public_dir, rendered: None, synth: false, ffmpeg, tts, resolved };
+    let opts = CheckOptions { public_dir, rendered: None, ffmpeg, tts, resolved };
     // Staging hashes the files and the asset checks read them; keep that off the main thread.
     tauri::async_runtime::spawn_blocking(move || {
         let mut timeline = timeline;
@@ -289,13 +289,10 @@ async fn resolve_for_check(
     cfg.ffmpeg = ffmpeg.to_path_buf();
     cfg.child_path = Some(path.clone());
     if let Some(dir) = project {
-        cfg.asset_dirs = vec![dir.to_path_buf()];
-        cfg.asset_dirs_first = true;
+        cfg.project_files_first(dir.to_path_buf());
     }
-    let probe = Arc::new(FfmpegProbe { binary: cfg.ffmpeg.clone() });
-    let speech = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
-    let mut env = MeasureEnv::new(cfg, probe, speech);
-    env.project_dir = project.map(Path::to_path_buf);
+    let mut env =
+        MeasureEnv::with_system_tools(cfg, project.map(Path::to_path_buf), Some(find_in_path("say", &path)));
     env.memo = check_memo();
     let mut resolved = resolve_without_render(timeline, &env, MeasureMode::Fast).await.ok()?.resolved;
     if let Some(rel) = vimmer_check::sfx::beats_to_detect(&resolved) {
@@ -389,8 +386,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
         cfg.seen = seen.clone();
         if let Some(dir) = &project {
             // A project's own files come first, as `vimmer <project>/timeline.json` does.
-            cfg.asset_dirs = vec![dir.clone()];
-            cfg.asset_dirs_first = true;
+            cfg.project_files_first(dir.clone());
         }
         let path = user_path();
         cfg.ffmpeg = find_in_path("ffmpeg", &path);
@@ -729,7 +725,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let public = dir.join("public");
         let text = "Hello there.";
-        let wav = vimmer_check::timing::say_cache_path(&public.join("generated/tts"), "s1", "Samantha", text);
+        let wav = public.join("generated/tts").join(vimmer_scheduler::narrate::say_file_name("s1", "Samantha", text));
         std::fs::create_dir_all(wav.parent().unwrap()).unwrap();
         let ok = Command::new(&ffmpeg)
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=2.5", "-c:a", "pcm_s16le"])
@@ -983,7 +979,6 @@ mod tests {
             let opts = CheckOptions {
                 public_dir: public.clone(),
                 rendered: None,
-                synth: false,
                 ffmpeg: find_in_path("ffmpeg", &user_path()),
                 tts: TtsEngine::Say,
                 resolved: None,

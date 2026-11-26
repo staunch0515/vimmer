@@ -249,8 +249,9 @@ pub fn check_resolved(
                     .and_then(|r| r.scenes.get(p.scene))
                     .map_or("", crate::resolved::estimate_note),
             ),
-            // step 12: the same plan as `vimmer_dsl::clip_plan::plan_clip_timing`, on the saved
-            // length; only for callers without a resolution.
+            // Without a resolution (see `CheckOptions::resolved`): the clip planned here on the
+            // saved length, as `vimmer_dsl::clip_plan::plan_clip_timing` plans it (but with the
+            // span in whole ms, and a trim past the file playing nothing rather than failing).
             None => {
                 let end = p
                     .clip

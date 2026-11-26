@@ -1,4 +1,6 @@
-//! Narration step: synthesizes each scene's spoken text (its spoken line, else its text), attaches it as audio and stretches the scene to fit.
+//! Narration synthesis: speaks each scene's spoken text (its spoken line, else its text) into a
+//! cached file. `measure` calls it (and measures the files); `resolve` attaches them as the scenes'
+//! audio and stretches the scenes that need it. Narration previews use the same files.
 //!
 //! Two engines: Kokoro (the default), a local neural TTS run through a Python helper in one batch
 //! per render, and macOS `say`. With Kokoro, a scene that names a `say` voice (an old project:
@@ -12,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vimmer_dsl::{AudioMapping, VideoTimeline, Voices};
+use vimmer_dsl::{VideoTimeline, Voices};
 use vimmer_media::{
     batch_timeout, default_voice_for, engine_for_voice, looks_like_kokoro_voice,
     resolve_kokoro_voice, AudioProbe,
@@ -22,9 +24,6 @@ use vimmer_media::{
 use crate::control::{Progress, RenderContext};
 use crate::options::Source;
 use crate::run::{SchedulerConfig, SchedulerError};
-
-/// Pause after speech before a scene may end, so a sentence is not clipped.
-pub(crate) const TAIL_MS: u64 = 300;
 
 /// Which narration engine to use, and where Kokoro lives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -90,49 +89,6 @@ pub(crate) struct Narrated {
     pub(crate) path: PathBuf,
     /// The file was already there: nothing was synthesized for it.
     pub(crate) cached: bool,
-}
-
-/// Synthesizes narration for every scene that asks for it and has no audio of its own.
-/// Results are cached (say: by voice and text; Kokoro: by model, voice, language, speed and
-/// text), so an unchanged scene is not synthesized again. Returns the number of scenes narrated
-/// and appends a warning for each scene stretched.
-pub async fn narrate_scenes(
-    timeline: &mut VideoTimeline,
-    cfg: &SchedulerConfig,
-    speech: Arc<dyn Speech>,
-    probe: Arc<dyn AudioProbe>,
-    ctx: &RenderContext,
-    warnings: &mut Vec<String>,
-) -> Result<usize, SchedulerError> {
-    let tts_dir = tts_dir(cfg);
-    tokio::fs::create_dir_all(&tts_dir).await?;
-
-    let jobs = collect_jobs(timeline, None, &cfg.tts);
-    if jobs.is_empty() {
-        return Ok(0);
-    }
-    let (files, _) = synthesize(timeline, &jobs, cfg, speech, &tts_dir, ctx, warnings).await?;
-
-    let mut narrated = 0;
-    for file in files {
-        let duration = measure(&probe, file.path).await?;
-        ctx.check()?;
-        let scene = &mut timeline.scenes[file.index];
-        scene.audio = Some(AudioMapping {
-            source: file.public_rel,
-            offset_ms: 0,
-        });
-        let needed = duration + TAIL_MS;
-        if needed > scene.duration_ms {
-            warnings.push(format!(
-                "scene `{}` was extended from {} ms to {needed} ms to fit its narration",
-                scene.id, scene.duration_ms
-            ));
-            scene.duration_ms = needed;
-        }
-        narrated += 1;
-    }
-    Ok(narrated)
 }
 
 /// The scenes a render narrates: narration on, no audio of their own, something to say.
@@ -380,7 +336,7 @@ async fn preview_jobs(
             source: file.public_rel,
             speech_ms,
             scene_ms: scene.duration_ms,
-            render_ms: scene.duration_ms.max(speech_ms + TAIL_MS),
+            render_ms: vimmer_dsl::resolve::speech_length_ms(scene.duration_ms, speech_ms),
             cached: file.cached,
         });
     }
@@ -471,7 +427,7 @@ pub(crate) fn say_voice(scene_id: &str, job: &Job) -> (String, Option<String>) {
 }
 
 /// The `say` cache file name of a scene's clip (in `generated/tts/`), by voice and text.
-pub(crate) fn say_file_name(scene_id: &str, voice: &str, text: &str) -> String {
+pub fn say_file_name(scene_id: &str, voice: &str, text: &str) -> String {
     format!(
         "{}-{:016x}.wav",
         sanitize(scene_id),
@@ -666,10 +622,41 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use vimmer_dsl::{MotionType, Narration, Resolution, Scene};
+    use vimmer_dsl::{AudioMapping, MotionType, Narration, Resolution, Scene};
     use vimmer_media::{MediaError, Speech};
 
     use super::*;
+    use crate::measure::{MeasureEnv, MeasureMode};
+
+    /// Narrates `t` as a render does: `measure(Strict)` synthesizes (with `synthesize` above), then
+    /// `resolve` attaches the files and stretches the scenes; `t` becomes the resolved timeline.
+    /// Returns how many scenes were narrated; `warnings` gets the render's narration warnings (a
+    /// voice replaced, then each stretch).
+    async fn narrate_scenes(
+        t: &mut VideoTimeline,
+        cfg: &SchedulerConfig,
+        speech: Arc<dyn Speech>,
+        probe: Arc<dyn AudioProbe>,
+        ctx: &RenderContext,
+        warnings: &mut Vec<String>,
+    ) -> Result<usize, SchedulerError> {
+        let env = MeasureEnv {
+            ctx: ctx.clone(),
+            ..MeasureEnv::new(cfg.clone(), probe, speech)
+        };
+        let (measured, resolved) =
+            crate::resolution::measure_and_resolve(t, &env, MeasureMode::Strict).await?;
+        warnings.extend(measured.warnings.iter().cloned());
+        warnings.extend(
+            resolved
+                .issues
+                .iter()
+                .filter(|i| i.code == "scene.extended")
+                .map(|i| i.message.clone()),
+        );
+        *t = resolved.timeline;
+        Ok(measured.measurements.speech.len())
+    }
 
     struct FakeSpeech(AtomicUsize);
     impl Speech for FakeSpeech {

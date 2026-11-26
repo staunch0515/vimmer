@@ -16,7 +16,7 @@ use std::process::Command;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::parse_ffmpeg_duration_ms;
 
-use crate::audio::{analyze, level_findings, TAIL_MS};
+use crate::audio::{analyze, level_findings};
 use crate::{Finding, Severity, Suggestion};
 
 pub const DURATION_TOLERANCE_MS: u64 = 200;
@@ -55,20 +55,18 @@ pub fn parse_streams(stderr: &str) -> Streams {
 pub fn check(
     timeline: &VideoTimeline,
     mp4: &Path,
-    measured: Option<&[Option<u64>]>,
     ffmpeg: &Path,
 ) -> Vec<Finding> {
-    check_resolved(timeline, mp4, measured, ffmpeg, None)
+    check_resolved(timeline, mp4, ffmpeg, None)
 }
 
 /// [`check`], expecting the resolved length when there is a resolution (every stretch and cut
-/// move the render makes, from its own frames) instead of the saved length plus measured
-/// narration. A length that rests on an estimate makes a mismatch a warning, as an unmeasured
-/// stretch did before.
+/// move the render makes, from its own frames) instead of the saved length. A length that rests
+/// on an estimate (or, without a resolution, a timeline with narration) makes a mismatch a
+/// warning.
 pub fn check_resolved(
     timeline: &VideoTimeline,
     mp4: &Path,
-    measured: Option<&[Option<u64>]>,
     ffmpeg: &Path,
     resolved: Option<&vimmer_dsl::resolve::ResolvedTimeline>,
 ) -> Vec<Finding> {
@@ -122,40 +120,21 @@ pub fn check_resolved(
         }
     }
 
-    // Expected length: the resolved one, else the timeline with measured narration stretches.
-    // step 12: the fallback picks narrated scenes by `text` (not the spoken line, design A.2) and
-    // stretches them itself; only callers without a resolution use it.
-    let narrated: Vec<usize> = timeline
-        .scenes
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| {
-            s.narration.is_some()
-                && s.audio.is_none()
-                && s.text.as_deref().is_some_and(|t| !t.trim().is_empty())
-        })
-        .map(|(i, _)| i)
-        .collect();
+    // Expected length: the resolved one. Without a resolution (see `CheckOptions::resolved`), the
+    // saved length: narration the render synthesizes may stretch it by an amount not known here,
+    // so a mismatch is then only a warning. That fallback picks narrated scenes by their `text`
+    // (where the render goes by the spoken line); it is kept as it was.
+    let narrated = timeline.scenes.iter().any(|s| {
+        s.narration.is_some()
+            && s.audio.is_none()
+            && s.text.as_deref().is_some_and(|t| !t.trim().is_empty())
+    });
     let (expected, unknown_stretch) = match resolved {
         Some(r) => (
             crate::resolved::frames_ms(u64::from(r.total_frames), r.timeline.fps),
             r.estimated,
         ),
-        None => {
-            let mut expected = 0;
-            let mut unknown_stretch = false;
-            for (i, scene) in timeline.scenes.iter().enumerate() {
-                let mut d = scene.duration_ms;
-                if narrated.contains(&i) {
-                    match measured.and_then(|m| m.get(i).copied().flatten()) {
-                        Some(speech) => d = d.max(speech + TAIL_MS),
-                        None => unknown_stretch = true,
-                    }
-                }
-                expected += d;
-            }
-            (expected, unknown_stretch)
-        }
+        None => (timeline.scenes.iter().map(|s| s.duration_ms).sum(), narrated),
     };
     match streams.duration_ms {
         Some(actual) => {
@@ -203,7 +182,7 @@ pub fn check_resolved(
                 .as_ref()
                 .is_some_and(|d| d.kind == vimmer_dsl::resolve::DriverKind::Speech)
         }),
-        None => !narrated.is_empty(),
+        None => narrated,
     };
     let expects_audio =
         timeline.music.is_some() || timeline.scenes.iter().any(|s| s.audio.is_some()) || narrates;

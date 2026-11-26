@@ -643,9 +643,9 @@ mod tests {
     use vimmer_dsl::resolve::ResolvedTimeline;
 
     use super::*;
-    use crate::beatsync::parity::{load, FakeProbe, FakeSpeech, Sandbox};
+    use crate::test_fakes::{load, FakeProbe, FakeSpeech, Sandbox};
     use crate::control::RenderContext;
-    use crate::run::{plan_render_via, TimePath};
+    use crate::run::plan_render;
 
     #[test]
     fn used_by_names_its_scene_and_layer() {
@@ -727,17 +727,16 @@ mod tests {
             let [render_cfg, entry_cfg] = cfgs;
             let render_cfg = render_cfg.absolutized().unwrap();
             let speech = || Arc::new(FakeSpeech(BTreeMap::new()));
-            let plan = plan_render_via(
+            let plan = plan_render(
                 timeline.clone(),
                 &render_cfg,
                 probe(&render_cfg.public_dir, &ffmpeg),
                 speech(),
                 &RenderContext::silent(),
-                TimePath::Resolved,
             )
             .await
             .unwrap_or_else(|e| panic!("{name}: render plan failed: {e}"));
-            let rendered = plan.resolved.as_ref().expect("the resolved path");
+            let rendered = &plan.resolved;
 
             let env = MeasureEnv::new(
                 entry_cfg.clone(),
@@ -821,9 +820,9 @@ mod seen_tests {
     use vimmer_media::{AudioProbe, MediaError};
 
     use super::*;
-    use crate::beatsync::parity::{FakeProbe, FakeSpeech, Sandbox};
+    use crate::test_fakes::{FakeProbe, FakeSpeech, Sandbox};
     use crate::control::RenderContext;
-    use crate::run::{plan_render_via, SchedulerError, TimePath};
+    use crate::run::{plan_render, SchedulerError};
 
     fn timeline(c_ms: u64) -> VideoTimeline {
         serde_json::from_value(serde_json::json!({
@@ -973,7 +972,7 @@ mod seen_tests {
     async fn planned(sb: &Sandbox, tl: &VideoTimeline, seen: Option<SeenDigest>, speech: Arc<FakeSpeech>) -> Result<crate::run::RenderPlan, SchedulerError> {
         let mut cfg = sb.cfg.clone();
         cfg.seen = seen;
-        plan_render_via(tl.clone(), &cfg, sb.probe.clone(), speech, &RenderContext::silent(), TimePath::Resolved).await
+        plan_render(tl.clone(), &cfg, sb.probe.clone(), speech, &RenderContext::silent()).await
     }
 
     #[tokio::test]
@@ -1122,7 +1121,7 @@ mod seen_tests {
             // The render's `measure` probes each of the two new clips once (the sandbox's length
             // index is empty); from the third narration probe on (the mix's) they read longer.
             let probe = Arc::new(CountingProbe { inner: shifting, calls: Default::default(), flip_after: 2 });
-            let planned = plan_render_via(tl.clone(), &sb.cfg, probe, Arc::new(FakeSpeech(BTreeMap::new())), &RenderContext::silent(), TimePath::Resolved).await;
+            let planned = plan_render(tl.clone(), &sb.cfg, probe, Arc::new(FakeSpeech(BTreeMap::new())), &RenderContext::silent()).await;
             match (fails, planned) {
                 (false, Ok(_)) => {}
                 (true, Err(SchedulerError::AudioDrift { path, measured_ms, probed_ms })) => {

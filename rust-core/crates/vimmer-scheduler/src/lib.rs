@@ -1,23 +1,23 @@
-//! Orchestration: validate → measure and resolve time once (narration stretch, cuts on the music's
-//! beats, clip plans; `run.rs` `TimePath`) → time subtitles word by word → time text pages →
-//! preprocess assets → plan chunks → render chunks (silent) → concatenate → mix the soundtrack once.
+//! Orchestration: validate → measure and resolve time once (`measure` + `vimmer_dsl::resolve`:
+//! narration stretch, cuts on the music's beats, clip plans, text pages, word timing, derived
+//! subtitles) → preprocess assets as planned → plan chunks → render chunks (silent) → concatenate
+//! → mix the soundtrack once.
 
 pub mod align_scenes;
 pub mod audio;
 pub mod avatar;
-pub mod beatsync;
 pub mod control;
 pub mod duck;
 pub mod localize;
 pub mod measure;
 pub mod narrate;
 pub mod options;
-pub mod pages;
 pub mod plan;
 pub mod recognize;
 pub mod resolution;
 pub mod run;
-pub mod shadow;
+#[cfg(test)]
+mod test_fakes;
 pub mod video;
 pub mod wordsubs;
 
@@ -39,7 +39,7 @@ pub use resolution::{
 };
 pub use run::{
     render_timeline, render_timeline_with, resolve_music, RunReport, SchedulerConfig,
-    SchedulerError, TimePath, RESOLVE_ENV,
+    SchedulerError,
 };
 pub use recognize::{RecognitionReport, SpeechStatus, RECOGNITION_DIR};
 pub use wordsubs::{AutoSubtitles, WordSubtitleConfig};

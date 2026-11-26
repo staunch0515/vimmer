@@ -50,7 +50,11 @@ export type ListenResult =
   | { ok: true; engine: TtsChoice; clips: ListenClip[]; warnings: string[] }
   | { ok: false; error: string };
 
-/** The pause a render leaves after the speech before a scene may end (`TAIL_MS` in narrate.rs). */
+/**
+ * The pause a render leaves after the speech before a scene may end: `SPEECH_TAIL_MS` in
+ * vimmer-dsl/src/resolve.rs. The editor's one copy (the recorder, the listen hint and the fake
+ * resolver import it).
+ */
 export const TAIL_MS = 300;
 
 const voiceOf = (s: Pick<Scene, "narration">): string | null => {

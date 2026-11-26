@@ -20,8 +20,7 @@
 use std::path::Path;
 
 use vimmer_dsl::clip_plan::{
-    clip_occurrences, describe_occurrence, normalized_clip, plan_clip_timing,
-    trim_past_file_warning, ClipOccurrence,
+    clip_occurrences, describe_occurrence, normalized_clip, ClipOccurrence,
 };
 use vimmer_dsl::resolve::{ClipFit, ResolvedTimeline};
 use vimmer_dsl::{FitTime, Resolution, VideoClip, VideoTimeline};
@@ -88,7 +87,7 @@ pub struct ClipPlan {
     pub span: u64,
 }
 
-/// Where and how one clip is shown, for [`plan_clip`].
+/// Where and how one clip is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClipPlace {
     /// Frames of the clip's scene or layer time.
@@ -97,37 +96,6 @@ pub struct ClipPlace {
     pub target: Resolution,
     /// How this ffmpeg tone-maps HDR, if it can.
     pub tone_mapper: Option<ToneMapper>,
-}
-
-/// Plans one clip from its probe: resolves the trim against the file length, fits `stretch`, cuts
-/// a clip longer than its time (it would never be shown), sizes it for its `fit` in its box (the
-/// probe's display size, so a rotated phone clip counts as portrait) and tone-maps HDR. `Err` is a
-/// message for the user.
-pub fn plan_clip(
-    clip: &VideoClip,
-    info: &VideoInfo,
-    src: &Path,
-    place: ClipPlace,
-    timeline: &VideoTimeline,
-    warnings: &mut Vec<String>,
-    what: &str,
-) -> Result<ClipPlan, String> {
-    let fps = timeline.fps;
-    let file_ms = info.duration_ms;
-    let timing = plan_clip_timing(clip, file_ms, place.span, fps)?;
-    if let Some(e) = timing.trim_end_past_file {
-        warnings.push(trim_past_file_warning(what, clip, e, file_ms));
-    }
-    Ok(clip_plan_from(
-        clip,
-        info,
-        src,
-        place,
-        (timing.span, timing.source_ms, timing.speed, timing.frames),
-        fps,
-        warnings,
-        what,
-    ))
 }
 
 /// The plan of a clip whose timing is decided: `(span, source_ms, speed, frames)`. Adds what only
@@ -185,9 +153,9 @@ fn clip_plan_from(
     }
 }
 
-/// [`plan_clip`] on the render's resolved path: the timing is the [`ClipFit`] `resolve` planned
-/// for this occurrence, and its trim warning (or trim error) is `resolve`'s issue; only sizes and
-/// tone mapping come from the probe. A fit that does not cover the occurrence's frames, or a plan
+/// Plans one clip for encoding: the timing is the [`ClipFit`] `resolve` planned for this
+/// occurrence, and its trim warning (or trim error) is `resolve`'s issue; only sizes (the probe's
+/// display size, so a rotated phone clip counts as portrait) and tone mapping come from the probe. A fit that does not cover the occurrence's frames, or a plan
 /// that would not play the fit's frames, is [`SchedulerError::TimeDrift`].
 #[allow(clippy::too_many_arguments)]
 fn plan_resolved_clip(
@@ -230,7 +198,7 @@ fn plan_resolved_clip(
             .find(|f| f.layer.as_deref() == Some(id)),
     };
     let Some(fit) = fit else {
-        // A trim `resolve` could not plan fails as `plan_clip` did, with its message.
+        // A trim `resolve` could not plan fails the render, with `resolve`'s message.
         if let Some(message) = issue("clip.bad_trim") {
             return Err(SchedulerError::Video {
                 what: what.to_string(),
@@ -314,37 +282,15 @@ async fn run_ffmpeg(
     Ok(())
 }
 
-/// One clip as [`preprocess_videos`] planned it, kept for the shadow comparison with
-/// `vimmer_dsl::resolve` (`crate::shadow`). Recording it changes nothing the render does.
-#[derive(Debug, Clone)]
-pub(crate) struct PlannedClip {
-    pub scene: usize,
-    /// The video layer's id; `None` for the scene background.
-    pub layer: Option<String>,
-    /// The clip's `src` in the timeline, before it is rewritten to the normalized file.
-    pub src: String,
-    pub from: u64,
-    pub to: u64,
-    pub plan: ClipPlan,
-    /// The clip's sound is mixed in (`volume > 0` and the file has sound).
-    pub heard: bool,
-    /// The warnings [`plan_clip`] gave for it (trim past the file end, HDR), in order.
-    pub warnings: Vec<String>,
-}
-
 /// Normalizes every clip of the timeline (see the module docs) and rewrites the clips in place to
 /// the normalized files. Returns how many clip files were encoded (not cached) and the clip sounds
-/// to mix. Each clip's plan is appended to `planned` (for `crate::shadow`).
-///
-/// `resolved`: the render's resolved path; each clip's timing is the one `resolve` planned
-/// ([`plan_resolved_clip`]). `None`: the old path, planned here from the probe ([`plan_clip`]).
+/// to mix. Each clip's timing is the one `resolve` planned ([`plan_resolved_clip`]).
 pub(crate) async fn preprocess_videos(
     timeline: &mut VideoTimeline,
     cfg: &SchedulerConfig,
     ctx: &RenderContext,
     warnings: &mut Vec<String>,
-    planned: &mut Vec<PlannedClip>,
-    resolved: Option<&ResolvedTimeline>,
+    resolved: &ResolvedTimeline,
 ) -> Result<(usize, Vec<ClipSound>), SchedulerError> {
     let occ = occurrences(timeline);
     if occ.is_empty() {
@@ -406,19 +352,8 @@ pub(crate) async fn preprocess_videos(
             target: o.target,
             tone_mapper,
         };
-        let warned = warnings.len();
-        let mut plan = match resolved {
-            Some(r) => {
-                plan_resolved_clip(&clip, &info, &src, place, o, r, timeline, warnings, &what)?
-            }
-            None => plan_clip(&clip, &info, &src, place, timeline, warnings, &what).map_err(
-                |message| SchedulerError::Video {
-                    what: what.clone(),
-                    message,
-                },
-            )?,
-        };
-        let plan_warnings = warnings[warned..].to_vec();
+        let mut plan =
+            plan_resolved_clip(&clip, &info, &src, place, o, resolved, timeline, warnings, &what)?;
         let key = fingerprint_str(&format!("{src_fp}|{}", plan.job.key()));
         let file = format!("{key}.mp4");
         let dst = out_dir.join(&file);
@@ -462,18 +397,6 @@ pub(crate) async fn preprocess_videos(
                 });
             }
         }
-        planned.push(PlannedClip {
-            scene: o.scene,
-            layer: o
-                .layer
-                .map(|li| timeline.scenes[o.scene].layers[li].id.clone()),
-            src: clip.src.clone(),
-            from: o.from,
-            to: o.to,
-            plan: plan.clone(),
-            heard: clip.volume > 0.0 && info.has_audio,
-            warnings: plan_warnings,
-        });
         *clip_mut(timeline, o) = plan.normalized;
     }
     Ok((encoded, sounds))
@@ -492,18 +415,6 @@ mod tests {
                 {"id":"t","kind":"text","x":0,"y":0,"width":0.3,"text":"hi"}]}]}"#,
         )
         .unwrap()
-    }
-
-    fn info(ms: u64) -> VideoInfo {
-        VideoInfo {
-            duration_ms: ms,
-            width: 640,
-            height: 360,
-            coded_width: 640,
-            coded_height: 360,
-            fps: Some(30.0),
-            ..Default::default()
-        }
     }
 
     const FRAME: Resolution = Resolution {
@@ -543,141 +454,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn plans_trim_speed_and_cuts_at_the_span() {
-        let t = timeline();
-        let clip = t.scenes[0].video.clone().unwrap();
-        let mut w = Vec::new();
-        // 6 s file, from 0.5 s at 2x: 5.5 s -> 82.5 frames -> 83, more than the 90-frame scene? no.
-        let p = plan_clip(
-            &clip,
-            &info(6_000),
-            Path::new("/p/a.mp4"),
-            place(90),
-            &t,
-            &mut w,
-            "x",
-        )
-        .unwrap();
-        assert_eq!(p.job.source_ms, 5_500);
-        assert_eq!(p.job.frames, 83);
-        assert_eq!(p.normalized.trim_end_ms, Some(2_767));
-        assert_eq!(p.normalized.speed, 1.0);
-        assert_eq!(
-            vimmer_dsl::clip_frames(2_767, 1.0, 30),
-            83,
-            "the renderer gets the same frame count back"
-        );
-        // A 20 s file is cut to the scene: never more frames than shown.
-        let p = plan_clip(
-            &clip,
-            &info(20_000),
-            Path::new("/p/a.mp4"),
-            place(90),
-            &t,
-            &mut w,
-            "x",
-        )
-        .unwrap();
-        assert_eq!(p.job.frames, 90);
-        assert!(w.is_empty());
-    }
-
-    #[test]
-    fn stretch_fits_exactly_and_bad_trims_are_reported() {
-        let t = timeline();
-        let mut clip = VideoClip::new("c/a.mp4");
-        clip.fit_time = FitTime::Stretch;
-        clip.trim_end_ms = Some(9_000);
-        let mut w = Vec::new();
-        let p = plan_clip(
-            &clip,
-            &info(4_000),
-            Path::new("/p"),
-            place(60),
-            &t,
-            &mut w,
-            "s",
-        )
-        .unwrap();
-        assert_eq!(p.job.frames, 60);
-        assert!((p.job.speed - 2.0).abs() < 1e-9, "4 s into 2 s");
-        assert_eq!(p.normalized.fit_time, FitTime::Freeze);
-        assert_eq!(w.len(), 1, "trim_end past the file warns: {w:?}");
-        clip.trim_start_ms = 4_000;
-        let err = plan_clip(
-            &clip,
-            &info(4_000),
-            Path::new("/p"),
-            place(60),
-            &t,
-            &mut w,
-            "s",
-        );
-        assert!(err.unwrap_err().contains("at or after the end"));
-    }
-
-    /// `plan_clip` on every clip of the final timeline (probes faked as in the golden test) and
-    /// `resolve` with the same facts give the same plans: frames, trim, speed, fill, normalized
-    /// length.
-    #[tokio::test]
-    async fn plan_clip_and_resolve_agree_on_the_clip_fixtures() {
-        use crate::beatsync::parity::{load, Sandbox, CLIPS};
-        for name in [
-            "video-clips-demo",
-            "video-clips-frames",
-            "video-narration-demo",
-        ] {
-            let sb = Sandbox::new(name);
-            let input = load(name);
-            let mut today = input.clone();
-            let m = sb.narrate(&mut today, &Default::default()).await;
-            let r = vimmer_dsl::resolve_timeline(&input, &m);
-            assert!(!r.has_errors(), "{name}: {:?}", r.issues);
-            let mut want = Vec::new();
-            for o in occurrences(&today) {
-                let clip = clip_mut(&mut today, &o).clone();
-                let &(_, ms, has_audio) = CLIPS.iter().find(|c| c.0 == clip.src).unwrap();
-                let mut w = Vec::new();
-                let p = plan_clip(
-                    &clip,
-                    &info(ms),
-                    Path::new("/p"),
-                    place(o.to - o.from),
-                    &today,
-                    &mut w,
-                    "x",
-                )
-                .unwrap();
-                want.push((
-                    o.scene,
-                    (o.from, o.to, p.span),
-                    (
-                        p.job.trim_start_ms,
-                        p.job.source_ms,
-                        p.job.speed,
-                        p.job.frames,
-                    ),
-                    (p.normalized.fit_time, p.normalized.trim_end_ms.unwrap()),
-                    clip.volume > 0.0 && has_audio,
-                ));
-            }
-            assert!(!want.is_empty(), "{name}");
-            let mut got = Vec::new();
-            for (i, s) in r.scenes.iter().enumerate() {
-                for f in s.clip.iter().chain(&s.layer_clips) {
-                    assert_eq!(f.hold_frames, f.span_frames - f.play_frames);
-                    got.push((
-                        i,
-                        (f.from_frame, f.to_frame, f.span_frames),
-                        (f.trim_start_ms, f.source_ms, f.speed, f.play_frames),
-                        (f.fit_time, f.trim_end_ms),
-                        f.heard,
-                    ));
-                }
-            }
-            assert_eq!(got, want, "{name}");
-        }
+    /// The plan the render makes for a clip whose timing `plan_clip_timing` decides (in a render,
+    /// `resolve` does, with the same function).
+    fn plan(clip: &VideoClip, info: &VideoInfo, place: ClipPlace, w: &mut Vec<String>) -> ClipPlan {
+        let t = vimmer_dsl::clip_plan::plan_clip_timing(clip, info.duration_ms, place.span, 30)
+            .unwrap();
+        let timing = (t.span, t.source_ms, t.speed, t.frames);
+        clip_plan_from(clip, info, Path::new("/p"), place, timing, 30, w, "x")
     }
 
     /// An iPhone portrait clip: coded 3840x2160 with a 90° display matrix, HLG.
@@ -699,19 +482,9 @@ mod tests {
 
     #[test]
     fn a_rotated_hdr_clip_is_sized_by_its_display_shape_and_tone_mapped() {
-        let t = timeline();
         let clip = VideoClip::new("c/phone.mov");
         let mut w = Vec::new();
-        let p = plan_clip(
-            &clip,
-            &iphone(),
-            Path::new("/p"),
-            place(90),
-            &t,
-            &mut w,
-            "x",
-        )
-        .unwrap();
+        let p = plan(&clip, &iphone(), place(90), &mut w);
         assert_eq!(
             p.job.source_size,
             Resolution {
@@ -735,16 +508,7 @@ mod tests {
             tone_mapper: None,
             ..place(90)
         };
-        let p = plan_clip(
-            &contain,
-            &iphone(),
-            Path::new("/p"),
-            no_mapper,
-            &t,
-            &mut w,
-            "x",
-        )
-        .unwrap();
+        let p = plan(&contain, &iphone(), no_mapper, &mut w);
         assert_eq!(p.job.size(), (606, 1080));
         assert_eq!(p.job.tone_map, None);
         assert_eq!(w.len(), 1);

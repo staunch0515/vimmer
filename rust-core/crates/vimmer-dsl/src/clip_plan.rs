@@ -1,19 +1,21 @@
 //! Clip planning, the pure part: which frames every video clip of a timeline covers, and how its
 //! source fills them (trim resolved against the file length, `stretch` fitted, a clip longer than
-//! its time cut). Moved here from `vimmer-scheduler/src/video.rs` (`occurrences`, `plan_clip`) so
-//! that `resolve` and the render share one rule; the scheduler adds the ffmpeg job (sizes, tone
-//! mapping) and the encoding.
+//! its time cut). `resolve` plans every clip with it; the scheduler adds the ffmpeg job (sizes,
+//! tone mapping) and the encoding.
 
 use crate::layer::{clip_frames, FitTime, LayerContent, VideoClip};
 use crate::model::{Resolution, VideoTimeline};
 
-/// `ms` in frames, rounded to the nearest (`(ms * fps + 500) / 1000`). The same rounding as
-/// `layerFrames` in `remotion-renderer/src/motion/layers.ts`.
+/// `ms` in frames, rounded to the nearest (`(ms * fps + 500) / 1000`): the one frame rounding of
+/// the Rust side (scene lengths, layer times, cues, audio offsets). The same rounding as
+/// `msToFrames` in `remotion-renderer/src/layout.ts` and `layerFrames` in
+/// `remotion-renderer/src/motion/layers.ts`.
 pub fn ms_to_frames(ms: u64, fps: u32) -> u64 {
     (ms * u64::from(fps) + 500) / 1000
 }
 
-/// `frames` in ms, rounded to the nearest.
+/// `frames` in ms, rounded to the nearest: the inverse of [`ms_to_frames`] wherever a frame is
+/// written back as ms.
 pub fn frames_to_ms(frames: u64, fps: u32) -> u64 {
     (frames * 1000 + u64::from(fps) / 2) / u64::from(fps)
 }

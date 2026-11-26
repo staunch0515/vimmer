@@ -28,11 +28,12 @@
 //!    covers what beat sync and the later stages produce), plus the `auto` checks against the
 //!    saved length, and the total-length cap.
 //!
-//! Parity: for timelines without the (future) `duration_mode` field, the stages give the same
-//! lengths, cuts, subtitle times, text pages and clip plans as today's render path
-//! (`vimmer-scheduler`: `run.rs` expands templates and validates, `narrate.rs::narrate_scenes`
-//! stretches, `beatsync.rs::apply_beat_sync` snaps, `pages.rs::add_text_pages` pages,
-//! `video.rs::plan_clip` plans), given the same measured values.
+//! This is where time is decided: the render (`vimmer-scheduler` `run.rs`, after `measure`),
+//! the quality check and the editor all use the result. Until P1 step 12 the render also kept
+//! its former stages, which changed time themselves; the stages here were held to give the same
+//! lengths, cuts, subtitle times, text pages and clip plans as those for timelines without
+//! `duration_mode`, given the same measured values, and the golden test
+//! (`vimmer-scheduler/tests/golden.rs`) still pins that output.
 
 use std::collections::BTreeMap;
 
@@ -56,8 +57,9 @@ use crate::page_timing::{own_narration, time_text_pages, PageTiming, PageWords};
 use crate::template::{expand_templates, template_info};
 use crate::validation::{validate, ValidationError};
 
-/// Pause after speech before a scene may end, so a sentence is not clipped. Same value as
-/// `vimmer-scheduler/src/narrate.rs` `TAIL_MS` (and the copies listed in the design, A.2).
+/// Pause after speech before a scene may end, so a sentence is not clipped. The one definition:
+/// the render (through `resolve`), the quality check, the voice-over alignment and the editor's
+/// readouts all use it.
 pub const SPEECH_TAIL_MS: u64 = 300;
 
 /// Speech cut off by the end of its scene by more than this is an error, less a warning (the
@@ -339,7 +341,7 @@ impl Snap {
 }
 
 /// How a video clip fills its time in its scene: the plan the render normalizes the clip by
-/// (`vimmer-scheduler/src/video.rs` `plan_clip`, its `ClipJob` and the rewritten clip).
+/// (`vimmer-scheduler/src/video.rs` `plan_resolved_clip`, its `ClipJob` and the rewritten clip).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClipFit {
     /// The video layer's id; `None` for the scene background.
@@ -395,13 +397,13 @@ pub enum Severity {
 // ---------------------------------------------------------------------------------------------
 
 /// Whether a render synthesizes narration for this scene: narration on, no audio of its own,
-/// something to say. The same test as `vimmer-scheduler/src/narrate.rs::collect_jobs`.
+/// something to say. The same test as `vimmer-scheduler/src/narrate.rs::collect_jobs` (which also
+/// picks the voice).
 pub fn will_be_narrated(scene: &Scene) -> bool {
     scene.narration.is_some() && scene.audio.is_none() && scene.spoken_text().is_some()
 }
 
-/// The `auto` length of a narrated scene: `max(base, speech + tail)`
-/// (`vimmer-scheduler/src/narrate.rs` `narrate_scenes`, `needed = duration + TAIL_MS`).
+/// The `auto` length of a narrated scene: `max(base, speech + tail)`.
 pub fn speech_length_ms(base_ms: u64, speech_ms: u64) -> u64 {
     base_ms.max(speech_ms.saturating_add(SPEECH_TAIL_MS))
 }
@@ -712,7 +714,7 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
         .collect();
 
     // Stage 3: templates become layers, at the length the policy expands with. `auto` uses the
-    // base length (today's order: `run.rs` expands before `narrate_scenes` stretches); an
+    // base length (templates are expanded before narration stretches the scene); an
     // explicit policy expands at its policy length (B.3 "模板默认时长", decision 3), so a small
     // minimum does not squeeze the template's animation.
     for (scene, len) in tl.scenes.iter_mut().zip(&lengths) {
@@ -894,9 +896,8 @@ impl Cx<'_> {
     }
 }
 
-/// Stage 5, beat sync, as `vimmer-scheduler/src/beatsync.rs` `apply_beat_sync` does it with
-/// probed values: returns the snap record of each scene's cut and whether the beats are still
-/// unknown.
+/// Stage 5, beat sync on the measured beats: returns the snap record of each scene's cut and
+/// whether the beats are still unknown.
 fn beat_sync(
     tl: &mut VideoTimeline,
     lengths: &[PolicyLength],
@@ -1052,9 +1053,9 @@ fn beat_sync(
     (snaps, false)
 }
 
-/// Stage 7, text page timing, as `vimmer-scheduler/src/pages.rs` `add_text_pages` does it with
-/// probed clip lengths and recognized words: returns, per scene, whether its pages rest on
-/// something that may still change.
+/// Stage 7, text page timing ([`crate::page_timing`]) on the measured clip lengths and
+/// recognized words: returns, per scene, whether its pages rest on something that may still
+/// change.
 fn text_pages(
     tl: &mut VideoTimeline,
     lengths: &[PolicyLength],
@@ -1117,9 +1118,8 @@ fn text_pages(
     (out, notes)
 }
 
-/// Stage 8, clip planning, as `vimmer-scheduler/src/video.rs` `preprocess_videos` /
-/// `plan_clip` plan each clip from its probe: per scene, the background's fit and the video
-/// layers' fits.
+/// Stage 8, clip planning ([`crate::clip_plan`]) on the measured clip lengths: per scene, the
+/// background's fit and the video layers' fits, which the render's `preprocess_videos` encodes.
 fn plan_clips(tl: &VideoTimeline, cx: &mut Cx<'_>) -> (Vec<Option<ClipFit>>, Vec<Vec<ClipFit>>) {
     let fps = tl.fps;
     let mut backgrounds = vec![None; tl.scenes.len()];
@@ -1293,33 +1293,12 @@ fn cap_issues(tl: &VideoTimeline, lengths: &[PolicyLength]) -> Vec<Issue> {
 /// A model check as an issue: always an error (today's render stops on it).
 fn validation_issue(e: &ValidationError) -> Issue {
     Issue {
-        code: format!("validation.{}", variant_code(e)),
+        code: format!("validation.{}", e.variant_name()),
         severity: Severity::Error,
         scene: error_scene(e),
         estimated: false,
         message: e.to_string(),
     }
-}
-
-/// The variant name in snake case (`TooLong` → `too_long`).
-fn variant_code(e: &ValidationError) -> String {
-    let debug = format!("{e:?}");
-    let name: String = debug
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let mut out = String::with_capacity(name.len() + 4);
-    for (i, c) in name.chars().enumerate() {
-        if c.is_ascii_uppercase() {
-            if i > 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// The scene a model check is about, when it is about one.
@@ -1692,7 +1671,7 @@ mod tests {
         };
         // Under the cap.
         assert!(cap(&resolve(&tl, &speech(&[("a", 1000, false)]))).is_empty());
-        // Over it by a measurement: errors, as today after `narrate_scenes`.
+        // Over it by a measurement: errors (the render stops there).
         let r = resolve(&tl, &speech(&[("a", 120_000, false)]));
         assert_eq!(
             cap(&r),
@@ -1944,10 +1923,10 @@ mod tests {
 
     #[test]
     fn variant_codes_are_snake_case() {
-        assert_eq!(variant_code(&ValidationError::TooLong(1)), "too_long");
-        assert_eq!(variant_code(&ValidationError::NoScenes), "no_scenes");
+        assert_eq!(ValidationError::TooLong(1).variant_name(), "too_long");
+        assert_eq!(ValidationError::NoScenes.variant_name(), "no_scenes");
         assert_eq!(
-            variant_code(&ValidationError::ZeroDuration("x".into())),
+            ValidationError::ZeroDuration("x".into()).variant_name(),
             "zero_duration"
         );
     }

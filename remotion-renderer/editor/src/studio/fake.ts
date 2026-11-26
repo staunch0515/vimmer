@@ -4,6 +4,8 @@
 // serves from remotion-renderer/public.
 import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
+import { msToFrames } from "../../../src/layout";
+import { TAIL_MS } from "../narration";
 import type {
   AssetInfo,
   Estimate,
@@ -545,7 +547,7 @@ export const fakeResolution = (timelineJson: string, measured: ReadonlyMap<strin
     return { schema: "vimmer-resolve/1", ok: false, errors: [`timeline is not JSON: ${String(e)}`] };
   }
   const fps = t.fps || 30;
-  const frames = (ms: number) => Math.round((ms * fps) / 1000);
+  const frames = (ms: number) => msToFrames(ms, fps);
   const frameMs = (f: number) => Math.floor((f * 1000 + Math.floor(fps / 2)) / fps);
   const problems: unknown[] = [];
   const speech: Record<string, unknown> = {};
@@ -557,7 +559,7 @@ export const fakeResolution = (timelineJson: string, measured: ReadonlyMap<strin
     const known = line ? measured.get(key) : undefined;
     const estimated = !!line && known === undefined;
     const speechMs = line ? known ?? fakeSpeechMs(line) : 0;
-    const policy = line ? Math.max(base, speechMs + 300) : base;
+    const policy = line ? Math.max(base, speechMs + TAIL_MS) : base;
     const f = frames(policy);
     const ms = frameMs(f);
     if (line) speech[s.id] = { ms: speechMs, estimated, key };
@@ -570,7 +572,7 @@ export const fakeResolution = (timelineJson: string, measured: ReadonlyMap<strin
     const out = {
       id: s.id, stored_ms: s.duration_ms, base_ms: base, policy_ms: policy, ms, frames: f, start_frame: start,
       mode: line ? "speech" : "fixed",
-      ...(line ? { driver: { kind: "speech", ms: speechMs + 300, estimated, key } } : {}),
+      ...(line ? { driver: { kind: "speech", ms: speechMs + TAIL_MS, estimated, key } } : {}),
       estimated, pages_estimated: false,
     };
     start += f;

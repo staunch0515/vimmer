@@ -8,12 +8,11 @@ use std::fmt::Write as _;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
 use vimmer_dsl::resolve::{DriverKind, DurationMode, ResolvedScene, Severity, SPEECH_TAIL_MS};
 use vimmer_dsl::VideoTimeline;
-use vimmer_media::{FfmpegProbe, SaySpeech, TtsEngine};
+use vimmer_media::TtsEngine;
 use vimmer_scheduler::{
     process_env, resolve_failure_json, resolve_without_render, BeatsStatus, MeasureEnv,
     MeasureMode, RenderOptions, Resolution, Source,
@@ -172,10 +171,7 @@ async fn run(cli: &ResolveCli) -> Result<(Resolution, String), (String, bool)> {
         .then(|| crate::timeline_assets(&cli.timeline))
         .flatten();
     match (&project, folder) {
-        (Some(dir), _) => {
-            cfg.asset_dirs = vec![dir.clone()];
-            cfg.asset_dirs_first = true;
-        }
+        (Some(dir), _) => cfg.project_files_first(dir.clone()),
         (None, Some((dir, first))) => {
             cfg.asset_dirs = vec![dir];
             cfg.asset_dirs_first = first;
@@ -183,15 +179,7 @@ async fn run(cli: &ResolveCli) -> Result<(Resolution, String), (String, bool)> {
         (None, None) => {}
     }
     let cfg = cfg.absolutized().map_err(|e| fail(e.to_string()))?;
-    let probe = Arc::new(FfmpegProbe {
-        binary: cfg.ffmpeg.clone(),
-    });
-    let speech = Arc::new(SaySpeech {
-        ffmpeg: cfg.ffmpeg.clone(),
-        ..SaySpeech::default()
-    });
-    let mut env = MeasureEnv::new(cfg, probe, speech);
-    env.project_dir = project;
+    let mut env = MeasureEnv::with_system_tools(cfg, project, None);
     let mode = match cli.mode {
         Mode::Fast => MeasureMode::Fast,
         Mode::Strict => MeasureMode::Strict,

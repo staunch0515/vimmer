@@ -1,5 +1,5 @@
-//! Parity of `resolve`'s beat sync, text page timing and clip planning with today's render, on
-//! the fixtures of `docs/P1-时间解析设计.md` C.1 ("拉长 + 踩点", "分页", "片段适配", plus the
+//! Parity of `resolve`'s beat sync, text page timing and clip planning with the render's former
+//! stages (removed in P1 step 12, once `resolve` had replaced them), on the fixtures of `docs/P1-时间解析设计.md` C.1 ("拉长 + 踩点", "分页", "片段适配", plus the
 //! step-0 fixture `video-narration-demo`).
 //!
 //! The scheduler cannot be called from here. Two kinds of expectation instead:
@@ -10,14 +10,11 @@
 //!    values as measurements (the fakes of `vimmer-scheduler/tests/golden.rs`, repeated below),
 //!    and must give the same scene lengths, frames, start frames, text pages, beat-sync log lines
 //!    and normalized clips.
-//! 2. **Today's rule, written out**: the order of `run.rs` `plan_render` (expand → validate →
-//!    `narrate_scenes` → `apply_beat_sync` → … → `add_text_pages` → … → `preprocess_videos`) with
-//!    the functions those stages call, which now live in this crate (`snap_to_beats`,
-//!    `sound_need`, `resolve_text_pages`, `plan_clip_timing`); `resolve` must give the same snap
-//!    record, pages and clip plans.
-//!
-//! The scheduler's unit tests (`vimmer-scheduler/src/{beatsync,pages,video}.rs`) also run the
-//! scheduler's async stages themselves against `resolve`.
+//! 2. **The former rule, written out**: the order the render's stages ran in (expand → validate →
+//!    narration stretch → beat sync → … → text pages → … → clip planning) with the functions
+//!    those stages called, which live in this crate (`snap_to_beats`, `sound_need`,
+//!    `resolve_text_pages`, `plan_clip_timing`); `resolve` must give the same snap record, pages
+//!    and clip plans.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -174,6 +174,30 @@ pub enum ValidationError {
     BadBeatSync(String),
 }
 
+impl ValidationError {
+    /// The variant name in snake case (`TooLong` → `too_long`): the stable part of the
+    /// `validation.<name>` code `resolve` gives each error (the quality check matches on it).
+    pub fn variant_name(&self) -> String {
+        let debug = format!("{self:?}");
+        let name: String = debug
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let mut out = String::with_capacity(name.len() + 4);
+        for (i, c) in name.chars().enumerate() {
+            if c.is_ascii_uppercase() {
+                if i > 0 {
+                    out.push('_');
+                }
+                out.push(c.to_ascii_lowercase());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+}
+
 /// Most sound effects one scene may have.
 pub const MAX_SFX_PER_SCENE: usize = 16;
 /// File types a sound effect may be.

@@ -8,13 +8,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
 use vimmer_check::{check_timeline, report::render_human, CheckOptions, Finding, Report, Severity, Suggestion, SCHEMA};
 use vimmer_dsl::resolve::ResolvedTimeline;
 use vimmer_dsl::VideoTimeline;
-use vimmer_media::{FfmpegProbe, SaySpeech, TtsEngine};
+use vimmer_media::TtsEngine;
 use vimmer_scheduler::{
     process_env, resolve_without_render, MeasureEnv, MeasureMode, RenderOptions,
 };
@@ -114,7 +113,6 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
     let mut opts = CheckOptions {
         public_dir: find_public_dir(&cli),
         rendered: cli.rendered.clone(),
-        synth: cli.synth,
         ffmpeg: cli.ffmpeg.clone(),
         tts: flags
             .effective(timeline.settings.as_ref(), &process_env)
@@ -194,23 +192,14 @@ async fn resolve_for_check(
     // check's staging finds them).
     let project = project.and_then(|p| std::path::absolute(p).ok());
     if let Some(dir) = &project {
-        cfg.asset_dirs = vec![dir.clone()];
-        cfg.asset_dirs_first = true;
+        cfg.project_files_first(dir.clone());
     }
     let Ok(cfg) = cfg.absolutized() else {
         return (None, notes);
     };
-    let probe = Arc::new(FfmpegProbe {
-        binary: cfg.ffmpeg.clone(),
-    });
-    let speech = Arc::new(SaySpeech {
-        ffmpeg: cfg.ffmpeg.clone(),
-        ..SaySpeech::default()
-    });
     let beats_dir = cfg.public_dir.join("generated").join("beats");
     let (ffmpeg, public_abs) = (cfg.ffmpeg.clone(), cfg.public_dir.clone());
-    let mut env = MeasureEnv::new(cfg, probe, speech);
-    env.project_dir = project.clone();
+    let env = MeasureEnv::with_system_tools(cfg, project.clone(), None);
 
     let mut resolution = None;
     if cli.synth {

@@ -234,8 +234,7 @@ pub fn generate_setup(
         default_remotion_dir(),
     )?;
     if let Some(dir) = project {
-        cfg.asset_dirs = vec![dir];
-        cfg.asset_dirs_first = true;
+        cfg.project_files_first(dir);
     }
     let path = user_path();
     cfg.ffmpeg = find_in_path("ffmpeg", &path);

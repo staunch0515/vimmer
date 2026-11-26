@@ -76,8 +76,9 @@ fn cached_narration_is_checked_as_measured() {
     );
 
     // The render's cache file for this scene (as the narration step names it), 2.5 s long.
-    let wav =
-        vimmer_check::timing::say_cache_path(&public.join("generated/tts"), "s1", "Samantha", text);
+    let wav = public
+        .join("generated/tts")
+        .join(vimmer_scheduler::narrate::say_file_name("s1", "Samantha", text));
     fs::create_dir_all(wav.parent().unwrap()).unwrap();
     let ok = Command::new("ffmpeg")
         .args([

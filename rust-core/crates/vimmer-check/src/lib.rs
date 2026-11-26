@@ -159,20 +159,18 @@ pub struct CheckOptions {
     pub public_dir: Option<PathBuf>,
     /// A rendered MP4 of this timeline to check as well.
     pub rendered: Option<PathBuf>,
-    /// Synthesize narration with `say` (through the render cache) and measure it, instead of
-    /// estimating its length from the text.
-    pub synth: bool,
     pub ffmpeg: PathBuf,
     /// Narration engine the render will use, for the length estimate (the CLI: `--tts`, else
     /// `$VIMMER_TTS`, else Kokoro). Scenes that name a `say` voice are estimated as `say`.
     pub tts: vimmer_media::TtsEngine,
     /// The time the render will use, resolved by the caller (`vimmer_scheduler::
-    /// resolve_without_render` on the same timeline, `Fast`, or `Strict` for `--synth`). When
-    /// given, the narration, text page, frozen clip, rendered length and beat checks read scene
-    /// lengths, page windows, clip fits and cuts from it instead of estimating them, `synth` is
-    /// ignored, and the issues of the resolution that no check covers are reported too (see
-    /// `resolved.rs`). `None`: every check works as before step 6. A resolution of a different
-    /// timeline (other scenes) is ignored.
+    /// resolve_without_render` on the same timeline, `Fast`, or `Strict` for `vimmer check
+    /// --synth`). When given, the narration, text page, frozen clip, rendered length and beat
+    /// checks read scene lengths, page windows, clip fits and cuts from it instead of estimating
+    /// them, and the issues of the resolution that no check covers are reported too (see
+    /// `resolved.rs`). `None` (`vimmer check` without a public dir, where nothing can be measured,
+    /// or a resolution that failed): those checks estimate from the saved timeline. A resolution
+    /// of a different timeline (other scenes) is ignored.
     pub resolved: Option<vimmer_dsl::resolve::ResolvedTimeline>,
 }
 
@@ -181,7 +179,6 @@ impl Default for CheckOptions {
         Self {
             public_dir: None,
             rendered: None,
-            synth: false,
             ffmpeg: PathBuf::from("ffmpeg"),
             tts: vimmer_media::TtsEngine::Kokoro,
             resolved: None,
@@ -323,20 +320,12 @@ fn check_expanded(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding>
     findings.extend(motion::check(timeline));
     findings.extend(video::check_cost(timeline));
     findings.extend(timing::check(timeline));
-    // step 12: `--synth` through `say` only without a resolution (the callers resolve `Strict`).
-    let measured = if opts.synth && resolved.is_none() {
-        let (measured, notes) = timing::synthesize_narration(timeline, opts);
-        findings.extend(notes);
-        Some(measured)
-    } else {
-        None
-    };
     match resolved {
         Some(r) => {
             findings.extend(timing::narration_resolved(timeline, r, opts.tts));
             findings.extend(resolved::import_issues(timeline, r));
         }
-        None => findings.extend(timing::narration(timeline, measured.as_deref(), opts.tts)),
+        None => findings.extend(timing::narration(timeline, opts.tts)),
     }
     findings.extend(brand::contrast(timeline));
     findings.extend(brand::check(timeline, opts.public_dir.as_deref()));
@@ -356,13 +345,7 @@ fn check_expanded(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding>
             findings.extend(voiceover::check(timeline, dir, &opts.ffmpeg));
             findings.extend(video::check_resolved(timeline, dir, &opts.ffmpeg, resolved));
             findings.extend(sfx::check(timeline, dir, &opts.ffmpeg));
-            findings.extend(sfx::check_beats_resolved(
-                timeline,
-                dir,
-                &opts.ffmpeg,
-                measured.as_deref(),
-                resolved,
-            ));
+            findings.extend(sfx::check_beats_resolved(timeline, dir, &opts.ffmpeg, resolved));
         }
         None => findings.push(Finding::new(
             Severity::Warning,
@@ -372,13 +355,7 @@ fn check_expanded(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding>
         )),
     }
     if let Some(mp4) = &opts.rendered {
-        findings.extend(rendered::check_resolved(
-            timeline,
-            mp4,
-            measured.as_deref(),
-            &opts.ffmpeg,
-            resolved,
-        ));
+        findings.extend(rendered::check_resolved(timeline, mp4, &opts.ffmpeg, resolved));
     }
     findings
 }

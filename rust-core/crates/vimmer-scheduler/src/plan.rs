@@ -65,7 +65,7 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
     let fps = timeline.fps;
     let chunk_start = chunk.start_frame;
     let chunk_end = chunk.start_frame + chunk.frame_count;
-    let to_frame = |ms: u64| ((ms * u64::from(fps) + 500) / 1000) as u32;
+    let to_frame = |ms: u64| vimmer_dsl::ms_to_frames(ms, fps) as u32;
     let to_ms = |frame: u32| (f64::from(frame) * 1000.0 / f64::from(fps)).round() as u64;
 
     let subtitles = timeline
@@ -149,7 +149,7 @@ pub struct ChunkSubtitles {
 /// Builds the render props for one chunk (see [`ChunkProps`]).
 pub fn chunk_props(timeline: &VideoTimeline, chunk: &Chunk) -> ChunkProps {
     let fps = timeline.fps;
-    let to_frame = |ms: u64| ((ms * u64::from(fps) + 500) / 1000) as u32;
+    let to_frame = |ms: u64| vimmer_dsl::ms_to_frames(ms, fps) as u32;
     let chunk_end = chunk.start_frame + chunk.frame_count;
     let subtitles = timeline
         .subtitles

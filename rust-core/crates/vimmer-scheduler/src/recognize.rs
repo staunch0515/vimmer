@@ -18,7 +18,8 @@
 //!   An empty result is cached too (speech that has no words stays without words).
 //! - **Modes**: `Fast` reads the cache only (no whisper, no ffmpeg); `Strict` recognizes what is
 //!   missing, in the render's batches (same-language sources joined with silence, one whisper call
-//!   each, `wordsubs::plan_batches`), and caches each source's share of a batch.
+//!   each, `wordsubs::plan_batches`, [`recognize_batches`]), and caches each source's share of a
+//!   batch.
 //!
 //! Every source gets a [`SpeechFacts`] (its content fingerprint) whether recognized or not: the
 //! derived cues' marker key is made from it.
@@ -40,12 +41,13 @@ use vimmer_media::{
     Transcriber, WhisperCli,
 };
 
-use crate::control::Progress;
+use crate::control::{Progress, RenderContext};
 use crate::measure::{MeasureEnv, MeasureMode, Measured};
 use crate::run::SchedulerError;
+use crate::narrate::fnv1a;
 use crate::wordsubs::{
     plan_batches, recognition_timeout, recognize_batch, recognized_text, trimmed_copy,
-    trimmed_copy_path, NarrationClip,
+    trimmed_copy_path, Batch, NarrationClip,
 };
 
 /// The recognition cache, relative to the public dir.
@@ -101,10 +103,6 @@ struct Item {
     cache: Option<PathBuf>,
     tokens: Option<Vec<RecognizedToken>>,
     audio_ms: Option<u64>,
-}
-
-fn fnv1a(s: &str) -> u64 {
-    crate::wordsubs::fnv1a(s)
 }
 
 /// The timeline `resolve` should see for the subtitle settings `env.cfg` holds (the render's
@@ -511,6 +509,36 @@ async fn recognize_missing(
     let languages: Vec<Option<String>> = missing.iter().map(|&i| items[i].language.clone()).collect();
     let durations: Vec<u64> = missing.iter().map(|&i| items[i].audio_ms.unwrap_or(0)).collect();
     let batches = plan_batches(&languages, &durations);
+    let engine: Arc<dyn Transcriber> = Arc::new(engine.clone());
+    let list = recognize_batches(timeline, engine, &clips, &batches, ctx, |clip, tokens| {
+        let item = &mut items[missing[clip]];
+        out.stats.recognized += 1;
+        if let Some(path) = &item.cache {
+            write_entry(path, item.audio_ms.unwrap_or(0), &tokens);
+        }
+        item.tokens = Some(tokens);
+    })
+    .await?;
+    if g == 0 {
+        out.recognition.speech_warnings.extend(list);
+    } else {
+        out.recognition.clip_warnings.extend(list);
+    }
+    Ok(())
+}
+
+/// Recognizes `batches` of `clips` in order with `engine` (one call per batch, each within its
+/// time budget and the render's cancel), handing each clip's tokens to `recognized` as soon as its
+/// batch is done. A batch that fails gives one warning per clip and the others go on; after a
+/// timeout the remaining batches are skipped (one warning per clip). Only a cancel is an error.
+pub(crate) async fn recognize_batches(
+    timeline: &VideoTimeline,
+    engine: Arc<dyn Transcriber>,
+    clips: &[NarrationClip],
+    batches: &[Batch],
+    ctx: &RenderContext,
+    mut recognized: impl FnMut(usize, Vec<RecognizedToken>),
+) -> Result<Vec<String>, SchedulerError> {
     let cancel = ctx.cancel.clone();
     let base_limits = Limits {
         timeout: None,
@@ -536,8 +564,8 @@ async fn recognize_missing(
             .last()
             .map_or(0, |&(_, offset, ms)| offset + ms);
         let limits = base_limits.with_timeout(recognition_timeout(audio_ms));
-        let engine: Arc<dyn Transcriber> = Arc::new(engine.clone());
-        let (batch_owned, clips_owned) = (batch.clone(), clips.clone());
+        let engine = engine.clone();
+        let (batch_owned, clips_owned) = (batch.clone(), clips.to_vec());
         let result = tokio::task::spawn_blocking(move || {
             recognize_batch(engine.as_ref(), &batch_owned, &clips_owned, &limits)
         })
@@ -547,12 +575,7 @@ async fn recognize_missing(
         match result {
             Ok(per_clip) => {
                 for (&(clip, _, _), tokens) in batch.members.iter().zip(per_clip) {
-                    let item = &mut items[missing[clip]];
-                    out.stats.recognized += 1;
-                    if let Some(path) = &item.cache {
-                        write_entry(path, item.audio_ms.unwrap_or(0), &tokens);
-                    }
-                    item.tokens = Some(tokens);
+                    recognized(clip, tokens);
                 }
             }
             Err(MediaError::Cancelled) => return Err(SchedulerError::Cancelled),
@@ -567,12 +590,7 @@ async fn recognize_missing(
             }
         }
     }
-    if g == 0 {
-        out.recognition.speech_warnings.extend(list);
-    } else {
-        out.recognition.clip_warnings.extend(list);
-    }
-    Ok(())
+    Ok(list)
 }
 
 /// For units of recognized text (aligned to that text), whether each continues the recognized
@@ -617,4 +635,191 @@ pub fn cached_keys(public_dir: &Path) -> BTreeMap<String, u64> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    use vimmer_media::TranscribeRequest;
+
+    use super::*;
+    use crate::measure::measure;
+    use crate::test_fakes::{FakeSpeech, Sandbox};
+    use crate::wordsubs::{ClipKind, BATCH_GAP_MS};
+
+    /// Narrated scenes `(id, text)`, 2 s each, and a hand-written cue over the first.
+    fn timeline(scenes: &[(&str, &str)]) -> VideoTimeline {
+        let scenes: Vec<_> = scenes
+            .iter()
+            .map(|(id, text)| {
+                serde_json::json!({"id": id, "duration_ms": 2000, "text": text, "narration": {}})
+            })
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "fps": 30, "resolution": {"width": 1920, "height": 1080}, "scenes": scenes,
+            "subtitles": [{"start_ms": 0, "end_ms": 1000, "text": "Hello."}]
+        }))
+        .unwrap()
+    }
+
+    /// One clip per scene, 1000 ms each, in `dir`.
+    fn clips(t: &VideoTimeline, dir: &Path) -> Vec<NarrationClip> {
+        t.scenes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| NarrationClip {
+                scene_index: i,
+                text: s.text.clone().unwrap(),
+                wav: dir.join(format!("{}.wav", s.id)),
+                start_ms: 2000 * i as u64,
+                scene_end_ms: 2000 * (i as u64 + 1),
+                on_screen: true,
+                kind: ClipKind::Narration,
+            })
+            .collect()
+    }
+
+    fn batches(clips: &[NarrationClip]) -> Vec<Batch> {
+        let languages: Vec<_> = clips
+            .iter()
+            .map(|c| guess_language(&c.text).map(String::from))
+            .collect();
+        plan_batches(&languages, &vec![1000; clips.len()])
+    }
+
+    /// Answers a joined batch: clip 1 (1000 ms) at 0, gap 1000 ms, clip 2 at 2000.
+    struct JoiningTranscriber {
+        joined: Mutex<Vec<(Vec<PathBuf>, u64)>>,
+        calls: Mutex<Vec<PathBuf>>,
+    }
+    impl Transcriber for JoiningTranscriber {
+        fn transcribe(
+            &self,
+            wav: &Path,
+            _request: &TranscribeRequest,
+            _limits: &Limits,
+        ) -> Result<Vec<RecognizedToken>, MediaError> {
+            self.calls.lock().unwrap().push(wav.to_path_buf());
+            Ok(vec![
+                RecognizedToken::new("你好", 0, 1000),
+                RecognizedToken::new("再见", 2000, 2800),
+            ])
+        }
+        fn join_clips(
+            &self,
+            inputs: &[PathBuf],
+            gap_ms: u64,
+            out: &Path,
+            _limits: &Limits,
+        ) -> Result<(), MediaError> {
+            self.joined.lock().unwrap().push((inputs.to_vec(), gap_ms));
+            std::fs::write(out, b"joined").map_err(MediaError::from)
+        }
+    }
+
+    /// Fails every call with the given error and counts the calls.
+    struct FailingTranscriber(fn() -> MediaError, Mutex<usize>);
+    impl Transcriber for FailingTranscriber {
+        fn transcribe(
+            &self,
+            _wav: &Path,
+            _request: &TranscribeRequest,
+            limits: &Limits,
+        ) -> Result<Vec<RecognizedToken>, MediaError> {
+            *self.1.lock().unwrap() += 1;
+            assert!(limits.timeout.is_some(), "every call has a time budget");
+            Err((self.0)())
+        }
+    }
+
+    async fn run(
+        t: &VideoTimeline,
+        clips: &[NarrationClip],
+        engine: Arc<dyn Transcriber>,
+    ) -> (Result<Vec<String>, SchedulerError>, BTreeMap<usize, Vec<RecognizedToken>>) {
+        let mut got = BTreeMap::new();
+        let ctx = RenderContext::silent();
+        let r = recognize_batches(t, engine, clips, &batches(clips), &ctx, |c, tokens| {
+            got.insert(c, tokens);
+        })
+        .await;
+        (r, got)
+    }
+
+    #[tokio::test]
+    async fn same_language_clips_are_recognized_in_one_call() {
+        let dir = std::env::temp_dir().join(format!("vimmer-recognize-batch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = timeline(&[("a", "你好"), ("b", "再见")]);
+        let clips = clips(&t, &dir);
+        let engine = Arc::new(JoiningTranscriber {
+            joined: Mutex::new(vec![]),
+            calls: Mutex::new(vec![]),
+        });
+        let (r, got) = run(&t, &clips, engine.clone()).await;
+        assert_eq!(r.unwrap(), Vec::<String>::new());
+        assert_eq!(engine.calls.lock().unwrap().len(), 1, "one whisper call for both clips");
+        assert_eq!(engine.joined.lock().unwrap()[0].1, BATCH_GAP_MS);
+        let joined_wav = engine.calls.lock().unwrap()[0].clone();
+        assert!(!joined_wav.exists(), "the joined batch file is removed after recognition");
+        // Each clip's tokens, relative to the clip.
+        assert_eq!(
+            got,
+            BTreeMap::from([
+                (0, vec![RecognizedToken::new("你好", 0, 1000)]),
+                (1, vec![RecognizedToken::new("再见", 0, 800)]),
+            ])
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_timeout_skips_the_remaining_batches_with_a_warning_each() {
+        let t = timeline(&[("en", "Hello."), ("zh", "你好。"), ("ja", "こんにちは。")]);
+        let clips = clips(&t, Path::new("/nowhere"));
+        let engine = Arc::new(FailingTranscriber(|| MediaError::TimedOut { secs: 1 }, Mutex::new(0)));
+        let (r, got) = run(&t, &clips, engine.clone()).await;
+        let warnings = r.unwrap();
+        assert!(got.is_empty());
+        assert_eq!(*engine.1.lock().unwrap(), 1, "no second call after a timeout");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings[0].contains("timed out"), "{warnings:?}");
+        assert!(warnings[1].contains("after an earlier recognition timed out"), "{warnings:?}");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_during_recognition_cancels_the_render() {
+        let t = timeline(&[("en", "Hello."), ("zh", "你好。"), ("ja", "こんにちは。")]);
+        let clips = clips(&t, Path::new("/nowhere"));
+        let engine = Arc::new(FailingTranscriber(|| MediaError::Cancelled, Mutex::new(0)));
+        let (r, _) = run(&t, &clips, engine.clone()).await;
+        assert!(matches!(r, Err(SchedulerError::Cancelled)), "{r:?}");
+        assert_eq!(*engine.1.lock().unwrap(), 1);
+    }
+
+    /// Without a recognizer, `Strict` warns once (the cues stay as they are) and finds no words;
+    /// switched off, it does not even look.
+    #[tokio::test]
+    async fn missing_engine_warns_and_changes_nothing() {
+        let sb = Sandbox::new("recognize-missing");
+        let t = timeline(&[("en", "Hello.")]);
+        let mut cfg = sb.cfg.clone();
+        cfg.word_subtitles.whisper_cli = Some(sb.root.join("no-whisper-cli"));
+        let env = MeasureEnv::new(cfg.clone(), sb.probe.clone(), Arc::new(FakeSpeech(BTreeMap::new())));
+        let m = measure(&t, &env, MeasureMode::Strict).await.unwrap();
+        assert!(m.measurements.words.is_empty());
+        let w = &m.recognition.speech_warnings;
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("word-by-word subtitles skipped, subtitles stay as they are: "),
+            "{w:?}"
+        );
+
+        cfg.word_subtitles.enabled = false;
+        let env = MeasureEnv::new(cfg, sb.probe.clone(), Arc::new(FakeSpeech(BTreeMap::new())));
+        let m = measure(&t, &env, MeasureMode::Strict).await.unwrap();
+        assert!(m.recognition.speech_warnings.is_empty(), "disabled: not even a warning");
+    }
 }

@@ -3,6 +3,7 @@ import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
 import type { VideoTimeline } from "../../src/types/timeline";
 import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
+import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
 import { reducer, type Action, type EditorState } from "./state";
 import { mergeKey, mergesInput } from "./history";
@@ -1001,7 +1002,7 @@ export const App = () => {
           setTab={setTab}
           playheadMs={frameToMs(frame, fps)}
           dispatch={fieldDispatch}
-          onSeekMs={(ms) => seek(Math.round((ms * fps) / 1000))}
+          onSeekMs={(ms) => seek(msToFrames(ms, fps))}
           timeMap={timeMap}
           docKey={docKey}
           onSelect={select}
@@ -1053,7 +1054,7 @@ export const App = () => {
         playheadMs={frameToMs(frame, fps)}
         lengths={audioLengths}
         dispatch={dispatch}
-        onSeekMs={(ms) => seek(Math.round((ms * fps) / 1000))}
+        onSeekMs={(ms) => seek(msToFrames(ms, fps))}
         onClose={() => setPrompter(false)}
       />
     )}

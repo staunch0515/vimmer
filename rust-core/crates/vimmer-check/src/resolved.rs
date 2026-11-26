@@ -63,30 +63,7 @@ pub(crate) fn estimate_note(s: &ResolvedScene) -> &'static str {
 
 /// Milliseconds of `frames` at `fps`, rounded.
 pub(crate) fn frames_ms(frames: u64, fps: u32) -> u64 {
-    let fps = u64::from(fps.max(1));
-    (frames * 1000 + fps / 2) / fps
-}
-
-/// The snake-case name of a validation error's variant, as `resolve` codes it
-/// (`validation.<name>`).
-fn variant_name(e: &vimmer_dsl::ValidationError) -> String {
-    let debug = format!("{e:?}");
-    let mut out = String::new();
-    for (i, c) in debug
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .enumerate()
-    {
-        if c.is_ascii_uppercase() {
-            if i > 0 {
-                out.push('_');
-            }
-            out.push(c.to_ascii_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out
+    vimmer_dsl::frames_to_ms(frames, fps.max(1))
 }
 
 /// Validation problems `timing::validation` reports in more detail elsewhere (`subtitle.*`).
@@ -119,7 +96,7 @@ pub(crate) fn import_issues(timeline: &VideoTimeline, r: &ResolvedTimeline) -> V
             .iter()
             .map(|e| {
                 let issue_scene = scene_of(&e.to_string(), timeline);
-                (variant_name(e), issue_scene)
+                (e.variant_name(), issue_scene)
             })
             .collect(),
     };

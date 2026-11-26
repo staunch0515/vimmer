@@ -328,7 +328,7 @@ impl Scene {
 
     /// Duration in frames at `fps`, rounded to the nearest frame.
     pub fn duration_frames(&self, fps: u32) -> u32 {
-        ((self.duration_ms * u64::from(fps) + 500) / 1000) as u32
+        crate::clip_plan::ms_to_frames(self.duration_ms, fps) as u32
     }
 }
 
@@ -608,7 +608,7 @@ impl SoundEffect {
     /// Never later than the scene's last frame: a time just before the scene end that rounds onto
     /// the cut still plays in its scene.
     pub fn frame_in(&self, scene: &Scene, fps: u32) -> Option<u64> {
-        let frames = |ms: u64| (ms * u64::from(fps) + 500) / 1000;
+        let frames = |ms: u64| crate::clip_plan::ms_to_frames(ms, fps);
         let scene_frames = u64::from(scene.duration_frames(fps));
         let frame = if let Some(at) = self.at_ms {
             frames(at)

@@ -90,7 +90,8 @@ pub struct SceneSpec {
     /// Existing image under `remotion-renderer/public/`, e.g. `assets/sample.png`.
     #[serde(default)]
     pub image: Option<String>,
-    /// Description of a wanted picture. Stored only; nothing consumes it yet.
+    /// Description of a wanted picture: what `illustrate` draws for a scene without an `image`
+    /// (and every scene's prompt feeds the shared style guide). Not part of the timeline.
     #[serde(default)]
     pub image_prompt: Option<String>,
 }

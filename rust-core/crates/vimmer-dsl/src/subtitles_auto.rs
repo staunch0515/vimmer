@@ -325,8 +325,7 @@ pub fn join_scripts<'a>(scripts: impl IntoIterator<Item = &'a str>) -> String {
 
 /// Frame-rounded ms of a scene boundary or a clip start, as the renderer places them.
 pub fn frame_ms(timeline: &VideoTimeline, frame: u64) -> u64 {
-    let fps = u64::from(timeline.fps);
-    (frame * 1000 + fps / 2) / fps
+    crate::clip_plan::frames_to_ms(frame, timeline.fps)
 }
 
 /// The end of scene `i` as cues must respect it: the frame-rounded end, and never past the sum of

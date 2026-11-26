@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent } from "react";
 import type { VideoTimeline } from "../../../src/types/timeline";
+import { msToFrames } from "../../../src/layout";
 import { timecode, type Selection } from "../model";
 import type { Action } from "../state";
 import type { BeatMark } from "../beats";
@@ -102,7 +103,7 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
   const scrubTo = (clientX: number) => {
     const snapped = snapTo(msFromClientX(clientX), snapPoints, pps);
     setGuide(snapped.guide);
-    onSeek(Math.round((snapped.ms * fps) / 1000));
+    onSeek(msToFrames(snapped.ms, fps));
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {

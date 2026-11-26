@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 use tauri::{AppHandle, State};
 use vimmer_dsl::VideoTimeline;
-use vimmer_media::{FfmpegProbe, SaySpeech};
 use vimmer_scheduler::{
     resolve_failure_json, resolve_without_render, CancelHandle, MeasureEnv, MeasureMode, ProbeMemo, RenderContext,
     SchedulerError,
@@ -148,14 +147,10 @@ pub(crate) fn measure_env(
     cfg.ffmpeg = find_in_path("ffmpeg", &path);
     cfg.child_path = Some(path.clone());
     if let Some(dir) = &project {
-        // As a project render: the project's own files come first (`render.rs` `start_render`).
-        cfg.asset_dirs = vec![dir.clone()];
-        cfg.asset_dirs_first = true;
+        // As a project render (`render.rs` `start_render`).
+        cfg.project_files_first(dir.clone());
     }
-    let probe = Arc::new(FfmpegProbe { binary: cfg.ffmpeg.clone() });
-    let speech = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
-    let mut env = MeasureEnv::new(cfg, probe, speech);
-    env.project_dir = project;
+    let mut env = MeasureEnv::with_system_tools(cfg, project, Some(find_in_path("say", &path)));
     env.memo = memo;
     Ok(env)
 }

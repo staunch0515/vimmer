@@ -24,10 +24,12 @@ pub struct ScenePage {
     pub to_ms: u64,
 }
 
-/// How long the scene text is on screen: the scene, or longer when narration stretches it.
-// step 12: estimates as `say` whatever the engine (design A.2); with a resolved timeline the text
-// checks use `resolved_pages` and the resolved length instead. Still used by the layout, contrast
-// and logo checks, which only need the page texts and start times.
+/// How long the scene text is on screen, estimated: the scene, or longer when narration stretches
+/// it (as `say` reads it, whatever the engine). With a resolved timeline the text checks use
+/// [`resolved_pages`] and the resolved length instead; this estimate is kept for checks without a
+/// resolution (see `CheckOptions::resolved`) and for the layout, contrast, logo and media checks,
+/// which take each page's window from [`scene_pages`] (they need the page texts; the windows only
+/// place their findings in time).
 pub fn shown_ms(t: &VideoTimeline, i: usize) -> u64 {
     let scene = &t.scenes[i];
     let mut shown = scene.duration_ms;

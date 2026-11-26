@@ -110,7 +110,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use vimmer_media::MediaError;
-    use vimmer_scheduler::narrate::narrate_scenes;
+    use vimmer_scheduler::{measure_and_resolve, MeasureEnv, MeasureMode};
 
     use super::*;
 
@@ -187,17 +187,17 @@ mod tests {
         assert_eq!(clips[1]["text"], "Said");
         assert_eq!(speech.0.load(Ordering::SeqCst), 2);
 
-        // The render picks up both files and synthesizes nothing.
-        let mut timeline: VideoTimeline = serde_json::from_str(TIMELINE).unwrap();
+        // The render (`measure(Strict)` + `resolve`) picks up both files and synthesizes nothing.
+        let timeline: VideoTimeline = serde_json::from_str(TIMELINE).unwrap();
         let mut cfg = vimmer_scheduler::RenderOptions {
             tts: Some(vimmer_media::TtsEngine::Say),
             ..Default::default()
         }
         .config(None, &no_env, s.work.clone(), s.work.join("o.mp4"), s.remotion_dir.clone());
         cfg.ffmpeg = PathBuf::from("ffmpeg");
-        narrate_scenes(&mut timeline, &cfg, speech.clone(), Arc::new(FixedProbe), &RenderContext::silent(), &mut Vec::new())
-            .await
-            .unwrap();
+        let env = MeasureEnv::new(cfg, Arc::new(FixedProbe), speech.clone());
+        let (_, resolved) = measure_and_resolve(&timeline, &env, MeasureMode::Strict).await.unwrap();
+        let timeline = resolved.timeline;
         assert_eq!(speech.0.load(Ordering::SeqCst), 2, "no re-synthesis in the render");
         assert_eq!(timeline.scenes[0].audio.as_ref().unwrap().source, source);
         assert_eq!(timeline.scenes[1].audio.as_ref().unwrap().source, clips[1]["source"].as_str().unwrap());

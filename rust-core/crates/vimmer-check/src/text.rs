@@ -466,7 +466,8 @@ pub fn check_resolved(
                         };
                         estimate_note = crate::resolved::estimate_note(rs);
                     }
-                    // step 12: estimates as `say` whatever the engine (design A.2).
+                    // Without a resolution: estimated as `say` reads it, whatever the engine
+                    // (the shorter estimate), as `pages::shown_ms` does.
                     None => {
                         let speech = crate::timing::estimate_speech_ms(line, TtsEngine::Say);
                         shown_ms = shown_ms.max(speech + crate::audio::TAIL_MS);

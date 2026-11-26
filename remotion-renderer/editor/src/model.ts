@@ -1,4 +1,4 @@
-import type { DurationMode, Easing, Keyframe, Scene, SubtitleCue, TransitionKind, VideoTimeline } from "../../src/types/timeline";
+import type { DurationMode, Easing, Scene, SubtitleCue, TransitionKind, VideoTimeline } from "../../src/types/timeline";
 import { totalFrames } from "../../src/layout";
 import { checkClip, checkLayers } from "./layers";
 import { templateProblems } from "./templates";
@@ -238,7 +238,6 @@ export const keyframeFieldError = (field: "scale" | "x" | "y" | "opacity" | "rot
   return null;
 };
 
-export const sortedKeyframes = (s: Scene): Keyframe[] => s.keyframes ?? [];
 
 // Mirrors `sfx_problems` in rust-core/crates/vimmer-dsl/src/validation.rs.
 const checkSfx = (s: Scene): string[] => {

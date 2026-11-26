@@ -275,7 +275,7 @@ impl SnapReport {
 }
 
 fn frame_ms(frame: u32, fps: u32) -> u64 {
-    (u64::from(frame) * 1000 + u64::from(fps) / 2) / u64::from(fps)
+    crate::clip_plan::frames_to_ms(u64::from(frame), fps)
 }
 
 fn ms_frame(ms: f64, fps: u32) -> i64 {
@@ -384,11 +384,9 @@ pub fn snap_cuts(
     report
 }
 
+/// [`crate::clip_plan::frames_to_ms`] of a frame difference; 0 when it is not positive.
 fn frames_to_ms(frames: i64, fps: u32) -> u64 {
-    if frames <= 0 {
-        return 0;
-    }
-    (frames as u64 * 1000 + u64::from(fps) / 2) / u64::from(fps)
+    crate::clip_plan::frames_to_ms(frames.max(0) as u64, fps)
 }
 
 /// Shifts each subtitle cue (and its words) by how far the start of the scene it begins in

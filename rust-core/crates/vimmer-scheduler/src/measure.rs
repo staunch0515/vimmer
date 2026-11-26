@@ -18,9 +18,9 @@
 //!   is measured (through the length index, so a hit costs no process), the rest is estimated with
 //!   [`estimate_speech_ms`] and marked `estimated`; beats are only taken from a hand-written grid
 //!   or the beat cache; words only from the recognition cache.
-//! - `Strict` (render, `vimmer check --synth`) synthesizes the missing narration exactly as the
-//!   render's narration step does (it calls the same `narrate::synthesize`), detects beats
-//!   that are not cached and recognizes speech that is not cached.
+//! - `Strict` (render, `vimmer check --synth`, background synthesis) synthesizes the missing
+//!   narration (`narrate::synthesize`), detects beats that are not cached and recognizes speech
+//!   that is not cached.
 //!
 //! [`recognize_speech`] is `Fast` for everything but the words, which it recognizes (the editor's
 //! "识别视频原声" and its background work).
@@ -100,6 +100,32 @@ impl MeasureEnv {
             project_dir: None,
             memo: Arc::default(),
             recognize_speech: false,
+        }
+    }
+
+    /// The environment the entry points outside a render measure in (`vimmer resolve`, `vimmer
+    /// check`, the desktop app's resolve, pre-render check and background synthesis): lengths
+    /// probed with the ffprobe next to `cfg.ffmpeg`, `say` narration spoken by `say` (that binary,
+    /// else `say` on the PATH), a project's media list read from `project_dir`. The render itself
+    /// measures with the probe and speech it was given.
+    pub fn with_system_tools(
+        cfg: SchedulerConfig,
+        project_dir: Option<PathBuf>,
+        say: Option<PathBuf>,
+    ) -> Self {
+        let probe = Arc::new(vimmer_media::FfmpegProbe {
+            binary: cfg.ffmpeg.clone(),
+        });
+        let mut speech = vimmer_media::SaySpeech {
+            ffmpeg: cfg.ffmpeg.clone(),
+            ..vimmer_media::SaySpeech::default()
+        };
+        if let Some(say) = say {
+            speech.say = say;
+        }
+        Self {
+            project_dir,
+            ..Self::new(cfg, probe, Arc::new(speech))
         }
     }
 }
@@ -351,8 +377,8 @@ fn job_voice(engine: TtsEngine, scene_id: &str, job: &Job) -> String {
 /// Measures `timeline` (after `prepare`: a music pick already a file; staged or not) for
 /// `resolve`. See the module docs for what each mode does.
 ///
-/// Errors only where the render's narration step fails: in `Strict`, Kokoro needed but missing
-/// or failing, a synthesis or a probe of a narration clip failing, cancellation. `Fast` does not
+/// Errors only where the render must stop: in `Strict`, Kokoro needed but missing or failing, a
+/// synthesis or a probe of a narration clip failing, cancellation. `Fast` does not
 /// fail on media.
 pub async fn measure(
     timeline: &VideoTimeline,
@@ -497,8 +523,8 @@ async fn measure_speech(
     let dir = tts_dir(cfg);
     let mut index = LengthIndex::load(&dir);
     let mut warnings = Vec::new();
-    // `Strict` calls `synthesize`, which gives the "$VIMMER_TTS is not an engine" warning itself
-    // (as `narrate_scenes` did); asking here too would say it twice.
+    // `Strict` calls `synthesize`, which gives the "$VIMMER_TTS is not an engine" warning itself;
+    // asking here too would say it twice.
     let engine = match mode {
         MeasureMode::Strict => cfg.tts.resolve_engine(&mut Vec::new()),
         MeasureMode::Fast => cfg.tts.resolve_engine(&mut warnings),
@@ -538,7 +564,7 @@ async fn measure_speech(
                 }
                 match file_length(&f, &mut index, env, &mut out.stats).await {
                     Ok(ms) => Some((ms, f.public_rel)),
-                    // As the render: a clip that cannot be measured fails the narration step.
+                    // A narration clip that cannot be measured stops the render.
                     Err(e) if mode == MeasureMode::Strict => return Err(e),
                     Err(e) => {
                         out.notes.push(format!(
@@ -688,8 +714,8 @@ fn fast_files(
     jobs.iter().map(|j| by_index.remove(&j.index)).collect()
 }
 
-/// A narration clip's length: from the index when its size and change time match, else probed
-/// (and remembered).
+/// A narration clip's length: from the index when the clip was already there and its size and
+/// change time match, else probed (and remembered).
 async fn file_length(
     f: &Narrated,
     index: &mut LengthIndex,
@@ -702,7 +728,10 @@ async fn file_length(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let s = stamp(&f.path);
-    if let Some(ms) = s.and_then(|s| index.get(&name, s)) {
+    // A clip synthesized just now is always probed: the index knows a file by its size and
+    // change time, and a clip made again under the same name can have the same size within one
+    // tick of the clock (two seconds on exFAT), which would return the old clip's length.
+    if let Some(ms) = s.filter(|_| f.cached).and_then(|s| index.get(&name, s)) {
         stats.index_hits += 1;
         return Ok(ms);
     }
@@ -886,8 +915,8 @@ impl<'a> Assets<'a> {
     }
 }
 
-/// The beats the render would snap to (`beatsync.rs::apply_beat_sync`, up to `beat_grid`, which
-/// needs the resolved total length and is `resolve`'s). Low-confidence detections are returned
+/// The beats the render snaps to (up to `beat_grid`, which needs the resolved total length and
+/// is `resolve`'s). Low-confidence detections are returned
 /// as they are, with their confidence: the render skips beat sync below
 /// [`vimmer_media::LOW_CONFIDENCE`], and so must `resolve`.
 async fn measure_beats(
@@ -971,11 +1000,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use serde_json::json;
-    use vimmer_dsl::resolve::{resolve, will_be_narrated};
+    use vimmer_dsl::resolve::will_be_narrated;
     use vimmer_media::{MediaError, TtsEngine};
 
     use super::*;
-    use crate::narrate::{narrate_scenes, TtsConfig};
+    use crate::narrate::TtsConfig;
 
     /// Writes `FAKE-TTS <ms>` (900 + 70 per character) and counts its calls.
     #[derive(Default)]
@@ -1231,82 +1260,6 @@ cp "$in" "$out"
             checked += 1;
         }
         assert!(checked > 10, "{checked} fixtures");
-    }
-
-    /// `Strict` measures exactly what the render's narration step observes, and `resolve` with
-    /// those measurements gives the lengths `narrate_scenes` gives.
-    #[tokio::test]
-    async fn strict_measures_what_narrate_scenes_observes() {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures");
-        for name in [
-            "spoken-lines-demo",
-            "music-ducking",
-            "word-subtitles-demo",
-            "word-subtitles-cross-scene",
-            "beats-sfx-demo",
-            "text-layout-demo",
-            "video-narration-demo",
-        ] {
-            let text = std::fs::read_to_string(fixtures.join(format!("{name}.json"))).unwrap();
-            let input: VideoTimeline = serde_json::from_str(&text).unwrap();
-
-            let rendered_box = Sandbox::new(&format!("parity-r-{name}"));
-            let speech = Arc::new(CountingSpeech::default());
-            let probe = Arc::new(CountingProbe::default());
-            let mut rendered = input.clone();
-            let mut render_warnings = Vec::new();
-            let narrated = narrate_scenes(
-                &mut rendered,
-                &rendered_box.cfg(),
-                speech.clone(),
-                probe.clone(),
-                &RenderContext::silent(),
-                &mut render_warnings,
-            )
-            .await
-            .unwrap();
-
-            let measured_box = Sandbox::new(&format!("parity-m-{name}"));
-            let m_speech = Arc::new(CountingSpeech::default());
-            let m_probe = Arc::new(CountingProbe::default());
-            let env = measured_box.env(&m_probe, &m_speech);
-            let got = measure(&input, &env, MeasureMode::Strict).await.unwrap();
-            assert_eq!(got.measurements.speech.len(), narrated, "{name}");
-            assert_eq!(got.stats.synthesized, narrated, "{name}");
-            assert_eq!(m_speech.calls(), speech.calls(), "{name}: same synthesis");
-
-            for (before, after) in input.scenes.iter().zip(&rendered.scenes) {
-                let Some(m) = got.measurements.speech.get(&before.id) else {
-                    assert!(!will_be_narrated(before), "{name}: `{}`", before.id);
-                    continue;
-                };
-                let source = after.audio.as_ref().unwrap().source.clone();
-                let observed = probe
-                    .duration_ms(&rendered_box.public().join(&source))
-                    .unwrap();
-                assert_eq!(m.ms, observed, "{name}: `{}`", before.id);
-                assert!(!m.estimated);
-                assert_eq!(m.source.as_deref(), Some(source.as_str()), "{name}");
-                assert_eq!(got.measurements.audio_ms.get(&source), Some(&observed));
-            }
-
-            let resolved = resolve(&input, &got.measurements);
-            for (scene, r) in rendered.scenes.iter().zip(&resolved.scenes) {
-                assert_eq!(scene.id, r.id);
-                assert_eq!(r.ms, scene.duration_ms, "{name}: `{}`", scene.id);
-                assert!(!r.estimated, "{name}");
-            }
-            for (scene, r) in rendered.scenes.iter().zip(&resolved.timeline.scenes) {
-                assert_eq!(scene.audio, r.audio, "{name}: `{}`", scene.id);
-            }
-            // The render's warnings about voices are the measure's warnings.
-            let voice_warnings: Vec<_> = render_warnings
-                .iter()
-                .filter(|w| !w.contains("was extended"))
-                .cloned()
-                .collect();
-            assert_eq!(got.warnings, voice_warnings, "{name}");
-        }
     }
 
     #[tokio::test]
@@ -1738,25 +1691,12 @@ cp "$in" "$out"
             .unwrap()
             .starts_with("generated/tts/en-kokoro-"));
 
-        // The render finds every file this made.
-        let mut rendered = t.clone();
-        narrate_scenes(
-            &mut rendered,
-            &cfg,
-            speech.clone(),
-            probe.clone(),
-            &RenderContext::silent(),
-            &mut Vec::new(),
-        )
-        .await
-        .unwrap();
+        // A render (another `Strict`) finds every file this made.
+        let again = measure(&t, &env, MeasureMode::Strict).await.unwrap();
         assert_eq!(sb.runs("python"), 1);
-        for s in &rendered.scenes {
-            assert_eq!(
-                s.audio.as_ref().map(|a| a.source.as_str()),
-                strict.measurements.speech[&s.id].source.as_deref()
-            );
-        }
+        assert_eq!(speech.calls(), 1);
+        assert_eq!(again.stats.synthesized, 0);
+        assert_eq!(again.measurements.speech, strict.measurements.speech);
 
         let (python, ffmpeg, probes) = (sb.runs("python"), sb.runs("ffmpeg"), probe.calls());
         let fast = measure(&t, &env, MeasureMode::Fast).await.unwrap();

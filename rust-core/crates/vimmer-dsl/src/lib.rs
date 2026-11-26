@@ -31,7 +31,9 @@ pub use beatsync::{
     beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,
     CutSnap, SnapReport, LOW_BEAT_CONFIDENCE, MIN_SCENE_MS,
 };
-pub use clip_plan::{clip_occurrences, plan_clip_timing, ClipOccurrence, ClipTiming};
+pub use clip_plan::{
+    clip_occurrences, frames_to_ms, ms_to_frames, plan_clip_timing, ClipOccurrence, ClipTiming,
+};
 pub use page_timing::{PageTiming, PagedScene};
 pub use brand::{Brand, BrandColors, BrandFont, BrandFonts, Corner, FontRole, Logo};
 pub use layer::{

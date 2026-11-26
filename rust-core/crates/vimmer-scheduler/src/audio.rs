@@ -18,7 +18,7 @@
 
 use std::path::Path;
 
-use vimmer_dsl::{Music, VideoTimeline};
+use vimmer_dsl::{ms_to_frames, Music, VideoTimeline};
 
 use crate::control::RenderContext;
 use crate::duck;
@@ -81,10 +81,6 @@ fn frame_to_sample(frame: u64, fps: u32) -> u64 {
 /// Samples in `frames` frames at `fps` (rounded like every frame-to-sample conversion here).
 pub fn frames_to_samples(frames: u64, fps: u32) -> u64 {
     frame_to_sample(frames, fps)
-}
-
-fn ms_to_frames(ms: u64, fps: u32) -> u64 {
-    (ms * u64::from(fps) + 500) / 1000
 }
 
 /// Places every scene's audio the way the Remotion composition does: at the scene's start frame

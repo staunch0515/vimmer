@@ -10,27 +10,21 @@
 //!   that scene did). Longer than its own scene is a validation error.
 //! * Narration estimate: the shared estimator ([`vimmer_media::estimate_speech_ms`]), fitted on
 //!   the default `say` and Kokoro voices per language (`vimmer-media/calibration/`), for the engine
-//!   the render will use ([`crate::CheckOptions::tts`]), plus the 300 ms tail the narration step
-//!   adds. On the calibration corpus it is within about 20% per sentence, and other voices differ
-//!   more, so a scene is flagged (warning) only when even a 20% faster voice would not fit, and
-//!   as info when only the plain estimate does not. `--synth` measures instead and reports exact
-//!   numbers. With a resolved timeline (`CheckOptions::resolved`) the speech is the resolution's:
-//!   measured whenever the narration is in the render's cache (no `--synth` needed), else
-//!   `measure`'s estimate, reported as an estimate as above.
-
-use std::path::{Path, PathBuf};
+//!   the render will use ([`crate::CheckOptions::tts`]), plus the speech tail `resolve` adds
+//!   ([`SPEECH_TAIL_MS`]). On the calibration corpus it is within about 20% per sentence, and
+//!   other voices differ more, so a scene is flagged (warning) only when even a 20% faster voice
+//!   would not fit, and as info when only the plain estimate does not. With a resolved timeline
+//!   (`CheckOptions::resolved`) the speech is the resolution's: measured whenever the narration is
+//!   in the render's cache, else `measure`'s estimate, reported as an estimate as above;
+//!   `vimmer check --synth` resolves `Strict`, so every narration is measured.
 
 use serde_json::json;
 use vimmer_dsl::resolve::{DriverKind, ResolvedTimeline, SPEECH_TAIL_MS};
 use vimmer_dsl::{validate, ValidationError, VideoTimeline};
-use vimmer_media::{
-    default_voice_for, looks_like_kokoro_voice, AudioProbe, FfmpegProbe, SaySpeech, Speech,
-    SpeechLang, TtsEngine,
-};
+use vimmer_media::{SpeechLang, TtsEngine};
 
-use crate::audio::TAIL_MS;
 use crate::text::Lang;
-use crate::{cue_path, scene_path, scene_starts_ms, CheckOptions, Finding, Severity, Suggestion};
+use crate::{cue_path, scene_path, scene_starts_ms, Finding, Severity, Suggestion};
 
 pub const MIN_CUE_MS: u64 = 833;
 pub const CUE_FADE_MS: u64 = 400;
@@ -311,10 +305,11 @@ enum Said {
     Estimated { speech: u64, engine: TtsEngine },
 }
 
-/// The old estimate of scene `scene`'s narration: the shared estimator, for the engine that will
-/// speak it (a `say` voice keeps `say` under Kokoro).
-// step 12: with a resolved timeline the estimate comes from `measure` (`narration_resolved`);
-// this one is left for callers without one.
+/// The estimate of scene `scene`'s narration without a resolution: the shared estimator (the one
+/// `measure` estimates with), for the engine that will speak it (a `say` voice keeps `say` under
+/// Kokoro). Kept for checks without a resolution (`vimmer check` without a public dir, or a
+/// resolution that failed; see `CheckOptions::resolved`), and for a scene the resolution has no
+/// speech for.
 fn estimated(scene: &vimmer_dsl::Scene, text: &str, engine: TtsEngine) -> Said {
     let engine = vimmer_media::engine_for_voice(engine, voice_of(scene));
     Said::Estimated {
@@ -323,19 +318,9 @@ fn estimated(scene: &vimmer_dsl::Scene, text: &str, engine: TtsEngine) -> Said {
     }
 }
 
-/// Narration longer than its scene. `measured[i]` is the synthesized length of scene `i`, when
-/// known.
-pub fn narration(
-    timeline: &VideoTimeline,
-    measured: Option<&[Option<u64>]>,
-    engine: TtsEngine,
-) -> Vec<Finding> {
-    narration_with(timeline, |i, scene, text| {
-        match measured.and_then(|m| m.get(i).copied().flatten()) {
-            Some(speech) => Said::Measured(speech),
-            None => estimated(scene, text, engine),
-        }
-    })
+/// Narration longer than its scene, estimated (no resolution: nothing is measured).
+pub fn narration(timeline: &VideoTimeline, engine: TtsEngine) -> Vec<Finding> {
+    narration_with(timeline, |_, scene, text| estimated(scene, text, engine))
 }
 
 /// [`narration`] on the resolved time: each narrated scene's speech is the resolution's driver
@@ -386,14 +371,14 @@ fn narration_with(
         };
         let (speech, engine) = match said(i, scene, text) {
             Said::Measured(speech) => {
-                let needed = speech + TAIL_MS;
+                let needed = speech + SPEECH_TAIL_MS;
                 if needed > scene.duration_ms {
                     out.push(
                         Finding::new(
                             Severity::Warning,
                             "narration.too_long",
                             format!(
-                                "measured narration is {speech} ms (+{TAIL_MS} ms tail): the render stretches the scene from {} to {needed} ms{}",
+                                "measured narration is {speech} ms (+{SPEECH_TAIL_MS} ms tail): the render stretches the scene from {} to {needed} ms{}",
                                 scene.duration_ms,
                                 shift_note(needed - scene.duration_ms)
                             ),
@@ -407,8 +392,8 @@ fn narration_with(
             }
             Said::Estimated { speech, engine } => (speech, engine),
         };
-        let nominal = speech + TAIL_MS;
-        let optimistic = (speech as f64 * NARRATION_MARGIN) as u64 + TAIL_MS;
+        let nominal = speech + SPEECH_TAIL_MS;
+        let optimistic = (speech as f64 * NARRATION_MARGIN) as u64 + SPEECH_TAIL_MS;
         if nominal <= scene.duration_ms {
             continue;
         }
@@ -437,96 +422,6 @@ fn narration_with(
     out
 }
 
-/// Synthesizes the narration of every narrated scene with `say`, through the render's cache
-/// (`<public>/generated/tts`, same file names as the narration step), and measures it.
-// step 12: the CLI and the desktop app resolve `Strict` instead (`CheckOptions::resolved`); only
-// callers without a resolution still come here.
-pub fn synthesize_narration(
-    timeline: &VideoTimeline,
-    opts: &CheckOptions,
-) -> (Vec<Option<u64>>, Vec<Finding>) {
-    let mut measured = vec![None; timeline.scenes.len()];
-    let mut notes = Vec::new();
-    let Some(public) = &opts.public_dir else {
-        return (measured, notes);
-    };
-    let uses_kokoro = narrated(timeline)
-        .any(|(_, s, _)| vimmer_media::engine_for_voice(opts.tts, voice_of(s)) == TtsEngine::Kokoro);
-    if uses_kokoro {
-        notes.push(Finding::new(
-            Severity::Info,
-            "narration.engine",
-            "the render narrates with Kokoro, but --synth measures `say`; Kokoro narration lengths differ".to_string(),
-            Suggestion::text("treat the measured lengths as approximate"),
-        ));
-    }
-    let speech = SaySpeech {
-        ffmpeg: opts.ffmpeg.clone(),
-        ..SaySpeech::default()
-    };
-    let probe = FfmpegProbe {
-        binary: opts.ffmpeg.clone(),
-    };
-    let tts_dir = public.join("generated").join("tts");
-    for (i, scene, text) in narrated(timeline) {
-        let voice = match scene
-            .narration
-            .as_ref()
-            .and_then(|n| n.voice.as_deref())
-            .filter(|v| !v.trim().is_empty())
-        {
-            Some(v) if !looks_like_kokoro_voice(v.trim()) => v.to_string(),
-            _ => default_voice_for(text).to_string(),
-        };
-        let dst = say_cache_path(&tts_dir, &scene.id, &voice, text);
-        if !dst.exists() {
-            if let Err(e) = speech.synthesize(text, &voice, &dst) {
-                notes.push(
-                    Finding::new(
-                        Severity::Warning,
-                        "narration.synth_failed",
-                        format!("could not synthesize the narration with `say` ({e}); using the estimate"),
-                        Suggestion::text("run on macOS with the voice installed, or drop --synth"),
-                    )
-                    .scene(&scene.id),
-                );
-                continue;
-            }
-        }
-        match probe.duration_ms(&dst) {
-            Ok(ms) => measured[i] = Some(ms),
-            Err(e) => notes.push(
-                Finding::new(
-                    Severity::Warning,
-                    "narration.synth_failed",
-                    format!("could not measure the synthesized narration: {e}"),
-                    Suggestion::text("check that ffmpeg is installed"),
-                )
-                .scene(&scene.id),
-            ),
-        }
-    }
-    (measured, notes)
-}
-
-/// The narration step's cache file for `say`: `<scene id>-<fnv1a(voice\ntext)>.wav`.
-/// Kept identical to `vimmer-scheduler/src/narrate.rs` so the render reuses what --synth made.
-// step 12: only `synthesize_narration` uses it.
-pub fn say_cache_path(tts_dir: &Path, scene_id: &str, voice: &str, text: &str) -> PathBuf {
-    let id: String = scene_id
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in format!("{voice}\n{text}").bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    tts_dir.join(format!("{id}-{hash:016x}.wav"))
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -539,11 +434,11 @@ mod tests {
             ]
         }))
         .unwrap();
-        let f = narration(&t, None, TtsEngine::Kokoro);
+        let f = narration(&t, TtsEngine::Kokoro);
         assert_eq!(f.len(), 2);
         assert!(f[0].message.contains(", kokoro)"), "{}", f[0].message);
         assert!(f[1].message.contains(", say)"), "an old say voice keeps say: {}", f[1].message);
-        let f = narration(&t, None, TtsEngine::Say);
+        let f = narration(&t, TtsEngine::Say);
         assert!(f.iter().all(|x| x.message.contains(", say)")));
     }
 
@@ -568,17 +463,5 @@ mod tests {
             estimate_speech_ms("你好。", TtsEngine::Kokoro)
                 > estimate_speech_ms("你好。", TtsEngine::Say)
         );
-    }
-
-    #[test]
-    fn cache_name_matches_the_narration_step() {
-        // fnv1a("Samantha\nhi") computed independently.
-        let p = say_cache_path(Path::new("/t"), "scene 01", "Samantha", "hi");
-        let name = p.file_name().unwrap().to_str().unwrap();
-        assert!(
-            name.starts_with("scene-01-") && name.ends_with(".wav"),
-            "{name}"
-        );
-        assert_eq!(name.len(), "scene-01-".len() + 16 + 4);
     }
 }

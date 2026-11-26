@@ -1269,8 +1269,8 @@ length and job counts describe this machine and stay in the app's local storage 
 values and written into the timeline on the first change.
 
 **Pre-render check.** While the panel is open it runs the `vimmer check` rules (the
-`vimmer-check` crate, as `vimmer check --tts <engine>`) on the timeline as edited, again after
-each edit or engine change. Each finding shows its severity, code, message, fix and JSON
+`vimmer-check` crate) on the timeline as edited and resolved, with the timeline's own settings,
+again after each edit. Each finding shows its severity, code, message, fix and JSON
 pointer; clicking one selects the scene, layer, keyframe, cue or music it points at and moves
 the playhead to it. Errors turn **Render…** into **Render anyway**; warnings and info do not
 block. The check does not synthesize narration (`--synth`) and does not check a rendered file.
@@ -1455,8 +1455,7 @@ cargo run -p vimmer-cli -- resolve ../fixtures/beats-sfx-demo.json --mode strict
   is an error naming the scene.
 - **Regression baseline.** `vimmer-scheduler/tests/golden.rs` runs every fixture through the real
   pipeline with fixed fakes up to the Remotion render and compares the renderer's input byte for
-  byte (`VIMMER_BLESS=1` rewrites; about ten minutes in a debug build). The pre-resolve path stays
-  behind `VIMMER_RESOLVE=off` until it is removed.
+  byte (`VIMMER_BLESS=1` rewrites; about ten minutes in a debug build).
 
 ## Background music
 
@@ -1706,15 +1705,16 @@ show without a rebuild. Typing a path still works in both the browser and the de
 ## Narration (local TTS)
 
 A scene with **Narrate the text** checked (Inspector, 朗读 Narration) gets its speech generated
-when you render: its spoken line (`narration.text`, see [above](#narration-and-spoken-lines-narration-narrationtext)), else its `text`, is synthesized with **Kokoro**
+before it is needed: its spoken line (`narration.text`, see [above](#narration-and-spoken-lines-narration-narrationtext)), else its `text`, is synthesized with **Kokoro**
 (the default since the voice-over work; see below) and converted to WAV. A scene whose `voice`
 names a macOS `say` voice (Samantha, Tingting, Kyoko …: what old projects have) is still spoken
 by `say`, exactly as before; the editor shows 「这个声音已不推荐」 there with a one-click
 「换成 Kokoro」 (Tingting → `zf_001`, Kyoko → `jf_alpha`, Samantha → `af_heart`, male voices to
 male voices). `--tts say` (or `VIMMER_TTS=say`, or the render panel) speaks every scene with `say`. The scene is stretched to fit the speech,
 plus 300 ms. Files are cached in `remotion-renderer/public/generated/tts/`, keyed by voice and
-text. A scene that already has its own audio file keeps it. The preview stays silent until
-you render. Local narration needs macOS.
+text. A scene that already has its own audio file keeps it. The desktop app synthesizes
+pending narration in the background after edits and the preview plays it; what has not been
+synthesized by then is synthesized when you render. Local narration needs macOS.
 
 ### Kokoro narration (the default, local)
 
@@ -1738,7 +1738,8 @@ unidic-lite, soundfile) and downloads into `~/.local/share/vimmer/models/kokoro/
 `voices-v1.1-zh.bin` (release `model-files-v1.1`) and `config-v1.1-zh.json` (from
 `hexgrad/Kokoro-82M-v1.1-zh`).
 
-**Switches** (a flag wins over the variable):
+**Switches** (a flag wins over the timeline's `settings.tts.engine`, which wins over the variable;
+an engine the timeline asks for and this machine lacks is an error that shows `--tts say`):
 
 | What | Flag | Variable | Default |
 |---|---|---|---|
@@ -1873,7 +1874,7 @@ whisper path as synthesized narration:
   voice-over clip's end or the end of the video, get no cue.
 - Synthesized narration is timed exactly as before.
 - **Speech in video clips**: a clip that is heard (`volume` above 0) in a scene without its own
-  audio is recognized too, after the clips are prepared. It has no script, so the recognized text
+  audio is recognized too, from the clip's extracted sound in the media cache. It has no script, so the recognized text
   is shown, with word timing. As with narration, cues are made with `--auto-subtitles on` (or
   `all`; Auto-subtitles in the render panel), and cues the timeline already has over the clip get
   word timing. Not when the timeline has a voice-over track (it carries the speech), and of two
@@ -1905,7 +1906,9 @@ lengths a little off so that 按旁白对齐场景 has something to propose. Ren
 
 ## Word-by-word subtitles (local speech recognition)
 
-After narration is synthesized, each clip is recognized again with
+Each speech source (narration, recording, voice-over clip, a clip's own sound) is recognized once,
+when time is resolved (a render, the desktop app's background work, or
+`vimmer resolve --mode recognize`), with
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`whisper-cli`, run as a child process,
 fully offline) and the result is aligned back to the scene text. Subtitles always show the
 script, never the recognizer's spelling; recognition only supplies the timing. Chinese,
@@ -1964,7 +1967,7 @@ Where things live:
   (`-ng`): the Metal backend returned garbage there (`VIMMER_WHISPER_GPU=1/0` overrides).
   Every whisper call encodes a full 30 s window, so clips of the same language are joined
   (1 s of silence between them, at most 28 s per call), recognized once, and split back by
-  offset. Results are cached next to the narration WAV in `public/generated/tts/`. Expect roughly
+  offset. Results are cached per speech source in `public/generated/whisper/<key>.json`. Expect roughly
   40 s per clip with large-v3-turbo on a 4-core Intel CPU; a smaller model
   (`--whisper-model …/ggml-small.bin`) is much faster.
 - **Alignment**: the script is cut into units (an English word with its punctuation; one
@@ -2061,11 +2064,12 @@ rust-core/target/debug/vimmer check fixtures/sample-timeline.json --rendered out
 rust-core/target/debug/vimmer check timeline.json --json --strict
 ```
 
-- `--synth` synthesizes narration with `say` into the render's cache
-  (`public/generated/tts/`, same file names, so the render reuses them) and measures it,
-  instead of estimating its length from the text.
+- `--synth` resolves strictly, as a render does: narration is synthesized with the render's engine
+  into the render's cache and beats are detected, and the check reads the measurements. Without
+  it, narration already in the cache is still reported as measured; the rest is estimated.
 - `--tts say|kokoro` says which engine the render will narrate with, for the narration-length
-  estimate (default: `$VIMMER_TTS`, else `say`, as in the render).
+  estimate (default: the timeline's `settings.tts.engine`, else `$VIMMER_TTS`, else Kokoro, as in
+  the render).
 - `--public-dir DIR` sets where image and audio paths point (default `<--remotion-dir>/public`,
   else the nearest `remotion-renderer/public` above the timeline or the current directory).
 - `--project DIR` names the Studio project whose own files (`assets/…`, `recordings/…`) the
@@ -2126,9 +2130,9 @@ Output is grouped by scene; a cue belongs to the scene it starts in.
 | `sfx.past_video_end` | warning | a sound effect is still playing when the video ends, so its tail is cut |
 | `sfx.clipping` | warning | two or more sound effects overlap and their peaks (times volume) plus the music's and the scene audio's add up above full scale; the limiter would squash them. A worst case (peaks rarely coincide); the fix lowers the later effect's volume |
 | `beats.low_confidence` | warning | beat sync is on but detection is unsure of the music's beat (confidence below 0.5), so the render will not snap; the fix suggests `music.beats` from the best guess |
-| `beats.unsnapped` | warning | a cut that cannot reach a beat (none within `max_shift_ms`, or a scene would get shorter than its narration, audio, clip, layers or effects need), with the reason; computed on the scene lengths as written (with `--synth`, after measured narration) |
+| `beats.unsnapped` | warning | a cut that cannot reach a beat (none within `max_shift_ms`, or a scene would get shorter than its narration, audio, clip, layers or effects need), with the reason; computed on the resolved scene lengths, the render's own cuts (on the lengths as written only when the check cannot resolve) |
 | `beats.summary` | info | how many cuts will land on a beat and the mean shift |
-| `narration.too_long` | warning / info | narration will not fit, so the render stretches the scene and later cues drift. Estimate: the shared narration estimator for the engine (`--tts`, else `$VIMMER_TTS`, else `say`; fitted on the default voices, see Duration estimate), plus the 300 ms tail; a warning when even a 20% faster voice would not fit, info otherwise. With `--synth` the measured length (warning) |
+| `narration.too_long` | warning / info | narration will not fit, so the render stretches the scene and later cues drift. Estimate: the shared narration estimator for the engine (`--tts`, else the timeline's `settings.tts.engine`, else `$VIMMER_TTS`, else Kokoro; fitted on the default voices, see Duration estimate), plus the 300 ms tail; a warning when even a 20% faster voice would not fit, info otherwise. With `--synth` the measured length (warning) |
 | `transition.too_long` | warning | `transition_in` longer than the previous scene |
 | `subtitle.too_short` | error / warning | a cue under 400 ms (its 6-frame fades never complete) / under 833 ms |
 | `subtitle.overlap` | error / warning | cues overlap; the renderer shows one cue at a time, so the later one is partly hidden (error when it is hidden completely) |
@@ -2186,8 +2190,7 @@ an overflow is an error when it holds with widths 3% narrower (kerning). Message
   `{"schema": "vimmer-check/1", "timeline": "...", "error": "..."}` with exit code 2.
 - Findings are sorted by `time_ms` (timeline-wide ones first), then by severity.
 
-**Limitations.** Text width is an estimate, not a browser layout. `--synth` measures `say`; with
-Kokoro narration lengths differ. Phone-app overlays on 9:16 (buttons, captions) are not modelled.
+**Limitations.** Text width is an estimate, not a browser layout. Phone-app overlays on 9:16 (buttons, captions) are not modelled.
 Loudness and clipping of `http(s)` assets are not checked.
 
 ## For developers

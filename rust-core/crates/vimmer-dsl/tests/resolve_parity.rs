@@ -1,8 +1,9 @@
-//! Parity of `resolve` with today's narration stretch, on the fixtures that stretch
-//! (`docs/P1-时间解析设计.md` C.1, "旁白拉长").
+//! Parity of `resolve` with the render's narration stretch as it was before `resolve` existed, on
+//! the fixtures that stretch (`docs/P1-时间解析设计.md` C.1, "旁白拉长").
 //!
-//! The scheduler cannot be called from here, so the expectation is today's rule written out
-//! again, from `rust-core/crates/vimmer-scheduler/src/`:
+//! The expectation is that rule written out again, as it stood in
+//! `rust-core/crates/vimmer-scheduler/src/` (the stage, `narrate_scenes`, was removed in P1 step
+//! 12, when `resolve` had replaced it; line numbers are those of that time):
 //!
 //! - `run.rs` `render_timeline_with`: templates are expanded (a 0 `duration_ms` takes the
 //!   template default) and the timeline validated *before* `narrate_scenes` runs;
