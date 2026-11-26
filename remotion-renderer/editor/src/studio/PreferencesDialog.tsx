@@ -11,6 +11,7 @@ import {
   type Engine, type Preferences, type PreferencesView, type ToolKey, type ToolStatus,
 } from "../prefs";
 import { errorText, useStudioApi } from "./api";
+import { DEFAULT_UNDERSTANDING_MODEL, UNDERSTANDING_MODELS } from "./assetInsight";
 import { Modal } from "./Modal";
 import type { StudioSettings } from "./types";
 import "./prefs.css";
@@ -177,6 +178,27 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               onChange={(e) => set({ backgroundNarration: e.target.checked })}
             />
             <span>后台合成旁白（编辑停下后提前合成，预览和渲染用同一份）</span>
+          </label>
+        </section>
+
+        <section className="prefs-group" data-prefs-group="understanding">
+          <div className="prefs-title">素材分析</div>
+          <label className="field">
+            <span className="field-label">描述素材用的模型</span>
+            <select
+              value={draft.understandingModel ?? DEFAULT_UNDERSTANDING_MODEL}
+              data-pref="understandingModel"
+              onChange={(e) => set({ understandingModel: e.target.value === DEFAULT_UNDERSTANDING_MODEL ? null : e.target.value })}
+            >
+              {UNDERSTANDING_MODELS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <span className="dim small-text">
+              素材面板的「分析素材…」只在你确认后才把画面截图和本机转写发送到 Anthropic 的 API；费用估算按这里选的模型计算。本机转写始终只在本机进行。
+            </span>
           </label>
         </section>
 

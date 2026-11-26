@@ -59,6 +59,10 @@ pub struct Preferences {
     pub image_jobs: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render_jobs: Option<usize>,
+    /// The model "分析素材" describes media with (P3): one of
+    /// `vimmer_storyboard::understand::MODELS`. Missing: `claude-haiku-5-5`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub understanding_model: Option<String>,
     /// Keys of a newer version, kept when this one saves.
     #[serde(flatten)]
     pub other: Map<String, Value>,
@@ -82,6 +86,7 @@ impl Default for Preferences {
             chunk_ms: None,
             image_jobs: None,
             render_jobs: None,
+            understanding_model: None,
             other: Map::new(),
         }
     }
@@ -259,8 +264,17 @@ pub fn validated(mut next: Preferences, stored: &Preferences) -> Result<Preferen
         &mut next.kokoro_models,
         &mut next.llm_python,
         &mut next.new_project_engine,
+        &mut next.understanding_model,
     ] {
         *slot = clean(slot.as_deref());
+    }
+    if let Some(m) = &next.understanding_model {
+        if !vimmer_storyboard::understand::MODELS.contains(&m.as_str()) {
+            return Err(format!(
+                "Unknown model `{m}` for describing media ({}).",
+                vimmer_storyboard::understand::MODELS.join(", ")
+            ));
+        }
     }
     if let Some(e) = &next.new_project_engine {
         match vimmer_media::TtsEngine::parse(e) {
@@ -397,6 +411,17 @@ pub fn llm_helper() -> Result<vimmer_storyboard::generate::LlmHelper, String> {
 }
 
 /// The engine new projects get written into their `settings`, when the preference is set.
+/// The model media are described with: the preference, else `claude-haiku-5-5`.
+pub fn understanding_model() -> String {
+    understanding_model_of(&current())
+}
+
+pub fn understanding_model_of(p: &Preferences) -> String {
+    clean(p.understanding_model.as_deref())
+        .filter(|m| vimmer_storyboard::understand::MODELS.contains(&m.as_str()))
+        .unwrap_or_else(|| vimmer_storyboard::understand::DEFAULT_MODEL.to_string())
+}
+
 pub fn new_project_engine() -> Option<String> {
     clean(current().new_project_engine.as_deref())
 }
@@ -748,6 +773,10 @@ mod tests {
         assert!(bad(Preferences { new_project_engine: Some("espeak".into()), ..Preferences::default() }).contains("espeak"));
         assert!(bad(Preferences { chunk_ms: Some(10), ..Preferences::default() }).contains("1000"));
         assert!(bad(Preferences { render_jobs: Some(0), ..Preferences::default() }).contains("render jobs"));
+        assert!(bad(Preferences { understanding_model: Some("gpt-9".into()), ..Preferences::default() }).contains("gpt-9"));
+        assert_eq!(understanding_model_of(&Preferences::default()), "claude-haiku-5-5");
+        let opus = Preferences { understanding_model: Some("claude-opus-5-5".into()), ..Preferences::default() };
+        assert_eq!(understanding_model_of(&opus), "claude-opus-5-5");
         assert!(bad(Preferences { image_jobs: Some(MAX_JOBS + 1), ..Preferences::default() }).contains("image jobs"));
         let ok = validated(
             Preferences { ffmpeg: Some("  ".into()), kokoro_python: Some(" /k/python ".into()), new_project_engine: Some("Say".into()), ..Preferences::default() },

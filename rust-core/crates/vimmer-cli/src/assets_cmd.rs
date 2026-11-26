@@ -7,6 +7,8 @@
 //!   `asset:<id>` (what saving a project does).
 //! - `to-paths <timeline>`: `asset:<id>` references become the files' current paths (what
 //!   `Save as` and an export do).
+//! - `transcribe <project>` / `understand <project>`: local transcripts and model descriptions
+//!   of the project's media (P3, see `assets_ai.rs`).
 //!
 //! The project is `--project DIR`, else the timeline's folder. The converted timeline is printed
 //! (or written over the file with `--write`); nothing else in the document changes.
@@ -43,6 +45,11 @@ enum Command {
     ToIds(Convert),
     /// Name files by their current paths.
     ToPaths(Convert),
+    /// Transcribe the speech of the project's files locally (whisper; nothing is sent) into media.json.
+    Transcribe(crate::assets_ai::TranscribeArgs),
+    /// Describe the project's files with Claude (frames + transcript are SENT to the Anthropic API)
+    /// into media.json; `--estimate` only prints what would be sent and the cost.
+    Understand(crate::assets_ai::UnderstandArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -57,7 +64,7 @@ struct Convert {
     write: bool,
 }
 
-pub fn main(mut args: Vec<OsString>) -> ExitCode {
+pub async fn main(mut args: Vec<OsString>) -> ExitCode {
     args.remove(1);
     args[0] = "vimmer assets".into();
     let cli = AssetsCli::parse_from(args);
@@ -65,6 +72,8 @@ pub fn main(mut args: Vec<OsString>) -> ExitCode {
         Command::Scan { dir, ffmpeg } => scan(&dir.unwrap_or_else(|| PathBuf::from(".")), &ffmpeg),
         Command::ToIds(c) => convert(&c, true),
         Command::ToPaths(c) => convert(&c, false),
+        Command::Transcribe(a) => crate::assets_ai::transcribe(&a).await,
+        Command::Understand(a) => crate::assets_ai::understand(&a).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

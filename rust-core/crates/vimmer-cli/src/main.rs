@@ -10,6 +10,7 @@ use std::{
 };
 
 mod align_cmd;
+mod assets_ai;
 mod assets_cmd;
 mod avatar_cmd;
 mod beats_cmd;
@@ -347,7 +348,7 @@ async fn main() -> ExitCode {
     } else if args.get(1).is_some_and(|a| a == "tts") {
         return tts_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "assets") {
-        return assets_cmd::main(args);
+        return assets_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
         return align_cmd::main(args).await;
     } else {

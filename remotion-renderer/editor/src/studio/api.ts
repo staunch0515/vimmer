@@ -28,6 +28,8 @@ import type {
   RendersChanged,
   SavedProject,
   StudioSettings,
+  UnderstandingEstimate,
+  UnderstandingProgress,
 } from "./types";
 
 export interface StudioApi {
@@ -70,6 +72,18 @@ export interface StudioApi {
   mediaDerived(file: string): Promise<MediaDerived>;
   /** `media-progress` events. Resolves to a function that stops listening. */
   onMediaProgress(handler: (p: MediaProgress) => void): Promise<() => void>;
+
+  // What the AI knows about the files (docs/P3-接口约定.md)
+  /** What "分析素材" would send for `ids` and its cost with the preferred model. Sends nothing. */
+  understandingEstimate(dir: string, ids: string[]): Promise<UnderstandingEstimate>;
+  /** Sends the files to the model, in the background. Call only after the user confirmed. */
+  understandingStart(dir: string, ids: string[]): Promise<{ job: string }>;
+  understandingCancel(job: string): Promise<void>;
+  onUnderstandingProgress(handler: (p: UnderstandingProgress) => void): Promise<() => void>;
+  /** Local transcription (nothing leaves the machine); retries failed files. */
+  transcribeAssets(dir: string, ids: string[]): Promise<void>;
+  /** A file's transcript was written (or failed). */
+  onTranscriptProgress(handler: (p: { dir: string; id: string }) => void): Promise<() => void>;
 
   // Renders
   listRenders(dir: string): Promise<RenderRecord[]>;
@@ -127,6 +141,13 @@ export const tauriApi: StudioApi = {
   mediaManifest: (dir) => invoke("media_manifest", { dir }),
   mediaDerived: (file) => invoke("media_derived", { file }),
   onMediaProgress: (handler) => listen<MediaProgress>("media-progress", (e) => handler(e.payload)),
+
+  understandingEstimate: (dir, ids) => invoke("understanding_estimate", { dir, ids }),
+  understandingStart: (dir, ids) => invoke("understanding_start", { dir, ids }),
+  understandingCancel: (job) => invoke("understanding_cancel", { job }),
+  onUnderstandingProgress: (handler) => listen<UnderstandingProgress>("understanding-progress", (e) => handler(e.payload)),
+  transcribeAssets: (dir, ids) => invoke("transcribe_assets", { dir, ids }),
+  onTranscriptProgress: (handler) => listen<{ dir: string; id: string }>("transcript-progress", (e) => handler(e.payload)),
 
   listRenders: (dir) => invoke("list_renders", { dir }),
   trashRender: (dir, id) => invoke("trash_render", { dir, id }),

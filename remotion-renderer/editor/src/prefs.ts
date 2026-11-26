@@ -20,6 +20,8 @@ export type Preferences = {
   chunkMs?: number | null;
   imageJobs?: number | null;
   renderJobs?: number | null;
+  /** The model "分析素材" uses (P3); missing: claude-haiku-5-5. */
+  understandingModel?: string | null;
 };
 
 export type ToolKey = "ffmpeg" | "whisperCli" | "whisperModel" | "kokoroPython" | "kokoroModels" | "llmPython";

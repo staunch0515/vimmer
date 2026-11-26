@@ -71,6 +71,8 @@ type Props = {
   onSpread?: (indices: number[], src: string) => void;
   // An asset dropped on scene block `index` (a video on a multi-selection spreads over it).
   onDropAsset?: (index: number, asset: AssetDrag) => void;
+  // 口播剪辑 (P3-4): edit the shown scene's video by its transcript.
+  onTalkEdit?: (index: number, src: string) => void;
 };
 
 type Drag =
@@ -120,7 +122,7 @@ const NO_LENGTHS: vo.Lengths = {};
 
 export const EditorTimeline = ({
   timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
-  onSceneClick, onReorder, onSplit, onAddScene, onHelp, api, media, onTrimPeek, onSpread, onDropAsset,
+  onSceneClick, onReorder, onSplit, onAddScene, onHelp, api, media, onTrimPeek, onSpread, onDropAsset, onTalkEdit,
 }: Props) => {
   useProjectFiles();
   const [pps, setPps] = useState(60);
@@ -537,6 +539,16 @@ export const EditorTimeline = ({
             data-spread
           >
             ⇶ 铺到所选 {picked.length} 个场景
+          </button>
+        )}
+        {onTalkEdit && anchorIndex !== null && timeline.scenes[anchorIndex]?.video?.src && (
+          <button
+            className="btn ghost small"
+            onClick={() => onTalkEdit(anchorIndex, timeline.scenes[anchorIndex].video!.src)}
+            title={`口播剪辑：把 ${refShortName(timeline.scenes[anchorIndex].video!.src)} 识别成文字，删字就是剪视频（去停顿、去口头禅、挑重复的句子）`}
+            data-talk-edit
+          >
+            ✎ 口播剪辑
           </button>
         )}
         {onAddScene && (

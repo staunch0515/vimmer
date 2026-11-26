@@ -11,6 +11,7 @@ mod estimate;
 pub mod generate;
 pub mod illustrate;
 mod model;
+pub mod understand;
 
 pub use convert::{
     convert, convert_for, missing_assets, storyboard_to_timeline, Conversion, EmphasisMap,

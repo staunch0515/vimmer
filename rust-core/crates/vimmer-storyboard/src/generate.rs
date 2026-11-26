@@ -42,6 +42,8 @@ pub const ILLUSTRATE_SCRIPT: &str = include_str!("../scripts/illustrate.py");
 pub const PROMPT_TEMPLATE: &str = include_str!("../prompts/storyboard.md");
 /// Timeline editing helper (JSON Patch from an instruction); imports the storyboard helper.
 pub const EDIT_SCRIPT: &str = include_str!("../scripts/edit_timeline.py");
+/// Media description helper ("分析素材"); imports the storyboard helper.
+pub const UNDERSTAND_SCRIPT: &str = include_str!("../scripts/understand_media.py");
 /// System prompt for timeline editing, with the field reference.
 pub const EDIT_PROMPT: &str = include_str!("../prompts/edit.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
@@ -221,6 +223,9 @@ impl HelperEnv {
     pub fn names(&self) -> Vec<&str> {
         self.0.iter().map(|(n, _)| n.as_str()).collect()
     }
+    pub(crate) fn apply_to(&self, cmd: &mut Command) {
+        self.apply(cmd);
+    }
     fn apply(&self, cmd: &mut Command) {
         for (name, value) in &self.0 {
             cmd.env(name, value);
@@ -283,6 +288,9 @@ impl LlmHelper {
     pub fn edit_prompt_path(&self) -> PathBuf {
         self.dir.join("edit.md")
     }
+    pub fn understand_script_path(&self) -> PathBuf {
+        self.dir.join("understand_media.py")
+    }
 
     /// Writes the embedded helper files unless identical copies are already there.
     pub fn install_files(&self) -> std::io::Result<()> {
@@ -294,6 +302,7 @@ impl LlmHelper {
             (self.illustrate_script_path(), ILLUSTRATE_SCRIPT),
             (self.edit_script_path(), EDIT_SCRIPT),
             (self.edit_prompt_path(), EDIT_PROMPT),
+            (self.understand_script_path(), UNDERSTAND_SCRIPT),
         ] {
             if fs::read_to_string(&path).is_ok_and(|s| s == body) {
                 continue;
@@ -357,7 +366,7 @@ impl LlmHelper {
 
 fn default_helper_dir() -> PathBuf {
     let key = format!(
-        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}"
+        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}"
     );
     std::env::temp_dir().join(format!("vimmer-llm-{:016x}", fnv1a(&key)))
 }

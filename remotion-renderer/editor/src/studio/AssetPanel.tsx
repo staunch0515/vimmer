@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
+import {
+  confirmFacts, describable, formatUsd, searchAssets, summaryLine, transcriptExcerpt, transcriptLabel,
+  understandingLabel, understandingStateOf, unanalyzed,
+} from "./assetInsight";
 import { ASSET_FILTERS, assetFacts, countAssets, filterAssets, usedByLabel, type AssetFilter } from "./format";
-import type { AssetInfo, AssetKind, ChangedAsset } from "./types";
+import { Modal } from "./Modal";
+import type { AssetInfo, AssetKind, ChangedAsset, UnderstandingEstimate } from "./types";
 import { assetRef } from "../mediaRefs";
+import { openTalkEditor } from "../talkOpen";
+import "./assetInsight.css";
 
 /**
  * The drag type of an asset dragged out of the panel; the data is `{path, kind, durationMs, width,
@@ -86,6 +93,166 @@ const Preview = ({ asset, url }: { asset: AssetInfo; url: string }) => {
   }
 };
 
+const secs = (ms: number) => `${(ms / 1000).toFixed(1).replace(/\.0$/, "")} s`;
+
+/** The description, tags, shots and transcript of the selected file (P3). */
+const Insight = ({ asset }: { asset: AssetInfo }) => {
+  const u = asset.understanding;
+  const state = understandingLabel(asset);
+  const t = transcriptLabel(asset);
+  return (
+    <div className="st-insight" data-insight>
+      <div className="st-insight-row">
+        <span className={`st-badge ${state.tone}`} data-understanding-state={understandingStateOf(asset)}>
+          {state.text}
+        </span>
+        {t && (
+          <span className={`st-badge ${t.tone}`} data-transcript-state={asset.transcriptState} title={asset.transcriptError ?? undefined}>
+            {t.text}
+          </span>
+        )}
+        {u?.model && <span className="dim small-text">{u.model}</span>}
+      </div>
+      {asset.understandingError && <div className="st-insight-error">{asset.understandingError}</div>}
+      {u?.summary && <p className="st-insight-summary">{u.summary}</p>}
+      {u && u.tags.length > 0 && (
+        <div className="st-tags">
+          {u.tags.map((tag) => (
+            <span key={tag} className="st-tag">
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+      {u && u.shots.length > 0 && (
+        <ol className="st-shots">
+          {u.shots.map((s) => (
+            <li key={`${s.startMs}-${s.endMs}`}>
+              <span className="dim">
+                {secs(s.startMs)}–{secs(s.endMs)}
+              </span>{" "}
+              {s.text}
+            </li>
+          ))}
+        </ol>
+      )}
+      {u?.quality && (!u.quality.usable || u.quality.notes) && (
+        <div className={u.quality.usable ? "dim" : "st-insight-error"}>
+          {u.quality.usable ? "" : "可能不可用。"}
+          {u.quality.notes}
+        </div>
+      )}
+      {asset.transcript?.text ? (
+        <details className="st-transcript">
+          <summary>转写：{transcriptExcerpt(asset, 40)}</summary>
+          <div>
+            {asset.transcript.segments.length
+              ? asset.transcript.segments.map((s) => (
+                  <div key={s.startMs}>
+                    <span className="dim">{secs(s.startMs)}</span> {s.text}
+                  </div>
+                ))
+              : asset.transcript.text}
+          </div>
+        </details>
+      ) : asset.transcript && asset.transcriptState === "done" ? (
+        <div className="dim">转写：没有语音</div>
+      ) : null}
+    </div>
+  );
+};
+
+type AnalyzeRun = { job: string; ids: string[]; done: number; failed: number; usd: number };
+
+/** "分析素材…": the estimate, what is sent, the cost; nothing is sent before 开始分析. */
+const AnalyzeDialog = ({
+  dir,
+  targets,
+  onClose,
+  onStarted,
+}: {
+  dir: string;
+  targets: AssetInfo[];
+  onClose: () => void;
+  onStarted: (run: AnalyzeRun) => void;
+}) => {
+  const api = useStudioApi();
+  const [estimate, setEstimate] = useState<UnderstandingEstimate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const ids = targets.map((a) => a.id!).filter(Boolean);
+  useEffect(() => {
+    api.understandingEstimate(dir, ids).then(setEstimate, (e) => setError(errorText(e)));
+    // Once per opening.
+  }, []);
+  const names = Object.fromEntries(targets.map((a) => [a.id!, a.name]));
+  const facts = estimate ? confirmFacts(estimate, names) : null;
+  const start = async () => {
+    if (!estimate) return;
+    setStarting(true);
+    try {
+      const sent = estimate.items.map((i) => i.id);
+      const { job } = await api.understandingStart(dir, sent);
+      onStarted({ job, ids: sent, done: 0, failed: 0, usd: 0 });
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+      setStarting(false);
+    }
+  };
+  return (
+    <Modal title="分析素材" onClose={onClose} dismissible={!starting}>
+      <div className="st-form st-analyze" data-analyze-dialog>
+        {!estimate && !error && <span className="dim">正在估算（不发送任何内容）…</span>}
+        {error && <span className="field-error">{error}</span>}
+        {facts && estimate && (
+          <>
+            <p className="st-analyze-statement" data-analyze-statement>
+              {facts.statement}
+            </p>
+            {facts.files > 0 && (
+              <ul className="st-analyze-list">
+                {facts.lines.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            )}
+            {facts.skipped.length > 0 && (
+              <div className="dim small-text">
+                不分析：
+                {facts.skipped.map((l) => (
+                  <div key={l}>{l}</div>
+                ))}
+              </div>
+            )}
+            <div className="dim small-text">
+              模型 {facts.model}（在偏好设置里更换）。本机转写只在本机进行；分析结果写进工程的 media.json，助手据此按内容选素材。实际费用以接口返回为准。
+            </div>
+            {estimate.problem && (
+              <div className="field-error" data-analyze-problem>
+                {estimate.problem}
+              </div>
+            )}
+          </>
+        )}
+        <div className="st-actions end">
+          <button className="btn ghost" onClick={onClose} disabled={starting}>
+            取消
+          </button>
+          <button
+            className="btn primary"
+            data-analyze-confirm
+            disabled={!estimate || !!estimate.problem || estimate.items.length === 0 || starting}
+            onClick={() => void start()}
+          >
+            {starting ? "正在开始…" : `发送并分析（约 ${facts?.cost ?? "…"}）`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
 export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spreadCount, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
   const api = useStudioApi();
   const [assets, setAssets] = useState<AssetInfo[] | null>(null);
@@ -96,6 +263,13 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const [busy, setBusy] = useState(false);
   /** The new name being typed for the selected file (null: not renaming). */
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** Search over names, summaries, tags and transcripts. */
+  const [query, setQuery] = useState("");
+  /** The files the "分析素材" dialog is open for. */
+  const [analyzing, setAnalyzing] = useState<AssetInfo[] | null>(null);
+  /** The description job running (its progress), or the last one's result. */
+  const [run, setRun] = useState<AnalyzeRun | null>(null);
+  const [runNote, setRunNote] = useState<string | null>(null);
   const latest = useRef({ dir, timelineJson });
   latest.current = { dir, timelineJson };
   const report = useRef(onAssets);
@@ -163,7 +337,40 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
     };
   }, [api, importFiles]);
 
-  const run = async (work: () => Promise<void>) => {
+  // Description progress (P3) and finished transcripts: the list is read again.
+  const runRef = useRef(run);
+  runRef.current = run;
+  useEffect(() => {
+    let offs: (() => void)[] = [];
+    let closed = false;
+    void Promise.all([
+      api.onUnderstandingProgress((p) => {
+        const current = runRef.current;
+        if (!current || p.job !== current.job) return;
+        if (p.state === "finished") {
+          setRun(null);
+          setRunNote(
+            `分析完成：${p.done} 个成功${p.failed ? `，${p.failed} 个失败` : ""}${p.cancelled ? `，${p.cancelled} 个已取消` : ""}。实际费用 ${formatUsd(p.usd)}。`,
+          );
+          void load();
+          return;
+        }
+        if (p.state === "done" || p.state === "failed") {
+          setRun({ ...current, done: current.done + (p.state === "done" ? 1 : 0), failed: current.failed + (p.state === "failed" ? 1 : 0), usd: current.usd + p.usd });
+        }
+        void load();
+      }),
+      api.onTranscriptProgress((p) => {
+        if (p.dir === latest.current.dir) void load();
+      }),
+    ]).then((u) => (closed ? u.forEach((f) => f()) : (offs = u)));
+    return () => {
+      closed = true;
+      offs.forEach((f) => f());
+    };
+  }, [api, load]);
+
+  const run_ = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     setNote(null);
@@ -177,11 +384,12 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   };
 
   const counts = countAssets(assets ?? []);
-  const shown = filterAssets(assets ?? [], filter);
+  const shown = searchAssets(filterAssets(assets ?? [], filter), query);
+  const pendingAnalysis = unanalyzed(assets ?? []);
   const current = assets?.find((a) => a.path === selected) ?? null;
 
   const removeUnused = () =>
-    run(async () => {
+    run_(async () => {
       const yes = await api.confirm(
         `Move ${counts.unused} unused file${counts.unused === 1 ? "" : "s"} to the Trash?\n\nOnly files no scene, music or brand setting uses are moved. You can put them back from the Trash.`,
         "Move to Trash",
@@ -197,7 +405,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
     return n ? ` The timeline now names ${n === 1 ? "it" : "its files"} by id (save to keep that).` : "";
   };
   const rename = (asset: AssetInfo, name: string) =>
-    run(async () => {
+    run_(async () => {
       if (!asset.id) throw new Error("This file has no id yet; open the project again and retry.");
       const trimmed = name.trim();
       if (!trimmed || trimmed === asset.name) return;
@@ -209,7 +417,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       setNote(`Renamed to ${trimmed}. Every scene that uses it keeps it.${said}`);
     });
   const replace = (asset: AssetInfo) =>
-    run(async () => {
+    run_(async () => {
       if (!asset.id) throw new Error("This file has no id yet; open the project again and retry.");
       const [source] = await api.pickMediaFiles();
       if (!source) return;
@@ -223,7 +431,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       setNote(`Replaced. Its preview files are being made again.${said}`);
     });
   const removeOne = (asset: AssetInfo) =>
-    run(async () => {
+    run_(async () => {
       const yes = await api.confirm(`Move “${asset.name}” to the Trash?`, "Move to Trash");
       if (!yes) return;
       await api.trashAsset(dir, asset.path, timelineJson);
@@ -258,6 +466,39 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         </div>
       )}
 
+      {assets && assets.length > 0 && (
+        <div className="st-search">
+          <input
+            type="search"
+            value={query}
+            placeholder="搜索文件名、描述、标签、转写…"
+            aria-label="Search assets"
+            data-asset-search
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {pendingAnalysis.length > 0 && !run && (
+            <button
+              className="btn small"
+              data-analyze-all
+              title="把未分析的文件的画面截图和转写发送给 Claude 生成描述（先显示将发送的内容和费用）"
+              onClick={() => setAnalyzing(pendingAnalysis)}
+            >
+              分析 {pendingAnalysis.length} 个未分析的…
+            </button>
+          )}
+        </div>
+      )}
+      {run && (
+        <div className="st-inline st-analyze-progress" data-analyze-progress>
+          分析中 {run.done + run.failed}/{run.ids.length}
+          {run.failed ? `（${run.failed} 个失败）` : ""}，已花 {formatUsd(run.usd)}
+          <button className="btn small ghost" data-analyze-cancel onClick={() => void api.understandingCancel(run.job)}>
+            取消
+          </button>
+        </div>
+      )}
+      {runNote && !run && <div className="st-inline">{runNote}</div>}
+
       {error && (
         <div className="st-inline bad" role="alert">
           {error}
@@ -275,6 +516,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
           </div>
         ) : (
           <div className="st-asset-grid">
+            {shown.length === 0 && <p className="dim st-pad">没有匹配“{query}”的文件。</p>}
             {shown.map((a) => (
               <button
                 key={a.path}
@@ -287,13 +529,17 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                   e.dataTransfer.setData("text/plain", a.path);
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                title={`${a.path}\n${assetFacts(a)}\n${usedByLabel(a.usedBy)}`}
+                title={[a.path, assetFacts(a), usedByLabel(a.usedBy), summaryLine(a, 200), a.understanding?.tags.join(" · ")].filter(Boolean).join("\n")}
               >
                 <span className="st-asset-thumb">
                   <Tile asset={a} url={api.fileUrl(a.file, a.modifiedMs)} />
                   <span className={`st-used${a.usedBy.length ? " on" : ""}`}>{a.usedBy.length ? `Used ×${a.usedBy.length}` : "Unused"}</span>
                 </span>
-                <span className="st-asset-name">{a.name}</span>
+                <span className="st-asset-name">
+                  <span className={`st-dot ${understandingLabel(a).tone}`} title={understandingLabel(a).text} data-state={understandingStateOf(a)} />
+                  {a.name}
+                </span>
+                {summaryLine(a, 40) && <span className="st-asset-summary">{summaryLine(a, 40)}</span>}
               </button>
             ))}
           </div>
@@ -326,6 +572,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
           )}
           <div className="dim">{assetFacts(current)}</div>
           <div className={current.usedBy.length ? "" : "dim"}>{usedByLabel(current.usedBy)}</div>
+          <Insight asset={current} />
           <div className="st-actions">
             {onUse && USE_LABEL[current.kind] && (
               <button
@@ -346,7 +593,32 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                 铺到所选 {spreadCount ?? ""} 个场景
               </button>
             )}
-            <button className="btn small" onClick={() => void run(() => api.reveal(current.file))}>
+            {describable(current) && understandingStateOf(current) !== "analyzing" && !run && (
+              <button
+                className="btn small"
+                data-analyze-one
+                title="把这个文件的画面截图和转写发送给 Claude 生成描述（先显示将发送的内容和费用）"
+                onClick={() => setAnalyzing([current])}
+              >
+                {understandingStateOf(current) === "done" ? "重新分析…" : "分析素材…"}
+              </button>
+            )}
+            {current.id && (current.transcriptState === "failed" || current.transcriptState === "unavailable" || current.transcriptState === "stale") && (
+              <button className="btn small" title="用本机 whisper 再转写一次（不外发）" onClick={() => void run_(() => api.transcribeAssets(dir, [current.id!]))}>
+                重新转写
+              </button>
+            )}
+            {current.kind === "video" && current.hasAudio !== false && (
+              <button
+                className="btn small"
+                data-talk-edit
+                title="按识别出的文字删改这段视频：删字即删画面，可一键去掉停顿和口头禅（全部在本机完成）"
+                onClick={() => openTalkEditor(current.id ? assetRef(current.id) : current.path)}
+              >
+                ✎ 口播剪辑
+              </button>
+            )}
+            <button className="btn small" onClick={() => void run_(() => api.reveal(current.file))}>
               Show in Finder
             </button>
             {current.id && (
@@ -369,6 +641,19 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             </button>
           </div>
         </div>
+      )}
+
+      {analyzing && (
+        <AnalyzeDialog
+          dir={dir}
+          targets={analyzing}
+          onClose={() => setAnalyzing(null)}
+          onStarted={(r) => {
+            setRunNote(null);
+            setRun(r);
+            void load();
+          }}
+        />
       )}
 
       {assets && counts.unused > 0 && (

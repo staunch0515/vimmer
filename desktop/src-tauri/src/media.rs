@@ -98,6 +98,11 @@ pub struct MediaAsset {
     /// Absolute path.
     pub file: String,
     pub derived: MediaDerived,
+    /// P3 (`docs/P3-接口约定.md` section 1): absent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub understanding: Option<vimmer_media::Understanding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<vimmer_media::Transcript>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -508,6 +513,8 @@ impl Studio {
             missing: e.missing,
             file: file.display().to_string(),
             derived,
+            understanding: e.understanding,
+            transcript: e.transcript,
         }
     }
 
@@ -606,8 +613,13 @@ pub async fn media_cache_prune(app: AppHandle) -> Result<PruneReport, String> {
 /// background (the import does not wait).
 pub fn refresh_in_background(app: &AppHandle, dir: String) {
     let (Ok(studio), Ok(queue)) = (studio(app), queue(app)) else { return };
+    let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _ = studio.media_manifest(&dir, &queue);
+        // P3: the new files' transcripts are queued (local only).
+        if let Ok(m) = studio.project(&dir).and_then(|p| studio.project_manifest(&p)) {
+            crate::understanding::after_import(&app, &dir, &m.assets);
+        }
     });
 }
 

@@ -55,6 +55,12 @@ pub struct ManifestEntry {
     /// The file is gone; the entry (and its id) is kept in case it comes back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing: bool,
+    /// A model's description (P3, `docs/P3-接口约定.md` section 1); stale when its key differs.
+    #[serde(default, deserialize_with = "crate::understanding::lenient", skip_serializing_if = "Option::is_none")]
+    pub understanding: Option<crate::understanding::Understanding>,
+    /// What local recognition heard (P3); stale when its key differs.
+    #[serde(default, deserialize_with = "crate::understanding::lenient", skip_serializing_if = "Option::is_none")]
+    pub transcript: Option<crate::understanding::Transcript>,
     /// Fields of later versions, kept as they are.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -141,6 +147,32 @@ pub fn read_manifest(project: &Path) -> ManifestRead {
 pub fn write_manifest(project: &Path, manifest: &Manifest) -> std::io::Result<()> {
     let text = serde_json::to_string_pretty(manifest).map_err(std::io::Error::other)?;
     write_atomic(&project.join(MANIFEST_FILE), text.as_bytes())
+}
+
+/// Reads `<project>/media.json`, lets `change` edit the entry `id`, and writes the list back
+/// (atomically) when `change` returns true. Every other entry and field is kept as read. The
+/// caller serializes writers (the desktop app's manifest lock). Errors: no readable list, no
+/// such entry, or the write failed.
+pub fn update_entry(
+    project: &Path,
+    id: &str,
+    change: impl FnOnce(&mut ManifestEntry) -> bool,
+) -> Result<ManifestEntry, String> {
+    let mut manifest = match read_manifest(project) {
+        ManifestRead::Read(m) => m,
+        _ => return Err(format!("The project has no readable media list ({MANIFEST_FILE}).")),
+    };
+    let entry = manifest
+        .assets
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| format!("No file with id {id} in the project."))?;
+    if change(entry) {
+        let updated = entry.clone();
+        write_manifest(project, &manifest).map_err(|e| format!("Could not write the media list: {e}"))?;
+        return Ok(updated);
+    }
+    Ok(entry.clone())
 }
 
 /// A fresh id, `m_` and 8 hex digits, not in `taken`.
@@ -252,6 +284,8 @@ pub fn reconcile(
             hdr: None,
             added_ms: now_ms,
             missing: false,
+            understanding: None,
+            transcript: None,
             extra: Map::new(),
         };
         entry.set_probe(probe(file));
@@ -464,7 +498,7 @@ mod tests {
             {"id": "m_00000001", "path": "assets/a.mp4", "kind": "video", "key": "ka",
              "bytes": 100, "modifiedMs": 1, "durationMs": 100, "width": 10, "height": null,
              "rotation": null, "fps": null, "hasAudio": null, "hdr": null, "addedMs": 7,
-             "description": "a dog on a beach", "transcript": {"lang": "en", "words": []}}
+             "description": "a dog on a beach", "later": {"lang": "en", "words": []}}
           ]
         }"#;
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -491,7 +525,7 @@ mod tests {
                 .unwrap();
         assert_eq!(back["note"], "top level");
         assert_eq!(back["assets"][0]["description"], "a dog on a beach");
-        assert_eq!(back["assets"][0]["transcript"]["lang"], "en");
+        assert_eq!(back["assets"][0]["later"]["lang"], "en");
         assert_eq!(back["assets"][0]["id"], "m_00000001");
         assert_eq!(back["assets"][1]["path"], "assets/b.png");
         assert_eq!(back["assets"][1]["durationMs"], Value::Null);

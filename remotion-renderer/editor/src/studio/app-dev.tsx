@@ -22,6 +22,11 @@ const fake = createFakeApi({
   mediaFail: names("mediaFail"),
   mediaPending: names("mediaPending"),
   mediaMs: query.has("mediaMs") ? Number(query.get("mediaMs")) : undefined,
+  // P3: the model chosen in 偏好设置; ?noApiKey: the analyze dialog explains the missing key;
+  // ?describeMs=4000: how long one fake description takes.
+  understandingModel: () => prefs.get().stored.understandingModel as string | undefined,
+  noApiKey: query.has("noApiKey"),
+  describeMs: query.has("describeMs") ? Number(query.get("describeMs")) : undefined,
 });
 // ?resolveMs=600: how long the fake `resolve_timeline` takes (a newer call supersedes an older
 // one, as the shell's lane does); ?resolveFail: it answers ok: false; ?noResolve: an older shell
@@ -185,6 +190,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
     ? {}
     : {
         media_manifest: (a: Args) => fake.mediaManifest(a.dir),
+        // P3 (docs/P3-接口约定.md section 3), canned.
+        understanding_estimate: (a: Args) => fake.understandingEstimate(a.dir, a.ids),
+        understanding_start: (a: Args) => fake.understandingStart(a.dir, a.ids),
+        understanding_cancel: (a: Args) => fake.understandingCancel(a.job),
+        transcribe_assets: (a: Args) => fake.transcribeAssets(a.dir, a.ids),
         media_derived: (a: Args) => fake.mediaDerived(a.file),
       }),
   list_renders: (a) => fake.listRenders(a.dir),
@@ -303,6 +313,9 @@ void fake.onGenerate(
 
 // The fake's derived-media progress, as the shell's `media-progress` event.
 void fake.onMediaProgress((p) => void emit("media-progress", p));
+// P3: description progress and finished transcripts, as the shell's events.
+void fake.onUnderstandingProgress((p) => void emit("understanding-progress", p));
+void fake.onTranscriptProgress((p) => void emit("transcript-progress", p));
 
 // Only now load the app: it asks "am I in the desktop shell?" as it starts.
 void Promise.all([import("react-dom/client"), import("../App"), import("../styles.css")]).then(([dom, app]) => {
