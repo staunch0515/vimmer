@@ -20,7 +20,7 @@ use vimmer_scheduler::{
     SchedulerError,
 };
 
-use crate::render::{default_remotion_dir, find_in_path, render_options, user_path, vimmer_env, PanelOptions};
+use crate::render::{default_remotion_dir, find_in_path, scheduler_config, user_path, vimmer_env, PanelOptions};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,7 +34,9 @@ pub struct ResolveArgs {
     /// `fast` (default) or `strict`.
     #[serde(default)]
     pub mode: Option<String>,
-    /// The render panel's choices (only the narration engine changes the time today).
+    /// The render panel's choices: machine options, and overrides of the timeline's `settings`
+    /// (an older editor sends the engine here; the current one keeps it in the timeline). Only
+    /// the narration engine changes the time today.
     #[serde(default)]
     pub options: PanelOptions,
 }
@@ -118,17 +120,26 @@ pub async fn resolve_timeline(
     Ok(reply)
 }
 
-/// How `resolve_timeline` measures (and background synthesis synthesizes): the render panel's
-/// engine and Kokoro paths, the app's PATH and ffmpeg, a project's files first.
+/// How `resolve_timeline` measures (and background synthesis synthesizes): the engine as the
+/// render chooses it (panel override, else the timeline's `settings`, else `$VIMMER_TTS`, else
+/// Kokoro; `render::scheduler_config`) and the default voices, Kokoro paths, the app's PATH and
+/// ffmpeg, a project's files first.
 pub(crate) fn measure_env(
     options: &PanelOptions,
+    settings: Option<&vimmer_dsl::Settings>,
     project: Option<PathBuf>,
     public_dir: PathBuf,
     memo: Arc<ProbeMemo>,
 ) -> Result<MeasureEnv, String> {
-    let options = render_options(options, &vimmer_env)?;
     let unused = std::env::temp_dir().join("vimmer-resolve-unused");
-    let mut cfg = options.config(unused.clone(), unused.join("unused.mp4"), default_remotion_dir());
+    let mut cfg = scheduler_config(
+        options,
+        settings,
+        &vimmer_env,
+        unused.clone(),
+        unused.join("unused.mp4"),
+        default_remotion_dir(),
+    )?;
     cfg.public_dir = public_dir;
     let path = user_path();
     cfg.ffmpeg = find_in_path("ffmpeg", &path);
@@ -183,7 +194,7 @@ async fn run(
         Ok(t) => t,
         Err(e) => return fail(format!("The timeline is not valid JSON: {e}")),
     };
-    let mut env = match measure_env(&args.options, project, public_dir, state.memo.clone()) {
+    let mut env = match measure_env(&args.options, timeline.settings.as_ref(), project, public_dir, state.memo.clone()) {
         Ok(env) => env,
         Err(e) => return fail(e),
     };

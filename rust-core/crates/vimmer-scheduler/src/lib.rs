@@ -30,7 +30,7 @@ pub use measure::{
 pub use narrate::{
     preview_error, preview_narration, NarrationPreview, PreviewClip, TtsConfig, PREVIEW_SLOTS,
 };
-pub use options::RenderOptions;
+pub use options::{process_env, EffectiveOptions, RenderOptions, Source};
 pub use plan::{plan_chunks, Chunk, DEFAULT_CHUNK_MS};
 pub use resolution::{
     failure_json as resolve_failure_json, measure_and_resolve, resolve_without_render, Problem,

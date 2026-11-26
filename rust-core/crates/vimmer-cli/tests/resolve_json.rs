@@ -111,7 +111,16 @@ fn library(sb: &Sandbox, timeline: &str, mode: MeasureMode) -> Value {
         tts: Some(TtsEngine::Say),
         ..RenderOptions::default()
     };
-    let mut cfg = opts.config(sb.root.join("w"), sb.root.join("o.mp4"), sb.root.clone());
+    let settings = serde_json::from_str::<vimmer_dsl::VideoTimeline>(timeline)
+        .ok()
+        .and_then(|t| t.settings);
+    let mut cfg = opts.config(
+        settings.as_ref(),
+        &vimmer_scheduler::process_env,
+        sb.root.join("w"),
+        sb.root.join("o.mp4"),
+        sb.root.clone(),
+    );
     cfg.public_dir = sb.public.clone();
     if let Some(f) = ffmpeg() {
         cfg.ffmpeg = f;
@@ -254,7 +263,7 @@ fn the_human_report_lists_scenes_total_and_problems() {
     assert_eq!(out.status.code(), Some(0));
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
-        text.starts_with("resolved (fast), 3 scenes at 30 fps\n"),
+        text.starts_with("resolved (fast), 3 scenes at 30 fps, narration engine say (--tts)\n"),
         "{text}"
     );
     assert!(text.contains("headline"), "{text}");

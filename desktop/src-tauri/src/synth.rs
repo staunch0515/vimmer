@@ -399,7 +399,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub fn observe(app: &AppHandle, request: Request, public_dir: PathBuf) {
     let Some(state) = synth(app) else { return };
     let Ok(timeline) = serde_json::from_str::<VideoTimeline>(&request.timeline_json) else { return };
-    let Ok(env) = crate::resolve::measure_env(&request.options, request.project.clone(), public_dir, Arc::default()) else {
+    let Ok(env) = crate::resolve::measure_env(&request.options, timeline.settings.as_ref(), request.project.clone(), public_dir, Arc::default()) else {
         return;
     };
     let (files, reason) = narration_files(&timeline, &env);
@@ -486,7 +486,7 @@ async fn run(app: &AppHandle, generation: u64, request: Request, scenes: Vec<Str
         Ok(t) => t,
         Err(e) => return Outcome::Failed(format!("The timeline is not valid JSON: {e}")),
     };
-    let mut env = match crate::resolve::measure_env(&request.options, request.project.clone(), public_dir.clone(), Arc::default()) {
+    let mut env = match crate::resolve::measure_env(&request.options, timeline.settings.as_ref(), request.project.clone(), public_dir.clone(), Arc::default()) {
         Ok(env) => env,
         Err(e) => return Outcome::Failed(e),
     };
@@ -758,7 +758,7 @@ mod tests {
 
         // A background run for `a` (what `run` does, without the app).
         let tl: VideoTimeline = serde_json::from_value(timeline.clone()).unwrap();
-        let mut env = crate::resolve::measure_env(&options, None, public.clone(), Arc::default()).unwrap();
+        let mut env = crate::resolve::measure_env(&options, tl.settings.as_ref(), None, public.clone(), Arc::default()).unwrap();
         let (files, _) = narration_files(&tl, &env);
         let spoken = Spoken::from_files(&files);
         assert!(spoken.iter().all(|s| !s.measured && s.available), "{spoken:?}");

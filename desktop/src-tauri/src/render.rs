@@ -1,7 +1,9 @@
 //! Renders the timeline from the desktop app. Progress and the final result are sent to the
-//! webview as events; only one render runs at a time. The render panel's options become a
-//! scheduler config through `vimmer_scheduler::RenderOptions`, the same builder the CLI uses,
-//! and `check_before_render` runs the `vimmer check` rules on the timeline first.
+//! webview as events; only one render runs at a time. The render panel's options and the
+//! timeline's own `settings` become a scheduler config through [`scheduler_config`], i.e.
+//! `vimmer_scheduler::RenderOptions::config`, the same builder the CLI uses (so a panel override
+//! beats the timeline, which beats `$VIMMER_TTS`), and `check_before_render` runs the
+//! `vimmer check` rules on the timeline first.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -52,21 +54,28 @@ pub struct StartArgs {
     pub seen: Option<serde_json::Value>,
 }
 
-/// What the render panel sends; mirrors `RenderOptions` in remotion-renderer/editor/src/render.ts.
+/// What the render panel sends; mirrors `toPanelArgs` in remotion-renderer/editor/src/renderOptions.ts.
 /// Every field is optional so an older editor (or an empty object) renders like the CLI without
 /// flags.
+///
+/// `tts`, `autoSubtitles`, `wordSubtitles` and `whisperLanguage` are overrides, like the CLI's
+/// flags: given, they beat the timeline's `settings` for this call only. The editor no longer
+/// sends them (it keeps these choices in the timeline, design B.4); an older editor still may.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PanelOptions {
-    /// `say` or `kokoro`. Missing: `$VIMMER_TTS` (from the login shell too), else `say`.
+    /// `say` or `kokoro`. Missing: the timeline's `settings.tts.engine`, else `$VIMMER_TTS` (from
+    /// the login shell too), else Kokoro.
     pub tts: Option<String>,
-    /// `off`, `on` or `all`.
+    /// `off`, `on` or `all`. Missing: the timeline's setting, else `off`.
     pub auto_subtitles: Option<String>,
+    /// Missing: the timeline's setting, else on.
     pub word_subtitles: Option<bool>,
     pub chunk_ms: Option<u64>,
     pub preprocess_jobs: Option<usize>,
     pub render_jobs: Option<usize>,
-    /// A whisper code or `auto`; empty means "guess from the text".
+    /// A whisper code or `auto`. Missing or empty: the timeline's setting, else guessed from the
+    /// text.
     pub whisper_language: Option<String>,
     /// The narrator avatar: `show` (default: ready clips, missing ones left out), `require` (stop
     /// when a clip is missing, 「必须带数字人」) or `off` (「不带数字人渲染」).
@@ -97,24 +106,23 @@ const SHELL_VARS: [&str; 6] = [
     "VIMMER_WHISPER_MODEL",
 ];
 
-/// Turns the panel's choices into render options. `env` looks up a `VIMMER_*` variable.
+/// Turns the panel's choices into render options (overrides only where the panel gave one).
+/// `env` looks up a `VIMMER_*` variable.
 pub fn render_options(panel: &PanelOptions, env: &dyn Fn(&str) -> Option<String>) -> Result<RenderOptions, String> {
     let tts = match panel.tts.as_deref() {
-        Some(name) => TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?,
-        None => default_engine(env).0,
+        Some(name) => Some(TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?),
+        None => None,
     };
-    let mut opts = RenderOptions { tts: Some(tts), ..RenderOptions::default() };
+    let mut opts = RenderOptions { tts, ..RenderOptions::default() };
     if let Some(mode) = &panel.auto_subtitles {
-        opts.auto_subtitles = match mode.as_str() {
+        opts.auto_subtitles = Some(match mode.as_str() {
             "off" => AutoSubtitles::Off,
             "on" => AutoSubtitles::On,
             "all" => AutoSubtitles::All,
             other => return Err(format!("Unknown auto-subtitles mode `{other}`.")),
-        };
+        });
     }
-    if let Some(on) = panel.word_subtitles {
-        opts.word_subtitles = on;
-    }
+    opts.word_subtitles = panel.word_subtitles;
     if let Some(ms) = panel.chunk_ms {
         if ms < 1000 {
             return Err("Chunk size must be at least 1000 ms.".into());
@@ -136,6 +144,21 @@ pub fn render_options(panel: &PanelOptions, env: &dyn Fn(&str) -> Option<String>
     Ok(opts)
 }
 
+/// The scheduler config for the panel's choices and a timeline with `settings`: panel overrides >
+/// the timeline's settings > `$VIMMER_TTS` (process or login shell, through `env`) > the default
+/// (`vimmer_scheduler::RenderOptions::config`). Every desktop entry point builds its config here:
+/// the render, the pre-render check, `resolve_timeline`, background synthesis and "Listen".
+pub fn scheduler_config(
+    panel: &PanelOptions,
+    settings: Option<&vimmer_dsl::Settings>,
+    env: &dyn Fn(&str) -> Option<String>,
+    work_dir: PathBuf,
+    output: PathBuf,
+    remotion_dir: PathBuf,
+) -> Result<SchedulerConfig, String> {
+    Ok(render_options(panel, env)?.config(settings, env, work_dir, output, remotion_dir))
+}
+
 /// The panel's avatar choice; missing: `show`, as the CLI without `--avatar`.
 pub fn avatar_mode(panel: &PanelOptions) -> Result<vimmer_scheduler::AvatarMode, String> {
     match panel.avatar.as_deref() {
@@ -147,10 +170,8 @@ pub fn avatar_mode(panel: &PanelOptions) -> Result<vimmer_scheduler::AvatarMode,
 /// `$VIMMER_TTS` when it names an engine, else Kokoro (scenes that name a `say` voice still use
 /// `say`); and whether the variable decided it.
 pub(crate) fn default_engine(env: &dyn Fn(&str) -> Option<String>) -> (TtsEngine, bool) {
-    match env("VIMMER_TTS").as_deref().and_then(TtsEngine::parse) {
-        Some(engine) => (engine, true),
-        None => (TtsEngine::Kokoro, false),
-    }
+    let e = RenderOptions::default().effective(None, env);
+    (e.tts, e.tts_from == vimmer_scheduler::Source::Env)
 }
 
 #[tauri::command]
@@ -170,7 +191,8 @@ pub fn render_defaults() -> RenderDefaults {
 #[serde(rename_all = "camelCase")]
 pub struct CheckArgs {
     pub timeline_json: String,
-    /// The engine chosen in the panel, for `narration.too_long`. Missing: the render's default.
+    /// An engine override (an older editor sends the panel's engine). Missing: as the render
+    /// chooses it (the timeline's `settings`, else `$VIMMER_TTS`, else Kokoro).
     pub tts: Option<String>,
     /// The Studio project the timeline belongs to, so its own files are found. Missing: only the
     /// public folder is looked in, as before.
@@ -209,13 +231,11 @@ pub async fn check_with_public_dir(
 ) -> Result<Report, String> {
     let timeline: VideoTimeline =
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
-    let tts = match args.tts.as_deref() {
-        Some(name) => TtsEngine::parse(name).ok_or_else(|| format!("Unknown voice engine `{name}`."))?,
-        None => default_engine(&vimmer_env).0,
-    };
+    let panel = PanelOptions { tts: args.tts.clone(), ..PanelOptions::default() };
+    let tts = render_options(&panel, &vimmer_env)?.effective(timeline.settings.as_ref(), &vimmer_env).tts;
     let ffmpeg = find_in_path("ffmpeg", &user_path());
     let resolved = match &public_dir {
-        Some(public) => resolve_for_check(&timeline, tts, project.as_deref(), public, &ffmpeg).await,
+        Some(public) => resolve_for_check(&timeline, &panel, project.as_deref(), public, &ffmpeg).await,
         None => None,
     };
     let opts = CheckOptions { public_dir, rendered: None, synth: false, ffmpeg, tts, resolved };
@@ -249,15 +269,21 @@ fn check_memo() -> Arc<ProbeMemo> {
 /// be resolved: the check then estimates, as before.
 async fn resolve_for_check(
     timeline: &VideoTimeline,
-    tts: TtsEngine,
+    panel: &PanelOptions,
     project: Option<&Path>,
     public: &Path,
     ffmpeg: &Path,
 ) -> Option<vimmer_dsl::resolve::ResolvedTimeline> {
-    let panel = PanelOptions { tts: Some(tts.as_str().to_string()), ..PanelOptions::default() };
-    let options = render_options(&panel, &vimmer_env).ok()?;
     let unused = std::env::temp_dir().join("vimmer-check-unused");
-    let mut cfg = options.config(unused.clone(), unused.join("unused.mp4"), default_remotion_dir());
+    let mut cfg = scheduler_config(
+        panel,
+        timeline.settings.as_ref(),
+        &vimmer_env,
+        unused.clone(),
+        unused.join("unused.mp4"),
+        default_remotion_dir(),
+    )
+    .ok()?;
     cfg.public_dir = public.to_path_buf();
     let path = user_path();
     cfg.ffmpeg = ffmpeg.to_path_buf();
@@ -349,10 +375,16 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
     }
 
     let setup = || -> Result<(SchedulerConfig, PathBuf, Arc<dyn Speech>), String> {
-        let options = render_options(&args.options, &vimmer_env)?;
         let cache = app.path().app_cache_dir().map_err(|e| format!("No cache folder: {e}"))?;
         let work_dir = cache.join(format!("render-{}", unix_millis()));
-        let mut cfg = options.config(work_dir.clone(), output.clone(), remotion_dir.clone());
+        let mut cfg = scheduler_config(
+            &args.options,
+            timeline.settings.as_ref(),
+            &vimmer_env,
+            work_dir.clone(),
+            output.clone(),
+            remotion_dir.clone(),
+        )?;
         cfg.avatar.mode = avatar_mode(&args.options)?;
         cfg.seen = seen.clone();
         if let Some(dir) = &project {
@@ -560,14 +592,14 @@ mod tests {
     #[test]
     fn empty_panel_renders_like_the_cli_without_flags() {
         let opts = render_options(&PanelOptions::default(), &no_env).unwrap();
-        assert_eq!(opts, RenderOptions { tts: Some(TtsEngine::Kokoro), ..RenderOptions::default() });
+        assert_eq!(opts, RenderOptions::default(), "no override of the timeline's settings");
     }
 
     #[test]
     fn missing_engine_follows_vimmer_tts() {
         let env = |name: &str| (name == "VIMMER_TTS").then(|| "Say".to_string());
-        let opts = render_options(&PanelOptions::default(), &env).unwrap();
-        assert_eq!(opts.tts, Some(TtsEngine::Say));
+        let cfg = scheduler_config(&PanelOptions::default(), None, &env, "w".into(), "o".into(), "r".into()).unwrap();
+        assert_eq!(cfg.tts.engine, Some(TtsEngine::Say), "the login shell's $VIMMER_TTS reaches the scheduler");
         assert_eq!(default_engine(&env), (TtsEngine::Say, true));
         let junk = |_: &str| Some("espeak".to_string());
         assert_eq!(default_engine(&junk), (TtsEngine::Kokoro, false), "the default is Kokoro");
@@ -589,17 +621,52 @@ mod tests {
         };
         let opts = render_options(&panel, &env).unwrap();
         assert_eq!(opts.tts, Some(TtsEngine::Kokoro), "an explicit choice beats $VIMMER_TTS");
-        assert_eq!(opts.auto_subtitles, AutoSubtitles::On);
-        assert!(!opts.word_subtitles);
+        assert_eq!(opts.auto_subtitles, Some(AutoSubtitles::On));
+        assert_eq!(opts.word_subtitles, Some(false));
         assert_eq!(opts.chunk_ms, 5000);
         assert_eq!(opts.preprocess_jobs, 1, "zero jobs would never finish");
         assert_eq!(opts.render_jobs, 3);
         assert_eq!(opts.whisper_language.as_deref(), Some("ja"));
         assert_eq!(opts.kokoro_python, Some(PathBuf::from("/k/python")));
         assert_eq!(opts.whisper_model, None, "an empty variable is unset");
-        let cfg = opts.config("w".into(), "o.mp4".into(), "r".into());
+        let cfg = opts.config(None, &env, "w".into(), "o.mp4".into(), "r".into());
         assert_eq!(cfg.word_subtitles.auto_subtitles, AutoSubtitles::On);
         assert_eq!(cfg.tts.engine, Some(TtsEngine::Kokoro));
+    }
+
+    /// Design B.4: the timeline's settings beat `$VIMMER_TTS` (process or login shell); a panel
+    /// override (an older editor) beats the timeline; a timeline without settings is as before.
+    #[test]
+    fn the_timeline_settings_decide_unless_overridden() {
+        let settings: vimmer_dsl::Settings = serde_json::from_value(serde_json::json!({
+            "tts": { "engine": "say", "voices": { "en": "Daniel" } },
+            "subtitles": { "auto": "all", "word_timing": false, "language": "en" }
+        }))
+        .unwrap();
+        let env = |name: &str| (name == "VIMMER_TTS").then(|| "kokoro".to_string());
+        let cfg = |panel: &PanelOptions, s: Option<&vimmer_dsl::Settings>| {
+            scheduler_config(panel, s, &env, "w".into(), "o.mp4".into(), "r".into()).unwrap()
+        };
+        let from_timeline = cfg(&PanelOptions::default(), Some(&settings));
+        assert_eq!(from_timeline.tts.engine, Some(TtsEngine::Say));
+        assert_eq!(from_timeline.tts.source, vimmer_scheduler::Source::Timeline);
+        assert_eq!(from_timeline.tts.voices.get("en"), Some("Daniel"));
+        assert_eq!(from_timeline.word_subtitles.auto_subtitles, AutoSubtitles::All);
+        assert!(!from_timeline.word_subtitles.enabled);
+        assert_eq!(from_timeline.word_subtitles.language.as_deref(), Some("en"));
+
+        let panel: PanelOptions = serde_json::from_str(r#"{"tts":"kokoro","wordSubtitles":true}"#).unwrap();
+        let overridden = cfg(&panel, Some(&settings));
+        assert_eq!(overridden.tts.engine, Some(TtsEngine::Kokoro));
+        assert_eq!(overridden.tts.source, vimmer_scheduler::Source::Flag);
+        assert!(overridden.word_subtitles.enabled);
+        assert_eq!(overridden.word_subtitles.auto_subtitles, AutoSubtitles::All, "not overridden");
+
+        let plain = cfg(&PanelOptions::default(), None);
+        assert_eq!(plain.tts.engine, Some(TtsEngine::Kokoro));
+        assert_eq!(plain.tts.source, vimmer_scheduler::Source::Env);
+        assert_eq!(plain.word_subtitles.auto_subtitles, AutoSubtitles::Off);
+        assert!(plain.word_subtitles.enabled);
     }
 
     #[test]

@@ -1763,6 +1763,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         t.scenes[0].audio = None; // not narrated by us: ignored
         let cfg = SchedulerConfig::new(
@@ -1825,6 +1826,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         // Words from an earlier text, and times that no longer fit the edited cue.
         t.subtitles[0].words = ["再", "见", "。"]
@@ -1889,6 +1891,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let before = t.clone();
         let mut cfg = SchedulerConfig::new(
@@ -1952,6 +1955,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let cfg = SchedulerConfig::new(
             PathBuf::from("w"),
@@ -2025,6 +2029,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let mut clips = narration_clips(
             &t,
@@ -2111,6 +2116,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let cfg = SchedulerConfig::new(
             PathBuf::from("w"),
@@ -2238,6 +2244,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let before = t.clone();
         let mut cfg = SchedulerConfig::new(
@@ -2293,6 +2300,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 
@@ -2545,6 +2553,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 
@@ -2723,6 +2732,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 

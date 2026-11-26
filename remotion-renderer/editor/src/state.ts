@@ -1,4 +1,4 @@
-import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
+import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, TimelineSettings, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { templateScene } from "./templates";
 import { checkedScene, emptyScene, type Selection } from "./model";
 import { clampLayers, moveInStack, newLayer } from "./layers";
@@ -57,6 +57,8 @@ export type Action =
   | { type: "setSubtitleBox"; box: SubtitleBox | null }
   // The default look of every scene (null removes it).
   | { type: "setLook"; look: Look | null }
+  // The render settings that change the video (`settings`, design B.4); undefined removes them.
+  | { type: "setSettings"; settings: TimelineSettings | undefined }
   // 数字人讲解人: the timeline's avatar (photo and look; null removes it) and a scene's own
   // settings (show it here or not, corner, other photo; null removes them). avatarUi.ts.
   | { type: "setAvatar"; patch: Partial<Avatar> | null }
@@ -384,6 +386,10 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "setLook": {
       const { look: _old, ...rest } = t;
       return commit(state, action.look ? { ...rest, look: action.look } : rest);
+    }
+    case "setSettings": {
+      const { settings: _old, ...rest } = t;
+      return commit(state, action.settings ? { ...rest, settings: action.settings } : rest);
     }
     case "setAvatar":
       return commit(state, withAvatar(t, action.patch));

@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useSyncExternalStore } from "react";
 import { inTauri } from "./project";
-import { FALLBACK_DEFAULTS, toPanelArgs, type CheckReport, type RenderDefaults, type RenderOptions, type TtsName } from "./renderOptions";
+import { FALLBACK_DEFAULTS, toPanelArgs, type CheckReport, type RenderDefaults, type RenderOptions } from "./renderOptions";
 import { seenFor, type SeenDigest } from "./resolve";
 
 // Mirrors `vimmer_scheduler::Progress` (serde tag "kind", snake_case).
@@ -133,10 +133,10 @@ export const pickRenderOutput = async (defaultName: string): Promise<string | nu
 };
 
 /** Starts a render of a timeline file. `seen` (the time on screen) is added when it is of this timeline. */
-export const startRender = (timelineJson: string, output: string, options: RenderOptions, defaults: RenderDefaults, avatarOff = false): Promise<void> => {
+export const startRender = (timelineJson: string, output: string, options: RenderOptions, avatarOff = false): Promise<void> => {
   lastOutput = output;
   const seen = takeSeen(timelineJson, null);
-  return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, defaults, avatarOff), ...(seen ? { seen } : {}) } });
+  return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, avatarOff), ...(seen ? { seen } : {}) } });
 };
 
 /** `seen` for a project render (studio/projectRender.ts). */
@@ -152,9 +152,9 @@ export const loadRenderDefaults = async (): Promise<RenderDefaults> => {
   }
 };
 
-/** Runs the `vimmer check` rules on the timeline, sizing narration for `tts`. */
-export const checkBeforeRender = (timelineJson: string, tts: TtsName): Promise<CheckReport> =>
-  invoke<CheckReport>("check_before_render", { args: { timelineJson, tts } });
+/** Runs the `vimmer check` rules on the timeline, sizing narration for the engine its settings ask for. */
+export const checkBeforeRender = (timelineJson: string): Promise<CheckReport> =>
+  invoke<CheckReport>("check_before_render", { args: { timelineJson } });
 
 export const cancelRender = (): Promise<boolean> => invoke<boolean>("cancel_render");
 

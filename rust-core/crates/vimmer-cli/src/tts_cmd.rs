@@ -12,7 +12,7 @@ use clap::Parser;
 use serde_json::json;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{FfmpegProbe, SaySpeech, TtsEngine};
-use vimmer_scheduler::{preview_narration, RenderContext, RenderOptions};
+use vimmer_scheduler::{preview_narration, process_env, RenderContext, RenderOptions};
 
 /// Synthesize the narration of a timeline (or of some scenes) into the render's TTS cache.
 ///
@@ -30,7 +30,8 @@ struct TtsCli {
     /// The Remotion public dir; clips go to <public-dir>/generated/tts, as in a render.
     #[arg(long, default_value = "remotion-renderer/public")]
     public_dir: PathBuf,
-    /// Narration engine: `say` or `kokoro`. Default: $VIMMER_TTS, else Kokoro (as a render).
+    /// Narration engine: `say` or `kokoro`, overriding the timeline's `settings.tts.engine`.
+    /// Default (as a render): the timeline's setting, else $VIMMER_TTS, else Kokoro.
     #[arg(long)]
     tts: Option<String>,
     /// Python interpreter with Kokoro installed (default as for a render).
@@ -108,7 +109,13 @@ async fn run(cli: TtsCli) -> Result<serde_json::Value, String> {
         kokoro_models: cli.kokoro_models,
         ..RenderOptions::default()
     };
-    let mut cfg = opts.config(work.clone(), work.join("unused.mp4"), PathBuf::from("."));
+    let mut cfg = opts.config(
+        timeline.settings.as_ref(),
+        &process_env,
+        work.clone(),
+        work.join("unused.mp4"),
+        PathBuf::from("."),
+    );
     cfg.public_dir = cli.public_dir;
     let only = (!cli.scenes.is_empty()).then_some(cli.scenes.as_slice());
     let result = preview_narration(

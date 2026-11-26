@@ -15,7 +15,9 @@ use vimmer_check::{check_timeline, report::render_human, CheckOptions, Finding, 
 use vimmer_dsl::resolve::ResolvedTimeline;
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{FfmpegProbe, SaySpeech, TtsEngine};
-use vimmer_scheduler::{resolve_without_render, MeasureEnv, MeasureMode, RenderOptions};
+use vimmer_scheduler::{
+    process_env, resolve_without_render, MeasureEnv, MeasureMode, RenderOptions,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Tts {
@@ -52,8 +54,9 @@ struct CheckCli {
     #[arg(long)]
     synth: bool,
     /// Narration engine the render will use, for the narration-length estimate: `say` or
-    /// `kokoro` (default: $VIMMER_TTS, else Kokoro, as in the render; scenes that name a `say`
-    /// voice are estimated as `say`).
+    /// `kokoro`, overriding the timeline's `settings.tts.engine` (default, as in the render: the
+    /// timeline's setting, else $VIMMER_TTS, else Kokoro; scenes that name a `say` voice are
+    /// estimated as `say`).
     #[arg(long, value_enum)]
     tts: Option<Tts>,
     /// Directory that image and audio paths are relative to (default: <remotion-dir>/public,
@@ -99,16 +102,23 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // The engine as the render chooses it: --tts, else the timeline's settings, else the
+    // environment, else Kokoro (`RenderOptions`, the render's own rule).
+    let flags = RenderOptions {
+        tts: cli.tts.map(|t| match t {
+            Tts::Say => TtsEngine::Say,
+            Tts::Kokoro => TtsEngine::Kokoro,
+        }),
+        ..RenderOptions::default()
+    };
     let mut opts = CheckOptions {
         public_dir: find_public_dir(&cli),
         rendered: cli.rendered.clone(),
         synth: cli.synth,
         ffmpeg: cli.ffmpeg.clone(),
-        tts: match cli.tts {
-            Some(Tts::Say) => TtsEngine::Say,
-            Some(Tts::Kokoro) => TtsEngine::Kokoro,
-            None => TtsEngine::from_env(),
-        },
+        tts: flags
+            .effective(timeline.settings.as_ref(), &process_env)
+            .tts,
         resolved: None,
     };
     let project = find_project(&cli);
@@ -121,6 +131,7 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
             &cli,
             public,
             project.as_deref(),
+            &flags,
             opts.tts,
         )
         .await;
@@ -165,15 +176,18 @@ async fn resolve_for_check(
     cli: &CheckCli,
     public: &Path,
     project: Option<&Path>,
+    flags: &RenderOptions,
     engine: TtsEngine,
 ) -> (Option<ResolvedTimeline>, Vec<Finding>) {
     let mut notes = Vec::new();
-    let opts = RenderOptions {
-        tts: Some(engine),
-        ..RenderOptions::default()
-    };
     let work = std::env::temp_dir().join("vimmer-check-unused");
-    let mut cfg = opts.config(work.clone(), work.join("unused.mp4"), cli.remotion_dir.clone());
+    let mut cfg = flags.clone().config(
+        timeline.settings.as_ref(),
+        &process_env,
+        work.clone(),
+        work.join("unused.mp4"),
+        cli.remotion_dir.clone(),
+    );
     cfg.public_dir = public.to_path_buf();
     cfg.ffmpeg = cli.ffmpeg.clone();
     // A project's own files win over the public dir's, as in a project render (and as the

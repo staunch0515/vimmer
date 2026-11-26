@@ -633,6 +633,12 @@ enum Kind {
     Overlay,
     /// The timeline's `subtitle_box`: where the subtitles sit.
     SubtitleBox,
+    /// The timeline's render `settings` (`vimmer_dsl::Settings`): narration engine and default
+    /// voices, generated subtitles.
+    Settings,
+    SettingsTts,
+    SettingsVoices,
+    SettingsSubtitles,
     /// The voice-over track (`voiceover`) and one clip.
     Voiceover,
     VoiceoverClip,
@@ -673,7 +679,12 @@ impl Kind {
                 ("look", Look),
                 ("voiceover", Voiceover),
                 ("avatar", Avatar),
+                ("settings", Settings),
             ],
+            Settings => &[("tts", SettingsTts), ("subtitles", SettingsSubtitles)],
+            SettingsTts => &[("engine", Leaf), ("voices", SettingsVoices)],
+            SettingsVoices => &[("zh", Leaf), ("en", Leaf), ("ja", Leaf)],
+            SettingsSubtitles => &[("auto", Leaf), ("word_timing", Leaf), ("language", Leaf)],
             Avatar => &[
                 ("photo", Leaf),
                 ("corner", Leaf),
@@ -880,6 +891,10 @@ impl Kind {
             Kind::Overlays => "an overlay list",
             Kind::Overlay => "an atmosphere overlay",
             Kind::SubtitleBox => "the subtitle box",
+            Kind::Settings => "the render settings",
+            Kind::SettingsTts => "the narration settings (engine, voices)",
+            Kind::SettingsVoices => "the default voices by language",
+            Kind::SettingsSubtitles => "the generated subtitle settings",
             Kind::Voiceover => "the voice-over track",
             Kind::VoiceoverClip => "a voice-over clip",
             Kind::Brand => "the brand",
@@ -2118,7 +2133,14 @@ fn edit_warnings(
         if narrated && shorter {
             // What the narration says: the spoken line, else the scene text.
             if let Some(text) = s.spoken_text() {
-                let need = estimate_duration_ms(text, guess_language(text), TtsEngine::from_env());
+                // The render's engine: the timeline's setting, else $VIMMER_TTS, else Kokoro
+                // (no flags here; `vimmer_scheduler::RenderOptions` has the full rule).
+                let engine = match after.settings.as_ref().and_then(|x| x.tts.as_ref()?.engine) {
+                    Some(vimmer_dsl::EngineName::Say) => TtsEngine::Say,
+                    Some(vimmer_dsl::EngineName::Kokoro) => TtsEngine::Kokoro,
+                    None => TtsEngine::from_env(),
+                };
+                let need = estimate_duration_ms(text, guess_language(text), engine);
                 if s.duration_ms * 10 < need * 8 {
                     out.push(format!(
                         "scene `{}`: its narration takes about {:.1} s but the scene is {:.1} s; the render lengthens the scene to fit the narration",
@@ -2316,6 +2338,25 @@ fn label(key: &str) -> &str {
     }
 }
 
+/// The fields of `settings` and its parts the assistant may patch, as `settings.tts.engine` …,
+/// for tests.
+#[cfg(test)]
+pub(crate) fn settings_field_paths() -> Vec<String> {
+    fn walk(kind: Kind, prefix: &str, out: &mut Vec<String>) {
+        for (name, child) in kind.fields().unwrap_or(&[]) {
+            let path = format!("{prefix}.{name}");
+            if *child == Kind::Leaf {
+                out.push(path);
+            } else {
+                walk(*child, &path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(Kind::Settings, "settings", &mut out);
+    out
+}
+
 /// The fields of a scene the assistant may read and patch (the scene table), for tests.
 #[cfg(test)]
 pub(crate) fn scene_field_names() -> Vec<&'static str> {
@@ -2487,11 +2528,49 @@ pub fn summarize(before: &VideoTimeline, after: &VideoTimeline) -> Vec<String> {
     if before.voiceover != after.voiceover {
         out.extend(voiceover_changes(&before.voiceover, &after.voiceover));
     }
+    if before.settings != after.settings {
+        out.push(format!(
+            "settings: {} -> {}",
+            show_settings(before.settings.as_ref()),
+            show_settings(after.settings.as_ref())
+        ));
+    }
     let (t0, t1) = (before.total_duration_ms(), after.total_duration_ms());
     if t0 != t1 {
         out.push(format!("total length: {} -> {}", secs(t0), secs(t1)));
     }
     out
+}
+
+/// The render settings in a few words: `engine say, voices zh=zf_001, auto-subtitles on`.
+fn show_settings(s: Option<&vimmer_dsl::Settings>) -> String {
+    let mut parts = Vec::new();
+    if let Some(tts) = s.and_then(|s| s.tts.as_ref()) {
+        if let Some(e) = tts.engine {
+            parts.push(format!("engine {}", e.as_str()));
+        }
+        let voices: Vec<String> = tts.voices.entries().map(|(l, v)| format!("{l}={v}")).collect();
+        if !voices.is_empty() {
+            parts.push(format!("voices {}", voices.join(" ")));
+        }
+    }
+    if let Some(subs) = s.and_then(|s| s.subtitles.as_ref()) {
+        if let Some(a) = subs.auto {
+            let a = serde_json::to_value(a).unwrap_or(Value::Null);
+            parts.push(format!("auto-subtitles {}", a.as_str().unwrap_or("?")));
+        }
+        if let Some(w) = subs.word_timing {
+            parts.push(format!("word timing {}", if w { "on" } else { "off" }));
+        }
+        if let Some(l) = &subs.language {
+            parts.push(format!("recognition language {l}"));
+        }
+    }
+    if parts.is_empty() {
+        "defaults".into()
+    } else {
+        parts.join(", ")
+    }
 }
 
 /// One phrase per voice-over clip change, clips matched by id: added, removed, moved, retimed.

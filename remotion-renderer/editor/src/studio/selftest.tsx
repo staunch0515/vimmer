@@ -15,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import "../styles.css";
 import "./studio.css";
 import { listenRender, type RenderFinished } from "../render";
-import { DEFAULT_OPTIONS, FALLBACK_DEFAULTS } from "../renderOptions";
+import { DEFAULT_OPTIONS } from "../renderOptions";
 import { tauriApi as api } from "./api";
 import { Home } from "./Home";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./projectRender";
@@ -117,7 +117,7 @@ const run = async (push: (s: Step) => void, setProject: (p: ProjectSummary, time
     return loads(p.thumb!);
   });
   await step("the pre-render check finds the project's file", async () => {
-    const report = await checkProjectBeforeRender(dir, timelineJson, "say");
+    const report = await checkProjectBeforeRender(dir, timelineJson);
     const missing = report.findings.filter((f) => f.code.startsWith("assets.missing"));
     expect(missing.length === 0, JSON.stringify(missing));
     return `${report.findings.length} finding(s), none about a missing file`;
@@ -129,7 +129,7 @@ const run = async (push: (s: Step) => void, setProject: (p: ProjectSummary, time
         void listenRender(
           () => undefined,
           (f: RenderFinished) => resolve(f as ProjectRenderFinished),
-        ).then(() => startProjectRender(dir, timelineJson, DEFAULT_OPTIONS, FALLBACK_DEFAULTS).catch(reject));
+        ).then(() => startProjectRender(dir, timelineJson, DEFAULT_OPTIONS).catch(reject));
       });
       expect(finished.ok, finished.error ?? "cancelled");
       expect(!!finished.project && finished.project.renders === 1, "the render is not in the project's history");

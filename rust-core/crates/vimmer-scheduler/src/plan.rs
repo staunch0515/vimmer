@@ -115,6 +115,8 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
         voiceover: vec![],
         // Scenes carry their resolved `avatar_clip`; the settings ride along for completeness.
         avatar: timeline.avatar.clone(),
+        // Render settings were applied before planning; the renderer never reads them.
+        settings: None,
     };
     // Without the music, an `auto` grade could not see the mood: settle it from the full timeline.
     vimmer_dsl::replace_auto_grades(&mut out, vimmer_dsl::auto_preset(timeline));
@@ -234,6 +236,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 

@@ -13,7 +13,7 @@ use vimmer_media::{AudioProbe, FfmpegProbe};
 use vimmer_scheduler::{align_to_voiceover, RenderContext};
 
 use crate::narration::Setup;
-use crate::render::{default_remotion_dir, find_in_path, render_options, user_path, vimmer_env, PanelOptions};
+use crate::render::{default_remotion_dir, find_in_path, scheduler_config, user_path, vimmer_env, PanelOptions};
 use crate::studio::{blocking, studio};
 
 #[derive(Debug, Deserialize)]
@@ -73,9 +73,16 @@ pub async fn align_in(
     if timeline.voiceover.is_empty() {
         return Err("There is no voice-over to align to: record or add one on the 旁白 track first.".into());
     }
-    // The render's whisper settings (model, language, binary) through the render's own builder.
-    let options = render_options(&PanelOptions::default(), env)?;
-    let mut cfg = options.config(setup.work.clone(), setup.work.join("unused.mp4"), setup.remotion_dir.clone());
+    // The render's whisper settings (model, language, binary) through the render's own builder:
+    // the language from the timeline's `settings.subtitles.language` when it has one.
+    let mut cfg = scheduler_config(
+        &PanelOptions::default(),
+        timeline.settings.as_ref(),
+        env,
+        setup.work.clone(),
+        setup.work.join("unused.mp4"),
+        setup.remotion_dir.clone(),
+    )?;
     cfg.ffmpeg = setup.ffmpeg.clone();
     cfg.child_path = setup.child_path.clone();
     cfg.public_dir = public_dir;

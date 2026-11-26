@@ -492,6 +492,26 @@ export type VideoTimeline = {
   voiceover?: VoiceoverClip[];
   // The narrator avatar of this video; replaces the brand's. Absent: the brand's, if any.
   avatar?: Avatar | null;
+  // Render settings that change the video (narration engine and default voices, generated
+  // subtitles), so the project renders the same on another machine. Absent: the machine's
+  // `$VIMMER_TTS` and the built-in defaults, exactly as before. The renderer never reads them.
+  settings?: TimelineSettings;
+};
+
+// Mirrors `Settings` in vimmer-dsl/src/settings.rs (design B.4). Every part optional; a part left
+// out means the default. Precedence: CLI flag > these settings > `$VIMMER_TTS` > built-in default.
+export type TimelineSettings = {
+  tts?: {
+    engine?: "kokoro" | "say"; // absent: $VIMMER_TTS, else Kokoro
+    // The voice of scenes that name none, by the language of what they say. A Kokoro voice is
+    // used under Kokoro, a `say` voice under `say`; a scene's own `narration.voice` wins.
+    voices?: { zh?: string; en?: string; ja?: string };
+  };
+  subtitles?: {
+    auto?: "off" | "on" | "all"; // absent: off
+    word_timing?: boolean; // absent: true
+    language?: string; // whisper code or `auto`; absent: guessed from each scene's text
+  };
 };
 
 // One clip of the voice-over track. Mirrors `VoiceoverClip` in vimmer-dsl/src/voiceover.rs.

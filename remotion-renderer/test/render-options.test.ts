@@ -4,19 +4,31 @@ import {
   DEFAULT_OPTIONS,
   FALLBACK_DEFAULTS,
   blocksRender,
+  dropLegacySettings,
+  engineInUse,
   findingSelection,
   hasOptions,
+  legacySettings,
+  loadLegacySettings,
   loadOptions,
   optionsKey,
   parseOptions,
+  patchSettings,
   pointerTokens,
   saveOptions,
+  settingsInUse,
+  settingsView,
   sortFindings,
   summaryText,
   toPanelArgs,
+  withSettingsInUse,
   type CheckFinding,
   type CheckReport,
 } from "../editor/src/renderOptions.ts";
+import "./support/tsx.mjs";
+
+const { reducer } = await import("../editor/src/state.ts");
+const initialState = (t: VideoTimeline) => reducer({} as Parameters<typeof reducer>[0], { type: "load", timeline: t });
 import type { VideoTimeline } from "../src/types/timeline.ts";
 
 const timeline = {
@@ -94,35 +106,121 @@ test("findings list errors first, keeping the report's order within a severity",
   assert.equal(summaryText(report([])), "No problems found");
 });
 
-test("options are remembered per project and bad stored values fall back", () => {
+test("machine options are remembered per project and bad stored values fall back", () => {
   const map = new Map<string, string>();
   const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
   assert.deepEqual(loadOptions(store, "/p/a.json"), DEFAULT_OPTIONS);
-  saveOptions(store, "/p/a.json", { ...DEFAULT_OPTIONS, tts: "kokoro", autoSubtitles: "on" });
-  assert.equal(loadOptions(store, "/p/a.json").tts, "kokoro");
-  assert.equal(loadOptions(store, "/p/b.json").tts, null, "another project keeps its own");
+  saveOptions(store, "/p/a.json", { ...DEFAULT_OPTIONS, renderJobs: 3, requireAvatar: true });
+  assert.equal(loadOptions(store, "/p/a.json").renderJobs, 3);
+  assert.equal(loadOptions(store, "/p/b.json").renderJobs, null, "another project keeps its own");
   assert.ok(map.has(optionsKey("/p/a.json")));
   assert.equal(hasOptions(store, "/p/a.json"), true);
   assert.equal(hasOptions(store, "/p/b.json"), false);
   assert.equal(hasOptions(null, null), false);
-  assert.deepEqual(
-    parseOptions('{"tts":"espeak","autoSubtitles":"some","chunkMs":5,"renderJobs":0,"wordSubtitles":"yes"}'),
-    DEFAULT_OPTIONS,
-  );
+  assert.deepEqual(parseOptions('{"chunkMs":5,"renderJobs":0,"preprocessJobs":"2","requireAvatar":"yes"}'), DEFAULT_OPTIONS);
   assert.deepEqual(parseOptions("not json"), DEFAULT_OPTIONS);
+  assert.deepEqual(parseOptions("[1]"), DEFAULT_OPTIONS);
   assert.deepEqual(loadOptions(null, null), DEFAULT_OPTIONS);
 });
 
-test("the panel sends the default engine when none was picked", () => {
-  assert.deepEqual(toPanelArgs(DEFAULT_OPTIONS, { ...FALLBACK_DEFAULTS, tts: "kokoro" }), {
-    tts: "kokoro",
+test("the panel sends only machine options: the engine and subtitles travel in the timeline", () => {
+  assert.deepEqual(toPanelArgs(DEFAULT_OPTIONS), { chunkMs: null, preprocessJobs: null, renderJobs: null });
+  const args = toPanelArgs({ ...DEFAULT_OPTIONS, chunkMs: 5000 }) as Record<string, unknown>;
+  for (const k of ["tts", "autoSubtitles", "wordSubtitles", "whisperLanguage"]) assert.equal(k in args, false, k);
+  assert.equal(args.chunkMs, 5000);
+});
+
+// ---- Design B.4: settings in the timeline, migration from local storage ----
+
+const memStore = (init: Record<string, unknown> = {}) => {
+  const map = new Map<string, string>(Object.entries(init).map(([k, v]) => [k, JSON.stringify(v)]));
+  return { map, getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+};
+
+test("old stored choices become settings, non-default values only", () => {
+  assert.equal(legacySettings(null), null);
+  assert.equal(legacySettings("garbage"), null);
+  // An old entry with only defaults (what a fresh panel saved): nothing to carry over.
+  assert.equal(
+    legacySettings(JSON.stringify({ tts: null, autoSubtitles: "off", wordSubtitles: true, chunkMs: null, whisperLanguage: "", requireAvatar: false })),
+    null,
+  );
+  assert.deepEqual(
+    legacySettings(JSON.stringify({ tts: "say", autoSubtitles: "all", wordSubtitles: false, whisperLanguage: " ja ", chunkMs: 9000 })),
+    { tts: { engine: "say" }, subtitles: { auto: "all", word_timing: false, language: "ja" } },
+  );
+  assert.deepEqual(legacySettings(JSON.stringify({ tts: "kokoro" })), { tts: { engine: "kokoro" } }, "an explicit engine is a choice");
+  assert.equal(legacySettings(JSON.stringify({ tts: "espeak", autoSubtitles: "some" })), null);
+});
+
+test("migration: offered while the timeline has none, written on the first change, then forgotten", () => {
+  const key = optionsKey("/p/a.json");
+  const store = memStore({ [key]: { tts: "say", autoSubtitles: "on", wordSubtitles: true, renderJobs: 3, requireAvatar: true } });
+  const plain = { ...timeline } as VideoTimeline;
+  const offered = loadLegacySettings(store, "/p/a.json");
+  assert.deepEqual(offered, { tts: { engine: "say" }, subtitles: { auto: "on" } });
+
+  // Opening: the document is untouched; the render, resolution and check get the offer.
+  const inUse = settingsInUse(plain, offered);
+  assert.equal(plain.settings, undefined);
+  assert.deepEqual(withSettingsInUse(plain, offered).settings, offered);
+  assert.equal(withSettingsInUse(plain, null), plain, "nothing offered: the very same timeline");
+  assert.equal(engineInUse(inUse, { ...FALLBACK_DEFAULTS, tts: "kokoro" }), "say");
+  assert.deepEqual(settingsView(inUse, FALLBACK_DEFAULTS), {
+    engine: "say",
+    engineSet: true,
+    voices: {},
+    autoSubtitles: "on",
+    wordSubtitles: true,
+    whisperLanguage: "",
+  });
+
+  // Saving machine options keeps the old keys until they are migrated.
+  saveOptions(store, "/p/a.json", { ...DEFAULT_OPTIONS, renderJobs: 4 });
+  assert.deepEqual(loadLegacySettings(store, "/p/a.json"), offered);
+
+  // The first change: the offer plus the change is what the timeline gets; the old keys go.
+  const written = patchSettings(inUse, { wordSubtitles: false });
+  assert.deepEqual(written, { tts: { engine: "say" }, subtitles: { auto: "on", word_timing: false } });
+  dropLegacySettings(store, "/p/a.json");
+  assert.equal(loadLegacySettings(store, "/p/a.json"), null);
+  assert.deepEqual(JSON.parse(store.map.get(key)!), { renderJobs: 4, requireAvatar: false, chunkMs: null, preprocessJobs: null });
+
+  // A timeline with settings ignores anything stored.
+  const own = { ...plain, settings: { subtitles: { auto: "all" as const } } };
+  assert.deepEqual(settingsInUse(own, offered), { subtitles: { auto: "all" } });
+  assert.equal(withSettingsInUse(own, offered), own);
+});
+
+test("panel changes write settings; clearing everything removes them", () => {
+  assert.equal(patchSettings(undefined, {}), undefined);
+  let s = patchSettings(undefined, { engine: "kokoro" });
+  assert.deepEqual(s, { tts: { engine: "kokoro" } });
+  s = patchSettings(s, { voice: { lang: "zh", voice: "zm_010" } });
+  s = patchSettings(s, { voice: { lang: "en", voice: " " } });
+  assert.deepEqual(s, { tts: { engine: "kokoro", voices: { zh: "zm_010" } } });
+  s = patchSettings(s, { autoSubtitles: "off", whisperLanguage: " zh " });
+  assert.deepEqual(s, { tts: { engine: "kokoro", voices: { zh: "zm_010" } }, subtitles: { auto: "off", language: "zh" } });
+  s = patchSettings(s, { voice: { lang: "zh", voice: null }, engine: null, whisperLanguage: "" });
+  assert.deepEqual(s, { subtitles: { auto: "off" } });
+  // Defaults where the settings say nothing; the machine's engine when none is set.
+  assert.deepEqual(settingsView(undefined, { ...FALLBACK_DEFAULTS, tts: "say", ttsFromEnv: true }), {
+    engine: "say",
+    engineSet: false,
+    voices: {},
     autoSubtitles: "off",
     wordSubtitles: true,
-    chunkMs: null,
-    preprocessJobs: null,
-    renderJobs: null,
-    whisperLanguage: null,
+    whisperLanguage: "",
   });
-  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, tts: "say", whisperLanguage: " ja " }, { ...FALLBACK_DEFAULTS, tts: "kokoro" }).tts, "say");
-  assert.equal(toPanelArgs({ ...DEFAULT_OPTIONS, whisperLanguage: " ja " }, FALLBACK_DEFAULTS).whisperLanguage, "ja");
+});
+
+test("the settings are one undoable edit, and removing them leaves no key", () => {
+  let st = reducer(initialState(timeline), { type: "setSettings", settings: { tts: { engine: "say" } } });
+  assert.deepEqual(st.timeline.settings, { tts: { engine: "say" } });
+  assert.equal(st.history.length, 1);
+  st = reducer(st, { type: "undo" });
+  assert.equal("settings" in st.timeline, false);
+  st = reducer(st, { type: "redo" });
+  st = reducer(st, { type: "setSettings", settings: undefined });
+  assert.equal("settings" in st.timeline, false);
 });

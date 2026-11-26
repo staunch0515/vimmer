@@ -15,8 +15,8 @@ use vimmer_dsl::resolve::{DriverKind, DurationMode, ResolvedScene, Severity, SPE
 use vimmer_dsl::VideoTimeline;
 use vimmer_media::{FfmpegProbe, SaySpeech, TtsEngine};
 use vimmer_scheduler::{
-    resolve_failure_json, resolve_without_render, BeatsStatus, MeasureEnv, MeasureMode,
-    RenderOptions, Resolution,
+    process_env, resolve_failure_json, resolve_without_render, BeatsStatus, MeasureEnv,
+    MeasureMode, RenderOptions, Resolution, Source,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -49,7 +49,8 @@ pub struct ResolveCli {
     /// Print the `vimmer-resolve/1` JSON (docs/P1-解析接口.md).
     #[arg(long)]
     json: bool,
-    /// Narration engine: `say` or `kokoro` (default: $VIMMER_TTS, else Kokoro, as a render).
+    /// Narration engine: `say` or `kokoro`. Overrides the timeline's `settings.tts.engine` for
+    /// this run (default, as a render: the timeline's setting, else $VIMMER_TTS, else Kokoro).
     #[arg(long, value_enum)]
     tts: Option<Tts>,
     /// Python interpreter with Kokoro installed (default as for a render).
@@ -84,7 +85,7 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
     let cli = ResolveCli::parse_from(args);
     let json = cli.json;
     match run(&cli).await {
-        Ok(resolution) => {
+        Ok((resolution, engine)) => {
             if json {
                 match serde_json::to_string_pretty(&resolution) {
                     Ok(s) => println!("{s}"),
@@ -94,7 +95,7 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
                     }
                 }
             } else {
-                print!("{}", human(&resolution));
+                print!("{}", human(&resolution, &engine));
             }
             if resolution.has_errors {
                 ExitCode::from(1)
@@ -113,7 +114,8 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
     }
 }
 
-async fn run(cli: &ResolveCli) -> Result<Resolution, (String, bool)> {
+/// The resolution, and which narration engine it used and who chose it (for the human output).
+async fn run(cli: &ResolveCli) -> Result<(Resolution, String), (String, bool)> {
     let fail = |e: String| (e, false);
     let stdin = cli.timeline.as_os_str() == "-";
     let raw = if stdin {
@@ -138,8 +140,21 @@ async fn run(cli: &ResolveCli) -> Result<Resolution, (String, bool)> {
         kokoro_models: cli.kokoro_models.clone(),
         ..RenderOptions::default()
     };
+    let chosen = opts.effective(timeline.settings.as_ref(), &process_env);
+    let engine = format!(
+        "{} ({})",
+        chosen.tts.as_str(),
+        match chosen.tts_from {
+            Source::Flag => "--tts",
+            Source::Timeline => "the timeline's settings.tts.engine",
+            Source::Env => "$VIMMER_TTS",
+            Source::Default => "the default",
+        }
+    );
     let work = std::env::temp_dir().join("vimmer-resolve-unused");
     let mut cfg = opts.config(
+        timeline.settings.as_ref(),
+        &process_env,
         work.clone(),
         work.join("unused.mp4"),
         cli.remotion_dir.clone(),
@@ -181,6 +196,7 @@ async fn run(cli: &ResolveCli) -> Result<Resolution, (String, bool)> {
     };
     resolve_without_render(&timeline, &env, mode)
         .await
+        .map(|r| (r, engine))
         .map_err(|e| {
             let cancelled = matches!(e, vimmer_scheduler::SchedulerError::Cancelled);
             (e.to_string(), cancelled)
@@ -283,7 +299,7 @@ fn why(s: &ResolvedScene, fps: u32) -> String {
 }
 
 /// The human-readable report.
-fn human(r: &Resolution) -> String {
+fn human(r: &Resolution, engine: &str) -> String {
     let tl = &r.resolved;
     let fps = tl.timeline.fps;
     let mut out = String::new();
@@ -293,7 +309,7 @@ fn human(r: &Resolution) -> String {
     };
     let _ = writeln!(
         out,
-        "resolved ({mode}), {} scenes at {fps} fps",
+        "resolved ({mode}), {} scenes at {fps} fps, narration engine {engine}",
         tl.scenes.len()
     );
     let width = tl

@@ -13,20 +13,32 @@ import {
   AUTO_SUBTITLE_MODES,
   TTS_ENGINES,
   blocksRender,
+  settingsView,
   sortFindings,
   summaryText,
   type CheckFinding,
   type CheckView,
   type RenderDefaults,
   type RenderOptions,
+  type SettingsPatch,
+  type TtsName,
 } from "../renderOptions";
+import type { TimelineSettings } from "../../../src/types/timeline";
+import { DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeKokoroVoice, type VoiceLang } from "../voices";
 import { CORNER_LABELS, overTextFix, type AvatarRenderWarning } from "../avatarUi";
 
 type Props = {
   view: RenderView;
+  /** Machine choices (local storage). */
   options: RenderOptions;
   defaults: RenderDefaults;
   onOptions: (o: RenderOptions) => void;
+  /** The settings that change the video, as in use: the timeline's `settings` (or, while it has
+   * none, the ones an older version remembered for this file: `settingsOffered`). */
+  settings?: TimelineSettings;
+  settingsOffered?: boolean;
+  /** A change of a setting: written into the timeline (one undoable edit). */
+  onSettings?: (patch: SettingsPatch) => void;
   /** The check for the current timeline and engine (a stale one shows as running). */
   check: CheckView;
   onRecheck: () => void;
@@ -140,13 +152,59 @@ const Findings = ({ check, onRecheck, onFinding, onFix }: Pick<Props, "check" | 
   );
 };
 
+const LANGS: VoiceLang[] = ["zh", "en", "ja"];
+
+/**
+ * 默认音色: the voice of scenes that name none, per language (`settings.tts.voices`). Under Kokoro
+ * a list of Kokoro voices; under `say` a macOS voice name. A voice of the other engine is shown
+ * as kept but not used.
+ */
+const DefaultVoices = ({ engine, voices, onVoice }: {
+  engine: TtsName;
+  voices: { zh?: string; en?: string; ja?: string };
+  onVoice: (lang: VoiceLang, voice: string | null) => void;
+}) => (
+  <div className="field" data-default-voices>
+    <span className="field-label">Default voices · 默认音色（场景没指定音色时）</span>
+    <div className="render-grid">
+      {LANGS.map((lang) => {
+        const v = voices[lang] ?? "";
+        const other = v !== "" && looksLikeKokoroVoice(v) !== (engine === "kokoro");
+        return (
+          <label className="field" key={lang}>
+            <span className="field-label">{LANG_LABELS[lang]}</span>
+            {engine === "kokoro" && !other ? (
+              <select value={v} data-voice-lang={lang} onChange={(e) => onVoice(lang, e.target.value || null)}>
+                <option value="">内置（{DEFAULT_KOKORO[lang]}）</option>
+                {KOKORO_VOICES.filter((k) => k.lang === lang).map((k) => (
+                  <option key={k.id} value={k.id}>{k.label} · {k.id}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={v}
+                data-voice-lang={lang}
+                placeholder={engine === "say" ? "内置（按语言）" : "内置"}
+                onChange={(e) => onVoice(lang, e.target.value || null)}
+              />
+            )}
+            {other && <span className="hint dim">{engine === "kokoro" ? "say" : "Kokoro"} 的音色，当前引擎不用它</span>}
+          </label>
+        );
+      })}
+    </div>
+  </div>
+);
+
 const Setup = (p: Props) => {
   const { options: o, defaults: d, onOptions } = p;
   const set = (patch: Partial<RenderOptions>) => onOptions({ ...o, ...patch });
-  const engine = o.tts ?? d.tts;
+  const v = settingsView(p.settings, d);
+  const setting = (patch: SettingsPatch) => p.onSettings?.(patch);
+  const engine = v.engine;
   const ready = p.check.status === "done" || p.check.status === "failed";
   const blocked = p.check.status === "done" && blocksRender(p.check.report);
-  const mode = AUTO_SUBTITLE_MODES.find((m) => m.value === o.autoSubtitles);
+  const mode = AUTO_SUBTITLE_MODES.find((m) => m.value === v.autoSubtitles);
 
   return (
     <>
@@ -157,15 +215,27 @@ const Setup = (p: Props) => {
       </div>
 
       <div className="render-body">
+        <div className="hint dim" data-settings-note>
+          {p.settingsOffered
+            ? "下面的引擎与字幕设置来自这台电脑以前为本文件记住的选择；改动任意一项后会写入时间线（可撤销），随工程保存。"
+            : "引擎、音色与字幕设置保存在时间线里，换一台电脑渲染结果相同；改动可撤销。"}
+        </div>
         <label className="field">
           <span className="field-label">Voice engine</span>
-          <select value={engine} onChange={(e) => set({ tts: e.target.value as RenderOptions["tts"] })}>
+          <select value={engine} data-setting="engine" onChange={(e) => setting({ engine: e.target.value as TtsName })}>
             {TTS_ENGINES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
           <span className="hint dim">
-            Default: {d.tts}{d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}. Kokoro falls back to say when it cannot run.
+            {p.settingsOffered && v.engineSet
+              ? `Remembered on this machine for this file; written into the timeline on your first change. This machine's default: ${d.tts}${d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}.`
+              : v.engineSet
+              ? `Set in this timeline (settings.tts.engine). This machine's default: ${d.tts}${d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}.`
+              : `Not set in this timeline: this machine's default, ${d.tts}${d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}. Picking one writes it into the timeline.`}{" "}
+            When the engine cannot run here the render stops and says so; it never switches engines on its own.
           </span>
         </label>
+
+        <DefaultVoices engine={engine} voices={v.voices} onVoice={(lang, voice) => setting({ voice: { lang, voice } })} />
 
         <div className="field">
           <span className="field-label">Auto-subtitles</span>
@@ -174,9 +244,9 @@ const Setup = (p: Props) => {
               <button
                 key={m.value}
                 role="radio"
-                aria-checked={o.autoSubtitles === m.value}
-                className={`seg${o.autoSubtitles === m.value ? " active" : ""}`}
-                onClick={() => set({ autoSubtitles: m.value })}
+                aria-checked={v.autoSubtitles === m.value}
+                className={`seg${v.autoSubtitles === m.value ? " active" : ""}`}
+                onClick={() => setting({ autoSubtitles: m.value })}
               >
                 {m.label}
               </button>
@@ -186,7 +256,7 @@ const Setup = (p: Props) => {
         </div>
 
         <label className="check">
-          <input type="checkbox" checked={o.wordSubtitles} onChange={(e) => set({ wordSubtitles: e.target.checked })} />
+          <input type="checkbox" data-setting="word-timing" checked={v.wordSubtitles} onChange={(e) => setting({ wordSubtitles: e.target.checked })} />
           Word-by-word subtitle timing (whisper.cpp)
         </label>
 
@@ -197,8 +267,8 @@ const Setup = (p: Props) => {
             <NumberField label="Render jobs" value={o.renderJobs} placeholder={d.renderJobs} min={1} onChange={(v) => set({ renderJobs: v })} />
             <NumberField label="Image jobs" value={o.preprocessJobs} placeholder={d.preprocessJobs} min={1} onChange={(v) => set({ preprocessJobs: v })} />
             <label className="field">
-              <span className="field-label">Recognition language</span>
-              <input value={o.whisperLanguage} placeholder="guess" onChange={(e) => set({ whisperLanguage: e.target.value })} />
+              <span className="field-label">Recognition language（时间线设置）</span>
+              <input value={v.whisperLanguage} placeholder="guess" data-setting="language" onChange={(e) => setting({ whisperLanguage: e.target.value })} />
             </label>
           </div>
         </details>

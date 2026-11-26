@@ -148,6 +148,8 @@ pub enum ValidationError {
     BadSubtitleBox(String),
     #[error("look: {0}")]
     BadLook(String),
+    #[error("{0}")]
+    BadSettings(String),
     #[error("scene `{scene}` look: {message}")]
     BadSceneLook { scene: String, message: String },
     #[error("scene `{scene}` sfx {index}: {message}")]
@@ -852,6 +854,9 @@ pub fn validate(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError>> {
     if let Some(look) = &timeline.look {
         errors.extend(look.problems().into_iter().map(ValidationError::BadLook));
     }
+    if let Some(settings) = &timeline.settings {
+        errors.extend(settings.problems().into_iter().map(ValidationError::BadSettings));
+    }
     errors.extend(voiceover_problems(timeline));
     if let Some(a) = &timeline.avatar {
         errors.extend(a.problems().into_iter().map(ValidationError::BadAvatar));
@@ -1195,6 +1200,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 
@@ -1269,6 +1275,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         };
         let errs = validate(&t).unwrap_err();
         assert!(errs.contains(&ValidationError::UnsupportedFps(24)));

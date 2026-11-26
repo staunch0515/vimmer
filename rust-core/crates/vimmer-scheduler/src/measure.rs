@@ -438,7 +438,7 @@ async fn measure_speech(
     mode: MeasureMode,
     out: &mut Measured,
 ) -> Result<(), SchedulerError> {
-    let jobs = collect_jobs(timeline, None);
+    let jobs = collect_jobs(timeline, None, &env.cfg.tts);
     debug_assert!(
         timeline
             .scenes
@@ -561,7 +561,7 @@ pub fn narration_files(
     timeline: &VideoTimeline,
     env: &MeasureEnv,
 ) -> (Vec<NarrationFile>, Option<String>) {
-    let jobs = collect_jobs(timeline, None);
+    let jobs = collect_jobs(timeline, None, &env.cfg.tts);
     if jobs.is_empty() {
         return (Vec::new(), None);
     }
@@ -611,6 +611,13 @@ fn fast_files(
                 warnings.extend(k.notes);
                 by_index.extend(k.files.into_iter().map(|f| (f.index, f)));
             }
+            // When the timeline asked for Kokoro, the render will fail here: a warning that says
+            // how to override it once, not just a note.
+            Err(e) if env.cfg.tts.source == crate::options::Source::Timeline => warnings.push(format!(
+                "Kokoro could not be located, so {} narrated scene(s) are estimated and the render will fail: {e}{}",
+                kokoro.len(),
+                crate::narrate::override_hint(&env.cfg.tts, TtsEngine::Kokoro)
+            )),
             Err(e) => out.notes.push(format!(
                 "Kokoro could not be located, so {} narrated scene(s) are estimated: {e}",
                 kokoro.len()
@@ -1153,7 +1160,7 @@ cp "$in" "$out"
             let Ok(t) = serde_json::from_str::<VideoTimeline>(&text) else {
                 continue;
             };
-            let jobs = collect_jobs(&t, None);
+            let jobs = collect_jobs(&t, None, &Default::default());
             for (i, s) in t.scenes.iter().enumerate() {
                 assert_eq!(
                     will_be_narrated(s),
@@ -1599,6 +1606,7 @@ cp "$in" "$out"
             kokoro_python: Some(sb.root.join("bin/python")),
             kokoro_models: Some(models),
             kokoro_timeout: None,
+            ..TtsConfig::default()
         };
         (sb, cfg)
     }
@@ -1721,5 +1729,14 @@ cp "$in" "$out"
         );
         let err = measure(&t, &gone, MeasureMode::Strict).await.unwrap_err();
         assert!(matches!(err, SchedulerError::Narration(_)), "{err:?}");
+        // The timeline asked for Kokoro: a warning (the render will fail) with the override.
+        gone.cfg.tts.source = crate::options::Source::Timeline;
+        let fast = measure(&t, &gone, MeasureMode::Fast).await.unwrap();
+        assert!(fast.notes.iter().all(|n| !n.contains("Kokoro could not be located")));
+        assert!(
+            fast.warnings.iter().any(|w| w.contains("the render will fail") && w.contains("`--tts say`")),
+            "{:?}",
+            fast.warnings
+        );
     }
 }

@@ -32,15 +32,22 @@ import {
 import {
   FALLBACK_DEFAULTS,
   checkKey,
+  dropLegacySettings,
+  engineInUse,
   findingSelection,
   hasOptions,
+  loadLegacySettings,
   loadOptions,
+  patchSettings,
   saveOptions,
+  settingsInUse,
   toPanelArgs,
+  withSettingsInUse,
   type CheckFinding,
   type CheckView,
   type RenderDefaults,
   type RenderOptions,
+  type SettingsPatch,
 } from "./renderOptions";
 import { inTauri } from "./project";
 import { assetUrlFor, loadAssetRoot, measureVideoMs } from "./media";
@@ -241,8 +248,9 @@ export const App = () => {
     return () => off?.();
   }, []);
 
-  // Render options are remembered per project file. A file without remembered options (a new
-  // "Save as" target, a project opened for the first time) keeps the current choices.
+  // Machine render options (chunk length, job counts, 必须带数字人) are remembered per project
+  // file in local storage. A file without remembered options (a new "Save as" target, a project
+  // opened for the first time) keeps the current choices.
   const renderOptionsRef = useRef(renderOptions);
   renderOptionsRef.current = renderOptions;
   const optionsKey = project ? project.dir : path;
@@ -257,11 +265,38 @@ export const App = () => {
   };
   useEffect(() => void loadRenderDefaults().then(setRenderDefaults), []);
 
-  // While the render panel is open, the check follows the timeline and the chosen engine.
-  const renderEngine = renderOptions.tts ?? renderDefaults.tts;
+  // The settings that change the video (engine, default voices, auto-subtitles, word timing,
+  // recognition language) are in the timeline (design B.4). A file an older version rendered may
+  // still have them only in local storage: while the timeline has no `settings`, those are
+  // offered (shown in the panel and used for the render, the resolution, the check and Listen),
+  // and written into the timeline on the first change in the panel. Opening never writes.
+  const [legacyVersion, setLegacyVersion] = useState(0);
+  const offeredSettings = useMemo(
+    () => (timeline.settings ? null : loadLegacySettings(storage(), optionsKey)),
+    // `legacyVersion` changes when the offer was taken (and removed from storage).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [!!timeline.settings, optionsKey, legacyVersion],
+  );
+  const settings = settingsInUse(timeline, offeredSettings);
+  // What the desktop shell and the dev server get: the timeline with the settings in use.
+  const sentText = offeredSettings ? serialize(withSettingsInUse(timeline, offeredSettings)) : text;
+  const changeSettings = (patch: SettingsPatch) => {
+    const action = { type: "setSettings", settings: patchSettings(settings, patch) } as const;
+    // Typing a language or a voice name is one undo step, like typing in any field.
+    const typed = patch.whisperLanguage !== undefined ? "language" : patch.voice ? `voice:${patch.voice.lang}` : null;
+    dispatch(typed ? { type: "coalesce", key: `settings:${typed}`, at: Date.now(), action } : action);
+    if (offeredSettings) {
+      dropLegacySettings(storage(), optionsKey);
+      setLegacyVersion((n) => n + 1);
+      setSaveNote("已把本机记住的渲染设置（引擎、字幕）写入时间线；保存后在其他电脑上渲染结果相同。");
+    }
+  };
+
+  // While the render panel is open, the check follows the timeline (and its settings).
+  const renderEngine = engineInUse(settings, renderDefaults);
   // The check also runs after 「检查是否挡住文字」 in the scene's 数字人 section.
   const [avatarCheck, setAvatarCheck] = useState(false);
-  const wantedCheck = render.status === "setup" || avatarCheck ? checkKey(text, renderEngine) : null;
+  const wantedCheck = render.status === "setup" || avatarCheck ? checkKey(sentText) : null;
   const [checkRun, setCheckRun] = useState(0);
   useEffect(() => {
     if (!wantedCheck || !inTauri()) return;
@@ -269,13 +304,13 @@ export const App = () => {
     const handle = window.setTimeout(() => {
       setCheck({ status: "running", key });
       // A project's own files are found first, as in its render.
-      (project ? checkProjectBeforeRender(project.dir, text, renderEngine) : checkBeforeRender(text, renderEngine)).then(
+      (project ? checkProjectBeforeRender(project.dir, sentText) : checkBeforeRender(sentText)).then(
         (report) => setCheck((c) => (c.status === "running" && c.key === key ? { status: "done", key, report } : c)),
         (e) => setCheck((c) => (c.status === "running" && c.key === key ? { status: "failed", key, error: String(e) } : c)),
       );
     }, 250);
     return () => window.clearTimeout(handle);
-    // `text` and `renderEngine` are part of `wantedCheck`.
+    // `sentText` is `wantedCheck`.
   }, [wantedCheck, checkRun, project?.dir]);
   const currentCheck: CheckView =
     check.status !== "idle" && check.key === wantedCheck ? check : { status: "running", key: wantedCheck ?? "" };
@@ -285,8 +320,8 @@ export const App = () => {
   const afterGenerate = useRef<(() => void) | null>(null);
   const avatar = useAvatar(
     timeline,
-    text,
-    () => toPanelArgs(renderOptionsRef.current, renderDefaults),
+    sentText,
+    () => toPanelArgs(renderOptionsRef.current),
     () => {
       const next = afterGenerate.current;
       afterGenerate.current = null;
@@ -305,11 +340,12 @@ export const App = () => {
   // `resolveRefresh` changes when new narration was synthesized into the cache (so the resolution
   // measures it instead of estimating) or the project's files changed.
   const [resolveRefresh, setResolveRefresh] = useState(0);
+  // The engine is in the timeline's settings (or the machine's default): not sent as an override.
   const resolveRequest = {
-    timelineJson: text,
+    timelineJson: sentText,
     projectDir: project?.dir ?? null,
-    tts: renderEngine,
-    options: inTauri() ? toPanelArgs(renderOptions, renderDefaults) : undefined,
+    tts: null,
+    options: inTauri() ? toPanelArgs(renderOptions) : undefined,
   };
   const resolved = useResolved(timeline, resolveRequest, [resolveRefresh, assetsKey, filesVersion], docKey);
   const good = resolved.good;
@@ -355,7 +391,7 @@ export const App = () => {
   const doListenAll = async () => {
     setListenAll({ busy: true, error: null, warnings: [] });
     const engine = renderEngine;
-    const result = await listenNarration(text, [], engine);
+    const result = await listenNarration(sentText, []);
     if (!result.ok) {
       setListenAll({ busy: false, error: result.error, warnings: [] });
       return;
@@ -696,8 +732,8 @@ export const App = () => {
     if (!project && !output) return;
     setRender({ status: "running", stage: "Starting" });
     try {
-      if (project) await startProjectRender(project.dir, text, renderOptions, renderDefaults, avatarOff);
-      else await startRender(text, output!, renderOptions, renderDefaults, avatarOff);
+      if (project) await startProjectRender(project.dir, sentText, renderOptions, avatarOff);
+      else await startRender(sentText, output!, renderOptions, avatarOff);
     } catch (e) {
       setRender({ status: "failed", error: String(e) });
     }
@@ -795,6 +831,9 @@ export const App = () => {
         options={renderOptions}
         defaults={renderDefaults}
         onOptions={changeRenderOptions}
+        settings={settings}
+        settingsOffered={!!offeredSettings}
+        onSettings={changeSettings}
         check={currentCheck}
         onRecheck={() => {
           setCheck({ status: "idle" });
@@ -949,7 +988,7 @@ export const App = () => {
             engine: renderEngine,
             heard,
             onHeard,
-            timelineJson: () => text,
+            timelineJson: () => sentText,
             audioUrl: (path) => resolveAsset(path, assetRoot ? assetUrlFor(assetRoot) : null),
           }}
           voice={voice}

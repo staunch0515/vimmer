@@ -694,6 +694,11 @@ pub struct VideoTimeline {
     /// Absent: the brand's, else none, and not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<crate::avatar::Avatar>,
+    /// Render settings that change the video: narration engine and default voices, generated
+    /// subtitles (see [`crate::settings`], design B.4). Absent: the environment and the built-in
+    /// defaults decide, exactly as before, and not written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<crate::settings::Settings>,
 }
 
 impl VideoTimeline {

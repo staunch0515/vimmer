@@ -13,6 +13,7 @@ pub mod look;
 pub mod model;
 pub mod page_timing;
 pub mod resolve;
+pub mod settings;
 pub mod srt;
 pub mod template;
 pub mod text_layout;
@@ -60,6 +61,7 @@ pub use resolve::{
     ResolvedScene, ResolvedTimeline, SceneFloor, Severity, Snap, Word, CUT_ERROR_MS,
     SPEECH_TAIL_MS,
 };
+pub use settings::{AutoSubtitlesSetting, EngineName, Settings, SubtitleSettings, TtsSettings, Voices};
 pub use srt::{parse_srt, SrtError};
 pub use template::{
     expand_scene, expand_templates, SceneTemplate, TemplateError, TemplateInfo, CATALOG,

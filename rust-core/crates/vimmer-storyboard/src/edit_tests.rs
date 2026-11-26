@@ -2128,3 +2128,92 @@ fn the_scene_table_matches_the_model() {
         );
     }
 }
+
+// --- render settings (`settings`, design B.4) ---------------------------------------------------
+
+#[test]
+fn settings_can_be_added_changed_and_removed() {
+    let out = ok(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"subtitles": {"auto": "on"}}}]),
+    );
+    assert_eq!(out.timeline["settings"], json!({"subtitles": {"auto": "on"}}));
+    assert_eq!(out.summary, vec!["settings: defaults -> auto-subtitles on"]);
+    let doc = out.timeline;
+    let out = ok(
+        &doc,
+        json!([
+            {"op": "add", "path": "/settings/tts", "value": {"engine": "say"}},
+            {"op": "add", "path": "/settings/tts/voices", "value": {"zh": "Tingting"}},
+            {"op": "replace", "path": "/settings/subtitles/auto", "value": "all"},
+            {"op": "add", "path": "/settings/subtitles/word_timing", "value": false}
+        ]),
+    );
+    assert_eq!(
+        out.timeline["settings"],
+        json!({"tts": {"engine": "say", "voices": {"zh": "Tingting"}},
+               "subtitles": {"auto": "all", "word_timing": false}})
+    );
+    assert_eq!(
+        out.summary,
+        vec!["settings: auto-subtitles on -> engine say, voices zh=Tingting, auto-subtitles all, word timing off"]
+    );
+    let out = ok(&out.timeline, json!([{"op": "remove", "path": "/settings"}]));
+    assert!(out.timeline.get("settings").is_none());
+    // Other edits leave the settings alone, and a timeline without them gets none.
+    let out = ok(&small(), json!([{"op": "replace", "path": "/scenes/0/duration_ms", "value": 3500}]));
+    assert!(out.timeline.get("settings").is_none());
+    assert!(out.summary.iter().all(|l| !l.contains("settings")), "{:?}", out.summary);
+}
+
+#[test]
+fn bad_settings_are_refused() {
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"engine": "espeak"}}}]),
+    );
+    assert!(text(&e).contains("espeak"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"subtitles": {"auto": "yes"}}}]),
+    );
+    assert!(text(&e).contains("yes"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"speed": 1.2}}}]),
+    );
+    assert!(text(&e).contains("speed"), "{e}");
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/settings", "value": {"tts": {"voices": {"zh": "af_heart"}}}}]),
+    );
+    assert!(text(&e).contains("another language"), "{e}");
+}
+
+/// Every field `settings` can be saved with is in the assistant's table, and every row of the
+/// table is a field of the model.
+#[test]
+fn the_settings_table_matches_the_model() {
+    let full: vimmer_dsl::Settings = serde_json::from_value(json!({
+        "tts": {"engine": "kokoro", "voices": {"zh": "zf_001", "en": "af_heart", "ja": "jf_alpha"}},
+        "subtitles": {"auto": "on", "word_timing": true, "language": "zh"}
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(&full).unwrap();
+    let mut leaves = Vec::new();
+    fn walk(v: &Value, prefix: &str, out: &mut Vec<String>) {
+        for (k, child) in v.as_object().unwrap() {
+            let path = format!("{prefix}.{k}");
+            if child.is_object() {
+                walk(child, &path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    walk(&saved, "settings", &mut leaves);
+    let mut table = settings_field_paths();
+    leaves.sort();
+    table.sort();
+    assert_eq!(leaves, table);
+}

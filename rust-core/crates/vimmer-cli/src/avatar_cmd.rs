@@ -173,7 +173,7 @@ async fn timeline(
         serde_json::from_str(&raw).map_err(|e| format!("the timeline is not valid: {e}"))?;
     let assets = timeline_assets(&a.timeline);
     let output = a.render.work_dir_path().join("avatar-unused.mp4");
-    let mut cfg = render_config(a.render, output, assets)?;
+    let mut cfg = render_config(a.render, output, assets, t.settings.as_ref())?;
     cfg.avatar.mode = mode;
     let cancel = Arc::new(CancelHandle::default());
     watch_ctrl_c(cancel.clone());

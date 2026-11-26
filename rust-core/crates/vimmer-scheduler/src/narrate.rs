@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vimmer_dsl::{AudioMapping, VideoTimeline};
+use vimmer_dsl::{AudioMapping, VideoTimeline, Voices};
 use vimmer_media::{
     batch_timeout, default_voice_for, engine_for_voice, looks_like_kokoro_voice,
     resolve_kokoro_voice, AudioProbe,
@@ -20,6 +20,7 @@ use vimmer_media::{
 };
 
 use crate::control::{Progress, RenderContext};
+use crate::options::Source;
 use crate::run::{SchedulerConfig, SchedulerError};
 
 /// Pause after speech before a scene may end, so a sentence is not clipped.
@@ -36,6 +37,12 @@ pub struct TtsConfig {
     pub kokoro_models: Option<PathBuf>,
     /// Time budget for the Kokoro batch. `None`: derived from the amount of text.
     pub kokoro_timeout: Option<Duration>,
+    /// Who chose `engine` (`RenderOptions::config`): when the timeline's settings did and this
+    /// machine cannot run it, the error says how to override it once.
+    pub source: Source,
+    /// The voice of a scene that names none, by language (`settings.tts.voices`). Empty: the
+    /// built-in voices.
+    pub voices: Voices,
 }
 
 impl TtsConfig {
@@ -100,7 +107,7 @@ pub async fn narrate_scenes(
     let tts_dir = tts_dir(cfg);
     tokio::fs::create_dir_all(&tts_dir).await?;
 
-    let jobs = collect_jobs(timeline, None);
+    let jobs = collect_jobs(timeline, None, &cfg.tts);
     if jobs.is_empty() {
         return Ok(0);
     }
@@ -129,8 +136,14 @@ pub async fn narrate_scenes(
 }
 
 /// The scenes a render narrates: narration on, no audio of their own, something to say.
-/// `only`: just the scenes with these ids (a preview of some scenes).
-pub(crate) fn collect_jobs(timeline: &VideoTimeline, only: Option<&[String]>) -> Vec<Job> {
+/// `only`: just the scenes with these ids (a preview of some scenes). A scene that names no voice
+/// gets the default voice `tts.voices` has for its language and engine, if any.
+pub(crate) fn collect_jobs(
+    timeline: &VideoTimeline,
+    only: Option<&[String]>,
+    tts: &TtsConfig,
+) -> Vec<Job> {
+    let engine = (!tts.voices.is_empty()).then(|| tts.resolve_engine(&mut Vec::new()));
     let mut jobs = Vec::new();
     for (index, scene) in timeline.scenes.iter().enumerate() {
         if only.is_some_and(|ids| !ids.contains(&scene.id)) {
@@ -145,11 +158,16 @@ pub(crate) fn collect_jobs(timeline: &VideoTimeline, only: Option<&[String]>) ->
         let Some(text) = scene.spoken_text().map(String::from) else {
             continue;
         };
-        jobs.push(Job {
-            index,
-            text,
-            voice: narration.voice.clone().filter(|v| !v.trim().is_empty()),
-        });
+        let voice = narration
+            .voice
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                let lang = KokoroLang::from_text(&text).code();
+                let kokoro = engine? == TtsEngine::Kokoro;
+                tts.voices.for_engine(lang, kokoro).map(String::from)
+            });
+        jobs.push(Job { index, text, voice });
     }
     jobs
 }
@@ -168,7 +186,9 @@ pub(crate) async fn synthesize(
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<Narrated>, TtsEngine), SchedulerError> {
     if cfg.tts.resolve_engine(warnings) == TtsEngine::Say {
-        let files = narrate_say(timeline, jobs, speech, tts_dir, ctx, warnings).await?;
+        let files = narrate_say(timeline, jobs, speech, tts_dir, ctx, warnings)
+            .await
+            .map_err(|e| say_missing(e, &cfg.tts, timeline, jobs))?;
         return Ok((files, TtsEngine::Say));
     }
     let (say_jobs, kokoro_jobs): (Vec<Job>, Vec<Job>) = jobs
@@ -196,12 +216,13 @@ pub(crate) async fn synthesize(
                     format!("Kokoro narration failed: {text}")
                 };
                 return Err(SchedulerError::Narration(format!(
-                    "{message} (scenes: {}; scenes that name a `say` voice, or a render with the `say` engine, do not need Kokoro)",
+                    "{message} (scenes: {}; scenes that name a `say` voice, or a render with the `say` engine, do not need Kokoro){}",
                     kokoro_jobs
                         .iter()
                         .map(|j| timeline.scenes[j.index].id.as_str())
                         .collect::<Vec<_>>()
-                        .join(", ")
+                        .join(", "),
+                    override_hint(&cfg.tts, TtsEngine::Kokoro)
                 )));
             }
         }
@@ -217,6 +238,46 @@ pub(crate) async fn synthesize(
         TtsEngine::Kokoro
     };
     Ok((files, engine))
+}
+
+/// When the timeline's settings chose `engine` (which this machine cannot run): what they ask
+/// for and how to use the other engine once, without changing the timeline (design B.4,
+/// decision 7). Empty when the engine came from anywhere else.
+pub fn override_hint(tts: &TtsConfig, engine: TtsEngine) -> String {
+    if tts.source != Source::Timeline {
+        return String::new();
+    }
+    let other = match engine {
+        TtsEngine::Kokoro => TtsEngine::Say,
+        TtsEngine::Say => TtsEngine::Kokoro,
+    };
+    format!(
+        ". This timeline asks for the {0} engine (settings.tts.engine), which this machine cannot run: install it, or narrate with {1} this once with `--tts {1}` (the timeline keeps asking for {0}; in the editor, choosing {1} in the render panel changes the timeline's setting)",
+        engine.as_str(),
+        other.as_str()
+    )
+}
+
+/// A `say` render whose `say` (or ffmpeg) cannot be started: when the timeline asked for `say`,
+/// the error says so and how to override it once. Other errors pass through.
+fn say_missing(
+    e: SchedulerError,
+    tts: &TtsConfig,
+    timeline: &VideoTimeline,
+    jobs: &[Job],
+) -> SchedulerError {
+    let missing = matches!(&e, SchedulerError::Media(MediaError::Io(io)) if io.kind() == std::io::ErrorKind::NotFound);
+    if !missing || tts.source != Source::Timeline {
+        return e;
+    }
+    SchedulerError::Narration(format!(
+        "macOS `say` could not be started ({e}) (scenes: {}){}",
+        jobs.iter()
+            .map(|j| timeline.scenes[j.index].id.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        override_hint(tts, TtsEngine::Say)
+    ))
 }
 
 /// The engine that speaks `job` when the render's engine is `engine`: with Kokoro, a scene that
@@ -278,7 +339,7 @@ pub async fn preview_narration(
     probe: Arc<dyn AudioProbe>,
     ctx: &RenderContext,
 ) -> Result<NarrationPreview, String> {
-    let jobs = collect_jobs(timeline, only);
+    let jobs = collect_jobs(timeline, only, &cfg.tts);
     if jobs.is_empty() {
         return Err(match only {
             Some([id]) => format!(
@@ -666,6 +727,7 @@ mod tests {
             look: None,
             voiceover: vec![],
             avatar: None,
+            settings: None,
         }
     }
 
@@ -789,6 +851,7 @@ cp "$in" "$out"
             kokoro_python: Some(bin.join("python")),
             kokoro_models: Some(models),
             kokoro_timeout: None,
+            ..TtsConfig::default()
         };
         (dir, cfg)
     }
@@ -942,6 +1005,76 @@ cp "$in" "$out"
         assert_eq!(n.unwrap(), 3, "{warnings:?}");
         assert_eq!(speech.0.load(Ordering::SeqCst), 3);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Design B.4 / decision 7: the timeline asked for Kokoro and this machine lacks it: the
+    /// render fails (never switches to `say`) and the error says how to override it once.
+    #[tokio::test]
+    async fn a_timeline_engine_this_machine_lacks_fails_with_the_override() {
+        let (dir, mut cfg) = kokoro_setup("timeline-engine", "");
+        cfg.tts.kokoro_python = Some(PathBuf::from("/nonexistent"));
+        cfg.tts.source = Source::Timeline;
+        let speech = Arc::new(FakeSpeech(AtomicUsize::new(0)));
+        let mut t = three_languages();
+        let (n, _) = narrate(&mut t, &cfg, &speech, &RenderContext::silent()).await;
+        let text = n.unwrap_err().to_string();
+        assert!(text.contains("Kokoro is not installed"), "{text}");
+        assert!(
+            text.contains("This timeline asks for the kokoro engine (settings.tts.engine)")
+                && text.contains("`--tts say`"),
+            "{text}"
+        );
+        assert_eq!(speech.0.load(Ordering::SeqCst), 0, "no switch to say");
+        // Chosen anywhere else (a flag, $VIMMER_TTS, the default), no such sentence.
+        cfg.tts.source = Source::Flag;
+        let (n, _) = narrate(&mut t, &cfg, &speech, &RenderContext::silent()).await;
+        assert!(!n.unwrap_err().to_string().contains("settings.tts.engine"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `say` asked for by the timeline but not on this machine: the same kind of message.
+    #[tokio::test]
+    async fn a_timeline_say_that_cannot_start_names_the_override() {
+        struct NoSay;
+        impl Speech for NoSay {
+            fn synthesize(&self, _: &str, _: &str, _: &Path) -> Result<(), MediaError> {
+                Err(MediaError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "say: not found")))
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("vimmer-nosay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = cfg(dir.clone());
+        cfg.tts.source = Source::Timeline;
+        let mut t = timeline(vec![scene("a", 1_000, Some("Hello"), true)]);
+        let err = narrate_scenes(&mut t, &cfg, Arc::new(NoSay), Arc::new(FixedProbe(1)), &RenderContext::silent(), &mut Vec::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("macOS `say` could not be started") && err.contains("`--tts kokoro`"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `settings.tts.voices`: the voice of scenes that name none, only for the engine it belongs
+    /// to; a scene's own voice wins.
+    #[test]
+    fn default_voices_come_from_the_settings_for_their_engine() {
+        let mut t = three_languages();
+        t.scenes[0].narration = Some(Narration::default());
+        let voices: Voices = serde_json::from_value(serde_json::json!({
+            "zh": "zm_010", "en": "Daniel", "ja": "jf_nezumi"
+        }))
+        .unwrap();
+        let kokoro = TtsConfig { engine: Some(TtsEngine::Kokoro), voices: voices.clone(), ..TtsConfig::default() };
+        let got: Vec<Option<String>> = collect_jobs(&t, None, &kokoro).into_iter().map(|j| j.voice).collect();
+        // zh: the Kokoro default voice; ja names its own; en's default is a `say` voice: unused.
+        assert_eq!(got, vec![Some("zm_010".into()), Some("jm_kumo".into()), None]);
+        let say = TtsConfig { engine: Some(TtsEngine::Say), voices, ..TtsConfig::default() };
+        let got: Vec<Option<String>> = collect_jobs(&t, None, &say).into_iter().map(|j| j.voice).collect();
+        assert_eq!(got, vec![None, Some("jm_kumo".into()), Some("Daniel".into())]);
+        // No voices: exactly as before.
+        let got: Vec<Option<String>> = collect_jobs(&t, None, &TtsConfig::default()).into_iter().map(|j| j.voice).collect();
+        assert_eq!(got, vec![None, Some("jm_kumo".into()), None]);
     }
 
     #[tokio::test]
