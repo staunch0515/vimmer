@@ -41,20 +41,20 @@ pub struct ResolveArgs {
 
 /// One mode's latest request.
 #[derive(Default)]
-struct Lane {
+pub(crate) struct Lane {
     generation: AtomicU64,
     current: Mutex<Option<Arc<CancelHandle>>>,
 }
 
 /// A request's place in its lane.
-struct Ticket {
+pub(crate) struct Ticket {
     generation: u64,
-    cancel: Arc<CancelHandle>,
+    pub(crate) cancel: Arc<CancelHandle>,
 }
 
 impl Lane {
     /// Starts a request: the one before it in this lane is cancelled.
-    fn begin(&self) -> Ticket {
+    pub(crate) fn begin(&self) -> Ticket {
         let cancel = Arc::new(CancelHandle::default());
         let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -78,6 +78,13 @@ pub struct ResolveState {
     memo: Arc<ProbeMemo>,
 }
 
+impl ResolveState {
+    /// The `strict` lane: background synthesis (`synth.rs`) runs on it.
+    pub(crate) fn strict_lane(&self) -> &Lane {
+        &self.strict
+    }
+}
+
 fn superseded() -> serde_json::Value {
     let mut v = resolve_failure_json(&["superseded by a newer resolve_timeline request".into()], true);
     v["superseded"] = true.into();
@@ -97,7 +104,46 @@ pub async fn resolve_timeline(
         None => None,
     };
     let public_dir = default_remotion_dir().join("public");
-    Ok(resolve_in(&state, args, project, public_dir).await)
+    // After a good `fast` resolution, background synthesis (`synth.rs`) looks at its narration.
+    let fast = matches!(args.mode.as_deref(), None | Some("fast"));
+    let request = fast.then(|| crate::synth::Request {
+        timeline_json: args.timeline_json.clone(),
+        project: project.clone(),
+        options: args.options.clone(),
+    });
+    let reply = resolve_in(&state, args, project, public_dir.clone()).await;
+    if let Some(request) = request.filter(|_| reply["ok"] == true) {
+        crate::synth::observe(&app, request, public_dir);
+    }
+    Ok(reply)
+}
+
+/// How `resolve_timeline` measures (and background synthesis synthesizes): the render panel's
+/// engine and Kokoro paths, the app's PATH and ffmpeg, a project's files first.
+pub(crate) fn measure_env(
+    options: &PanelOptions,
+    project: Option<PathBuf>,
+    public_dir: PathBuf,
+    memo: Arc<ProbeMemo>,
+) -> Result<MeasureEnv, String> {
+    let options = render_options(options, &vimmer_env)?;
+    let unused = std::env::temp_dir().join("vimmer-resolve-unused");
+    let mut cfg = options.config(unused.clone(), unused.join("unused.mp4"), default_remotion_dir());
+    cfg.public_dir = public_dir;
+    let path = user_path();
+    cfg.ffmpeg = find_in_path("ffmpeg", &path);
+    cfg.child_path = Some(path.clone());
+    if let Some(dir) = &project {
+        // As a project render: the project's own files come first (`render.rs` `start_render`).
+        cfg.asset_dirs = vec![dir.clone()];
+        cfg.asset_dirs_first = true;
+    }
+    let probe = Arc::new(FfmpegProbe { binary: cfg.ffmpeg.clone() });
+    let speech = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
+    let mut env = MeasureEnv::new(cfg, probe, speech);
+    env.project_dir = project;
+    env.memo = memo;
+    Ok(env)
 }
 
 /// The command with the project folder already checked, against a given public folder.
@@ -137,26 +183,10 @@ async fn run(
         Ok(t) => t,
         Err(e) => return fail(format!("The timeline is not valid JSON: {e}")),
     };
-    let options = match render_options(&args.options, &vimmer_env) {
-        Ok(o) => o,
+    let mut env = match measure_env(&args.options, project, public_dir, state.memo.clone()) {
+        Ok(env) => env,
         Err(e) => return fail(e),
     };
-    let unused = std::env::temp_dir().join("vimmer-resolve-unused");
-    let mut cfg = options.config(unused.clone(), unused.join("unused.mp4"), default_remotion_dir());
-    cfg.public_dir = public_dir;
-    let path = user_path();
-    cfg.ffmpeg = find_in_path("ffmpeg", &path);
-    cfg.child_path = Some(path.clone());
-    if let Some(dir) = &project {
-        // As a project render: the project's own files come first (`render.rs` `start_render`).
-        cfg.asset_dirs = vec![dir.clone()];
-        cfg.asset_dirs_first = true;
-    }
-    let probe = Arc::new(FfmpegProbe { binary: cfg.ffmpeg.clone() });
-    let speech = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: cfg.ffmpeg.clone() });
-    let mut env = MeasureEnv::new(cfg, probe, speech);
-    env.project_dir = project;
-    env.memo = state.memo.clone();
     env.ctx = RenderContext { cancel, progress: Arc::new(|_| {}) };
     match resolve_without_render(&timeline, &env, mode).await {
         // Through the text: the f32 fields keep their short form (`to_value` would widen them).

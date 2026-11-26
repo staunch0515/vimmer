@@ -20,6 +20,9 @@ use vimmer_scheduler::{
 
 pub const PROGRESS_EVENT: &str = "render-progress";
 pub const FINISHED_EVENT: &str = "render-finished";
+/// The render stopped before rendering: the measured time needs the user's look (design B.1).
+/// Also in `render-finished` as `needsReview`.
+pub const NEEDS_REVIEW_EVENT: &str = "render-needs-review";
 
 #[derive(Default)]
 pub struct RenderState {
@@ -42,12 +45,17 @@ pub struct StartArgs {
     /// render is added to its history. Missing: a plain timeline file, rendered as before.
     #[serde(default)]
     pub project_dir: Option<String>,
+    /// The time the editor showed when Render was pressed: a `vimmer-seen/1` digest
+    /// (`docs/P1-解析接口.md` section 7). The render compares the time it measures with it before
+    /// rendering. Missing: rendered without comparing, as before.
+    #[serde(default)]
+    pub seen: Option<serde_json::Value>,
 }
 
 /// What the render panel sends; mirrors `RenderOptions` in remotion-renderer/editor/src/render.ts.
 /// Every field is optional so an older editor (or an empty object) renders like the CLI without
 /// flags.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PanelOptions {
     /// `say` or `kokoro`. Missing: `$VIMMER_TTS` (from the login shell too), else `say`.
@@ -295,6 +303,14 @@ pub struct Finished {
     /// What the render noted (which music track, a project file used instead of a public one).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The render went on although some scenes (shown as estimates) measured other lengths than
+    /// shown, within the tolerance: which ones ("3 个场景的时长与预览不同").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_changes: Option<vimmer_scheduler::resolution::TimeChanges>,
+    /// The render stopped before rendering: the scenes whose length differs and why. The editor
+    /// asks "按新的时长渲染" / "取消"; the measurements are cached, so it resolves again first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_review: Option<vimmer_scheduler::resolution::TimeReview>,
 }
 
 /// Where the render goes: the path given, else the project's `renders/` folder.
@@ -321,6 +337,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
     };
     let output = output_for(args.output.as_deref(), project.as_deref())?;
     let panel_options = serde_json::to_value(&args.options).unwrap_or_default();
+    let seen = seen_digest(args.seen.as_ref())?;
 
     let cancel = Arc::new(CancelHandle::default());
     {
@@ -337,6 +354,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
         let work_dir = cache.join(format!("render-{}", unix_millis()));
         let mut cfg = options.config(work_dir.clone(), output.clone(), remotion_dir.clone());
         cfg.avatar.mode = avatar_mode(&args.options)?;
+        cfg.seen = seen.clone();
         if let Some(dir) = &project {
             // A project's own files come first, as `vimmer <project>/timeline.json` does.
             cfg.asset_dirs = vec![dir.clone()];
@@ -368,11 +386,14 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
         }),
     };
 
+    // Background narration (`synth.rs`) stops while the render synthesizes what it needs.
+    crate::synth::render_started(&app);
     let task_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = render_timeline_with(timeline, cfg, probe, speech, ctx).await;
         let _ = std::fs::remove_dir_all(&work_dir);
         clear_current(&task_app);
+        crate::synth::render_finished(&task_app);
         let failed = |cancelled: bool, error: Option<String>| Finished {
             ok: false,
             cancelled,
@@ -381,6 +402,8 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
             render: None,
             project: None,
             notes: Vec::new(),
+            time_changes: None,
+            needs_review: None,
         };
         let finished = match result {
             Ok(report) => {
@@ -409,14 +432,31 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
                     render,
                     project,
                     notes: report.notes,
+                    time_changes: report.time_changes,
+                    needs_review: None,
                 }
             }
             Err(SchedulerError::Cancelled) => failed(true, None),
+            Err(SchedulerError::NeedsReview(review)) => {
+                let _ = task_app.emit(NEEDS_REVIEW_EVENT, &*review);
+                Finished { needs_review: Some(*review), ..failed(false, Some(NEEDS_REVIEW_ERROR.into())) }
+            }
             Err(e) => failed(false, Some(e.to_string())),
         };
         let _ = task_app.emit(FINISHED_EVENT, finished);
     });
     Ok(())
+}
+
+/// `render-finished`'s `error` when the render stopped for a review (an editor without the review
+/// dialog shows this).
+pub const NEEDS_REVIEW_ERROR: &str =
+    "时长与预览不同，没有渲染：请确认新的时长后再渲染 (the measured time differs from the preview; nothing was rendered)";
+
+/// `start_render`'s `seen`, read as a digest.
+pub fn seen_digest(seen: Option<&serde_json::Value>) -> Result<Option<vimmer_scheduler::resolution::SeenDigest>, String> {
+    seen.map(|v| vimmer_scheduler::resolution::SeenDigest::parse(&v.to_string()).map_err(|e| format!("`seen`: {e}")))
+        .transpose()
 }
 
 #[tauri::command]
@@ -654,6 +694,52 @@ mod tests {
         assert_eq!(output_for(args.output.as_deref(), None).unwrap(), PathBuf::from("o.mp4"));
         assert!(output_for(None, None).is_err(), "a plain file needs a chosen path");
         assert!(output_for(Some("  "), None).is_err());
+    }
+
+    /// The editor's `seen` (`docs/P1-解析接口.md` section 7) reaches the render as a digest; a
+    /// broken one is refused before anything starts; a review comes back in `render-finished`.
+    #[test]
+    fn seen_is_read_as_a_digest_and_a_review_is_reported() {
+        let args: StartArgs = serde_json::from_str(
+            r#"{"timelineJson":"{}","output":"o.mp4","seen":{"schema":"vimmer-seen/1","fingerprint":"f","fps":30,
+                "total_frames":90,"scenes":[{"id":"a","frames":90,"estimated":true,"key":"say:Samantha:1"}]}}"#,
+        )
+        .unwrap();
+        let seen = seen_digest(args.seen.as_ref()).unwrap().unwrap();
+        assert_eq!((seen.scenes[0].id.as_str(), seen.scenes[0].frames, seen.scenes[0].estimated), ("a", 90, true));
+        assert_eq!(seen_digest(None).unwrap(), None);
+        let bad = serde_json::json!({"schema": "vimmer-seen/1", "scenes": "no"});
+        assert!(seen_digest(Some(&bad)).unwrap_err().starts_with("`seen`: not a vimmer-seen/1 digest"));
+
+        // Measured 4 s (120 frames) where 90 frames were shown: beyond the 9-frame tolerance.
+        let t: VideoTimeline = serde_json::from_str(
+            r#"{"fps":30,"resolution":{"width":1920,"height":1080},"scenes":[{"id":"a","duration_ms":4000,"text":"a"}]}"#,
+        )
+        .unwrap();
+        let now = vimmer_dsl::resolve::resolve(&t, &Default::default());
+        let vimmer_scheduler::resolution::SeenVerdict::NeedsReview(review) =
+            vimmer_scheduler::resolution::compare_seen(&seen, &now)
+        else {
+            panic!("expected a review")
+        };
+        let finished = Finished {
+            ok: false,
+            cancelled: false,
+            output: None,
+            error: Some(NEEDS_REVIEW_ERROR.into()),
+            render: None,
+            project: None,
+            notes: Vec::new(),
+            time_changes: None,
+            needs_review: Some(review),
+        };
+        let v = serde_json::to_value(&finished).unwrap();
+        assert_eq!(v["needsReview"]["changes"]["scenes"][0]["seen_ms"], 3000);
+        assert_eq!(v["needsReview"]["changes"]["scenes"][0]["ms"], 4000);
+        assert_eq!(v["needsReview"]["reasons"][0]["kind"], "beyond_tolerance");
+        // +30 frames in total is exactly the 1 s allowed: not a reason of its own.
+        assert_eq!(v["needsReview"]["reasons"].as_array().unwrap().len(), 1);
+        assert!(v.get("timeChanges").is_none());
     }
 
     #[test]

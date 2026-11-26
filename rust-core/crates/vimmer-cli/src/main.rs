@@ -58,6 +58,12 @@ struct Cli {
     /// timeline's `brand`, so one brand file can serve many timelines.
     #[arg(long)]
     brand: Option<PathBuf>,
+    /// The time you expect: a `vimmer-seen/1` digest (what the editor showed) or a whole
+    /// `vimmer resolve --json` result. The measured time is compared with it before rendering:
+    /// scenes that were estimates may move a little (300 ms or 10 %, 1 s in total; the changes
+    /// are printed), anything else stops before rendering and exits non-zero.
+    #[arg(long)]
+    expect: Option<PathBuf>,
     #[command(flatten)]
     render: RenderArgs,
 }
@@ -360,7 +366,21 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         timeline.brand = Some(expand_cmd::load_brand(path)?);
     }
     let assets = timeline_assets(&cli.timeline);
-    render(timeline, cli.render, cli.output, assets).await
+    let seen = match &cli.expect {
+        Some(path) => {
+            let text = tokio::fs::read_to_string(path)
+                .await
+                .map_err(|e| format!("cannot read --expect {}: {e}", path.display()))?;
+            Some(
+                vimmer_scheduler::resolution::SeenDigest::parse(&text)
+                    .map_err(|e| format!("--expect {}: {e}", path.display()))?,
+            )
+        }
+        None => None,
+    };
+    let mut cfg = render_config(cli.render, cli.output, assets)?;
+    cfg.seen = seen;
+    render_with(timeline, cfg).await
 }
 
 /// Where a timeline file's own assets may be: its folder, and whether that folder wins over the
@@ -429,18 +449,31 @@ async fn render_with(
     timeline: VideoTimeline,
     cfg: vimmer_scheduler::SchedulerConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let report = render_timeline(
+    let report = match render_timeline(
         timeline,
         cfg,
         Arc::new(FfmpegProbe::default()),
         Arc::new(SaySpeech::default()),
     )
-    .await?;
+    .await
+    {
+        Ok(report) => report,
+        Err(vimmer_scheduler::SchedulerError::NeedsReview(review)) => {
+            for line in review_lines(&review) {
+                eprintln!("{line}");
+            }
+            return Err("the measured time differs from --expect; nothing was rendered".into());
+        }
+        Err(e) => return Err(e.into()),
+    };
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }
     for note in &report.notes {
         println!("{note}");
+    }
+    if let Some(changes) = &report.time_changes {
+        println!("{}", changes.note());
     }
     println!(
         "rendered {} chunk(s), normalized {} image(s) -> {}",
@@ -452,6 +485,27 @@ async fn render_with(
         println!("encoded {} video clip file(s)", report.encoded_videos);
     }
     Ok(())
+}
+
+/// `--expect` stopped the render: why, and each scene's expected and measured length.
+fn review_lines(review: &vimmer_scheduler::resolution::TimeReview) -> Vec<String> {
+    let c = &review.changes;
+    let mut lines = vec![format!("{review}")];
+    for s in &c.scenes {
+        lines.push(format!(
+            "  scene `{}`: expected {} ms ({}), measured {} ms ({:+} ms)",
+            s.id,
+            s.seen_ms,
+            if s.seen_estimated { "estimated" } else { "measured" },
+            s.ms,
+            s.ms as i64 - s.seen_ms as i64
+        ));
+    }
+    lines.push(format!(
+        "  total: expected {} ms, measured {} ms; the narration is in the cache now, so `vimmer resolve --json` gives the new time to --expect",
+        c.seen_total_ms, c.total_ms
+    ));
+    lines
 }
 
 async fn run_generate(cli: GenerateCli) -> Result<(), Box<dyn std::error::Error>> {

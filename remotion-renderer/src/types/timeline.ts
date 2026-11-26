@@ -74,9 +74,18 @@ export type Paging = "off" | "auto" | "manual";
 export type TextLayout = { size?: number | null /* px at 1080p, 40..160, default 92 */; position?: TextPosition | TextPoint | null; paging?: Paging | null };
 export type TextPage = { text: string; start_ms: number };
 
+// How a scene's length is decided (vimmer-dsl model.rs `DurationMode`, design B.3). Absent: `auto`
+// (a narrated scene follows its narration, any other keeps `duration_ms`), and never written.
+// "speech" / "clip": `duration_ms` is the MINIMUM; the scene lasts until its speech (narration, or
+// its own audio) ends + 300 ms, or as long as its background clip plays. "fixed": exactly
+// `duration_ms` (longer speech is cut). Only the Rust resolver applies it; the renderer plays the
+// resolved lengths.
+export type DurationMode = "fixed" | "speech" | "clip";
+
 export type Scene = {
   id: string;
   duration_ms: number;
+  duration_mode?: DurationMode;
   text: string | null;
   highlights: string[];
   // Outline, box and shadow of `text`. Absent: brand.text_style, else the built-in look.

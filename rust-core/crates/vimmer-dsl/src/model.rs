@@ -184,6 +184,27 @@ pub struct Transition {
     pub duration_ms: u64,
 }
 
+/// A scene length policy (`Scene::duration_mode`, design B.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DurationMode {
+    /// The length is `duration_ms`; speech or scene audio longer than that is cut.
+    Fixed,
+    /// The scene lasts until its speech (synthesized narration, else its own audio) ends, plus
+    /// a short pause: `max(duration_ms, speech end + 300 ms, scene floor)`.
+    Speech,
+    /// The scene lasts as long as its background clip plays (after trim and speed; `stretch`
+    /// counts at speed 1): `max(duration_ms, clip length, scene floor)`.
+    Clip,
+}
+
+impl DurationMode {
+    /// `duration_ms` is a minimum, not the length.
+    pub fn is_flexible(self) -> bool {
+        !matches!(self, DurationMode::Fixed)
+    }
+}
+
 /// One scene on the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
@@ -191,6 +212,12 @@ pub struct Scene {
     /// Required, except on a template scene, where 0 or absent takes the template's default.
     #[serde(default)]
     pub duration_ms: u64,
+    /// How the scene's length is decided (design B.3). Absent: `auto` (a scene that will be
+    /// narrated follows its narration, any other keeps `duration_ms`), and never written, so
+    /// old files load and save unchanged. With `speech` or `clip`, `duration_ms` is the
+    /// minimum length; with `fixed` it is the length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_mode: Option<DurationMode>,
     #[serde(default)]
     pub text: Option<String>,
     /// Words in `text` to render with the animated accent treatment.

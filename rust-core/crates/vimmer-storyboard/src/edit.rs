@@ -728,6 +728,7 @@ impl Kind {
             Scene => &[
                 ("id", Leaf),
                 ("duration_ms", Leaf),
+                ("duration_mode", Leaf),
                 ("text", Leaf),
                 ("highlights", Highlights),
                 ("text_style", TextStyle),
@@ -2309,9 +2310,21 @@ fn show_look(v: &Value) -> String {
 fn label(key: &str) -> &str {
     match key {
         "duration_ms" => "duration",
+        "duration_mode" => "length rule",
         "transition_in" => "transition in",
         other => other,
     }
+}
+
+/// The fields of a scene the assistant may read and patch (the scene table), for tests.
+#[cfg(test)]
+pub(crate) fn scene_field_names() -> Vec<&'static str> {
+    Kind::Scene
+        .fields()
+        .unwrap()
+        .iter()
+        .map(|(name, _)| *name)
+        .collect()
 }
 
 /// What changed between two timelines, one line per change. Scenes are matched by id.

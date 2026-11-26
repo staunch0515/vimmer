@@ -1,6 +1,6 @@
 import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { templateScene } from "./templates";
-import { emptyScene, type Selection } from "./model";
+import { checkedScene, emptyScene, type Selection } from "./model";
 import { clampLayers, moveInStack, newLayer } from "./layers";
 import { patchCue } from "../../src/subtitles/words";
 import * as kfs from "./layerKeyframes";
@@ -148,24 +148,27 @@ const clipSelection = (t: VideoTimeline, id: string | undefined): Selection => {
 const normalizeScenes = (scenes: Scene[]): Scene[] =>
   scenes.map((s, i) => {
     let next = s;
+    // Times inside a scene are kept within the length it is sure to have: `duration_ms`, or under
+    // 随旁白 / 随素材 (where that is only a minimum) at least its floor (model.ts `checkedScene`).
+    const len = checkedScene(s).duration_ms;
     if (next.transition_in) {
       if (i === 0) {
         const { transition_in: _drop, ...rest } = next;
         next = rest;
-      } else if (next.transition_in.duration_ms > next.duration_ms) {
-        next = { ...next, transition_in: { ...next.transition_in, duration_ms: next.duration_ms } };
+      } else if (next.transition_in.duration_ms > len) {
+        next = { ...next, transition_in: { ...next.transition_in, duration_ms: len } };
       }
     }
-    if (next.keyframes?.some((k) => k.at_ms > next.duration_ms)) {
+    if (next.keyframes?.some((k) => k.at_ms > len)) {
       const kept: Keyframe[] = [];
       for (const k of next.keyframes) {
-        const at = Math.min(k.at_ms, next.duration_ms);
+        const at = Math.min(k.at_ms, len);
         if (kept.length && kept[kept.length - 1].at_ms >= at) continue; // would duplicate: drop
         kept.push({ ...k, at_ms: at });
       }
       next = { ...next, keyframes: kept };
     }
-    const layers = clampLayers(next.layers, next.duration_ms);
+    const layers = clampLayers(next.layers, len);
     if (layers !== next.layers) next = { ...next, layers };
     return next;
   });
@@ -208,7 +211,13 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "endMerge":
       return state;
     case "patchScene": {
-      const scenes = t.scenes.map((s, i) => (i === action.index ? withBackground(s, action.patch) : s));
+      const scenes = t.scenes.map((s, i) => {
+        if (i !== action.index) return s;
+        const next = withBackground(s, action.patch);
+        // 自动 is the absence of `duration_mode` (never written as a value).
+        if ("duration_mode" in next && next.duration_mode === undefined) delete next.duration_mode;
+        return next;
+      });
       return commit(state, { ...t, scenes: normalizeScenes(scenes) });
     }
     case "setTransition": {
@@ -421,7 +430,10 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "setSceneDurations": {
       const next = vo.withSceneDurations(t, action.durations, action.ids);
       if ("error" in next || next === t) return state;
-      return commit(state, { ...next, scenes: normalizeScenes(next.scenes) });
+      // The scenes it changes become 固定 at their new length (design B.3: the voice-over track
+      // does not drive scene lengths, so an aligned scene must not grow back to its narration).
+      const scenes = next.scenes.map((s, i) => (s === t.scenes[i] ? s : { ...s, duration_mode: "fixed" as const }));
+      return commit(state, { ...next, scenes: normalizeScenes(scenes) });
     }
     case "applyAssistant": {
       const next = { ...action.timeline, subtitles: action.timeline.subtitles ?? [] };

@@ -2059,3 +2059,72 @@ fn avatar_can_be_added_moved_and_turned_off_per_scene() {
     );
     assert_eq!(e.stage, Stage::Validation, "{e}");
 }
+
+// --- duration_mode (P1 step 9) ------------------------------------------------------------------
+
+#[test]
+fn duration_mode_is_a_scene_field_the_assistant_can_set_and_clear() {
+    let out = ok(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/1/duration_mode", "value": "speech"}]),
+    );
+    assert_eq!(out.timeline["scenes"][1]["duration_mode"], json!("speech"));
+    let line = out.summary.iter().find(|l| l.starts_with("b:")).unwrap();
+    assert!(line.contains("length rule"), "{line}");
+    // Untouched scenes still have no such field (it is never written when absent).
+    assert!(out.timeline["scenes"][0].get("duration_mode").is_none());
+
+    let fixed = ok(
+        &out.timeline,
+        json!([{"op": "replace", "path": "/scenes/1/duration_mode", "value": "fixed"}]),
+    );
+    assert_eq!(fixed.timeline["scenes"][1]["duration_mode"], json!("fixed"));
+    let cleared = ok(
+        &fixed.timeline,
+        json!([{"op": "remove", "path": "/scenes/1/duration_mode"}]),
+    );
+    assert!(cleared.timeline["scenes"][1].get("duration_mode").is_none());
+}
+
+#[test]
+fn duration_mode_values_and_the_clip_rule_are_checked() {
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/1/duration_mode", "value": "auto"}]),
+    );
+    assert!(text(&e).contains("auto"), "{e}");
+    // `clip` needs a background video (validation rule 2).
+    let e = err(
+        &small(),
+        json!([{"op": "add", "path": "/scenes/0/duration_mode", "value": "clip"}]),
+    );
+    assert!(text(&e).contains("no background video"), "{e}");
+}
+
+/// Every field a scene can be saved with is in the assistant's scene table (so it can be read
+/// and patched), and every row of the table is a field of the model.
+#[test]
+fn the_scene_table_matches_the_model() {
+    let full: vimmer_dsl::Scene = serde_json::from_value(json!({
+        "id": "s", "duration_ms": 1000, "duration_mode": "speech", "text": "t",
+        "highlights": [], "text_style": {}, "text_layout": {}, "image": null, "motion": "static",
+        "video": {"src": "assets/clips/c.mp4"}, "audio": {"source": "a.wav", "offset_ms": 0},
+        "narration": {}, "transition_in": {"kind": "fade", "duration_ms": 300},
+        "keyframes": [{"at_ms": 0}], "layers": [], "template": {"name": "intro", "params": {}},
+        "sfx": [{"src": "a.wav", "at_ms": 0}], "look": {}, "avatar": {}
+    }))
+    .unwrap();
+    let saved = serde_json::to_value(&full).unwrap();
+    let table = scene_field_names();
+    for key in saved.as_object().unwrap().keys() {
+        assert!(table.contains(&key.as_str()), "scene field `{key}` missing from the table");
+    }
+    assert!(table.contains(&"duration_mode"));
+    for name in &table {
+        // `text_pages` / `avatar_clip` are render-only and not in the table.
+        assert!(
+            saved.get(*name).is_some() || *name == "layers",
+            "table row `{name}` is not a saved scene field"
+        );
+    }
+}

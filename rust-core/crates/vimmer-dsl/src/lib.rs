@@ -55,9 +55,10 @@ pub use model::{
     MAX_FRAMES, TARGET_FPS,
 };
 pub use resolve::{
-    resolve as resolve_timeline, speech_length_ms, will_be_narrated, Beats, ClipFacts, ClipFit,
-    Driver, DriverKind, DurationMode, Issue, Measure, Measurements, ResolvedScene,
-    ResolvedTimeline, Severity, Snap, Word, SPEECH_TAIL_MS,
+    clip_play_ms, resolve as resolve_timeline, speech_length_ms, will_be_narrated, Beats,
+    ClipFacts, ClipFit, Driver, DriverKind, DurationMode, Issue, LengthBy, Measure, Measurements,
+    ResolvedScene, ResolvedTimeline, SceneFloor, Severity, Snap, Word, CUT_ERROR_MS,
+    SPEECH_TAIL_MS,
 };
 pub use srt::{parse_srt, SrtError};
 pub use template::{

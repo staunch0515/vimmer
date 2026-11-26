@@ -270,12 +270,22 @@ test("a narrated scene shows how much longer than saved it renders, and its save
   assert.match(tm.spanLabel(head).title, /已保存 3\.0 秒 · 成片 3\.4 秒（旁白）/);
   assert.ok(!plain.stretched);
   assert.ok(!tm.spanLabel(plain).differs);
-  // Dragging the right edge sets the saved length: below the speech the block stays at it, above
-  // it the block follows; later scenes move by the difference.
+  // Dragging the right edge (step 9, design B.6 item 5): the block ends where it is dropped; at or
+  // above the speech the saved length is the minimum and the scene keeps following its speech,
+  // below it the drop makes the scene fixed (and says so); later scenes move by the difference.
+  assert.ok(head.flexible && head.driverKind === "speech" && head.requested === null);
   const below = tm.withDraggedLength(m, 0, 2000);
-  assert.equal(below.spans[0].frames, 103);
+  assert.equal(below.spans[0].frames, 60);
   assert.equal(below.spans[0].savedMs, 2000);
-  assert.equal(below.spans[1].startFrame, 103);
+  assert.equal(below.spans[1].startFrame, 60);
+  assert.deepEqual(tm.dragOutcome(head, 2000), { ms: 2000, fixed: true });
+  assert.deepEqual(tm.dragPatch(head, 2000), { duration_ms: 2000, duration_mode: "fixed" });
+  assert.deepEqual(tm.dragPatch(head, 4000), { duration_ms: 4000 });
+  // `unchanged` speaks 1.9 s: above that it keeps following, below it becomes fixed.
+  assert.deepEqual(tm.dragPatch(plain, 2000), { duration_ms: 2000 });
+  assert.deepEqual(tm.dragPatch(plain, 1000), { duration_ms: 1000, duration_mode: "fixed" });
+  assert.deepEqual(tm.dragPatch({ ...plain, flexible: false, driverKind: null, floorMs: 0 }, 1000), { duration_ms: 1000 }, "a fixed scene stays as it is");
+  assert.match(tm.spanLabel(head).title, /拖到 3\.4 秒以下会改成固定时长/);
   const above = tm.withDraggedLength(m, 0, 4000);
   assert.equal(above.spans[0].frames, 120);
   assert.equal(above.spans[1].startFrame, 120);
@@ -357,4 +367,88 @@ test("the editor's checks carry topics; their messages are unchanged", async () 
   const t = timeline([scene({ id: "a", duration_ms: 0 }), scene({ id: "a", text: "" })]);
   assert.deepEqual(checkTimelineTagged(t).map((p) => p.message), checkTimeline(t));
   assert.deepEqual(checkTimelineTagged(t).map((p) => p.topic), ["zero_duration:a", "duplicate_scene_id:a", "empty_scene:a"]);
+});
+
+// ---- duration_mode (step 9) ---------------------------------------------------------------------
+
+const { reducer } = await import("../editor/src/state.ts");
+const { sceneFloorMs, checkedScene } = await import("../editor/src/model.ts");
+
+const state = (t: VideoTimeline) => ({ timeline: t, selection: { kind: "none" as const }, history: [], future: [] });
+
+test("a scene that follows its clip: the block says so, and a drag below the clip makes it fixed", () => {
+  const saved = timeline([
+    scene({ id: "a" }),
+    scene({ id: "c", duration_ms: 1000, duration_mode: "clip", video: { src: "c.mp4" } }),
+  ]);
+  const json = answer(saved, [
+    rscene({ id: "a", stored_ms: 3000, frames: 90, start_frame: 0 }),
+    { ...rscene({ id: "c", stored_ms: 1000, policy_ms: 6000, ms: 6000, frames: 180, start_frame: 90, mode: "clip", driver: { kind: "clip", ms: 6000, estimated: false, key: "c.mp4" } }), requested: "clip", floor: { ms: 500, reason: "the minimum scene length" }, length_by: "driver" } as ResolvedScene,
+  ]);
+  const m = tm.buildTimeMap(saved, { input: saved, json }, true);
+  const c = m.spans[1];
+  assert.ok(c.flexible && !c.speech && c.stretched);
+  assert.deepEqual([c.driverKind, c.floorMs, c.requested, c.innerFloorMs], ["clip", 6000, "clip", 500]);
+  const title = tm.spanLabel(c).title;
+  assert.match(title, /成片 6\.0 秒（素材）/);
+  assert.match(title, /时长策略：随素材/);
+  assert.match(title, /素材播放 6\.0 秒/);
+  assert.deepEqual(tm.dragPatch(c, 4000), { duration_ms: 4000, duration_mode: "fixed" });
+  assert.deepEqual(tm.dragPatch(c, 7000), { duration_ms: 7000 });
+  assert.equal(tm.withDraggedLength(m, 1, 4000).spans[1].frames, 120);
+});
+
+test("choosing a length rule in the inspector (B.3)", () => {
+  const s = scene({ id: "s", duration_ms: 3000, keyframes: [{ at_ms: 0 }, { at_ms: 1800 }], narration: { voice: null } } as Partial<Scene>);
+  const span = { startMs: 1000, endMs: 5300 } as Parameters<typeof tm.modeChoicePatch>[1];
+  // Follow speech / clip: the minimum drops to the floor, at least 1 s.
+  assert.deepEqual(tm.modeChoicePatch(s, span, "speech"), { duration_mode: "speech", duration_ms: 1800 });
+  assert.deepEqual(tm.modeChoicePatch(scene({ id: "t" }), span, "clip"), { duration_mode: "clip", duration_ms: 1000 });
+  // Fixed: the length it has now (resolved), so nothing moves.
+  assert.deepEqual(tm.modeChoicePatch(s, span, "fixed"), { duration_mode: "fixed", duration_ms: 4300 });
+  assert.deepEqual(tm.modeChoicePatch(s, undefined, "fixed"), { duration_mode: "fixed", duration_ms: 3000 });
+  // Auto removes the field, through the reducer: it is never written as a value.
+  const t = timeline([{ ...s, duration_mode: "speech" }]);
+  const next = reducer(state(t), { type: "patchScene", index: 0, patch: tm.modeChoicePatch(s, span, "auto") });
+  assert.ok(!("duration_mode" in next.timeline.scenes[0]));
+  assert.equal(next.timeline.scenes[0].duration_ms, 3000);
+  assert.ok(!JSON.stringify(next.timeline).includes("duration_mode"));
+});
+
+test("the scene floor mirrors vimmer-dsl scene_floor", () => {
+  assert.equal(sceneFloorMs(scene({})), 500);
+  assert.equal(sceneFloorMs(scene({ transition_in: { kind: "fade", duration_ms: 800 } })), 800);
+  assert.equal(sceneFloorMs(scene({ keyframes: [{ at_ms: 0 }, { at_ms: 2400 }] } as Partial<Scene>)), 2400);
+  const layer = { id: "l", kind: "shape", x: 0, y: 0, width: 1, height: 1, fill: "#000", start_ms: 1200, keyframes: [{ at_ms: 2600 }] };
+  assert.equal(sceneFloorMs(scene({ layers: [layer] } as unknown as Partial<Scene>)), 2600);
+  assert.equal(sceneFloorMs(scene({ layers: [{ ...layer, keyframes: [], end_ms: 3100 }] } as unknown as Partial<Scene>)), 3100);
+  assert.equal(sceneFloorMs(scene({ sfx: [{ src: "a.wav", at_ms: 2000 }] } as unknown as Partial<Scene>)), 2001);
+});
+
+test("the editor's checks follow validation rules 2 and 5", () => {
+  const kf = { duration_ms: 1000, keyframes: [{ at_ms: 0 }, { at_ms: 2500 }] } as Partial<Scene>;
+  const out = (s: Scene) => checkTimelineTagged(timeline([s])).filter((p) => p.topic.startsWith("motion"));
+  assert.equal(out(scene(kf)).length, 1, "auto: checked against duration_ms");
+  assert.equal(out(scene({ ...kf, duration_mode: "fixed" })).length, 1);
+  assert.equal(out(scene({ ...kf, duration_mode: "speech" })).length, 0, "speech: duration_ms is a minimum");
+  assert.equal(checkedScene(scene({ ...kf, duration_mode: "clip" })).duration_ms, 2500);
+  const noVideo = checkTimelineTagged(timeline([scene({ duration_mode: "clip" })]));
+  assert.ok(noVideo.some((p) => p.topic === "clip_mode_without_video:a"), JSON.stringify(noVideo));
+  assert.equal(topicOf({ code: "validation.clip_mode_without_video", scene: "a" }), "clip_mode_without_video:a");
+  // Normalization keeps a keyframe past the minimum of a speech scene (it is within its floor).
+  const t = timeline([scene({ ...kf, duration_ms: 3000, duration_mode: "speech" })]);
+  const next = reducer(state(t), { type: "patchScene", index: 0, patch: { duration_ms: 1000 } });
+  assert.deepEqual(next.timeline.scenes[0].keyframes!.map((k) => k.at_ms), [0, 2500]);
+  const fixed = reducer(state(timeline([scene({ ...kf, duration_ms: 3000 })])), { type: "patchScene", index: 0, patch: { duration_ms: 1000 } });
+  assert.deepEqual(fixed.timeline.scenes[0].keyframes!.map((k) => k.at_ms), [0, 1000], "auto still clamps");
+});
+
+test("按旁白对齐 writes fixed + the new length on the scenes it changes (B.3)", () => {
+  const t = timeline([
+    scene({ id: "a", duration_ms: 3000, narration: { voice: null } }),
+    scene({ id: "b", duration_ms: 2000, duration_mode: "speech" }),
+    scene({ id: "c", duration_ms: 4000 }),
+  ]);
+  const next = reducer(state(t), { type: "setSceneDurations", durations: [3500, 2000, 4200], ids: ["a", "b", "c"] });
+  assert.deepEqual(next.timeline.scenes.map((s) => [s.duration_ms, s.duration_mode ?? null]), [[3500, "fixed"], [2000, "speech"], [4200, "fixed"]]);
 });

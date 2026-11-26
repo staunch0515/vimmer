@@ -10,6 +10,7 @@
 //   kept while a new one is pending and when one fails.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { VideoTimeline } from "../../src/types/timeline";
 import { inTauri } from "./project";
 
@@ -110,6 +111,140 @@ export const speechCounts = (r: ResolveOk): { measured: number; estimated: numbe
     else measured += 1;
   }
   return { measured, estimated };
+};
+
+// ---- What the editor shows, for the render (step 8, contract section 7) ------------------------------
+
+/** `vimmer-seen/1`: the time shown when Render is pressed (mirrors `vimmer_scheduler::resolution::SeenDigest`). */
+export type SeenDigest = {
+  schema: "vimmer-seen/1";
+  fingerprint: string;
+  fps: number;
+  total_frames: number;
+  beats_pending: boolean;
+  scenes: { id: string; frames: number; estimated: boolean; key?: string }[];
+};
+
+/** The digest of a resolution: per scene its frames, whether shown with "≈", and its measurement key. */
+export const seenDigest = (r: ResolveOk): SeenDigest => ({
+  schema: "vimmer-seen/1",
+  fingerprint: r.resolved.fingerprint,
+  fps: r.resolved.timeline.fps,
+  total_frames: r.resolved.total_frames,
+  beats_pending: r.resolved.beats_pending,
+  scenes: r.resolved.scenes.map((s) => ({ id: s.id, frames: s.frames, estimated: s.estimated, ...(s.driver ? { key: s.driver.key } : {}) })),
+});
+
+/** The resolution on screen: recorded by `useResolved` whenever it is the current timeline's. */
+export type Shown = { timelineJson: string; projectDir: string | null; json: ResolveOk };
+let shown: Shown | null = null;
+
+export const recordShown = (s: Shown | null) => {
+  shown = s;
+};
+
+/**
+ * The digest to send with a render of `timelineJson`: the one on screen when it is of exactly this
+ * timeline and project. Otherwise (edits not resolved yet, no resolver) none, and the render
+ * resolves without comparing, as the CLI does.
+ */
+export const seenFor = (timelineJson: string, projectDir: string | null, on: Shown | null = shown): SeenDigest | undefined =>
+  on && on.timelineJson === timelineJson && on.projectDir === projectDir ? seenDigest(on.json) : undefined;
+
+// ---- Background narration (`measure-progress`, desktop/src-tauri/src/synth.rs) --------------------
+
+/** Mirrors `synth::Status`. */
+export type BackgroundStatus = {
+  state: "off" | "idle" | "waiting" | "running" | "done" | "failed" | "unavailable" | "paused";
+  done: number;
+  total: number;
+  unavailable: number;
+  message?: string;
+};
+
+type Background = {
+  /** null until the shell answered (or without a shell). */
+  status: BackgroundStatus | null;
+  enabled: boolean | null;
+  /** Grows whenever new narration landed in the cache (a file of a run, a run's end, a render's end):
+   * part of the resolve key, so the editor resolves again and shows it measured. */
+  measured: number;
+};
+
+let background: Background = { status: null, enabled: null, measured: 0 };
+const backgroundListeners = new Set<() => void>();
+const setBackground = (next: Partial<Background>) => {
+  background = { ...background, ...next };
+  backgroundListeners.forEach((l) => l());
+};
+
+/** Whether a new status means new narration is in the cache since `before`. */
+export const landed = (before: BackgroundStatus | null, after: BackgroundStatus): boolean =>
+  (after.state === "running" && after.done > (before?.state === "running" ? before.done : 0)) ||
+  (after.state === "done" && before?.state !== "done");
+
+/** Applies one `measure-progress` status (exported for tests). */
+export const applyBackground = (status: BackgroundStatus) => {
+  const bump = landed(background.status, status);
+  setBackground({ status, measured: background.measured + (bump ? 1 : 0), ...(status.state === "off" ? { enabled: false } : {}) });
+};
+
+let listening = false;
+const listenBackground = () => {
+  if (listening || !inTauri()) return;
+  listening = true;
+  void listen<BackgroundStatus>("measure-progress", (e) => applyBackground(e.payload));
+  // A render synthesizes everything it needs into the same cache: resolve again afterwards.
+  void listen("render-finished", () => setBackground({ measured: background.measured + 1 }));
+  void invoke<{ enabled: boolean; status: BackgroundStatus }>("background_narration").then(
+    (v) => setBackground({ enabled: v.enabled, status: v.status }),
+    () => setBackground({ enabled: null }),
+  );
+};
+
+export const subscribeBackground = (l: () => void) => {
+  backgroundListeners.add(l);
+  return () => void backgroundListeners.delete(l);
+};
+export const getBackground = (): Background => background;
+
+/** Turns background synthesis on or off (the app preference). */
+export const setBackgroundNarration = async (enabled: boolean): Promise<void> => {
+  const v = await invoke<{ enabled: boolean; status: BackgroundStatus }>("set_background_narration", { enabled });
+  setBackground({ enabled: v.enabled, status: v.status });
+};
+
+/** The background synthesis state, kept current from the shell's events. */
+export const useBackgroundNarration = (): Background => {
+  useEffect(listenBackground, []);
+  return useSyncExternalStore(subscribeBackground, getBackground, getBackground);
+};
+
+/** The narration bar's line for a status (null: nothing worth a line). */
+export const backgroundText = (s: BackgroundStatus | null): { text: string; tone: "dim" | "warn" | "error" | "busy" } | null => {
+  if (!s) return null;
+  const missing = s.unavailable > 0 ? `；${s.unavailable} 个场景缺少引擎，保持估算` : "";
+  switch (s.state) {
+    case "running":
+      return { text: `旁白合成中 ${s.done}/${s.total}`, tone: "busy" };
+    case "waiting":
+      return { text: `${s.total} 个场景待合成（停止编辑 2 秒后自动合成）${missing}`, tone: "dim" };
+    case "paused":
+      return { text: `渲染中，后台合成暂停（${s.total} 个待合成）`, tone: "dim" };
+    case "failed":
+      return { text: `后台合成失败：${(s.message ?? "").slice(0, 160)}`, tone: "error" };
+    case "unavailable":
+      return {
+        text: /kokoro/i.test(s.message ?? "")
+          ? `Kokoro 未安装：${s.unavailable} 个场景保持估算（安装：rust-core/crates/vimmer-media/scripts/install_kokoro.sh，或在渲染面板选 say）`
+          : `${s.unavailable} 个场景无法在本机合成，保持估算`,
+        tone: "warn",
+      };
+    case "off":
+      return s.total > 0 ? { text: "后台合成已关闭", tone: "dim" } : null;
+    default:
+      return null;
+  }
 };
 
 // ---- Transport ----------------------------------------------------------------------------------
@@ -246,7 +381,9 @@ export const useResolved = (
 ): ResolverState & { current: boolean; key: string } => {
   const resolver = useMemo(() => createResolver(sendResolve), []);
   const state = useSyncExternalStore(resolver.subscribe, resolver.get, resolver.get);
-  const key = resolveKey(req, refresh);
+  // New narration in the cache (background synthesis, a render) is a reason to resolve again.
+  const { measured } = useBackgroundNarration();
+  const key = resolveKey(req, [refresh, measured]);
   const [doc, setDoc] = useState(docKey);
   useEffect(() => {
     if (doc !== docKey) {
@@ -259,5 +396,11 @@ export const useResolved = (
     // `key` covers the request; `timeline` is the parsed form of `req.timelineJson`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, resolver]);
-  return { ...state, current: state.good?.key === key, key };
+  const current = state.good?.key === key;
+  // What is on screen, for the render's `seen` (render.ts): only a resolution of this very timeline.
+  useEffect(() => {
+    recordShown(current && state.good ? { timelineJson: req.timelineJson, projectDir: req.projectDir, json: state.good.json } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, state.good]);
+  return { ...state, current, key };
 };

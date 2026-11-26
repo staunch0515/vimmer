@@ -65,6 +65,19 @@ pub enum SchedulerError {
     /// a bug in a later stage. Never retried, never smoothed over.
     #[error("time changed after it was resolved: scene `{scene}` {detail}")]
     TimeDrift { scene: String, detail: String },
+    /// The time measured for the render differs from what the editor showed (`cfg.seen`) more
+    /// than the render may accept on its own (design B.1, C.4 decision 2). Raised before anything
+    /// is rendered; the measurements are in the caches, so resolving again shows the new time.
+    #[error("{0}")]
+    NeedsReview(Box<crate::resolution::TimeReview>),
+    /// Before mixing, an audio file's length differs from what `measure` found by more than a
+    /// frame (design B.1, the third check): the file changed during the render.
+    #[error("audio file `{path}` is {probed_ms} ms long now, but it measured {measured_ms} ms when the render resolved its time; it changed during the render (render again)")]
+    AudioDrift {
+        path: String,
+        measured_ms: u64,
+        probed_ms: u64,
+    },
 }
 
 /// The environment variable that sends the render down the old path, where the stages change
@@ -174,6 +187,11 @@ pub struct SchedulerConfig {
     /// The narrator avatar: show ready clips (default), require them, off, or generate/status
     /// only (see `avatar.rs`).
     pub avatar: crate::avatar::AvatarConfig,
+    /// The time the editor showed (`--expect` in the CLI). When set, the measured time is
+    /// compared with it before rendering ([`crate::resolution::compare_seen`]): small changes of
+    /// estimated scenes go on and are reported ([`RunReport::time_changes`]), anything else stops
+    /// with [`SchedulerError::NeedsReview`]. `None`: render the measured time (as always).
+    pub seen: Option<crate::resolution::SeenDigest>,
 }
 
 impl SchedulerConfig {
@@ -194,6 +212,7 @@ impl SchedulerConfig {
             word_subtitles: WordSubtitleConfig::default(),
             tts: TtsConfig::default(),
             avatar: crate::avatar::AvatarConfig::default(),
+            seen: None,
         }
     }
 }
@@ -229,6 +248,9 @@ pub struct RunReport {
     pub notes: Vec<String>,
     /// The narrator avatar's clips (empty without an avatar).
     pub avatar: Vec<crate::avatar::RunStatus>,
+    /// With `cfg.seen`: the scenes whose measured length differs from the one shown, within the
+    /// tolerance (the render went on). `None` without `cfg.seen` or when nothing differed.
+    pub time_changes: Option<crate::resolution::TimeChanges>,
 }
 
 /// Renders a whole timeline to one MP4, without progress reporting or cancellation.
@@ -266,6 +288,7 @@ pub async fn render_timeline_with(
         stopped_early,
         shadow: _,
         resolved: _,
+        time_changes,
     } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
     if stopped_early {
         return Ok(RunReport {
@@ -276,6 +299,7 @@ pub async fn render_timeline_with(
             warnings,
             notes,
             avatar,
+            time_changes,
         });
     }
 
@@ -324,6 +348,7 @@ pub async fn render_timeline_with(
         warnings,
         notes,
         avatar,
+        time_changes,
     })
 }
 
@@ -353,6 +378,8 @@ pub struct RenderPlan {
     /// What `measure(Strict)` + `resolve` decided, on the resolved path (`None` on the old one).
     /// The same value [`crate::resolution::resolve_without_render`] gives outside a render.
     pub resolved: Option<vimmer_dsl::resolve::ResolvedTimeline>,
+    /// With `cfg.seen`: what differs from the time shown, within the tolerance.
+    pub time_changes: Option<crate::resolution::TimeChanges>,
 }
 
 /// The part of [`render_timeline_with`] before the chunks are rendered. `cfg` must be
@@ -385,6 +412,8 @@ pub async fn plan_render_shadowed(
 struct Resolution {
     measured: crate::measure::Measured,
     resolved: vimmer_dsl::resolve::ResolvedTimeline,
+    /// `cfg.seen` compared: the accepted differences.
+    time_changes: Option<crate::resolution::TimeChanges>,
 }
 
 /// [`plan_render`] on the given path, regardless of the environment. Both paths give the same
@@ -639,7 +668,7 @@ pub async fn plan_render_via(
         name: "Checking audio".into(),
     });
     let mut placements = crate::audio::place_scene_audio(&timeline);
-    let mut clip_ms = check_audio(
+    let (mut clip_ms, mut probed) = check_audio(
         &timeline,
         &placements,
         &cfg,
@@ -654,6 +683,18 @@ pub async fn plan_render_via(
     clip_ms.extend(sound_ms);
     // The voice-over track next: it ducks the music like narration. Without one, nothing changes.
     let voiceover_ms = probe_voiceover(&timeline, &cfg, probe.clone(), &mut warnings, &ctx).await?;
+    // The mix uses these lengths: they must be the ones the time was resolved with (B.1, third
+    // check), so a file replaced during the render fails here, naming it.
+    probed.extend(
+        timeline
+            .voiceover
+            .iter()
+            .map(|c| c.source.clone())
+            .zip(voiceover_ms.iter().copied()),
+    );
+    if let Some(r) = &resolution {
+        check_mix_lengths(&probed, &r.measured.measurements.audio_ms, timeline.fps, &cfg.public_dir)?;
+    }
     let (voiceover, voiceover_audible) = crate::audio::place_voiceover(&timeline, &voiceover_ms);
     // The narrator avatar follows the speech: narration and scene audio, and the voice-over.
     // Without an avatar this does nothing.
@@ -690,6 +731,7 @@ pub async fn plan_render_via(
             avatar,
             stopped_early: true,
             shadow,
+            time_changes: resolution.as_ref().and_then(|r| r.time_changes.clone()),
             resolved: resolution.map(|r| r.resolved),
         });
     }
@@ -727,6 +769,7 @@ pub async fn plan_render_via(
         avatar,
         stopped_early: false,
         shadow,
+        time_changes: resolution.as_ref().and_then(|r| r.time_changes.clone()),
         resolved: resolution.map(|r| r.resolved),
     })
 }
@@ -767,6 +810,19 @@ async fn resolve_time(
     let (measured, resolved) =
         crate::resolution::measure_and_resolve(timeline, &env, crate::measure::MeasureMode::Strict)
             .await?;
+
+    // What the editor showed (design B.1, C.4 decision 2): before anything else can fail on the
+    // measured time, so a changed length is shown to the user rather than reported as an error.
+    let time_changes = match &cfg.seen {
+        None => None,
+        Some(seen) => match crate::resolution::compare_seen(seen, &resolved) {
+            crate::resolution::SeenVerdict::Same => None,
+            crate::resolution::SeenVerdict::Adjusted(changes) => Some(changes),
+            crate::resolution::SeenVerdict::NeedsReview(review) => {
+                return Err(SchedulerError::NeedsReview(Box::new(review)))
+            }
+        },
+    };
 
     // Narration: its warnings, then the stretches, as `narrate_scenes` gave them.
     warnings.extend(measured.warnings.iter().cloned());
@@ -865,7 +921,11 @@ async fn resolve_time(
         scene.text_pages = before.text_pages.clone();
     }
     *timeline = next;
-    Ok(Resolution { measured, resolved })
+    Ok(Resolution {
+        measured,
+        resolved,
+        time_changes,
+    })
 }
 
 /// The messages of `resolved`'s issues with this code, in order.
@@ -1127,8 +1187,9 @@ async fn check_audio(
     probe: Arc<dyn AudioProbe>,
     warnings: &mut Vec<String>,
     ctx: &RenderContext,
-) -> Result<Vec<u64>, SchedulerError> {
+) -> Result<(Vec<u64>, Vec<(String, u64)>), SchedulerError> {
     let mut durations = Vec::with_capacity(placements.len());
+    let mut probed = Vec::new();
     for (index, scene) in timeline.scenes.iter().enumerate() {
         let Some(audio) = &scene.audio else { continue };
         let path = cfg.public_dir.join(&audio.source);
@@ -1146,9 +1207,36 @@ async fn check_audio(
         if placements.iter().any(|p| p.scene == index) {
             durations.push(duration);
         }
+        probed.push((audio.source.clone(), duration));
         ctx.check()?;
     }
-    Ok(durations)
+    Ok((durations, probed))
+}
+
+/// The third check of design B.1: every audio file the mix probed (scene audio, attached
+/// narration, voice-over clips) has, within one frame, the length `measure` gave it when the
+/// render resolved its time. A file `measure` did not measure is not compared (its problem was
+/// reported then). Anything else is [`SchedulerError::AudioDrift`], naming the file.
+pub(crate) fn check_mix_lengths(
+    probed: &[(String, u64)],
+    measured: &std::collections::BTreeMap<String, u64>,
+    fps: u32,
+    public_dir: &Path,
+) -> Result<(), SchedulerError> {
+    for (path, ms) in probed {
+        let Some(&expected) = measured.get(path) else {
+            continue;
+        };
+        // Within one frame: |diff| <= 1000 / fps ms.
+        if ms.abs_diff(expected) * u64::from(fps.max(1)) > 1000 {
+            return Err(SchedulerError::AudioDrift {
+                path: public_dir.join(path).display().to_string(),
+                measured_ms: expected,
+                probed_ms: *ms,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Renders each chunk through the Remotion CLI, at most `render_concurrency` at a time.

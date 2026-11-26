@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { fraction, type RenderView } from "../render";
+import {
+  acceptNewTime,
+  clearRenderOutcome,
+  fraction,
+  reasonText,
+  reviewRows,
+  useRenderOutcome,
+  type RenderView,
+  type TimeReview,
+} from "../render";
 import {
   AUTO_SUBTITLE_MODES,
   TTS_ENGINES,
@@ -226,14 +235,63 @@ const Setup = (p: Props) => {
   );
 };
 
+/**
+ * The render stopped before rendering because the time it measured differs from the preview more
+ * than it may accept on its own (design B.1, C.4 decision 2): which scenes, shown vs measured, why.
+ * The narration is in the cache now, so the preview already shows the new lengths.
+ */
+const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender: () => void; onDismiss: () => void }) => {
+  const rows = reviewRows(review);
+  const c = review.changes;
+  return (
+    <>
+      <div className="render-title" style={{ color: "var(--amber)" }} data-render-review>时长与预览不同 · Check the new lengths</div>
+      <div className="render-body">
+        <ul className="findings" data-review-reasons style={{ fontSize: 12 }}>
+          {review.reasons.map((r, i) => (
+            <li key={i}>{reasonText(r, c.fps)}</li>
+          ))}
+        </ul>
+        {rows.length > 0 && (
+          <table data-review-scenes style={{ width: "100%", fontSize: 12, borderCollapse: "collapse", textAlign: "left" }}>
+            <thead>
+              <tr><th>场景</th><th>预览</th><th>实测</th><th /></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="mono">{r.id}</td>
+                  <td>{r.shown}</td>
+                  <td>{r.measured}</td>
+                  <td className="dim">{r.delta}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="render-stage dim">
+          总长 {(c.seen_total_ms / 1000).toFixed(2)} 秒 → {(c.total_ms / 1000).toFixed(2)} 秒。没有渲染任何内容；预览已按新的时长更新。
+        </div>
+      </div>
+      <div className="render-foot">
+        <span className="spacer" />
+        <button className="btn small ghost" data-review-cancel onClick={() => { clearRenderOutcome(); onDismiss(); }}>取消</button>
+        <button className="btn small primary" data-review-accept onClick={() => { acceptNewTime(); onRender(); }}>按新的时长渲染</button>
+      </div>
+    </>
+  );
+};
+
 // Floating card in the corner: options and the pre-render check, then progress, then the result.
 export const RenderPanel = (props: Props) => {
   const { view, onCancel, onReveal, onDismiss } = props;
+  const outcome = useRenderOutcome();
   if (view.status === "idle") return null;
+  const review = view.status === "failed" && outcome.kind === "review" ? outcome.review : null;
   const pct = Math.round(fraction(view) * 100);
 
   return (
-    <div className={`render-card glass${view.status === "setup" ? " setup" : ""}`} role="status" aria-live="polite">
+    <div className={`render-card glass${view.status === "setup" || review ? " setup" : ""}`} role="status" aria-live="polite">
       {view.status === "setup" && <Setup {...props} />}
       {view.status === "running" && (
         <>
@@ -253,6 +311,7 @@ export const RenderPanel = (props: Props) => {
         <>
           <div className="render-title ok">Render complete</div>
           <div className="render-stage mono dim">{view.output}</div>
+          {outcome.kind === "adjusted" && <div className="render-stage" style={{ color: "var(--amber)" }} data-render-adjusted>{outcome.note}</div>}
           <div className="render-foot">
             <button className="btn small" onClick={() => onReveal(view.output)}>Show in Finder</button>
             <span className="spacer" />
@@ -269,7 +328,8 @@ export const RenderPanel = (props: Props) => {
           </div>
         </>
       )}
-      {view.status === "failed" && (
+      {review && <Review review={review} onRender={props.onRender} onDismiss={onDismiss} />}
+      {view.status === "failed" && !review && (
         <>
           <div className="render-title bad">Render failed</div>
           <div className="render-stage">{view.error}</div>

@@ -1,7 +1,7 @@
 import type { Dispatch } from "react";
-import type { Keyframe, Scene, SubtitleCue, TransitionKind, VideoClip, VideoTimeline } from "../../../src/types/timeline";
+import type { DurationMode, Keyframe, Scene, SubtitleCue, TransitionKind, VideoClip, VideoTimeline } from "../../../src/types/timeline";
 import {
-  DEFAULT_TRANSITION_MS, EASINGS, TRANSITION_KINDS, keyframeFieldError, timecode, type Selection, sortCues,
+  DEFAULT_TRANSITION_MS, EASINGS, TRANSITION_KINDS, isFlexibleMode, keyframeFieldError, timecode, type Selection, sortCues,
 } from "../model";
 import { sampleKeyframes } from "../../../src/motion/keyframes";
 import { boxOf } from "../subtitleBox";
@@ -29,7 +29,7 @@ import { ListenButton, type ListenProps } from "./ListenButton";
 import { autoPreset } from "../../../src/motion/look";
 import { VoiceoverPanel, type VoicePanelProps } from "./VoiceoverPanel";
 import { VoicePicker } from "./VoicePicker";
-import { spanLabel, type TimeMap } from "../timeMap";
+import { MODE_LABEL, modeChoicePatch, spanLabel, type Span, type TimeMap } from "../timeMap";
 
 export type InspectorTab = "scene" | "subtitles" | "music" | "voice" | "brand" | "assistant";
 
@@ -133,20 +133,7 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
       <Field label="ID">
         <input value={scene.id} onChange={(e) => patch({ id: e.target.value })} />
       </Field>
-      {/* Committed on Enter or blur, not per keystroke: typing "5000" must not pass through a
-          5 ms scene that clamps the keyframes and layers on the way. */}
-      <CommitNumField
-        // A narrated scene stretches to its speech: the saved length is its minimum.
-        label={span?.speech ? "Duration（最短时长）" : "Duration"}
-        suffix="ms"
-        hint={shownLength?.differs ? `${timecode(scene.duration_ms)} · 成片 ${shownLength.short}` : timecode(scene.duration_ms)}
-        value={scene.duration_ms}
-        step={100}
-        min={100}
-        validate={(v) => (Number.isInteger(v) && v >= 100 ? null : "A whole number, at least 100.")}
-        onCommit={(v) => patch({ duration_ms: v })}
-        data-scene-duration
-      />
+      <DurationFields scene={scene} span={span} shown={shownLength} patch={patch} />
       {scene.template && <TemplateParams index={index} template={scene.template} dispatch={dispatch} />}
       <Field label="Text" hint={scene.template ? "drawn over the template" : undefined}>
         <textarea rows={3} data-scene-text value={scene.text ?? ""} onChange={(e) => patch({ text: e.target.value || null })} />
@@ -713,6 +700,88 @@ const MusicEditor = (props: Props) => {
       </div>
       {playing && <BeatSyncFields music={playing} patch={patch} detected={beats} status={beatStatus} onDetect={onDetectBeats} />}
       <button className="btn danger small" onClick={() => dispatch({ type: "setMusic", music: null })}>Remove music</button>
+    </div>
+  );
+};
+
+const MODES: (DurationMode | "auto")[] = ["auto", "speech", "clip", "fixed"];
+const MODE_HINT: Record<DurationMode | "auto", string> = {
+  auto: "有旁白时随旁白变长，否则就是下面的时长（旧工程的默认）",
+  speech: "持续到旁白或本幕音频说完再停 0.3 秒；文案改短，场景跟着变短",
+  clip: "持续到背景片段播完（按修剪和速度计）；修剪片段，场景跟着变",
+  fixed: "就是这么长；旁白或音频更长时在场景末被切掉",
+};
+
+/**
+ * The scene's length (design B.3, step 9): its rule — 自动 (no `duration_mode`), 随旁白, 随素材,
+ * 固定 — with a line on what it does, and the number. Under 随旁白 / 随素材 the number is only the
+ * minimum length, so it moves under a disclosure; picking one of them sets it to the scene's floor
+ * (at least 1 s) so the scene can shrink with its speech or clip, picking 固定 sets it to the length
+ * the scene has now (timeMap.ts `modeChoicePatch`).
+ */
+const DurationFields = ({ scene, span, shown, patch }: {
+  scene: Scene; span: Span | undefined; shown: { short: string; differs: boolean } | null; patch: (p: Partial<Scene>) => void;
+}) => {
+  const mode: DurationMode | "auto" = scene.duration_mode ?? "auto";
+  const flexible = isFlexibleMode(scene.duration_mode);
+  // Committed on Enter or blur, not per keystroke: typing "5000" must not pass through a 5 ms
+  // scene that clamps the keyframes and layers on the way.
+  const number = (
+    <CommitNumField
+      // A scene that follows its speech or clip (or an auto narrated one) is at least this long.
+      label={flexible ? "最短时长" : span?.speech ? "Duration（最短时长）" : "Duration"}
+      suffix="ms"
+      hint={shown?.differs ? `${timecode(scene.duration_ms)} · 成片 ${shown.short}` : timecode(scene.duration_ms)}
+      value={scene.duration_ms}
+      step={100}
+      min={100}
+      validate={(v) => (Number.isInteger(v) && v >= 100 ? null : "A whole number, at least 100.")}
+      onCommit={(v) => patch({ duration_ms: v })}
+      data-scene-duration
+    />
+  );
+  const driver = span?.driverKind === "clip" ? "素材" : "旁白";
+  return (
+    <div className="duration-mode" data-duration-mode={mode}>
+      <Field label="时长" hint={shown ? `成片 ${shown.short}` : undefined}>
+        <div className="segmented" role="radiogroup" aria-label="时长策略">
+          {MODES.map((m) => {
+            const disabled = m === "clip" && !scene.video && mode !== "clip";
+            return (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                className={`seg${mode === m ? " active" : ""}`}
+                data-mode={m}
+                disabled={disabled}
+                title={disabled ? "随素材需要背景视频" : MODE_HINT[m]}
+                onClick={() => mode !== m && patch(modeChoicePatch(scene, span, m))}
+              >
+                {MODE_LABEL[m]}
+              </button>
+            );
+          })}
+        </div>
+        <span className="mode-hint" data-mode-hint>{MODE_HINT[mode]}</span>
+        {flexible && span && span.flexible && span.floorMs > 0 && (
+          <span className="mode-why" data-mode-why>
+            {driver}{span.driverKind === "clip" ? "播放" : "需"} {span.floorEstimated ? "≈" : ""}{(span.floorMs / 1000).toFixed(1)} 秒
+            {span.floorMs > scene.duration_ms ? `，所以成片不短于它` : `，短于最短时长 ${(scene.duration_ms / 1000).toFixed(1)} 秒`}
+            ；拖动右边缘到它以下会改成固定
+          </span>
+        )}
+        {mode === "clip" && !scene.video && <span className="mode-why mode-cut">没有背景视频：随素材不起作用</span>}
+      </Field>
+      {flexible ? (
+        <details data-duration-advanced>
+          <summary>高级：最短时长 {(scene.duration_ms / 1000).toFixed(1)} 秒</summary>
+          {number}
+        </details>
+      ) : (
+        number
+      )}
     </div>
   );
 };

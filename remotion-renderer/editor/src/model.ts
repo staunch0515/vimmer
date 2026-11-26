@@ -1,4 +1,4 @@
-import type { Easing, Keyframe, Scene, SubtitleCue, TransitionKind, VideoTimeline } from "../../src/types/timeline";
+import type { DurationMode, Easing, Keyframe, Scene, SubtitleCue, TransitionKind, VideoTimeline } from "../../src/types/timeline";
 import { totalFrames } from "../../src/layout";
 import { checkClip, checkLayers } from "./layers";
 import { templateProblems } from "./templates";
@@ -24,6 +24,58 @@ export const emptyScene = (index: number): Scene => ({
   audio: null,
   narration: null,
 });
+
+/** vimmer-dsl `MIN_SCENE_MS`: no scene is shorter. */
+export const MIN_SCENE_MS = 500;
+/** The least `duration_ms` the editor writes when a scene starts to follow its speech or clip (B.3). */
+export const MIN_FLEXIBLE_MS = 1000;
+
+/**
+ * The shortest a scene may be for what is timed inside it: vimmer-dsl `scene_floor` (beatsync.rs):
+ * MIN_SCENE_MS, its transition, its last keyframe, each layer's start + 1 / end / keyframes, each
+ * sound effect's moment + 1.
+ */
+export const sceneFloorMs = (s: Scene): number => {
+  let floor = MIN_SCENE_MS;
+  const need = (ms: number | null | undefined) => {
+    if (ms != null && Number.isFinite(ms) && ms > floor) floor = ms;
+  };
+  need(s.transition_in?.duration_ms);
+  const kfs = s.keyframes ?? [];
+  if (kfs.length) need(kfs[kfs.length - 1].at_ms);
+  for (const l of s.layers ?? []) {
+    need((l.start_ms ?? 0) + 1);
+    need(l.end_ms);
+    for (const k of l.keyframes ?? []) need(k.at_ms);
+  }
+  for (const fx of s.sfx ?? []) {
+    let at: number | null = fx.at_ms ?? null;
+    if (at == null && fx.on) {
+      const l = (s.layers ?? []).find((x) => x.id === fx.on!.layer);
+      if (l) {
+        const start = l.start_ms ?? 0;
+        const end = l.end_ms ?? s.duration_ms;
+        at = fx.on.event === "enter" ? start : Math.max(start, end - (l.exit?.duration_ms ?? 0));
+        if (fx.on.event === "exit" && !l.exit) at = end;
+      }
+    }
+    if (at != null) need(at + 1);
+  }
+  return floor;
+};
+
+/** `duration_ms` is a minimum, not the length (B.3): the scene says "speech" or "clip". */
+export const isFlexibleMode = (mode: DurationMode | null | undefined): boolean => mode === "speech" || mode === "clip";
+
+/**
+ * The scene as its inner times are checked (vimmer-dsl validation rule 5): under "speech" / "clip"
+ * against the length it is sure to have, max(duration_ms, floor); otherwise as saved.
+ */
+export const checkedScene = (s: Scene): Scene => {
+  if (!isFlexibleMode(s.duration_mode) || !(s.duration_ms > 0)) return s;
+  const floor = sceneFloorMs(s);
+  return floor > s.duration_ms ? { ...s, duration_ms: floor } : s;
+};
 
 export const totalMs = (t: VideoTimeline): number =>
   t.scenes.reduce((sum, s) => sum + s.duration_ms, 0);
@@ -53,12 +105,15 @@ export const checkTimelineTagged = (t: VideoTimeline): LocalProblem[] => {
     problems.push(`Resolution ${t.resolution.width}x${t.resolution.height} is not supported.`);
   }
   const ids = new Set<string>();
-  for (const s of t.scenes) {
+  for (const saved of t.scenes) {
+    const s = checkedScene(saved);
     on("duplicate_scene_id", s.id);
     if (ids.has(s.id)) problems.push(`Duplicate scene id “${s.id}”.`);
     ids.add(s.id);
     on("zero_duration", s.id);
     if (s.duration_ms <= 0) problems.push(`Scene “${s.id}” has zero duration.`);
+    on("clip_mode_without_video", s.id);
+    if (s.duration_mode === "clip" && !s.video) problems.push(`Scene “${s.id}” follows its clip (随素材) but has no background video; add one or choose another length rule.`);
     on("bad_template", s.id);
     if (s.template) problems.push(...templateProblems(s.template).map((p) => `Scene “${s.id}” template: ${p}`));
     on("empty_scene", s.id);
@@ -70,7 +125,7 @@ export const checkTimelineTagged = (t: VideoTimeline): LocalProblem[] => {
     on("bad_scene_video", s.id);
     if (s.video) problems.push(...checkClip(`Scene “${s.id}” background`, s.video));
     on("motion", s.id);
-    problems.push(...checkSceneMotion(s, t.scenes.indexOf(s)));
+    problems.push(...checkSceneMotion(s, t.scenes.indexOf(saved)));
     on("layers", s.id);
     problems.push(...checkLayers(s));
     on("sfx", s.id);

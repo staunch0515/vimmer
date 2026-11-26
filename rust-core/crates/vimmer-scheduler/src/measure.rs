@@ -540,6 +540,53 @@ async fn measure_speech(
     Ok(())
 }
 
+/// One narrated scene's cache file, as the render names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NarrationFile {
+    pub scene: String,
+    /// The measurement key ([`speech_key`]), as in `measurements.speech`.
+    pub key: String,
+    /// The cache file, relative to the public dir. `None`: its engine cannot be located here
+    /// (Kokoro not installed), so it cannot be synthesized here either.
+    pub public_rel: Option<String>,
+    /// The file is there (its length is measured, not estimated).
+    pub cached: bool,
+}
+
+/// Every narrated scene's cache file and whether it exists, without synthesizing or probing
+/// anything (the names `Fast` measures by). For background synthesis (the desktop app): which
+/// scenes are still estimated, which of them can be synthesized here, and which files to watch
+/// for progress. `Some(reason)` in the second place when some scenes' engine cannot be located.
+pub fn narration_files(
+    timeline: &VideoTimeline,
+    env: &MeasureEnv,
+) -> (Vec<NarrationFile>, Option<String>) {
+    let jobs = collect_jobs(timeline, None);
+    if jobs.is_empty() {
+        return (Vec::new(), None);
+    }
+    let dir = tts_dir(&env.cfg);
+    let engine = env.cfg.tts.resolve_engine(&mut Vec::new());
+    let mut scratch = Measured::default();
+    let files = fast_files(timeline, &jobs, env, engine, &dir, &mut Vec::new(), &mut scratch);
+    let out = jobs
+        .iter()
+        .zip(files)
+        .map(|(job, file)| {
+            let scene = &timeline.scenes[job.index];
+            let spoken_by = job_engine(engine, job);
+            let voice = job_voice(spoken_by, &scene.id, job);
+            NarrationFile {
+                scene: scene.id.clone(),
+                key: speech_key(spoken_by, &voice, &job.text),
+                cached: file.as_ref().is_some_and(|f| f.cached),
+                public_rel: file.map(|f| f.public_rel),
+            }
+        })
+        .collect();
+    (out, scratch.notes.into_iter().next())
+}
+
 /// `Fast`: each job's cache file as the render would name it, without synthesizing. Kokoro
 /// files need Kokoro located (its model files are part of the name); when it cannot be, those
 /// scenes are estimated and a note says why.

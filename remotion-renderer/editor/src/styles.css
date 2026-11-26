@@ -347,6 +347,13 @@ textarea { resize: vertical; width: 100%; }
 .block.scene .resize-note {
   position: absolute; right: 9px; bottom: 2px; font-size: 9px; color: #facc15; white-space: nowrap; pointer-events: none;
 }
+.block.scene .resize-note.fixes { color: var(--danger); }
+/* Inspector: the scene's length rule (随旁白 / 随素材 / 固定 / 自动), step 9. */
+.duration-mode .mode-hint { display: block; margin-top: 4px; font-size: 11px; color: var(--text-3); line-height: 1.4; }
+.duration-mode .mode-why { display: block; margin-top: 2px; font-size: 11px; color: var(--text-2); }
+.duration-mode .mode-cut { color: var(--danger); }
+.duration-mode details { margin-top: 6px; }
+.duration-mode details summary { cursor: pointer; color: var(--text-2); font-size: 12px; }
 .resolve-note { font-size: 11px; }
 .problems details { display: inline; }
 .problems details summary { cursor: pointer; display: inline; color: var(--text-3); }

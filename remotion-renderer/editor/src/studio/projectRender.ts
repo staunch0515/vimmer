@@ -3,12 +3,15 @@
 // first, the render goes to `<project>/renders/` and lands in the project's history.
 import { invoke } from "@tauri-apps/api/core";
 import { toPanelArgs, type CheckReport, type RenderDefaults, type RenderOptions, type TtsName } from "../renderOptions";
-import type { RenderFinished } from "../render";
+import { seenForProjectStart, type RenderFinished } from "../render";
 import type { ProjectSummary } from "./types";
 
 /** Starts a render into the project's `renders/` folder (a date-time file name). */
-export const startProjectRender = (projectDir: string, timelineJson: string, options: RenderOptions, defaults: RenderDefaults, avatarOff = false): Promise<void> =>
-  invoke("start_render", { args: { timelineJson, projectDir, options: toPanelArgs(options, defaults, avatarOff) } });
+/** `seen` (the time on screen, when it is of this timeline) lets the render compare (render.ts). */
+export const startProjectRender = (projectDir: string, timelineJson: string, options: RenderOptions, defaults: RenderDefaults, avatarOff = false): Promise<void> => {
+  const seen = seenForProjectStart(projectDir, timelineJson);
+  return invoke("start_render", { args: { timelineJson, projectDir, options: toPanelArgs(options, defaults, avatarOff), ...(seen ? { seen } : {}) } });
+};
 
 export const checkProjectBeforeRender = (projectDir: string, timelineJson: string, tts: TtsName): Promise<CheckReport> =>
   invoke<CheckReport>("check_before_render", { args: { timelineJson, tts, projectDir } });

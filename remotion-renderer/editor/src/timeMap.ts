@@ -12,9 +12,24 @@
 // While a newer resolution is pending, the last good one is used for the scenes it still
 // describes (same id, same content); a changed or new scene shows its saved length (at least its
 // last measured speech), marked `stale`.
-import type { Scene, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
+import type { DurationMode, Scene, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { msToFrames } from "../../src/layout";
 import type { ResolveOk, ResolvedScene } from "./resolve";
+import { MIN_FLEXIBLE_MS, sceneFloorMs } from "./model";
+
+/**
+ * The step-9 fields of a resolved scene (contract 2.3, `docs/P1-第9步-报告.md`), absent on `auto`
+ * scenes. Declared here until `resolve.ts`'s `ResolvedScene` carries them.
+ */
+export type PolicyRecord = {
+  /** The file's `duration_mode`; absent = auto. */
+  requested?: DurationMode;
+  /** Explicit speech / clip: the shortest the scene may be for what is timed inside it. */
+  floor?: { ms: number; reason: string };
+  /** Explicit speech / clip: which of max(duration_ms, driver, floor) decided the length. */
+  length_by?: "minimum" | "driver" | "floor";
+};
+const policyOf = (r: ResolvedScene): PolicyRecord => r as ResolvedScene & PolicyRecord;
 
 export type Span = {
   /** Index in the saved timeline (and in the resolved one). */
@@ -28,11 +43,22 @@ export type Span = {
   savedMs: number;
   /** The length the policy starts from: saved, or the template's default for a 0 ms template scene. */
   baseMs: number;
-  /** The scene is at least this long whatever its saved length: its speech plus the pause (0: none). */
+  /**
+   * The scene is at least this long whatever its saved length: what drives it (its speech plus the
+   * pause, or its clip's play length; 0: none). Below it, a drag makes the scene fixed.
+   */
   floorMs: number;
   floorEstimated: boolean;
   /** Speech-driven: the saved length is a minimum (the scene stretches to its narration). */
   speech: boolean;
+  /** The length follows its speech or its clip ("speech" / "clip" in effect): the saved length is a minimum. */
+  flexible: boolean;
+  /** What `floorMs` is. */
+  driverKind: "speech" | "clip" | null;
+  /** The file's `duration_mode` (null: auto). */
+  requested: DurationMode | null;
+  /** The shortest the scene may be for what is timed inside it (keyframes, layers, transition, sound effects). */
+  innerFloorMs: number;
   /** Its length may still change (estimated narration, or a newer resolution is pending for it). */
   estimated: boolean;
   /** The narration made it longer than its base length. */
@@ -93,7 +119,10 @@ export const buildTimeMap = (
     const unchanged = !!known && (current || same(good!.input.scenes[i], s));
     const baseMs = s.duration_ms > 0 ? s.duration_ms : known?.base_ms ?? defaultMs(s) ?? 0;
     const speech = known?.mode === "speech";
-    const floorMs = speech && known?.driver?.kind === "speech" ? known.driver.ms : 0;
+    const flexible = known?.mode === "speech" || known?.mode === "clip";
+    const driverKind = flexible && (known?.driver?.kind === "speech" || known?.driver?.kind === "clip") ? known.driver.kind : null;
+    const floorMs = driverKind ? known!.driver!.ms : 0;
+    const record = known ? policyOf(known) : {};
     let frames: number;
     if (unchanged) frames = known!.frames;
     else frames = msToFrames(Math.max(baseMs, floorMs), fps);
@@ -113,6 +142,10 @@ export const buildTimeMap = (
       floorMs,
       floorEstimated: !!known?.driver?.estimated,
       speech,
+      flexible,
+      driverKind,
+      requested: s.duration_mode ?? null,
+      innerFloorMs: unchanged && record.floor ? record.floor.ms : sceneFloorMs(s),
       estimated: (unchanged ? known!.estimated : speech) || stale,
       stretched: unchanged ? known!.policy_ms > known!.base_ms : floorMs > baseMs,
       beatChanged: unchanged && known!.frames !== msToFrames(known!.policy_ms, fps),
@@ -218,15 +251,36 @@ export const snapPoints = (map: TimeMap, cues: SubtitleCue[], beatsMs: number[] 
 };
 
 /**
- * The map while scene `index`'s right edge is dragged to a saved length of `savedMs`. The drag
- * edits the SAVED length; a speech-driven scene cannot get shorter than its speech (the saved
- * length is its minimum), so the block stops there while the saved marker keeps following.
- * Later scenes move by the difference; beat sync is not re-run until the drop.
+ * What dropping scene `sp`'s right edge at a saved length of `savedMs` does (design B.6 item 5,
+ * step 9). The block always ends where it is dropped:
+ * - a fixed scene (or one nothing drives): `duration_ms` = savedMs;
+ * - a scene that follows its speech or clip, dropped at or above what drives it: `duration_ms`
+ *   (its minimum) = savedMs, and it keeps following (it is then exactly that long, as a fixed
+ *   scene would be, and still grows if the speech or clip does);
+ * - dropped below what drives it: it can only be that short as a FIXED scene, so the drop writes
+ *   `duration_mode: "fixed"` too (the speech is then cut, or the clip stops early). The drag shows
+ *   this before the drop, and the inspector switches it back.
+ * `ms`: the length the block shows; `fixed`: the drop makes it fixed.
+ */
+export const dragOutcome = (sp: Span, savedMs: number): { ms: number; fixed: boolean } => {
+  const fixed = sp.flexible && sp.floorMs > 0 && savedMs < sp.floorMs;
+  // An explicit speech/clip scene is never shorter than what is timed inside it.
+  const inner = sp.flexible && !fixed && sp.requested ? sp.innerFloorMs : 0;
+  return { ms: Math.max(savedMs, inner), fixed };
+};
+
+/** The scene patch a right-edge drop to `savedMs` commits (one undo step). */
+export const dragPatch = (sp: Span, savedMs: number): Partial<Scene> =>
+  dragOutcome(sp, savedMs).fixed ? { duration_ms: savedMs, duration_mode: "fixed" } : { duration_ms: savedMs };
+
+/**
+ * The map while scene `index`'s right edge is dragged to a saved length of `savedMs` (see
+ * `dragOutcome`). Later scenes move by the difference; beat sync is not re-run until the drop.
  */
 export const withDraggedLength = (map: TimeMap, index: number, savedMs: number): TimeMap => {
   const sp = map.spans[index];
   if (!sp) return map;
-  const frames = msToFrames(Math.max(savedMs, sp.floorMs), map.fps);
+  const frames = msToFrames(dragOutcome(sp, savedMs).ms, map.fps);
   const delta = frames - sp.frames;
   const spans = map.spans.map((s, i) => {
     if (i < index) return s;
@@ -245,6 +299,25 @@ export const draggedSavedMs = (sp: Span, edgeMs: number, minMs = 100): number =>
 export const ROUNDING_MS = 20;
 
 const sec = (ms: number) => (ms / 1000).toFixed(1);
+
+/**
+ * The patch for choosing scene `s`'s length rule in the inspector (B.3 "编辑器里选策略时"):
+ * - 随旁白 / 随素材: `duration_ms` = the scene's floor, at least 1 s, so the scene follows its speech
+ *   or clip down as well as up;
+ * - 固定: `duration_ms` = the length it has now (resolved, from `span`), so nothing moves;
+ * - 自动: the field goes away (`duration_ms` stays).
+ */
+export const modeChoicePatch = (s: Scene, span: Span | undefined, mode: DurationMode | "auto"): Partial<Scene> => {
+  if (mode === "auto") return { duration_mode: undefined };
+  if (mode === "fixed") {
+    const now = span ? span.endMs - span.startMs : s.duration_ms;
+    return { duration_mode: "fixed", duration_ms: Math.max(100, Math.round(now)) };
+  }
+  return { duration_mode: mode, duration_ms: Math.max(MIN_FLEXIBLE_MS, sceneFloorMs(s)) };
+};
+
+/** The three policies and auto, as the inspector names them. */
+export const MODE_LABEL: Record<DurationMode | "auto", string> = { auto: "自动", speech: "随旁白", clip: "随素材", fixed: "固定" };
 const secPair = (a: number, b: number): [string, string] =>
   sec(a) === sec(b) && a !== b ? [(a / 1000).toFixed(2), (b / 1000).toFixed(2)] : [sec(a), sec(b)];
 
@@ -255,7 +328,8 @@ export const spanLabel = (sp: Span): { short: string; title: string; differs: bo
   const short = `${est}${(shown / 1000).toFixed(2)} s`;
   const why: string[] = [];
   if (sp.baseMs !== sp.savedMs) why.push("模板默认");
-  if (sp.stretched) why.push(sp.floorEstimated ? "旁白，估算" : "旁白");
+  const driver = sp.driverKind === "clip" ? "素材" : "旁白";
+  if (sp.stretched) why.push(sp.floorEstimated ? `${driver}，估算` : driver);
   if (sp.beatChanged) why.push("踩点");
   if (sp.stale) why.push("待解析");
   else if (sp.estimated && !sp.stretched) why.push("估算");
@@ -263,8 +337,10 @@ export const spanLabel = (sp: Span): { short: string; title: string; differs: bo
   const differs = Math.abs(shown - sp.savedMs) > ROUNDING_MS;
   const [a, b] = secPair(sp.savedMs, shown);
   const parts = [differs ? `已保存 ${a} 秒 · 成片 ${est}${b} 秒${why.length ? `（${why.join("，")}）` : ""}` : `${est}${b} 秒${why.length ? `（${why.join("，")}）` : ""}`];
-  if (sp.speech && sp.floorMs > 0) {
-    parts.push(`旁白需 ${sp.floorEstimated ? "≈" : ""}${sec(sp.floorMs)} 秒：保存的长度是最短时长，拖动右边缘改的是它`);
+  if (sp.requested) parts.push(`时长策略：${MODE_LABEL[sp.requested]}`);
+  if (sp.flexible && sp.floorMs > 0) {
+    const need = sp.driverKind === "clip" ? "素材播放" : "旁白需";
+    parts.push(`${need} ${sp.floorEstimated ? "≈" : ""}${sec(sp.floorMs)} 秒：保存的长度是最短时长，拖动右边缘改的是它；拖到 ${sec(sp.floorMs)} 秒以下会改成固定时长`);
   }
   if (sp.snap) {
     const d = sp.snap.deltaMs;

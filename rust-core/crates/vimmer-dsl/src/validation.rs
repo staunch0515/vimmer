@@ -9,7 +9,7 @@ use crate::layer::{
     MAX_RING_LABEL_CHARS, MAX_TYPING_CPS, MAX_VIDEO_LAYERS,
 };
 use crate::model::{
-    Keyframe, Scene, SubtitleCue, VideoTimeline, MAX_DURATION_MS, MAX_FRAMES, TARGET_FPS,
+    DurationMode, Keyframe, Scene, SubtitleCue, VideoTimeline, MAX_DURATION_MS, MAX_FRAMES, TARGET_FPS,
 };
 
 const ALLOWED_RESOLUTIONS: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
@@ -122,6 +122,8 @@ pub enum ValidationError {
     NonFiniteKeyframe { scene: String, index: usize },
     #[error("scene `{scene}` has {count} layers; the limit is {MAX_LAYERS}")]
     TooManyLayers { scene: String, count: usize },
+    #[error("scene `{0}` follows its clip (duration_mode \"clip\") but has no background video; give it a video, or choose another duration_mode")]
+    ClipModeWithoutVideo(String),
     #[error("scene `{0}` has both an image and a video; a scene has one background")]
     ImageAndVideo(String),
     #[error("scene `{scene}` video: {message}")]
@@ -912,6 +914,18 @@ pub fn voiceover_problems(timeline: &VideoTimeline) -> Vec<ValidationError> {
     errors
 }
 
+/// The length a `speech` or `clip` scene's inner times are checked against when its
+/// `duration_ms` (a minimum) is below its floor ([`crate::beatsync::scene_floor`]); `None` for
+/// every other scene, which is checked as saved.
+fn flexible_check_length(scene: &Scene) -> Option<u64> {
+    let mode = scene.duration_mode?;
+    if !mode.is_flexible() || scene.duration_ms == 0 {
+        return None;
+    }
+    let floor = crate::beatsync::scene_floor(scene).0;
+    (floor > scene.duration_ms).then_some(floor)
+}
+
 /// [`validate`] of a timeline without template scenes and without the brand.
 fn validate_expanded(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError>> {
     let mut errors = Vec::new();
@@ -928,13 +942,31 @@ fn validate_expanded(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError
     }
 
     let mut seen = HashSet::new();
-    for (i, scene) in timeline.scenes.iter().enumerate() {
-        if !seen.insert(scene.id.as_str()) {
-            errors.push(ValidationError::DuplicateSceneId(scene.id.clone()));
+    for (i, saved) in timeline.scenes.iter().enumerate() {
+        if !seen.insert(saved.id.as_str()) {
+            errors.push(ValidationError::DuplicateSceneId(saved.id.clone()));
         }
-        if scene.duration_ms == 0 {
-            errors.push(ValidationError::ZeroDuration(scene.id.clone()));
+        if saved.duration_ms == 0 {
+            errors.push(ValidationError::ZeroDuration(saved.id.clone()));
         }
+        if saved.duration_mode == Some(DurationMode::Clip) && saved.video.is_none() {
+            errors.push(ValidationError::ClipModeWithoutVideo(saved.id.clone()));
+        }
+        // Design B.3 rule 5: under `speech` and `clip`, `duration_ms` is a minimum, so the times
+        // inside the scene are checked against the length it is sure to have, which is at least
+        // its floor (`resolve` then checks them against the resolved length). `auto` and `fixed`
+        // keep the check against `duration_ms`.
+        let lifted;
+        let scene = match flexible_check_length(saved) {
+            Some(ms) => {
+                lifted = Scene {
+                    duration_ms: ms,
+                    ..saved.clone()
+                };
+                &lifted
+            }
+            None => saved,
+        };
         let has_text = scene.text.as_deref().is_some_and(|t| !t.trim().is_empty());
         let has_image = scene.image.as_deref().is_some_and(|i| !i.trim().is_empty());
         if !has_text && !has_image && scene.video.is_none() && scene.layers.is_empty() {
@@ -1128,6 +1160,7 @@ mod tests {
             template: None,
             id: id.into(),
             duration_ms: ms,
+            duration_mode: None,
             text: Some("hello".into()),
             highlights: vec![],
             text_style: None,

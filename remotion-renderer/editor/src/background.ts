@@ -6,6 +6,7 @@
 
 import type { FitTime, Scene, VideoClip, VideoTimeline } from "../../src/types/timeline";
 import { clipSourceMs } from "../../src/motion/video";
+import { MIN_FLEXIBLE_MS, sceneFloorMs } from "./model";
 
 /**
  * The scene after `patch`, with exactly one background: a patch that sets a clip clears the image,
@@ -51,8 +52,12 @@ export const clipPlayMs = (clip: VideoClip, fileMs: number | null | undefined): 
   return Math.round(source / (speed > 0 ? speed : 1));
 };
 
-/** A scene whose length follows its speech (narration or its own audio): assigning a clip keeps it. */
-export const speechDriven = (scene: Scene): boolean => Boolean(scene.narration) || Boolean(scene.audio);
+/**
+ * A scene whose length follows its speech (narration or its own audio, or 随旁白), or that the user
+ * fixed: assigning a clip keeps its length.
+ */
+export const speechDriven = (scene: Scene): boolean =>
+  Boolean(scene.narration) || Boolean(scene.audio) || scene.duration_mode === "speech";
 
 /**
  * Whether a newly assigned clip is heard. A clip with a sound track in a scene without speech
@@ -79,11 +84,16 @@ const seconds = (ms: number): string => `${(Math.round(ms / 100) / 10).toFixed(1
 
 /**
  * Makes `clip` the background of scene `index` and fits the scene to it:
- * - the scene's length is not driven by speech: the scene becomes as long as the clip plays (after
- *   trim and speed), shortened when the timeline would pass `maxTotalMs`;
- * - it is driven by speech (narration or audio): the length stays; a clip shorter than the scene
- *   that would freeze on its last frame loops instead.
- * The clip's length is `fileMs` (the file's length; trims cut it); unknown: only the clip is set.
+ * - the scene's length is not driven by speech: it follows the clip (`duration_mode: "clip"`, step 9:
+ *   the scene is as long as the clip plays after trim and speed, and stays so when the clip is
+ *   trimmed later), with `duration_ms` (now its minimum) lowered to its floor, at least 1 s. When the
+ *   clip would take the timeline past `maxTotalMs`, the scene is instead fixed at the room left
+ *   (`duration_mode: "fixed"`), as P0 did;
+ * - it is driven by speech (narration or audio, or 随旁白): the length stays; a clip shorter than the
+ *   scene that would freeze on its last frame loops instead;
+ * - it is 固定 (`duration_mode: "fixed"`) or already 随素材: only the clip is set.
+ * The clip's length is `fileMs` (the file's length; trims cut it); unknown: the clip is set, and a
+ * scene without speech follows it all the same (the resolver measures it).
  */
 export const fitSceneClip = (
   timeline: VideoTimeline,
@@ -93,8 +103,13 @@ export const fitSceneClip = (
   maxTotalMs: number,
 ): ClipFit => {
   const scene = timeline.scenes[index];
+  if (!scene || scene.duration_mode === "fixed" || scene.duration_mode === "clip") return { patch: { video: clip }, note: null };
   const play = clipPlayMs(clip, fileMs);
-  if (!scene || play == null) return { patch: { video: clip }, note: null };
+  const follow = (note: string | null): ClipFit => {
+    const min = Math.max(MIN_FLEXIBLE_MS, sceneFloorMs(scene));
+    return { patch: { video: clip, duration_mode: "clip", ...(min !== scene.duration_ms ? { duration_ms: min } : {}) }, note };
+  };
+  if (play == null) return speechDriven(scene) ? { patch: { video: clip }, note: null } : follow("场景时长随片段");
   if (speechDriven(scene)) {
     const fit: FitTime = clip.fit_time ?? "freeze";
     if (play < scene.duration_ms && fit === "freeze") {
@@ -102,13 +117,14 @@ export const fitSceneClip = (
     }
     return { patch: { video: clip }, note: null };
   }
+  // The other scenes as saved (the resolved total is the resolver's to check: validation.too_long).
   const others = timeline.scenes.reduce((sum, s, i) => (i === index ? sum : sum + s.duration_ms), 0);
   const room = Math.max(1, maxTotalMs - others);
-  const ms = Math.max(1, Math.min(play, room));
-  if (ms === scene.duration_ms) return { patch: { video: clip }, note: null };
-  const note =
-    ms < play
-      ? `片段长 ${seconds(play)}，时间线最长 ${seconds(maxTotalMs)}，场景时长已设为 ${seconds(ms)}`
-      : `场景时长已设为片段长度 ${seconds(ms)}`;
-  return { patch: { video: clip, duration_ms: ms }, note };
+  if (play > room) {
+    return {
+      patch: { video: clip, duration_mode: "fixed", duration_ms: room },
+      note: `片段长 ${seconds(play)}，时间线最长 ${seconds(maxTotalMs)}，场景已固定为 ${seconds(room)}`,
+    };
+  }
+  return follow(`场景时长随片段（${seconds(play)}），修剪片段时跟着变`);
 };

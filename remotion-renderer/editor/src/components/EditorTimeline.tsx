@@ -8,7 +8,7 @@ import { ResizeHandle, usePersistedSize } from "./layout/Split";
 import { clamp, restore } from "./layout/layout";
 import * as vo from "../voiceover";
 import { ASSET_DRAG_TYPE } from "../studio/AssetPanel";
-import { ROUNDING_MS, cueSpan, draggedSavedMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, type TimeMap } from "../timeMap";
+import { ROUNDING_MS, cueSpan, dragOutcome, dragPatch, draggedSavedMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, type TimeMap } from "../timeMap";
 
 // The track-label column: resizable, remembered like the studio's dividers.
 const LABEL_W = 116;
@@ -41,7 +41,8 @@ type Drag =
   | { kind: "keyframe"; sceneIndex: number; index: number; atMs: number; moved: boolean }
   // A keyframe of layer `index`: `keyframe` is its index in the layer's list.
   | { kind: "layerKeyframe"; sceneIndex: number; index: number; keyframe: number; atMs: number; moved: boolean }
-  // A scene's right edge: `duration` is the SAVED length the drop will set (a minimum for a speech-driven scene).
+  // A scene's right edge: `duration` is the SAVED length the drop will set (a minimum for a scene
+  // that follows its speech or clip; below what drives it the drop makes the scene fixed, timeMap.ts dragOutcome).
   | { kind: "resize"; index: number; startDuration: number; duration: number }
   // A voice-over clip: moved by its body, trimmed by its edges. Committed once, when the drag ends.
   | { kind: "voMove"; index: number; startX: number; startMs: number; atMs: number }
@@ -144,7 +145,7 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
       return;
     }
     // The edge follows the pointer: the saved length becomes "pointer − scene start" (display
-    // time). A speech-driven scene's block stops at its speech; the saved marker goes on.
+    // time). A scene that follows its speech or clip becomes fixed below it (shown on the block).
     const span = map.spans[drag.index];
     if (!span) return;
     const snapped = snapTo(msFromClientX(e.clientX), snapPoints, pps);
@@ -153,8 +154,12 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
   };
 
   const onPointerUp = () => {
-    if (drag?.kind === "resize" && drag.duration !== drag.startDuration) {
-      dispatch({ type: "patchScene", index: drag.index, patch: { duration_ms: drag.duration } });
+    if (drag?.kind === "resize") {
+      const span = map.spans[drag.index];
+      const patch = span ? dragPatch(span, drag.duration) : { duration_ms: drag.duration };
+      if (drag.duration !== drag.startDuration || "duration_mode" in patch) {
+        dispatch({ type: "patchScene", index: drag.index, patch });
+      }
     }
     if (drag?.kind === "layerKeyframe" && drag.moved) {
       // One dispatch when the drag ends: a drag is one undo step.
@@ -253,14 +258,23 @@ export const EditorTimeline = ({ timeline, map, selection, frame, onSeek, onSele
                       ♪
                     </span>
                   )}
-                  {resizing && sp.speech && drag.duration < sp.floorMs && (
-                    <span className="resize-note" data-resize-note>
-                      最短 {(drag.duration / 1000).toFixed(1)} 秒 · 旁白需 {(sp.floorMs / 1000).toFixed(1)} 秒
+                  {resizing && dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && (
+                    <span className="resize-note fixes" data-resize-note="fixed">
+                      松开后改为固定 {(drag.duration / 1000).toFixed(1)} 秒 · {sp.driverKind === "clip" ? "素材播放" : "旁白需"} {(sp.floorMs / 1000).toFixed(1)} 秒，{sp.driverKind === "clip" ? "之后不再播放" : "会被切掉"}
+                    </span>
+                  )}
+                  {resizing && !dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && sp.flexible && (
+                    <span className="resize-note" data-resize-note="minimum">
+                      最短 {(drag.duration / 1000).toFixed(1)} 秒 · 仍{sp.driverKind === "clip" ? "随素材" : "随旁白"}
                     </span>
                   )}
                   <div
                     className="resize-handle"
-                    title={sp.speech ? "拖动改保存的长度（最短时长）；场景不会短于它的旁白" : "拖动改保存的长度"}
+                    title={
+                      sp.flexible && sp.floorMs > 0
+                        ? `拖动改最短时长（仍${sp.driverKind === "clip" ? "随素材" : "随旁白"}）；拖到 ${(sp.floorMs / 1000).toFixed(1)} 秒以下会改成固定时长（${sp.driverKind === "clip" ? "素材之后不再播放" : "旁白被切掉"}）`
+                        : "拖动改场景时长"
+                    }
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       e.currentTarget.setPointerCapture(e.pointerId);

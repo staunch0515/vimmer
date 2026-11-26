@@ -45,6 +45,9 @@ use crate::clip_plan::{
     trim_past_file_warning,
 };
 use crate::layer::FitTime;
+pub use crate::model::DurationMode;
+use crate::beatsync::scene_floor;
+use crate::layer::VideoClip;
 use crate::model::{AudioMapping, Scene, VideoTimeline, MAX_DURATION_MS, MAX_FRAMES};
 use crate::page_timing::{own_narration, time_text_pages, PageTiming, PageWords};
 use crate::template::{expand_templates, template_info};
@@ -53,6 +56,10 @@ use crate::validation::{validate, ValidationError};
 /// Pause after speech before a scene may end, so a sentence is not clipped. Same value as
 /// `vimmer-scheduler/src/narrate.rs` `TAIL_MS` (and the copies listed in the design, A.2).
 pub const SPEECH_TAIL_MS: u64 = 300;
+
+/// Speech cut off by the end of its scene by more than this is an error, less a warning (the
+/// same rule as `vimmer-check`'s `audio.cut_off`, `check/audio.rs` `CUT_ERROR_MS`).
+pub const CUT_ERROR_MS: u64 = 250;
 
 // ---------------------------------------------------------------------------------------------
 // Input
@@ -178,9 +185,22 @@ pub struct ResolvedScene {
     pub start_frame: u32,
     /// The policy in effect (`auto` already decided: `speech` or `fixed`).
     pub mode: DurationMode,
-    /// What the policy measured, when it measured something.
+    /// The policy written in the file (`duration_mode`); `None` = `auto`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested: Option<DurationMode>,
+    /// What the policy measured, when it measured something. Under an explicit `fixed` it is
+    /// the scene's speech when it has some (it does not lengthen the scene: compare with `ms`
+    /// to see what is cut); under `clip`, the clip's play length.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver: Option<Driver>,
+    /// Explicit `speech` / `clip` only: the shortest the scene may be for what is timed inside
+    /// it ([`crate::scene_floor`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor: Option<SceneFloor>,
+    /// Explicit `speech` / `clip` only: which of `max(duration_ms, driver, floor)` decided
+    /// `policy_ms`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_by: Option<LengthBy>,
     /// The length rests on an estimate or on a missing measurement: it may change once the
     /// narration is synthesized. `false` when it comes from the file or from a measurement.
     pub estimated: bool,
@@ -202,24 +222,37 @@ pub struct ResolvedScene {
     pub pages_estimated: bool,
 }
 
-/// A scene length policy (B.3). `auto` (the default, no field in the file) resolves to `speech`
-/// or `fixed`; `clip` is only reached through an explicit choice (step 9).
+/// The shortest a scene may be for what is timed inside it, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneFloor {
+    pub ms: u64,
+    /// `the minimum scene length`, `its transition`, `its keyframes`, `` layer `id` ``,
+    /// `sound effect N` (English, from [`crate::scene_floor`]).
+    pub reason: String,
+}
+
+/// Which term of `max(duration_ms, driver, floor)` a flexible scene's length comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DurationMode {
-    Fixed,
-    Speech,
-    Clip,
+pub enum LengthBy {
+    /// `duration_ms`, the minimum the user set (also when nothing was measured).
+    Minimum,
+    /// The speech or clip ([`ResolvedScene::driver`]).
+    Driver,
+    /// What is timed inside the scene ([`ResolvedScene::floor`]).
+    Floor,
 }
 
 /// The quantity a policy stretches a scene to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Driver {
     pub kind: DriverKind,
-    /// The length the scene must reach for it: for speech, the speech length + `SPEECH_TAIL_MS`.
+    /// The length the scene must reach for it: for speech, the speech length (own audio: its
+    /// offset + file length) + `SPEECH_TAIL_MS`; for a clip, its play length after trim and
+    /// speed (`stretch`: at speed 1).
     pub ms: u64,
     pub estimated: bool,
-    /// The measurement's [`Measure::key`].
+    /// The measurement's [`Measure::key`]; for a scene's own audio or a clip, its path.
     pub key: String,
 }
 
@@ -319,39 +352,196 @@ pub fn speech_length_ms(base_ms: u64, speech_ms: u64) -> u64 {
     base_ms.max(speech_ms.saturating_add(SPEECH_TAIL_MS))
 }
 
-/// The policy a scene asks for. Step 9 adds `duration_mode` to the model and reads it here;
-/// this is the only place that has to learn about the field.
+/// The policy a scene asks for: its `duration_mode`, or `auto` without one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Policy {
     /// No `duration_mode` in the file: today's behaviour.
     Auto,
-    // Step 9: Explicit(DurationMode)
+    Explicit(DurationMode),
 }
 
-fn policy_of(_scene: &Scene) -> Policy {
-    Policy::Auto
+fn policy_of(scene: &Scene) -> Policy {
+    scene.duration_mode.map_or(Policy::Auto, Policy::Explicit)
 }
 
 /// The outcome of stage 2 for one scene.
 struct PolicyLength {
     ms: u64,
     mode: DurationMode,
+    requested: Option<DurationMode>,
     driver: Option<Driver>,
     estimated: bool,
     /// The narration file to attach as the scene's audio.
     audio: Option<String>,
+    /// The length without what is estimated (for the length cap).
+    certain_ms: u64,
+    floor: Option<SceneFloor>,
+    length_by: Option<LengthBy>,
 }
 
 /// Stage 2 for one scene.
-fn policy_length(
-    scene: &Scene,
-    base_ms: u64,
-    m: &Measurements,
-    issues: &mut Vec<Issue>,
-) -> PolicyLength {
+fn policy_length(scene: &Scene, base_ms: u64, cx: &mut Cx<'_>) -> PolicyLength {
     match policy_of(scene) {
-        Policy::Auto => auto_length(scene, base_ms, m, issues),
+        Policy::Auto => auto_length(scene, base_ms, cx.m, &mut cx.issues),
+        Policy::Explicit(mode) => explicit_length(scene, base_ms, mode, cx),
     }
+}
+
+/// How long a clip plays after trim and speed; `stretch` counts at speed 1 (it is stretched to
+/// whatever the scene is). The editor's `clipPlayMs` (`editor/src/background.ts`).
+pub fn clip_play_ms(clip: &VideoClip, file_ms: u64) -> u64 {
+    let end = clip.trim_end_ms.unwrap_or(file_ms).min(file_ms);
+    let speed = if clip.fit_time == FitTime::Stretch || clip.speed.is_nan() || clip.speed <= 0.0 {
+        1.0
+    } else {
+        f64::from(clip.speed)
+    };
+    (end.saturating_sub(clip.trim_start_ms) as f64 / speed).round() as u64
+}
+
+/// An explicit `duration_mode` (B.3): `fixed` keeps `duration_ms`; `speech` and `clip` are
+/// `max(duration_ms, driver, scene floor)`.
+fn explicit_length(scene: &Scene, base_ms: u64, mode: DurationMode, cx: &mut Cx<'_>) -> PolicyLength {
+    // A narration is synthesized and played under every policy; measured, it is the audio.
+    let narration = will_be_narrated(scene)
+        .then(|| cx.m.speech.get(&scene.id))
+        .flatten()
+        .cloned();
+    let audio = narration
+        .as_ref()
+        .filter(|m| !m.estimated)
+        .and_then(|m| m.source.clone());
+    let speech_driver = |m: &Measure| Driver {
+        kind: DriverKind::Speech,
+        ms: m.ms.saturating_add(SPEECH_TAIL_MS),
+        estimated: m.estimated,
+        key: m.key.clone(),
+    };
+    let mut out = PolicyLength {
+        ms: base_ms,
+        mode,
+        requested: Some(mode),
+        driver: None,
+        estimated: false,
+        audio,
+        certain_ms: base_ms,
+        floor: None,
+        length_by: None,
+    };
+    if mode == DurationMode::Fixed {
+        out.driver = narration.as_ref().map(speech_driver);
+        return out;
+    }
+
+    let id = scene.id.clone();
+    match mode {
+        DurationMode::Speech => {
+            if will_be_narrated(scene) {
+                match &narration {
+                    Some(m) => {
+                        out.driver = Some(speech_driver(m));
+                        out.estimated = m.estimated;
+                    }
+                    None => {
+                        cx.push(
+                            "speech.missing",
+                            Severity::Warning,
+                            Some(&id),
+                            true,
+                            format!(
+                                "scene `{id}`: its narration has not been measured, so it keeps its minimum length for now"
+                            ),
+                        );
+                        out.estimated = true;
+                    }
+                }
+            } else if let Some(a) = &scene.audio {
+                match cx.audio_len(scene, &a.source) {
+                    Some(len) => {
+                        out.driver = Some(Driver {
+                            kind: DriverKind::Speech,
+                            ms: a.offset_ms + len + SPEECH_TAIL_MS,
+                            estimated: false,
+                            key: a.source.clone(),
+                        });
+                    }
+                    None => {
+                        cx.not_measured(&id, &a.source, "the scene keeps its minimum length for now");
+                        out.estimated = true;
+                    }
+                }
+            } else {
+                cx.push(
+                    "duration.nothing_to_follow",
+                    Severity::Warning,
+                    Some(&id),
+                    false,
+                    format!(
+                        "scene `{id}` follows its speech (duration_mode \"speech\") but has no narration to synthesize and no audio, so it keeps its minimum length {base_ms} ms"
+                    ),
+                );
+            }
+        }
+        DurationMode::Clip => {
+            // Without a video the model check (`ClipModeWithoutVideo`) reports it.
+            if let Some(clip) = &scene.video {
+                match cx.m.clips.get(&clip.src) {
+                    Some(f) => {
+                        out.driver = Some(Driver {
+                            kind: DriverKind::Clip,
+                            ms: clip_play_ms(clip, f.duration_ms),
+                            estimated: false,
+                            key: clip.src.clone(),
+                        });
+                    }
+                    None => {
+                        cx.not_measured(&id, &clip.src, "the scene keeps its minimum length for now");
+                        out.estimated = true;
+                    }
+                }
+            }
+        }
+        DurationMode::Fixed => unreachable!(),
+    }
+
+    let (floor_ms, reason) = scene_floor(scene);
+    let driver_ms = out.driver.as_ref().map_or(0, |d| d.ms);
+    out.ms = base_ms.max(driver_ms).max(floor_ms);
+    out.length_by = Some(if base_ms >= driver_ms && base_ms >= floor_ms {
+        LengthBy::Minimum
+    } else if driver_ms >= floor_ms {
+        LengthBy::Driver
+    } else {
+        LengthBy::Floor
+    });
+    let estimated_driver = out.driver.as_ref().is_some_and(|d| d.estimated);
+    out.certain_ms = if estimated_driver {
+        base_ms.max(floor_ms)
+    } else {
+        out.ms
+    };
+    out.floor = Some(SceneFloor {
+        ms: floor_ms,
+        reason,
+    });
+    if out.ms > base_ms {
+        let what = match (&out.length_by, mode) {
+            (Some(LengthBy::Floor), _) => "what is timed inside it",
+            (_, DurationMode::Clip) => "its clip",
+            _ => "its speech",
+        };
+        cx.push(
+            "scene.extended",
+            Severity::Info,
+            Some(&id),
+            estimated_driver,
+            format!(
+                "scene `{id}` was extended from {base_ms} ms to {} ms to fit {what}",
+                out.ms
+            ),
+        );
+    }
+    out
 }
 
 /// `auto`: a narrated scene follows its speech (only the synthesized narration counts), every
@@ -365,9 +555,13 @@ fn auto_length(
     let fixed = PolicyLength {
         ms: base_ms,
         mode: DurationMode::Fixed,
+        requested: None,
         driver: None,
         estimated: false,
         audio: None,
+        certain_ms: base_ms,
+        floor: None,
+        length_by: None,
     };
     if !will_be_narrated(scene) {
         return fixed;
@@ -407,6 +601,10 @@ fn auto_length(
     PolicyLength {
         ms,
         mode: DurationMode::Speech,
+        requested: None,
+        certain_ms: if measure.estimated { base_ms } else { ms },
+        floor: None,
+        length_by: None,
         driver: Some(Driver {
             kind: DriverKind::Speech,
             ms: needed,
@@ -426,12 +624,17 @@ fn auto_length(
 /// what would stop a render is an error-level [`Issue`] (see [`ResolvedTimeline::has_errors`]).
 pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> ResolvedTimeline {
     let mut tl = timeline.clone();
-    let mut issues = Vec::new();
     let stored: Vec<u64> = tl.scenes.iter().map(|s| s.duration_ms).collect();
 
     // Stage 1: template default lengths.
     apply_template_defaults(&mut tl);
     let base: Vec<u64> = tl.scenes.iter().map(|s| s.duration_ms).collect();
+
+    let mut cx = Cx {
+        m: measurements,
+        issues: Vec::new(),
+        missing: BTreeSet::new(),
+    };
 
     // Stage 2: policy lengths. Decided on the scene as written (before expansion), which is what
     // today's render sees too: expansion adds layers only.
@@ -439,15 +642,21 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
         .scenes
         .iter()
         .zip(&base)
-        .map(|(scene, &b)| policy_length(scene, b, measurements, &mut issues))
+        .map(|(scene, &b)| policy_length(scene, b, &mut cx))
         .collect();
 
     // Stage 3: templates become layers, at the length the policy expands with. `auto` uses the
-    // base length (today's order: `run.rs` expands before `narrate_scenes` stretches).
-    // Step 9: explicit policies expand at their policy length (B.3 "模板默认时长").
+    // base length (today's order: `run.rs` expands before `narrate_scenes` stretches); an
+    // explicit policy expands at its policy length (B.3 "模板默认时长", decision 3), so a small
+    // minimum does not squeeze the template's animation.
+    for (scene, len) in tl.scenes.iter_mut().zip(&lengths) {
+        if len.requested.is_some() {
+            scene.duration_ms = len.ms;
+        }
+    }
     if let Err(errors) = expand_templates(&mut tl) {
         for e in errors {
-            issues.push(validation_issue(&ValidationError::BadTemplate {
+            cx.issues.push(validation_issue(&ValidationError::BadTemplate {
                 scene: e.scene,
                 message: e.message,
             }));
@@ -468,16 +677,14 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
         }
     }
 
-    let mut cx = Cx {
-        m: measurements,
-        issues,
-        missing: BTreeSet::new(),
-    };
     let policy_ms: Vec<u64> = tl.scenes.iter().map(|s| s.duration_ms).collect();
 
     // Stage 5: beat sync (today `run.rs` runs it right after narration). Moves cuts and user
     // subtitle cues; validates each move itself.
     let (snaps, beats_pending) = beat_sync(&mut tl, &lengths, &mut cx);
+
+    // Explicit `fixed` and `clip`: speech longer than the scene is cut (B.3).
+    speech_cuts(&tl, &lengths, &mut cx);
 
     // EXTENSION POINT (step 11): derived subtitles from `measurements.words`.
 
@@ -513,7 +720,7 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
             }
         }
     }
-    issues.extend(cap_issues(&tl, &base, &lengths));
+    issues.extend(cap_issues(&tl, &lengths));
 
     // Per-scene records.
     let fps = tl.fps;
@@ -530,7 +737,10 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
             frames,
             start_frame,
             mode: len.mode,
+            requested: len.requested,
             driver: len.driver,
+            floor: len.floor,
+            length_by: len.length_by,
             estimated: len.estimated,
             snapped,
             clip: backgrounds[i].take(),
@@ -698,6 +908,25 @@ fn beat_sync(
             None => None,
         };
         let mut need = sound_need(scene, audio_ms, clip_ms);
+        // Explicit policies (B.3 "踩点"): `speech` holds its scene for its speech + tail (its own
+        // audio too), `clip` for its clip's play length (never more than the scene has).
+        match (len.requested, &len.driver) {
+            (Some(DurationMode::Speech), Some(d)) if d.ms > need.0 => {
+                let what = if scene.audio.as_ref().is_some_and(|a| a.source == d.key) {
+                    "its audio"
+                } else {
+                    "its narration"
+                };
+                need = (d.ms, what.into());
+            }
+            (Some(DurationMode::Clip), Some(d)) => {
+                let natural = d.ms.min(scene.duration_ms);
+                if natural > need.0 {
+                    need = (natural, "its video clip".into());
+                }
+            }
+            _ => {}
+        }
         // A narration only estimated so far is not the scene's audio yet; it holds the scene as
         // the synthesized file will (no render has this case: it always synthesizes first).
         if let Some(d) = len
@@ -876,17 +1105,71 @@ fn apply_template_defaults(tl: &mut VideoTimeline) {
     }
 }
 
+/// B.3 `fixed` (and `clip` + narration): speech that runs past the end of its scene is cut by
+/// the render; `speech.cut`, an error past [`CUT_ERROR_MS`] (warning below, and when the speech
+/// length is only an estimate). Only for explicit policies: under `auto` a narrated scene always
+/// fits its narration, and a scene's own audio is `vimmer check`'s `audio.cut_off` as before.
+fn speech_cuts(tl: &VideoTimeline, lengths: &[PolicyLength], cx: &mut Cx<'_>) {
+    for (scene, len) in tl.scenes.iter().zip(lengths) {
+        if !matches!(len.requested, Some(DurationMode::Fixed | DurationMode::Clip)) {
+            continue;
+        }
+        let (end, estimated, what) = match &scene.audio {
+            Some(a) => match cx.audio_len(scene, &a.source) {
+                Some(l) => (
+                    a.offset_ms + l,
+                    false,
+                    if len.audio.as_deref() == Some(a.source.as_str()) {
+                        "its narration"
+                    } else {
+                        "its audio"
+                    },
+                ),
+                None => continue,
+            },
+            None => match will_be_narrated(scene)
+                .then(|| cx.m.speech.get(&scene.id))
+                .flatten()
+            {
+                Some(m) => (m.ms, m.estimated, "its narration"),
+                None => continue,
+            },
+        };
+        let scene_ms = scene.duration_ms;
+        if end <= scene_ms {
+            continue;
+        }
+        let cut = end - scene_ms;
+        let severity = if !estimated && cut > CUT_ERROR_MS {
+            Severity::Error
+        } else {
+            Severity::Warning
+        };
+        let policy = match len.requested {
+            Some(DurationMode::Clip) => "follows its clip",
+            _ => "is fixed",
+        };
+        cx.push(
+            "speech.cut",
+            severity,
+            Some(&scene.id),
+            estimated,
+            format!(
+                "scene `{}` {policy} at {scene_ms} ms but {what} runs {end} ms{}: the last {cut} ms are cut. Lengthen the scene, or let it follow its speech (duration_mode \"speech\")",
+                scene.id,
+                if estimated { " (estimated)" } else { "" }
+            ),
+        );
+    }
+}
+
 /// The 200-second cap (and its frame form) on the resolved length (B.3 "200 秒上限"). An error
 /// when the length is over the cap even with every estimated stretch left out (it rests on the
 /// file and on measurements only); a warning when only the estimates take it over.
-fn cap_issues(tl: &VideoTimeline, base: &[u64], lengths: &[PolicyLength]) -> Vec<Issue> {
+fn cap_issues(tl: &VideoTimeline, lengths: &[PolicyLength]) -> Vec<Issue> {
     let fps = tl.fps;
     let frames_of = |ms: u64| ((ms * u64::from(fps) + 500) / 1000) as u32;
-    let certain_ms: Vec<u64> = lengths
-        .iter()
-        .zip(base)
-        .map(|(len, &b)| if len.estimated { b } else { len.ms })
-        .collect();
+    let certain_ms: Vec<u64> = lengths.iter().map(|len| len.certain_ms).collect();
     let total_ms = tl.total_duration_ms();
     let total_frames = tl.total_frames();
     let certain_total_ms: u64 = certain_ms.iter().sum();
@@ -963,7 +1246,8 @@ fn error_scene(e: &ValidationError) -> Option<String> {
         | V::NothingToSpeak(s)
         | V::TransitionOnFirstScene(s)
         | V::ZeroTransition(s)
-        | V::ImageAndVideo(s) => Some(s.clone()),
+        | V::ImageAndVideo(s)
+        | V::ClipModeWithoutVideo(s) => Some(s.clone()),
         V::TransitionTooLong { scene, .. }
         | V::KeyframeOutOfScene { scene, .. }
         | V::KeyframesNotSorted { scene, .. }

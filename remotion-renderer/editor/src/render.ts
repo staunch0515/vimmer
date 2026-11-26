@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { save } from "@tauri-apps/plugin-dialog";
+import { useSyncExternalStore } from "react";
 import { inTauri } from "./project";
 import { FALLBACK_DEFAULTS, toPanelArgs, type CheckReport, type RenderDefaults, type RenderOptions, type TtsName } from "./renderOptions";
+import { seenFor, type SeenDigest } from "./resolve";
 
 // Mirrors `vimmer_scheduler::Progress` (serde tag "kind", snake_case).
 export type RenderProgress =
@@ -11,21 +13,134 @@ export type RenderProgress =
   | { kind: "chunks"; done: number; total: number }
   | { kind: "done"; output: string };
 
+// Mirrors `vimmer_scheduler::resolution::{TimeChanges, TimeReview}` (snake_case inside).
+export type SceneChange = { id: string; seen_frames: number; frames: number; seen_ms: number; ms: number; seen_estimated: boolean };
+export type TimeChanges = { fps: number; seen_total_frames: number; total_frames: number; seen_total_ms: number; total_ms: number; scenes: SceneChange[] };
+export type ReviewReason =
+  | { kind: "measured_changed"; scene: string }
+  | { kind: "beyond_tolerance"; scene: string; tolerance_frames: number }
+  | { kind: "total_beyond_tolerance"; delta_frames: number; tolerance_frames: number }
+  | { kind: "errors"; messages: string[] }
+  | { kind: "scenes_differ"; detail: string };
+export type TimeReview = { changes: TimeChanges; reasons: ReviewReason[] };
+
 // Mirrors the `Finished` payload in desktop/src-tauri/src/render.rs.
 export type RenderFinished = {
   ok: boolean;
   cancelled: boolean;
   output: string | null;
   error: string | null;
+  /** Went on with scenes (shown as estimates) a little longer or shorter than shown. */
+  timeChanges?: TimeChanges;
+  /** Stopped before rendering: the measured time needs a look ("按新的时长渲染" / "取消"). */
+  needsReview?: TimeReview;
+};
+
+// ---- What the editor showed vs what the render measured (step 8) ---------------------------------
+
+const num = (ms: number) => String(Number((ms / 1000).toFixed(2)));
+const seconds = (ms: number) => `${num(ms)} 秒`;
+const signed = (ms: number) => `${ms >= 0 ? "+" : "−"}${num(Math.abs(ms))} 秒`;
+
+/** After a render that went on: "3 个场景的时长与预览不同：…" (null when nothing differed). */
+export const changesNote = (c: TimeChanges | undefined): string | null => {
+  if (!c || c.scenes.length === 0) return null;
+  const list = c.scenes.map((s) => `${s.id} ${seconds(s.seen_ms)} → ${seconds(s.ms)}`).join("，");
+  return `${c.scenes.length} 个场景的时长与预览不同（按实测旁白）：${list}；总长 ${signed(c.total_ms - c.seen_total_ms)}`;
+};
+
+/** Why the render stopped, one line each. */
+export const reasonText = (r: ReviewReason, fps: number): string => {
+  switch (r.kind) {
+    case "measured_changed":
+      return `场景 ${r.scene} 预览时已是实测长度，渲染时测得的长度变了（旁白缓存、音色或文件变了）`;
+    case "beyond_tolerance":
+      return `场景 ${r.scene} 与预览的估算相差超过容差（${seconds((r.tolerance_frames * 1000) / fps)}）`;
+    case "total_beyond_tolerance":
+      return `总长与预览相差 ${signed((r.delta_frames * 1000) / fps)}，超过 1 秒`;
+    case "errors":
+      return `按实测时长，时间线有错误：${r.messages.join("；")}`;
+    case "scenes_differ":
+      return `预览与要渲染的时间线不一致：${r.detail}`;
+  }
+};
+
+/** The review dialog's rows: each changed scene, shown vs measured. */
+export const reviewRows = (review: TimeReview) =>
+  review.changes.scenes.map((s) => ({
+    id: s.id,
+    shown: `${s.seen_estimated ? "≈" : ""}${seconds(s.seen_ms)}`,
+    measured: seconds(s.ms),
+    delta: signed(s.ms - s.seen_ms),
+  }));
+
+/** What the render panel shows after `render-finished`. */
+export type RenderOutcome =
+  | { kind: "none" }
+  | { kind: "review"; review: TimeReview }
+  | { kind: "adjusted"; note: string };
+
+export const outcomeOf = (f: RenderFinished): RenderOutcome => {
+  if (!f.ok && !f.cancelled && f.needsReview) return { kind: "review", review: f.needsReview };
+  const note = f.ok ? changesNote(f.timeChanges) : null;
+  return note ? { kind: "adjusted", note } : { kind: "none" };
+};
+
+let outcome: RenderOutcome = { kind: "none" };
+const outcomeListeners = new Set<() => void>();
+const setOutcome = (o: RenderOutcome) => {
+  outcome = o;
+  outcomeListeners.forEach((l) => l());
+};
+/** The last render's outcome, for the render panel. */
+export const useRenderOutcome = (): RenderOutcome =>
+  useSyncExternalStore(
+    (l) => {
+      outcomeListeners.add(l);
+      return () => void outcomeListeners.delete(l);
+    },
+    () => outcome,
+    () => outcome,
+  );
+export const clearRenderOutcome = () => setOutcome({ kind: "none" });
+
+// "按新的时长渲染": the next start renders what it measures, without comparing (the user has seen
+// the new lengths), into the same file as the render that stopped.
+let accepted = false;
+let lastOutput: string | null = null;
+export const acceptNewTime = () => {
+  accepted = true;
+  setOutcome({ kind: "none" });
+};
+
+/** `seen` for the next start, and whether it is the accepted re-render (exported for tests). */
+export const seenForStart = (timelineJson: string, projectDir: string | null, accept: boolean, find = seenFor): SeenDigest | undefined =>
+  accept ? undefined : find(timelineJson, projectDir);
+
+const takeSeen = (timelineJson: string, projectDir: string | null): SeenDigest | undefined => {
+  const seen = seenForStart(timelineJson, projectDir, accepted);
+  accepted = false;
+  setOutcome({ kind: "none" });
+  return seen;
 };
 
 export const renderSupported = (): boolean => inTauri();
 
-export const pickRenderOutput = (defaultName: string): Promise<string | null> =>
-  save({ defaultPath: defaultName, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+export const pickRenderOutput = async (defaultName: string): Promise<string | null> => {
+  // Rendering again with the new lengths: the file chosen a moment ago.
+  if (accepted && lastOutput) return lastOutput;
+  return save({ defaultPath: defaultName, filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+};
 
-export const startRender = (timelineJson: string, output: string, options: RenderOptions, defaults: RenderDefaults, avatarOff = false): Promise<void> =>
-  invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, defaults, avatarOff) } });
+/** Starts a render of a timeline file. `seen` (the time on screen) is added when it is of this timeline. */
+export const startRender = (timelineJson: string, output: string, options: RenderOptions, defaults: RenderDefaults, avatarOff = false): Promise<void> => {
+  lastOutput = output;
+  const seen = takeSeen(timelineJson, null);
+  return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, defaults, avatarOff), ...(seen ? { seen } : {}) } });
+};
+
+/** `seen` for a project render (studio/projectRender.ts). */
+export const seenForProjectStart = (projectDir: string, timelineJson: string): SeenDigest | undefined => takeSeen(timelineJson, projectDir);
 
 /** The engine and job counts a render uses without a choice (from the desktop shell). */
 export const loadRenderDefaults = async (): Promise<RenderDefaults> => {
@@ -52,7 +167,10 @@ export const listenRender = async (
 ): Promise<() => void> => {
   const unlisteners: UnlistenFn[] = await Promise.all([
     listen<RenderProgress>("render-progress", (e) => onProgress(e.payload)),
-    listen<RenderFinished>("render-finished", (e) => onFinished(e.payload)),
+    listen<RenderFinished>("render-finished", (e) => {
+      setOutcome(outcomeOf(e.payload));
+      onFinished(e.payload);
+    }),
   ]);
   return () => unlisteners.forEach((u) => u());
 };

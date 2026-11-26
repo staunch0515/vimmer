@@ -6,7 +6,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
-import { createFakeApi, fakeResolution } from "./fake";
+import { createFakeApi, fakeCompareSeen, fakeResolution } from "./fake";
 import type { GenerateArgs } from "./types";
 
 type Args = Record<string, any>;
@@ -33,7 +33,105 @@ const resolveTimeline = async (a: Args) => {
   await new Promise((r) => window.setTimeout(r, resolveMs));
   if (mine !== resolveGeneration) return { schema: "vimmer-resolve/1", ok: false, cancelled: true, superseded: true, errors: ["superseded by a newer resolve request"] };
   if (query.has("resolveFail")) return { schema: "vimmer-resolve/1", ok: false, errors: ["mocked shell: ?resolveFail"] };
-  return fakeResolution(a.args.timelineJson);
+  const json = fakeResolution(a.args.timelineJson, synthesized) as FakeJson;
+  background.observe(json);
+  return json;
+};
+
+// ---- Background narration (desktop/src-tauri/src/synth.rs), pretend ------------------------------
+// What the fake "synthesizes" lasts `?speechFactor=` (default 1.06) times the estimate: within the
+// render's tolerance; `?speechFactor=1.6` is beyond it (the render then asks for a review).
+// `?noBackground`: an older shell without the commands. `?synthMs=400`: per scene.
+type FakeJson = { ok: true; measurements: { speech: Record<string, { ms: number; estimated: boolean; key: string }> }; resolved: unknown };
+const speechFactor = query.has("speechFactor") ? Number(query.get("speechFactor")) : 1.06;
+const synthMs = query.has("synthMs") ? Number(query.get("synthMs")) : 400;
+const synthesized = new Map<string, number>();
+const background = (() => {
+  let enabled = true;
+  let rendering = false;
+  let wanted: { key: string; ms: number }[] = [];
+  let due: number | undefined;
+  let run: { keys: string[]; cancelled: boolean } | null = null;
+  let status = { state: "idle", done: 0, total: 0, unavailable: 0 } as { state: string; done: number; total: number; unavailable: number; message?: string };
+  const send = (next: typeof status) => {
+    status = next;
+    void emit("measure-progress", status);
+  };
+  const waiting = () => send({ state: enabled ? (rendering ? "paused" : "waiting") : "off", done: 0, total: wanted.length, unavailable: 0 });
+  const start = async () => {
+    due = undefined;
+    if (!enabled || rendering || run || wanted.length === 0) return;
+    const mine = { keys: wanted.map((w) => w.key), cancelled: false };
+    run = mine;
+    const items = [...wanted];
+    send({ state: "running", done: 0, total: items.length, unavailable: 0 });
+    for (const [i, w] of items.entries()) {
+      await new Promise((r) => window.setTimeout(r, synthMs));
+      if (mine.cancelled) return;
+      synthesized.set(w.key, Math.round(w.ms * speechFactor));
+      send({ state: "running", done: i + 1, total: items.length, unavailable: 0 });
+    }
+    run = null;
+    wanted = wanted.filter((w) => !mine.keys.includes(w.key));
+    send({ state: "done", done: items.length, total: items.length, unavailable: 0 });
+  };
+  return {
+    observe(json: FakeJson) {
+      const all = Object.values(json.measurements.speech);
+      if (run && !run.keys.every((k) => all.some((m) => m.key === k))) {
+        run.cancelled = true;
+        run = null;
+      }
+      const pending = all.filter((m) => m.estimated && !synthesized.has(m.key)).map((m) => ({ key: m.key, ms: m.ms }));
+      const same = pending.map((p) => p.key).join() === wanted.map((w) => w.key).join();
+      wanted = pending;
+      if (run) return;
+      if (pending.length === 0) {
+        if (due !== undefined) window.clearTimeout(due);
+        due = undefined;
+        if (status.state !== "done" && status.state !== "idle") send({ state: enabled ? "idle" : "off", done: 0, total: 0, unavailable: 0 });
+        return;
+      }
+      if (!same || due === undefined) {
+        if (due !== undefined) window.clearTimeout(due);
+        due = window.setTimeout(() => void start(), 2000);
+        waiting();
+      }
+    },
+    view: () => ({ enabled, status }),
+    setEnabled(on: boolean) {
+      enabled = on;
+      if (!on && run) {
+        run.cancelled = true;
+        run = null;
+      }
+      if (on && wanted.length) due = window.setTimeout(() => void start(), 250);
+      waiting();
+      return { enabled, status };
+    },
+    rendering(on: boolean) {
+      rendering = on;
+      if (on && run) {
+        run.cancelled = true;
+        run = null;
+      }
+      if (!on && wanted.length) due = window.setTimeout(() => void start(), 2000);
+      waiting();
+    },
+  };
+})();
+
+/**
+ * The pretend render's time: everything synthesized (the render makes what is missing, into the
+ * same cache), compared with the editor's `seen` by the Rust rules (`fakeCompareSeen`).
+ */
+const renderTime = (timelineJson: string, seen: unknown) => {
+  const before = fakeResolution(timelineJson, synthesized) as FakeJson;
+  for (const m of Object.values(before.measurements.speech)) {
+    if (m.estimated) synthesized.set(m.key, Math.round(m.ms * speechFactor));
+  }
+  const now = (fakeResolution(timelineJson, synthesized) as FakeJson).resolved as Parameters<typeof fakeCompareSeen>[1];
+  return seen ? fakeCompareSeen(seen as Parameters<typeof fakeCompareSeen>[0], now) : { kind: "same" as const };
 };
 const log: string[] = [];
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
@@ -98,20 +196,44 @@ const handlers: Record<string, (a: Args) => unknown> = {
   music_library: () => ({ ok: false, error: "The music library needs the desktop app." }),
   music_pick: () => ({ ok: false, error: "The music library needs the desktop app." }),
   propose_edit: () => ({ ok: false, error: { kind: "helper", message: "The assistant needs the desktop app." } }),
-  // A pretend render: progress, then a finished event like a real project render's.
+  ...(query.has("noBackground")
+    ? {}
+    : {
+        background_narration: () => background.view(),
+        set_background_narration: (a: Args) => background.setEnabled(!!a.enabled),
+      }),
+  // A pretend render: progress, then a finished event like a real project render's. With `seen`
+  // it measures first and may stop for a review (`?speechFactor=1.6`) or note small changes.
   start_render: (a) => {
-    const { projectDir, output } = a.args as { projectDir?: string; output?: string };
+    const { projectDir, output, timelineJson, seen } = a.args as { projectDir?: string; output?: string; timelineJson: string; seen?: unknown };
+    log.push(`start_render seen=${seen ? "yes" : "no"}`);
     const step = (ms: number, run: () => void) => window.setTimeout(run, ms);
+    background.rendering(true);
+    const time = renderTime(timelineJson, seen);
+    step(150, () => void emit("render-progress", { kind: "stage", name: "Narrating" }));
+    if (time.kind === "review") {
+      step(500, () => {
+        background.rendering(false);
+        void emit("render-needs-review", time.review);
+        void emit("render-finished", {
+          ok: false, cancelled: false, output: null, needsReview: time.review,
+          error: "时长与预览不同，没有渲染：请确认新的时长后再渲染 (the measured time differs from the preview; nothing was rendered)",
+        });
+      });
+      return null;
+    }
+    const timeChanges = time.kind === "adjusted" ? { timeChanges: time.changes } : {};
+    step(1800, () => background.rendering(false));
     step(200, () => void emit("render-progress", { kind: "stage", name: "Preparing images" }));
     step(600, () => void emit("render-progress", { kind: "chunks", done: 0, total: 1 }));
     step(1400, () => void emit("render-progress", { kind: "chunks", done: 1, total: 1 }));
     step(1800, async () => {
-      if (!projectDir) return void emit("render-finished", { ok: true, cancelled: false, output: output ?? "/fake/out.mp4", error: null });
+      if (!projectDir) return void emit("render-finished", { ok: true, cancelled: false, output: output ?? "/fake/out.mp4", error: null, ...timeChanges });
       const changed = await fake.addExistingRender(projectDir, "/assets/clips/counter-6s.mp4");
       const newest = changed.renders[0];
       void emit("render-finished", {
         ok: true, cancelled: false, output: newest.path, error: null,
-        render: { ...newest, imported: false }, project: changed.project, notes: [],
+        render: { ...newest, imported: false }, project: changed.project, notes: [], ...timeChanges,
       });
     });
     return null;

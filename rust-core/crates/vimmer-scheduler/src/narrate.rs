@@ -647,6 +647,7 @@ mod tests {
             look: None,
             avatar: None,
             avatar_clip: None,
+            duration_mode: None,
         }
     }
 
