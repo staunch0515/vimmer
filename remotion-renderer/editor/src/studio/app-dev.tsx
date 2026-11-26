@@ -21,6 +21,8 @@ const dialogOpen = (options: Args) => {
   if (filter === "Timeline JSON") return "/Users/you/old/product-demo.timeline.json";
   if (filter === "Text") return "/Users/you/notes/sea.txt";
   if (filter === "Video") return "/assets/clips/life-tone-4s.mp4";
+  // The editor's own video picker (Background → Video clip, + video layer, Choose).
+  if (filter === "Video clips") return "/assets/clips/life-tone-4s.mp4";
   if (options?.multiple) return ["/assets/brand/logo.png", "/assets/clips/gradients-2s.mp4"];
   return "/assets/design.png";
 };

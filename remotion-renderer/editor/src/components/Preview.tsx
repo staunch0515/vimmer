@@ -7,7 +7,10 @@ import { frameCount } from "../model";
 import { outlineHeight } from "../layers";
 import { AssetUrlContext, resolveAsset, type AssetUrl } from "../../../src/assets";
 import { ClipLengthContext, type ClipLength } from "../../../src/components/ClipVideo";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { assetUrlFor } from "../media";
+import { inTauri } from "../project";
+import { resolveAssetPath } from "../studio/session";
 import * as gate from "../mediaGate";
 import { usePreviewTimeline } from "../templates";
 import { withPreviewAvatars, type AvatarStatus } from "../avatarUi";
@@ -197,6 +200,41 @@ const useClipLengths = (timeline: VideoTimeline, assetUrl: AssetUrl | null): Cli
   return (src) => lengths[src] ?? null;
 };
 
+// The sound of the timeline's audible clips, extracted to audio files by the desktop app (the
+// `clip_audio` command): the WebView cannot decode the sound inside a video file such as an iPhone
+// .MOV. Returns null outside the desktop app, where the video file itself is decoded.
+const useClipAudio = (timeline: VideoTimeline, assetRoot: string | null | undefined): ((src: string) => string | null | undefined) | null => {
+  const [audio, setAudio] = useState<Record<string, string | null>>({});
+  const asked = useRef(new Set<string>());
+  const sources = audibleClipSources(timeline).join("\n");
+  useEffect(() => {
+    if (!inTauri() || !assetRoot) return;
+    for (const src of sources ? sources.split("\n") : []) {
+      const file = resolveAssetPath(src, assetRoot);
+      if (asked.current.has(file)) continue;
+      asked.current.add(file);
+      invoke<string | null>("clip_audio", { file }).then(
+        (path) => setAudio((m) => ({ ...m, [file]: path ? convertFileSrc(path) : null })),
+        (e: unknown) => {
+          console.warn("clip_audio", e);
+          setAudio((m) => ({ ...m, [file]: null }));
+        },
+      );
+    }
+  }, [sources, assetRoot]);
+  if (!inTauri() || !assetRoot) return null;
+  return (src) => audio[resolveAssetPath(src, assetRoot)];
+};
+
+const audibleClipSources = (timeline: VideoTimeline): string[] => {
+  const out = new Set<string>();
+  for (const s of timeline.scenes) {
+    if (s.video?.src && (s.video.volume ?? 0) > 0) out.add(s.video.src);
+    for (const l of s.layers ?? []) if (l.kind === "video" && l.src && (l.volume ?? 0) > 0) out.add(l.src);
+  }
+  return [...out];
+};
+
 // The preview is the real Remotion composition running in the Player, so what you see is what renders.
 export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus }: Props) => {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -289,10 +327,22 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
   const { width, height } = timeline.resolution;
   const assetUrl = assetRoot ? assetUrlFor(assetRoot) : null;
   const clipLength = useClipLengths(timeline, assetUrl);
+  const clipAudio = useClipAudio(timeline, assetRoot);
   const durationInFrames = frameCount(timeline);
   // What the composition would play, handed to the mixer (it ignores a plan that sounds the same).
   useEffect(() => {
-    previewMixer().setPlan(audioPlan(shown, assetUrl, audioLengths ?? null), timeline.fps, durationInFrames);
+    previewMixer().setPlan(audioPlan(shown, assetUrl, audioLengths ?? null, clipLength, clipAudio), timeline.fps, durationInFrames);
+  });
+  // Clip sounds the mixer leaves out of the preview (too large a file, no sound track).
+  const [soundNotes, setSoundNotes] = useState<string[]>([]);
+  useEffect(() => {
+    const m = previewMixer();
+    const read = () => setSoundNotes((old) => {
+      const next = m.currentProblems();
+      return old.join("\n") === next.join("\n") ? old : next;
+    });
+    read();
+    return m.onProblems(read);
   });
   return (
     <div className="canvas-slot">
@@ -325,6 +375,9 @@ export const Preview = ({ timeline, assetRoot, playerRef, onFrame, selectedLayer
       </AudioLengthsContext.Provider>
       </ClipLengthContext.Provider>
       </AssetUrlContext.Provider>
+      {soundNotes.length > 0 && (
+        <div className="template-errors" role="status" data-clip-sound-note>{soundNotes.join("  ·  ")}</div>
+      )}
       {templateErrors.length > 0 && (
         <div className="template-errors" role="status">{templateErrors.join("  ·  ")}</div>
       )}

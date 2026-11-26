@@ -25,3 +25,7 @@ desktop/src-tauri/gen/
 # Takes recorded in the browser editor (the desktop app saves them in the project)
 remotion-renderer/public/assets/recordings/
 remotion-renderer/public/assets/**/*.whisper-*.json
+
+# macOS AppleDouble files on non-Apple filesystems, Python caches
+._*
+__pycache__/

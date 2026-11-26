@@ -1182,3 +1182,56 @@ fn an_explicit_line_break_counts_as_a_line() {
     assert_eq!(scene_text_lines("输入文字\n\n\n就能\n", &area, 1.0), 2, "a run of breaks is one");
     assert_eq!(scene_text_lines("one two\nthree", &area, 1.0), 2);
 }
+
+/// A phone clip stored landscape (1920x1080) with a 90° display matrix is portrait: in a portrait
+/// 1080x1920 frame it fills the frame at 1x, so no `assets.low_resolution` (the coded size would
+/// say it is enlarged 1.8x).
+#[test]
+fn a_rotated_phone_clip_is_judged_by_its_display_size() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = temp_dir("rotated");
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    let raw = dir.join("raw.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=1920x1080:r=30:d=1",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        raw.to_str().unwrap(),
+    ]);
+    ffmpeg(&[
+        "-display_rotation",
+        "90",
+        "-i",
+        raw.to_str().unwrap(),
+        "-c",
+        "copy",
+        dir.join("assets/phone.mp4").to_str().unwrap(),
+    ]);
+    let info = vimmer_media::probe_video(Path::new("ffmpeg"), &dir.join("assets/phone.mp4")).unwrap();
+    assert_eq!((info.width, info.height, info.rotation % 180), (1080, 1920, 90));
+    let portrait: VideoTimeline = serde_json::from_value(serde_json::json!({
+        "fps": 30, "resolution": {"width": 1080, "height": 1920}, "subtitles": [],
+        "scenes": [{"id": "a", "duration_ms": 1000, "motion": "static", "video": {"src": "assets/phone.mp4"}}]
+    }))
+    .unwrap();
+    let f = vimmer_check::video::check(&portrait, &dir, Path::new("ffmpeg"));
+    assert!(
+        !f.iter().any(|f| f.code == "assets.low_resolution"),
+        "{f:#?}"
+    );
+    // In a landscape frame the same clip is enlarged 1.8x to cover it.
+    let mut landscape = portrait.clone();
+    landscape.resolution = vimmer_dsl::Resolution { width: 1920, height: 1080 };
+    let f = vimmer_check::video::check(&landscape, &dir, Path::new("ffmpeg"));
+    let low: Vec<_> = f.iter().filter(|f| f.code == "assets.low_resolution").collect();
+    assert_eq!(low.len(), 1, "{f:#?}");
+    assert!(low[0].message.contains("1080x1920"), "{}", low[0].message);
+    let _ = std::fs::remove_dir_all(dir);
+}

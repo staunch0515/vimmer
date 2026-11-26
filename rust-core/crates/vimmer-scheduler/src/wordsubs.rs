@@ -108,6 +108,9 @@ pub(crate) enum ClipKind {
     Recording,
     /// A clip of the voice-over track, by id.
     Voiceover(String),
+    /// The own sound of a video clip that is heard (`volume` above 0): speech in outside footage.
+    /// It has no script, so the recognized text is shown.
+    ClipSound,
 }
 
 impl NarrationClip {
@@ -525,6 +528,108 @@ pub async fn add_word_subtitles_with(
         ctx,
         warnings,
         page_words,
+    )
+    .await
+}
+
+/// The sounds of video clips as speech to subtitle: one clip per sound, without a script (the
+/// recognized text is shown), from the sound's first frame to the end of its clip or scene.
+/// Left out, because their speech is already subtitled from another source or would overlap it:
+/// scenes with their own audio (narration or a file), and every clip when the timeline has a
+/// voice-over track.
+pub(crate) fn clip_sound_clips(
+    timeline: &VideoTimeline,
+    cfg: &SchedulerConfig,
+    sounds: &[crate::audio::ClipSound],
+) -> Vec<NarrationClip> {
+    if !timeline.voiceover.is_empty() {
+        return Vec::new();
+    }
+    let starts = timeline.scene_start_frames();
+    let mut out: Vec<NarrationClip> = sounds
+        .iter()
+        .filter(|s| timeline.scenes.get(s.scene).is_some_and(|scene| scene.audio.is_none()))
+        .filter_map(|s| {
+            let first = u64::from(starts[s.scene]);
+            let start_ms = frame_ms(timeline, first + s.from_frame);
+            let end_ms = frame_ms(timeline, first + s.to_frame).min(scene_end(timeline, &starts, s.scene));
+            (end_ms > start_ms).then(|| NarrationClip {
+                scene_index: s.scene,
+                text: String::new(),
+                wav: cfg.public_dir.join(&s.source),
+                start_ms,
+                scene_end_ms: end_ms,
+                on_screen: false,
+                kind: ClipKind::ClipSound,
+            })
+        })
+        .collect();
+    // Two sounds at once (a background clip and a picture-in-picture) would give overlapping
+    // cues: the earlier one keeps the time, a sound that starts before it ends is left out.
+    out.sort_by_key(|c| c.start_ms);
+    let mut end = 0;
+    out.retain(|c| {
+        let keep = c.start_ms >= end;
+        if keep {
+            end = c.scene_end_ms;
+        }
+        keep
+    });
+    out
+}
+
+/// Subtitles for speech in video clips that are heard ([`clip_sound_clips`]), after the clips
+/// have been prepared (their sound files exist only then). Follows the same rule as narration:
+/// cues are generated with auto-subtitles on (or all), and cues the timeline already has over a
+/// clip get word timing. Returns the number of cues timed or made. Without a recognizer it warns
+/// and changes nothing.
+pub async fn add_clip_speech_subtitles(
+    timeline: &mut VideoTimeline,
+    cfg: &SchedulerConfig,
+    sounds: &[crate::audio::ClipSound],
+    probe: Arc<dyn AudioProbe>,
+    ctx: &RenderContext,
+    warnings: &mut Vec<String>,
+) -> Result<usize, SchedulerError> {
+    let ws = &cfg.word_subtitles;
+    if !ws.enabled || sounds.is_empty() {
+        return Ok(0);
+    }
+    let clips = clips_to_time(
+        &timeline.subtitles,
+        clip_sound_clips(timeline, cfg, sounds),
+        ws.auto_subtitles,
+    );
+    if clips.is_empty() {
+        return Ok(0);
+    }
+    let engine = WhisperCli::locate(
+        ws.whisper_cli.as_deref(),
+        ws.model.as_deref(),
+        cfg.child_path.as_deref(),
+    )
+    .map(|mut engine| {
+        engine.ffmpeg = cfg.ffmpeg.clone();
+        engine
+    });
+    let engine: Arc<dyn Transcriber> = match engine {
+        Ok(engine) => Arc::new(engine),
+        Err(e) => {
+            warnings.push(format!("no subtitles for the speech in video clips: {e}"));
+            return Ok(0);
+        }
+    };
+    let mut page_words = PageWords::new();
+    apply_word_subtitles_with(
+        timeline,
+        &clips,
+        clips.len(),
+        engine,
+        probe,
+        ws,
+        ctx,
+        warnings,
+        &mut page_words,
     )
     .await
 }
@@ -2622,6 +2727,38 @@ mod tests {
 
     fn cfg() -> SchedulerConfig {
         SchedulerConfig::new(PathBuf::from("w"), PathBuf::from("o.mp4"), PathBuf::from("r"))
+    }
+
+    #[test]
+    fn heard_video_clips_are_speech_without_a_script() {
+        let sound = |scene: usize, from: u64, to: u64| crate::audio::ClipSound {
+            scene,
+            source: format!("generated/videos/s{scene}-{from}.wav"),
+            from_frame: from,
+            to_frame: to,
+            gain: 1.0,
+            samples: 48_000,
+        };
+        let t = timeline_of(vec![
+            plain("a", 2000, None, None),
+            plain("b", 3000, Some("Shown."), None),
+            plain("c", 2000, Some("Read."), Some("assets/recordings/c-1.wav")),
+        ]);
+        // Scene b: a background clip and, starting inside it, a picture-in-picture; scene c has
+        // its own audio.
+        let sounds = [sound(0, 0, 45), sound(1, 0, 90), sound(1, 30, 60), sound(2, 0, 60)];
+        let clips = clip_sound_clips(&t, &cfg(), &sounds);
+        let spans: Vec<(usize, u64, u64)> = clips.iter().map(|c| (c.scene_index, c.start_ms, c.scene_end_ms)).collect();
+        assert_eq!(spans, vec![(0, 0, 1500), (1, 2000, 5000)]);
+        assert!(clips.iter().all(|c| c.kind == ClipKind::ClipSound && c.text.is_empty() && !c.on_screen));
+        assert!(clips[0].wav.ends_with("generated/videos/s0-0.wav"));
+        // Cues are made with auto-subtitles on, not when it is off and no cue waits for timing.
+        assert_eq!(clips_to_time(&[], clips.clone(), AutoSubtitles::Off).len(), 0);
+        assert_eq!(clips_to_time(&[], clips, AutoSubtitles::On).len(), 2);
+        // A voice-over track carries the speech: clip sounds are left alone.
+        let mut with_vo = t.clone();
+        with_vo.voiceover = serde_json::from_value(serde_json::json!([{"id":"vo","source":"assets/recordings/vo.wav","start_ms":0}])).unwrap();
+        assert!(clip_sound_clips(&with_vo, &cfg(), &sounds).is_empty());
     }
 
     #[test]

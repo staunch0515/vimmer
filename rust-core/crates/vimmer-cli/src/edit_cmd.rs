@@ -8,8 +8,8 @@ use std::time::Duration;
 use clap::Parser;
 use serde_json::Value;
 use vimmer_storyboard::edit_claude::{
-    failure_json, helper_missing_json, proposal_json, propose_edit, Conversation, EditOptions,
-    EditStatus, Proposal, DEFAULT_EFFORT, DEFAULT_MAX_RETRIES, DEFAULT_MODEL,
+    failure_json, helper_missing_json, list_project_assets, proposal_json, propose_edit,
+    Conversation, EditOptions, EditStatus, Proposal, DEFAULT_EFFORT, DEFAULT_MAX_RETRIES, DEFAULT_MODEL,
 };
 use vimmer_storyboard::generate::{GenerateFailure, LlmHelper, EFFORTS};
 
@@ -54,6 +54,14 @@ pub struct EditCli {
     /// it (default: remotion-renderer/public when it exists).
     #[arg(long)]
     public_dir: Option<PathBuf>,
+    /// The project folder whose media (`assets/...`, with length and size) is listed for Claude
+    /// before the shared library. Default: the timeline's own folder when a `project.json` sits
+    /// beside it; none otherwise (then only the public dir's files are listed).
+    #[arg(long)]
+    project_dir: Option<PathBuf>,
+    /// ffmpeg binary, used to read the length and size of the project's videos and audio.
+    #[arg(long, default_value = "ffmpeg")]
+    ffmpeg: PathBuf,
     /// How many times a rejected patch is sent back for a correction.
     #[arg(long, default_value_t = DEFAULT_MAX_RETRIES)]
     max_retries: u32,
@@ -92,6 +100,19 @@ pub fn default_output(input: &Path) -> PathBuf {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "timeline".into());
     input.with_file_name(format!("{stem}.edited.json"))
+}
+
+/// The project folder for this run: `--project-dir`, else the timeline's folder when a
+/// `project.json` is beside it (never for stdin).
+fn project_dir_for(timeline: &Path, flag: Option<&Path>) -> Option<PathBuf> {
+    if let Some(d) = flag {
+        return Some(d.to_path_buf());
+    }
+    if timeline.as_os_str() == "-" {
+        return None;
+    }
+    let parent = timeline.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    parent.join("project.json").is_file().then(|| parent.to_path_buf())
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -164,6 +185,10 @@ pub async fn run_edit(cli: EditCli) -> Result<(), Box<dyn std::error::Error>> {
     opts.max_retries = cli.max_retries;
     opts.timeout = Duration::from_secs(cli.llm_timeout.max(1));
     opts.public_dir = public_dir;
+    if let Some(dir) = project_dir_for(&cli.timeline, cli.project_dir.as_deref()) {
+        opts.project_assets = list_project_assets(&dir, &cli.ffmpeg);
+        opts.project_dir = Some(dir);
+    }
     opts.record_dir = cli.save_dir.clone();
     opts.conversation = conversation;
     let work_dir = std::env::temp_dir().join(format!("vimmer-edit-{}", std::process::id()));
@@ -263,5 +288,28 @@ fn report_failure(cli: &EditCli, f: &GenerateFailure) {
     }
     if !f.attempts.is_empty() {
         eprintln!("usage so far: {}", f.usage);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_project_is_the_timelines_folder_only_with_a_project_json_beside_it() {
+        let dir = std::env::temp_dir().join(format!("vimmer-edit-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("proj")).unwrap();
+        std::fs::create_dir_all(dir.join("plain")).unwrap();
+        std::fs::write(dir.join("proj/project.json"), "{}").unwrap();
+        let (proj, plain) = (dir.join("proj/timeline.json"), dir.join("plain/t.json"));
+        assert_eq!(project_dir_for(&proj, None), Some(dir.join("proj")));
+        assert_eq!(project_dir_for(&plain, None), None);
+        assert_eq!(project_dir_for(Path::new("-"), None), None);
+        // The flag wins, also for stdin.
+        let flag = dir.join("proj");
+        assert_eq!(project_dir_for(Path::new("-"), Some(&flag)), Some(flag.clone()));
+        assert_eq!(project_dir_for(&plain, Some(&flag)), Some(flag));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

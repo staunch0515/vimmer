@@ -11,6 +11,10 @@
 //! 3. **Raster**: the sanitized SVG is screenshotted by headless Chrome
 //!    ([`vimmer_media::rasterize_svg`]) to a PNG the size of the frame, which the normal image
 //!    pipeline then handles.
+//! 4. **Review** (on by default for `rich`, see [`IllustrateOptions::review`]): the PNG goes back
+//!    to Claude with the scene's description and the style guide; it answers `FINE` or returns a
+//!    corrected SVG. At most one revision per scene. The revised SVG is sanitized and rasterized
+//!    like the first one; if that fails, the first picture stays.
 //!
 //! Files live in `<public>/generated/illustrations/` (git-ignored), named by a hash of model,
 //! effort, cache version, style guide, picture prompt and canvas size, so a re-run with the
@@ -52,6 +56,17 @@ pub const ILLUSTRATION_DIR: &str = "generated/illustrations";
 pub const CACHE_VERSION: &str = "illustrate-v1";
 /// The same for `rich` pictures (a separate version, so `simple` results stay cached).
 pub const CACHE_VERSION_RICH: &str = "illustrate-rich-v1";
+/// Added to a scene's cache key when the look-and-revise round is on: the stored picture is the
+/// reviewed result, a different thing from an unreviewed one.
+pub const CACHE_REVIEW: &str = "review-v1";
+/// The long edge of the picture sent for review: the API scales larger images down to this
+/// anyway, so sending more only costs upload time (and a noisy PNG can pass its 5 MB limit).
+const REVIEW_IMAGE_EDGE: u32 = 1568;
+
+/// Whether the look-and-revise round runs: `review` when set, else on for `rich` pictures.
+pub fn review_enabled(detail: Detail, review: Option<bool>) -> bool {
+    review.unwrap_or(detail == Detail::Rich)
+}
 
 /// How elaborate the pictures are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -157,9 +172,16 @@ pub struct IllustrateOptions {
     pub chrome: PathBuf,
     /// When set, the raw API replies are saved here.
     pub record_dir: Option<PathBuf>,
+    /// The look-and-revise round: `None` = on for `rich`, off for `simple`.
+    pub review: Option<bool>,
 }
 
 impl IllustrateOptions {
+    /// Whether this run reviews its pictures (see [`review_enabled`]).
+    pub fn review_on(&self) -> bool {
+        review_enabled(self.detail, self.review)
+    }
+
     pub fn new(public_dir: impl Into<PathBuf>, chrome: impl Into<PathBuf>) -> Self {
         Self {
             model: DEFAULT_MODEL.into(),
@@ -171,6 +193,7 @@ impl IllustrateOptions {
             public_dir: public_dir.into(),
             chrome: chrome.into(),
             record_dir: None,
+            review: None,
         }
     }
 }
@@ -193,6 +216,9 @@ pub struct SceneIllustration {
     pub usage: Usage,
     /// What the sanitizer removed from the accepted SVG.
     pub removed: Vec<String>,
+    /// The look-and-revise round's outcome: `fine`, `revised`, or `kept` (the first version
+    /// stayed: the review call failed or its SVG was unusable). `None`: no review ran.
+    pub review: Option<String>,
     /// Why there is no picture, or what went wrong on the way.
     pub warnings: Vec<String>,
     /// The scene already had an image; nothing was drawn.
@@ -259,11 +285,21 @@ impl IllustrationReport {
 /// on the zh / ja examples at effort medium (~3,300; Sonnet 5.5 used ~1,750), rounded up; the
 /// other efforts are scaled from a low/medium probe. The worst case assumes every scene needs
 /// its correction call.
+///
+/// `review` adds the look-and-revise round ([`review_enabled`]). Its figures are NOT measured:
+/// they are structural upper bounds, so the estimate never promises less than the round can
+/// cost. Input: the scene prompt and style guide, the SVG being reviewed (the first reply's
+/// size) and the picture (about 1,800 tokens: the API scales it to at most 1,568 px on its long
+/// edge) plus the description. Output: a whole new SVG with the effort's thinking, i.e. the same
+/// as a scene call, which is the most a reply can hold; a `FINE` answer costs only a fraction of
+/// that. Run a few real scenes with `--illustrate-review on` and read the printed usage to
+/// replace this bound with a measured average.
 pub fn estimate_cost(
     model: &str,
     effort: &str,
     detail: Detail,
     scenes: usize,
+    review: bool,
 ) -> Option<(f64, f64)> {
     let (_, p_in, p_out) = PRICES.iter().find(|(m, _, _)| *m == model)?;
     let simple_out: f64 = match effort {
@@ -287,9 +323,18 @@ pub fn estimate_cost(
     let scene = (scene_in * p_in + scene_out * p_out) / 1e6;
     // A correction call resends the first reply as input.
     let retry = ((scene_in + 200.0 + svg_tokens) * p_in + scene_out * p_out) / 1e6;
+    let look = if review {
+        ((scene_in + REVIEW_EXTRA_IN + svg_tokens) * p_in + scene_out * p_out) / 1e6
+    } else {
+        0.0
+    };
     let n = scenes as f64;
-    Some((style + n * scene, style + n * (scene + retry)))
+    Some((style + n * (scene + look), style + n * (scene + retry + look)))
 }
+
+/// Input tokens a review call has on top of a scene call: the picture (about 1,800) and the
+/// description, checklist and framing (about 500).
+const REVIEW_EXTRA_IN: f64 = 2_300.0;
 
 /// Extra output tokens of a `rich` picture over a `simple` one at the same effort, and the
 /// input tokens of a rich scene call (longer prompt and style guide). Measured 2026-11-16 with
@@ -369,6 +414,9 @@ struct HelperReply {
     style: Option<Value>,
     #[serde(default)]
     svg: Option<String>,
+    /// Review replies only: `fine` or `revised` (with `svg`).
+    #[serde(default)]
+    verdict: Option<String>,
     #[serde(default)]
     usage: Option<Usage>,
     #[serde(default)]
@@ -735,7 +783,11 @@ pub fn illustrate_with_key_check(
                     if result.cached {
                         "cached".to_string()
                     } else {
-                        format!("ok, {} B SVG, {}", result.svg_bytes, result.usage)
+                        let review = result
+                            .review
+                            .as_deref()
+                            .map_or(String::new(), |r| format!(", review: {r}"));
+                        format!("ok, {} B SVG{review}, {}", result.svg_bytes, result.usage)
                     }
                 } else {
                     format!(
@@ -778,15 +830,21 @@ pub fn illustrate_with_key_check(
 }
 
 fn scene_key(opts: &IllustrateOptions, style: &Value, prompt: &str, canvas_key: &str) -> String {
-    cache_key(&[
+    let canonical_style = canonical(style);
+    let mut parts = vec![
         opts.detail.cache_version(),
         "scene",
         &opts.model,
         &opts.effort,
-        &canonical(style),
+        &canonical_style,
         prompt,
         canvas_key,
-    ])
+    ];
+    // Only a reviewed picture gets the extra part, so existing unreviewed pictures stay cached.
+    if opts.review_on() {
+        parts.push(CACHE_REVIEW);
+    }
+    cache_key(&parts)
 }
 
 enum Stop {
@@ -930,6 +988,21 @@ fn draw_scene(
                         result.removed = clean.removed;
                         // Earlier attempts' complaints are history now.
                         result.warnings.retain(|w| !w.starts_with("attempt "));
+                        if opts.review_on() {
+                            let look = Look {
+                                runner,
+                                sb,
+                                i,
+                                style,
+                                prompt: &prompt,
+                                svg_path: &svg_path,
+                                png_path: &png_path,
+                                profile: &profile,
+                                raster_limits: &raster_limits,
+                            };
+                            let stop = look.review(&clean.svg, &mut result);
+                            return done(result, stop);
+                        }
                         return done(result, Stop::No);
                     }
                     Err(SvgError::Cancelled) => {
@@ -962,6 +1035,124 @@ fn draw_scene(
         "SVG still invalid after {MAX_ATTEMPTS} attempts; scene stays text only"
     ));
     done(result, Stop::No)
+}
+
+/// Writes a copy of `png` for the review: at most [`REVIEW_IMAGE_EDGE`] px on its long edge, as
+/// a JPEG.
+fn review_image(png: &Path, out: &Path) -> Result<(), String> {
+    let img = image::open(png).map_err(|e| e.to_string())?;
+    let img = if img.width().max(img.height()) > REVIEW_IMAGE_EDGE {
+        img.resize(REVIEW_IMAGE_EDGE, REVIEW_IMAGE_EDGE, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let file = fs::File::create(out).map_err(|e| e.to_string())?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 88)
+        .encode_image(&img.to_rgb8())
+        .map_err(|e| e.to_string())
+}
+
+/// What the look-and-revise round of one scene needs.
+struct Look<'a> {
+    runner: &'a Runner<'a>,
+    sb: &'a Storyboard,
+    i: usize,
+    style: &'a Value,
+    prompt: &'a str,
+    svg_path: &'a Path,
+    png_path: &'a Path,
+    profile: &'a Path,
+    raster_limits: &'a Limits,
+}
+
+impl Look<'_> {
+    /// One review of the finished picture (`first_svg` is its sanitized source, already stored
+    /// at `svg_path` and rasterized to `png_path`). Claude sees the PNG and either says it is
+    /// fine or returns a corrected SVG, which replaces the picture only if it passes the
+    /// sanitizer and the rasterizer. Every problem leaves the first picture in place and becomes
+    /// a warning; the review's tokens are counted either way.
+    fn review(&self, first_svg: &str, result: &mut SceneIllustration) -> Stop {
+        let opts = self.runner.opts;
+        let (w, h) = canvas(self.sb.orientation);
+        let keep = |result: &mut SceneIllustration, why: String| {
+            result.review = Some("kept".into());
+            result.warnings.push(format!("review: {why}; kept the first picture"));
+        };
+        // A reduced JPEG copy of the rendered picture is what Claude looks at.
+        let image = self.png_path.with_extension("review-view.jpg");
+        if let Err(e) = review_image(self.png_path, &image) {
+            let _ = fs::remove_file(&image);
+            keep(result, format!("the picture could not be prepared ({e})"));
+            return Stop::No;
+        }
+        let mut req = header(self.sb, opts, "review");
+        req["style"] = self.style.clone();
+        req["scene"] = json!({"text": self.sb.scenes[self.i].text, "image_prompt": self.prompt});
+        req["svg"] = json!(first_svg);
+        req["image_path"] = json!(image.display().to_string());
+        let called = self.runner.call(&req, &format!("illustration-{:02}-review", self.i + 1));
+        let _ = fs::remove_file(&image);
+        let reply = match called {
+            Call::Reply(r) => r,
+            Call::Cancelled => {
+                result.warnings.push("cancelled".into());
+                return Stop::Cancelled;
+            }
+            Call::Failed { message, usage, .. } => {
+                result.calls += 1;
+                result.usage.add(&usage);
+                keep(result, format!("the call failed ({message})"));
+                return Stop::No;
+            }
+        };
+        result.calls += 1;
+        result.usage.add(&reply.usage.unwrap_or_default());
+        result.warnings.extend(reply.warnings);
+        match (reply.verdict.as_deref(), reply.svg) {
+            (Some("fine"), _) => {
+                result.review = Some("fine".into());
+                Stop::No
+            }
+            (Some("revised"), Some(raw)) => {
+                let clean = match sanitize_svg(&raw, w, h) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        keep(result, format!("the revised SVG was rejected ({e})"));
+                        return Stop::No;
+                    }
+                };
+                // Rasterize beside the real files; they are replaced only once it worked.
+                let tmp_svg = self.svg_path.with_extension("review.svg");
+                let tmp_png = self.png_path.with_extension("review.png");
+                let swap = (|| -> Result<(), String> {
+                    write_atomic(&tmp_svg, clean.svg.as_bytes()).map_err(|e| e.to_string())?;
+                    raster(&opts.chrome, &tmp_svg, &tmp_png, w, h, self.profile, self.raster_limits)
+                        .map_err(|e| e.to_string())?;
+                    fs::rename(&tmp_svg, self.svg_path).map_err(|e| e.to_string())?;
+                    fs::rename(&tmp_png, self.png_path).map_err(|e| e.to_string())
+                })();
+                let _ = fs::remove_file(&tmp_svg);
+                let _ = fs::remove_file(&tmp_png);
+                match swap {
+                    Ok(()) => {
+                        result.review = Some("revised".into());
+                        result.svg_bytes = clean.svg.len();
+                        result.removed = clean.removed;
+                    }
+                    Err(e) if e == SvgError::Cancelled.to_string() => {
+                        result.warnings.push("cancelled".into());
+                        return Stop::Cancelled;
+                    }
+                    Err(e) => keep(result, format!("the revised SVG could not be drawn ({e})")),
+                }
+                Stop::No
+            }
+            _ => {
+                keep(result, "the answer was neither FINE nor a corrected SVG".into());
+                Stop::No
+            }
+        }
+    }
 }
 
 /// [`rasterize_svg`], tried a second time when it times out (a busy machine, e.g. while

@@ -3,10 +3,15 @@ import { errorText, useStudioApi } from "./api";
 import { ASSET_FILTERS, assetFacts, countAssets, filterAssets, usedByLabel, type AssetFilter } from "./format";
 import type { AssetInfo, AssetKind } from "./types";
 
-/** The drag type of an asset dragged out of the panel; the data is `{path, kind}` as JSON. */
+/**
+ * The drag type of an asset dragged out of the panel; the data is `{path, kind, durationMs, width,
+ * height}` as JSON (an AssetDrag), so a clip dropped on the stage fits its scene at once.
+ */
 export const ASSET_DRAG_TYPE = "application/x-vimmer-asset";
 
 /** What "use" does with each kind in the current scene; null: nothing to do from here. */
+export type AssetDrag = Pick<AssetInfo, "path" | "kind"> & Partial<Pick<AssetInfo, "durationMs" | "width" | "height" | "hasAudio">>;
+
 export const USE_LABEL: Record<AssetKind, string | null> = {
   image: "Use as scene image",
   video: "Use as scene video",
@@ -229,7 +234,8 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
                 onClick={() => setSelected(selected === a.path ? null : a.path)}
                 draggable
                 onDragStart={(e) => {
-                  e.dataTransfer.setData(ASSET_DRAG_TYPE, JSON.stringify({ path: a.path, kind: a.kind }));
+                  const drag: AssetDrag = { path: a.path, kind: a.kind, durationMs: a.durationMs, width: a.width, height: a.height, hasAudio: a.hasAudio };
+                  e.dataTransfer.setData(ASSET_DRAG_TYPE, JSON.stringify(drag));
                   e.dataTransfer.setData("text/plain", a.path);
                   e.dataTransfer.effectAllowed = "copy";
                 }}

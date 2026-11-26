@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
 import type { VideoTimeline } from "../../src/types/timeline";
-import { checkTimeline, emptyScene, frameCount, frameToMs, timecode, totalMs, ALLOWED_RESOLUTIONS, type Selection } from "./model";
+import { checkTimeline, emptyScene, frameCount, frameToMs, timecode, totalMs, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
+import { fitSceneClip, sceneClip, withClipSound } from "./background";
 import { reducer, type Action, type EditorState } from "./state";
 import { mergeKey, mergesInput } from "./history";
 import { boxOf, nudgeBox } from "./subtitleBox";
@@ -42,7 +43,7 @@ import {
   type RenderOptions,
 } from "./renderOptions";
 import { inTauri } from "./project";
-import { assetUrlFor, loadAssetRoot } from "./media";
+import { assetUrlFor, loadAssetRoot, measureVideoMs } from "./media";
 import { resolveAsset } from "../../src/assets";
 import { beatMarks, detectBeats, type DetectedBeats } from "./beats";
 import { resolveAutoGrades } from "../../src/motion/look";
@@ -60,7 +61,7 @@ import { SceneRecorder } from "./components/SceneRecorder";
 import { Teleprompter } from "./components/Teleprompter";
 import { AlignScenes } from "./components/AlignScenes";
 import "./studio/studio.css";
-import { ASSET_DRAG_TYPE } from "./studio/AssetPanel";
+import { ASSET_DRAG_TYPE, type AssetDrag } from "./studio/AssetPanel";
 import { errorText, tauriApi } from "./studio/api";
 import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
@@ -134,6 +135,13 @@ export const App = () => {
   const [saved, setSaved] = useState<string>(draft ? "" : serialize(startTimeline));
   const [error, setError] = useState<string | null>(null);
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  // What assigning a clip did to its scene (background.ts fitSceneClip); goes away by itself.
+  const [clipNote, setClipNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!clipNote) return;
+    const handle = window.setTimeout(() => setClipNote(null), 6000);
+    return () => window.clearTimeout(handle);
+  }, [clipNote]);
   const [render, setRender] = useState<RenderView>({ status: "idle" });
   const [renderOptions, setRenderOptions] = useState<RenderOptions>(() => loadOptions(storage(), null));
   const [renderDefaults, setRenderDefaults] = useState<RenderDefaults>(FALLBACK_DEFAULTS);
@@ -143,6 +151,8 @@ export const App = () => {
   const [beatStatus, setBeatStatus] = useState<BeatStatus>({ busy: false, error: null });
   const playerRef = useRef<PlayerRef>(null);
   const { timeline } = state;
+  const stateRef = useRef(state);
+  stateRef.current = state;
   // Music by mood: the library (loaded once) and the track the pick gets, asked again whenever
   // what the choice depends on changes.
   const [library, setLibrary] = useState<MusicLibrary | { error: string } | null>(null);
@@ -498,13 +508,44 @@ export const App = () => {
     return Math.max(0, timeline.scenes.length - 1);
   };
 
+  /** A clip file's length in ms and whether it has sound: from the project's asset list, else the length read from the file. */
+  const clipFactsOf = async (path: string): Promise<{ ms: number | null; hasAudio: boolean | null }> => {
+    const dir = projectRef.current?.dir;
+    let hasAudio: boolean | null = null;
+    if (dir) {
+      const assets = await tauriApi.listAssets(dir, serialize(stateRef.current.timeline)).catch(() => [] as AssetInfo[]);
+      const found = assets.find((a) => a.path === path);
+      hasAudio = found?.hasAudio ?? null;
+      if (found?.durationMs) return { ms: found.durationMs, hasAudio };
+    }
+    return { ms: await measureVideoMs(resolveAsset(path, assetRoot ? assetUrlFor(assetRoot) : null)), hasAudio };
+  };
+
+  /**
+   * Makes the file `path` the background clip of scene `index` (the image goes; the old clip's trims
+   * go) and fits the scene to the clip's length (background.ts fitSceneClip), as one undo step.
+   * `fileMs`: the file's length when known; otherwise it is looked up first.
+   */
+  const assignSceneClip = async (index: number, path: string, fileMs?: number | null, sound?: boolean | null) => {
+    const known = fileMs != null && sound != null ? { ms: fileMs, hasAudio: sound } : await clipFactsOf(path);
+    const ms = fileMs ?? known.ms;
+    const hasAudio = sound ?? known.hasAudio;
+    const t = stateRef.current.timeline;
+    const scene = t.scenes[index];
+    if (!scene) return;
+    const fit = withClipSound(scene, fitSceneClip(t, index, sceneClip(scene.video, path), ms, MAX_DURATION_MS), hasAudio);
+    dispatch({ type: "patchScene", index, patch: fit.patch });
+    setClipNote(fit.note);
+  };
+
   /** Puts a project file into the current scene: as its image, clip or audio, or as an icon layer. */
-  const applyAsset = (asset: Pick<AssetInfo, "path" | "kind">) => {
+  const applyAsset = (asset: AssetDrag) => {
     const index = currentSceneIndex();
     const scene = timeline.scenes[index];
     if (!scene) return;
+    // The reducer keeps one background: an image removes the clip, a clip clears the image.
     if (asset.kind === "image") dispatch({ type: "patchScene", index, patch: { image: asset.path } });
-    else if (asset.kind === "video") dispatch({ type: "patchScene", index, patch: { video: { ...scene.video, src: asset.path } } });
+    else if (asset.kind === "video") void assignSceneClip(index, asset.path, asset.durationMs ?? null, asset.hasAudio ?? null);
     else if (asset.kind === "audio") dispatch({ type: "patchScene", index, patch: { audio: { offset_ms: scene.audio?.offset_ms ?? 0, source: asset.path } } });
     else if (asset.kind === "icon") {
       dispatch({ type: "addLayer", sceneIndex: index, kind: "icon" });
@@ -713,7 +754,7 @@ export const App = () => {
     if (!raw) return;
     e.preventDefault();
     try {
-      applyAsset(JSON.parse(raw) as Pick<AssetInfo, "path" | "kind">);
+      applyAsset(JSON.parse(raw) as AssetDrag);
     } catch {
       /* not one of ours */
     }
@@ -781,6 +822,12 @@ export const App = () => {
         <div className="problems" role="status" data-save-note>
           <span style={{ whiteSpace: "pre-line" }}>{saveNote}</span>
           <button className="btn ghost small" onClick={() => setSaveNote(null)}>Dismiss</button>
+        </div>
+      )}
+      {clipNote && (
+        <div className="problems" role="status" data-clip-note>
+          <span>{clipNote}</span>
+          <button className="btn ghost small" onClick={() => setClipNote(null)}>Dismiss</button>
         </div>
       )}
       {problems.length > 0 && (
@@ -859,6 +906,7 @@ export const App = () => {
           docKey={docKey}
           onSelect={select}
           onAddSubtitle={addSubtitleAtPlayhead}
+          onSceneClip={(index, path) => void assignSceneClip(index, path)}
           beats={beats}
           beatStatus={beatStatus}
           onDetectBeats={onDetectBeats}

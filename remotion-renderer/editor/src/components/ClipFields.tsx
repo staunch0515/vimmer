@@ -10,14 +10,23 @@ const FIT_TIMES: { value: FitTime; label: string }[] = [
 
 /**
  * The fields of a video clip, for a scene background or a video layer. `patch` sets keys; a key set
- * to undefined goes back to its default (and is left out of the JSON).
+ * to undefined goes back to its default (and is left out of the JSON). `onChosen`: a file picked
+ * with Choose (default: patch the src; the reducer drops the old file's trims either way).
  */
-export const ClipFields = ({ clip, patch }: { clip: VideoClip; patch: (p: Record<string, unknown>) => void }) => {
+export const ClipFields = ({
+  clip,
+  patch,
+  onChosen,
+}: {
+  clip: VideoClip;
+  patch: (p: Record<string, unknown>) => void;
+  onChosen?: (src: string) => void;
+}) => {
   const stretch = clip.fit_time === "stretch";
   return (
     <>
       <Field label="Video" hint=".mp4 .mov .m4v .webm under public/">
-        <MediaInput kind="video" value={clip.src} placeholder="assets/clips/counter-6s.mp4" onChange={(v) => patch({ src: v })} />
+        <MediaInput kind="video" value={clip.src} placeholder="assets/clips/counter-6s.mp4" onChange={(v) => patch({ src: v })} onChosen={onChosen} />
       </Field>
       <div className="two-col">
         <NumField

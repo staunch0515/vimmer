@@ -4,6 +4,7 @@
         rust-core/crates/vimmer-storyboard/scripts/tests -v
 """
 
+import base64
 import hashlib
 import io
 import json
@@ -136,7 +137,7 @@ class DetailLevels(unittest.TestCase):
             digest(il.SCENE_SYSTEM),
             "0468a5e0a762abb88d09bc79e819fbd1e04ba9d57ef1d1b706b1265ecf41903e",
         )
-        for kind in il.KINDS:
+        for kind in ("style", "scene"):
             req = request(kind)
             self.assertEqual(il.request_params(req), il.request_params(dict(req, detail="simple")))
         self.assertIn("a few dozen well-chosen shapes", il.system_prompt(request()))
@@ -208,6 +209,81 @@ class DetailLevels(unittest.TestCase):
         code, result = run_main(request(detail="rich"), client)
         self.assertEqual(code, 0)
         self.assertIn("never clip art", client.calls[0]["system"])
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"fake picture bytes"
+FIRST_SVG = '<svg viewBox="0 0 1920 1080"><rect width="9" height="9"/></svg>'
+
+
+def review_request(png_path, **extra):
+    req = request("scene", **extra)
+    req.update(kind="review", svg=FIRST_SVG, image_path=png_path)
+    return req
+
+
+class Review(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.png = os.path.join(self.dir.name, "pic.png")
+        with open(self.png, "wb") as f:
+            f.write(PNG)
+
+    def test_the_request_shows_the_picture_with_the_checklist_and_the_source(self):
+        params = il.request_params(review_request(self.png, detail="rich"))
+        self.assertEqual(params["output_config"], {"effort": "medium"})
+        self.assertEqual(params["max_tokens"], 48000)
+        system = params["system"]
+        self.assertIn("REVIEWING", system)
+        self.assertIn("recognisable", system)
+        self.assertIn("y > 594", system)
+        self.assertIn("- palette: #141a2e, #d9a441", system)  # the style guide is still there
+        content = params["messages"][0]["content"]
+        self.assertEqual(content[0]["type"], "image")
+        self.assertEqual(content[0]["source"]["media_type"], "image/png")
+        self.assertEqual(base64.b64decode(content[0]["source"]["data"]), PNG)
+        self.assertIn(FIRST_SVG, content[1]["text"])
+        self.assertIn("西安钟楼，古城的中心。", content[1]["text"])
+        self.assertIn("黄昏时分的钟楼", content[1]["text"])
+
+    def test_fine_and_revised_replies(self):
+        for text in ("FINE", "fine.", "`FINE`", "**FINE**"):
+            code, result = run_main(review_request(self.png), FakeClient(message(text, out=40)))
+            self.assertEqual((code, result["kind"], result["verdict"]), (0, "review", "fine"), text)
+            self.assertNotIn("svg", result)
+        fixed = '<svg viewBox="0 0 1920 1080"><circle r="5"/></svg>'
+        client = FakeClient(message("Moved the moon.\n```svg\n" + fixed + "\n```"))
+        code, result = run_main(review_request(self.png), client)
+        self.assertEqual((code, result["verdict"], result["svg"]), (0, "revised", fixed))
+        self.assertGreater(result["usage"]["cost_usd"], 0)
+
+    def test_an_unreadable_answer_is_a_failure_that_keeps_the_usage(self):
+        code, result = run_main(review_request(self.png), FakeClient(message("Looks nice to me")))
+        self.assertEqual((code, result["error"]["kind"]), (1, "bad_reply"))
+        self.assertGreater(result["usage"]["cost_usd"], 0)
+
+    def test_bad_review_requests(self):
+        missing = review_request(os.path.join(self.dir.name, "none.png"))
+        code, result = run_main(missing, FakeClient(message("FINE")))
+        self.assertEqual((code, result["error"]["kind"]), (1, "input"))
+        no_svg = review_request(self.png)
+        del no_svg["svg"]
+        code, result = run_main(no_svg, FakeClient(message("FINE")))
+        self.assertEqual((code, result["error"]["kind"]), (1, "usage"))
+        no_style = review_request(self.png)
+        del no_style["style"]
+        code, result = run_main(no_style, FakeClient(message("FINE")))
+        self.assertEqual((code, result["error"]["kind"]), (1, "usage"))
+
+    def test_the_default_effort_is_medium(self):
+        self.assertEqual(il.DEFAULT_EFFORT, "medium")
+        req = request()
+        del req["effort"]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "r.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(req, f)
+            self.assertEqual(il.load_request(path)["effort"], "medium")
 
 
 class Replies(unittest.TestCase):

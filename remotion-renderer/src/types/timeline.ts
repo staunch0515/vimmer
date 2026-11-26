@@ -379,7 +379,7 @@ export type SubtitleCue = {
 
 // Ducking: the music drops under each scene's audio (narration or `audio`) and comes back up
 // between them. Omitted = on with the defaults below. Applied by the Rust core when it mixes the
-// soundtrack; the preview plays the music without it.
+// soundtrack; the editor's preview follows it too (src/audioPlan.ts duckFactor).
 export type Duck = {
   enabled?: boolean; // default true
   depth_db?: number; // -40..0, default -12 (relative to `volume`)

@@ -9,6 +9,7 @@ import { EASINGS } from "../model";
 import type { Action } from "../state";
 import { Field, MediaInput, NumField } from "./Inspector";
 import { ClipFields } from "./ClipFields";
+import { canChooseMedia, chooseAndImport } from "../media";
 import { TextStyleFields } from "./TextStyleFields";
 
 type Props = {
@@ -35,6 +36,23 @@ export const LayerPanel = ({ scene, sceneIndex, selectedIndex, dispatch, selecte
   const { below, above } = splitLayers(layers);
   const layer: Layer | undefined = layers[selectedIndex];
   const select = (index: number) => dispatch({ type: "select", selection: { kind: "layer", sceneIndex, index } });
+  // A video layer starts with the file the user picks (nothing is added when the dialog is
+  // cancelled); without a file dialog (browser editor) it starts with the sample clip.
+  const [choosing, setChoosing] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const add = async (kind: Layer["kind"]) => {
+    setAddError(null);
+    if (kind !== "video" || !canChooseMedia()) return dispatch({ type: "addLayer", sceneIndex, kind });
+    setChoosing(true);
+    try {
+      const src = await chooseAndImport("video");
+      if (src) dispatch({ type: "addLayer", sceneIndex, kind, src });
+    } catch (e) {
+      setAddError(String(e));
+    } finally {
+      setChoosing(false);
+    }
+  };
   const row = (l: Layer) => {
     const i = layers.indexOf(l);
     return (
@@ -52,11 +70,12 @@ export const LayerPanel = ({ scene, sceneIndex, selectedIndex, dispatch, selecte
       <div className="section-title">Layers <span className="count">{layers.length}</span></div>
       <div className="button-row">
         {LAYER_KINDS.map((kind) => (
-          <button key={kind} className="btn small" onClick={() => dispatch({ type: "addLayer", sceneIndex, kind })}>
+          <button key={kind} className="btn small" disabled={kind === "video" && choosing} onClick={() => void add(kind)}>
             + {label(kind)}
           </button>
         ))}
       </div>
+      {addError && <span className="field-error">{addError}</span>}
       {layers.length > 0 && (
         <ul className="cue-list" aria-label="Layers, top first">
           {[...above].reverse().map(row)}

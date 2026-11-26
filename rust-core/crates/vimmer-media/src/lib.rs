@@ -6,6 +6,7 @@ pub mod avatar;
 pub mod audio;
 pub mod beats;
 mod cdp;
+pub mod chrome_local;
 pub mod estimate;
 pub mod image_norm;
 pub mod kokoro;
@@ -13,7 +14,9 @@ pub mod process;
 pub mod speech;
 pub mod svg;
 pub mod transcribe;
+pub mod video_import;
 pub mod video_norm;
+pub mod video_probe;
 
 pub use avatar::{
     avatar_home, capability as avatar_capability, describe_estimate, estimate_seconds as avatar_estimate_seconds,
@@ -44,9 +47,16 @@ pub use transcribe::{
     guess_language, TranscribeRequest, Transcriber, WhisperCli, DEFAULT_MODEL_IN_HOME,
     ENV_WHISPER_CLI, ENV_WHISPER_DTW, ENV_WHISPER_GPU, ENV_WHISPER_MODEL,
 };
+pub use video_import::{
+    convert_to_mp4, mp4_import_args, needs_mp4_conversion, CONVERTED_VIDEO_EXTENSIONS,
+};
 pub use video_norm::{
-    atempo_chain, fingerprint, fingerprint_str, parse_video_info, probe_video, ClipJob, VideoInfo,
-    CLIP_GOP, CLIP_SAMPLE_RATE,
+    atempo_chain, fingerprint, fingerprint_bytes, fingerprint_str, fit_size, ClipJob, FitSize,
+    ToneMap, CLIP_GOP, CLIP_SAMPLE_RATE,
+};
+pub use video_probe::{
+    ffprobe_path, is_hdr_transfer, parse_ffprobe_json, parse_video_info, probe_video,
+    tone_mapper, tone_mapper_from_filters, ToneMapper, VideoInfo,
 };
 
 #[derive(Debug, thiserror::Error)]

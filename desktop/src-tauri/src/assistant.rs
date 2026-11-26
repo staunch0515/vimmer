@@ -23,8 +23,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use vimmer_media::Limits;
 use vimmer_storyboard::edit_claude::{
-    failure_json, propose_edit_with_key_check, proposal_json, Conversation, EditOptions,
-    MAX_INSTRUCTION_CHARS,
+    failure_json, propose_edit_with_key_check, proposal_json, AssetEntry, AssetOrigin, Conversation,
+    EditOptions, MAX_INSTRUCTION_CHARS,
 };
 use vimmer_storyboard::generate::{FailureKind, GenerateFailure, LlmHelper, ENV_API_KEY};
 
@@ -49,6 +49,30 @@ pub struct ProposeArgs {
     /// The chat so far (earlier exchanges, built by the editor). Absent for a single request.
     #[serde(default)]
     pub conversation: Option<Conversation>,
+    /// The open project's folder. When given, its own media (with length and size) is listed for
+    /// Claude before the shared library, and its files count as existing. Absent: library only.
+    #[serde(default)]
+    pub project_dir: Option<String>,
+}
+
+/// The open project as the assistant needs it: its folder and its media.
+pub struct ProjectMedia {
+    pub dir: PathBuf,
+    pub assets: Vec<AssetEntry>,
+}
+
+/// What the asset panel knows about a file, as the assistant lists it: kind, and for video and
+/// audio the length, for images and videos the size.
+pub fn asset_entry(a: &crate::project_assets::AssetInfo) -> AssetEntry {
+    let mut e = AssetEntry::new(a.path.clone(), a.kind, AssetOrigin::Project);
+    if matches!(a.kind, "video" | "audio") {
+        e.duration_ms = a.duration_ms;
+    }
+    if matches!(a.kind, "image" | "video") {
+        e.width = a.width;
+        e.height = a.height;
+    }
+    e
 }
 
 fn failure(kind: &str, message: impl Into<String>) -> Value {
@@ -70,6 +94,9 @@ pub fn check_args(a: &ProposeArgs) -> Result<(), String> {
     }
     if a.scene_id.as_ref().is_some_and(|s| s.len() > 64) {
         return Err("The scene id is too long.".into());
+    }
+    if a.project_dir.as_ref().is_some_and(|d| d.is_empty() || d.len() > 4096) {
+        return Err("The project folder is not valid.".into());
     }
     if let Some(Err(e)) = a.conversation.as_ref().map(Conversation::check) {
         return Err(format!("The chat history is too long ({e}). Start a new chat."));
@@ -126,6 +153,9 @@ pub struct AssistantEnv<'a> {
     /// Scratch folder for request files; removed afterwards.
     pub work_dir: PathBuf,
     pub limits: Limits,
+    /// Resolves a project folder (and the editor's current timeline, for what uses each file)
+    /// to its media. Only called when the arguments name a project.
+    pub project: &'a dyn Fn(&str, &str) -> Result<ProjectMedia, String>,
     pub key: &'a dyn Fn() -> Option<HelperKey>,
     pub helper: &'a dyn Fn() -> Result<LlmHelper, String>,
 }
@@ -178,6 +208,16 @@ fn run(env: &AssistantEnv, args: &ProposeArgs, secrets: &mut Vec<String>) -> Val
         }
     };
     key.give_to(&mut helper);
+    let mut opts = opts;
+    if let Some(dir) = &args.project_dir {
+        match (env.project)(dir, &args.timeline_json) {
+            Ok(media) => {
+                opts.project_dir = Some(media.dir);
+                opts.project_assets = media.assets;
+            }
+            Err(e) => return failure("input", e),
+        }
+    }
     let result = propose_edit_with_key_check(&helper, &timeline, &opts, &env.work_dir, &env.limits, true);
     let _ = std::fs::remove_dir_all(&env.work_dir);
     match result {
@@ -189,13 +229,14 @@ fn run(env: &AssistantEnv, args: &ProposeArgs, secrets: &mut Vec<String>) -> Val
 /// Proposes an edit. Always resolves to the CLI's JSON shape (`ok` true or false), so the
 /// editor shows one kind of result. Runs on a worker thread; the UI is never blocked.
 #[tauri::command]
-pub async fn propose_edit(args: ProposeArgs) -> Value {
+pub async fn propose_edit(app: tauri::AppHandle, args: ProposeArgs) -> Value {
     if let Err(e) = check_args(&args) {
         return failure("input", e);
     }
     if BUSY.swap(true, Ordering::SeqCst) {
         return failure("busy", "Another proposal is still running.");
     }
+    let studio = crate::studio::studio(&app);
     let result = tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
         let over = Arc::new(move || started.elapsed() > TIMEOUT);
@@ -205,6 +246,12 @@ pub async fn propose_edit(args: ProposeArgs) -> Value {
             work_dir: std::env::temp_dir()
                 .join(format!("vimmer-desktop-edit-{}-{}", std::process::id(), crate::render::unix_millis())),
             limits: Limits { timeout: None, cancelled: Arc::new(move || check()) },
+            project: &|dir, timeline_json| {
+                let studio = studio.as_ref().map_err(Clone::clone)?;
+                let folder = studio.project(dir)?;
+                let assets = studio.assets(dir, timeline_json)?.iter().map(asset_entry).collect();
+                Ok(ProjectMedia { dir: folder, assets })
+            },
             key: &helper_key,
             helper: &|| LlmHelper::locate(None),
         };

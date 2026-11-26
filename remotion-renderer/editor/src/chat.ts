@@ -12,6 +12,9 @@ import type { AssistantModel, EditFailure, EditProposal, EditResult } from "./as
 /** The model a chat starts with (the user's choice is kept across New chat and documents). */
 export const DEFAULT_MODEL: AssistantModel = "claude-opus-5-5";
 
+/** What a request carries besides `ProposeArgs`: the open project's folder, when there is one. */
+export type WithProject = { projectDir?: string };
+
 export type Decision = "pending" | "accepted" | "rejected" | "superseded";
 
 /** One message from the user and the assistant's answer to it. */

@@ -303,7 +303,8 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
         const name = source.split("/").pop()!;
         const existing = p.assets.find((a) => a.name === name);
         if (existing) return { source, path: existing.path, reused: true };
-        const path = `assets/${name}`;
+        // A file from the dev server's own assets/ keeps its place, so the editor's preview finds it.
+        const path = source.startsWith("/assets/") ? source.slice(1) : `assets/${name}`;
         p.assets = [...p.assets, asset(path, 150_000, { file: source.startsWith("/") ? source : `/${path}`, modifiedMs: Date.now() })];
         return { source, path, reused: false };
       });

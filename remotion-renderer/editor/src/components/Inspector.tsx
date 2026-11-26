@@ -41,6 +41,11 @@ type Props = {
   dispatch: Dispatch<Action>;
   onSelect: (s: Selection) => void;
   onAddSubtitle: () => void;
+  /**
+   * Makes a chosen file the background clip of a scene and fits the scene to it (App.tsx
+   * assignSceneClip). Missing: the clip is only set.
+   */
+  onSceneClip?: (index: number, path: string) => void;
   beats: DetectedBeats | null;
   beatStatus: BeatStatus;
   onDetectBeats: () => void;
@@ -105,7 +110,7 @@ export const Inspector = (props: Props) => {
   );
 };
 
-const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar }: Props) => {
+const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip }: Props) => {
   if (selection.kind !== "scene" && selection.kind !== "keyframe" && selection.kind !== "layer") {
     return <Empty title="No scene selected" hint="Click a scene block on the timeline to edit it." />;
   }
@@ -239,23 +244,16 @@ const SceneEditor = ({ timeline, selection, playheadMs, dispatch, onSeekMs, list
         builtinShadow="soft"
         onChange={(part, value) => patch({ text_style: withPart(scene.text_style, part, value) ?? undefined })}
       />
-      <Field label="Background">
-        <select
-          value={scene.video ? "video" : "image"}
-          data-scene-background
-          onChange={(e) => {
-            // One background at a time; an undefined key is left out of the saved JSON.
-            if (e.target.value === "video") patch({ image: null, video: { src: DEFAULT_CLIP } });
-            else patch({ video: undefined });
-          }}
-        >
-          <option value="image">Image</option>
-          <option value="video">Video clip</option>
-        </select>
-      </Field>
+      <BackgroundSelect
+        isVideo={Boolean(scene.video)}
+        onImage={() => patch({ video: undefined })}
+        onClip={(path) => (onSceneClip ? onSceneClip(index, path) : patch({ video: { src: path } }))}
+        onPlaceholder={() => patch({ video: { src: DEFAULT_CLIP } })}
+      />
       {scene.video ? (
         <ClipFields
           clip={scene.video}
+          onChosen={onSceneClip ? (path) => onSceneClip(index, path) : undefined}
           patch={(p) => {
             const merged = Object.fromEntries(
               Object.entries({ ...scene.video, ...p }).filter(([, v]) => v !== undefined),
@@ -537,16 +535,69 @@ const Empty = ({ title, hint }: { title: string; hint: string }) => (
 );
 
 /** A path field with a Choose button that copies the picked file into the public folder. */
+/**
+ * Image or video clip as the scene's background (the reducer keeps exactly one). Choosing "Video
+ * clip" in the desktop app asks for the file first and sets nothing when the dialog is cancelled;
+ * in the browser editor, which cannot choose files, it starts from the sample clip under public/.
+ */
+const BackgroundSelect = ({
+  isVideo,
+  onImage,
+  onClip,
+  onPlaceholder,
+}: {
+  isVideo: boolean;
+  onImage: () => void;
+  onClip: (path: string) => void;
+  onPlaceholder: () => void;
+}) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chooseClip = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const path = await chooseAndImport("video");
+      if (path) onClip(path);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Field label="Background">
+      <select
+        value={isVideo ? "video" : "image"}
+        data-scene-background
+        disabled={busy}
+        onChange={(e) => {
+          if (e.target.value !== "video") onImage();
+          else if (canChooseMedia()) void chooseClip();
+          else onPlaceholder();
+        }}
+      >
+        <option value="image">Image</option>
+        <option value="video">{busy ? "Video clip…" : "Video clip"}</option>
+      </select>
+      {error && <span className="field-error">{error}</span>}
+    </Field>
+  );
+};
+
 export const MediaInput = ({
   kind,
   value,
   placeholder,
   onChange,
+  onChosen,
 }: {
   kind: MediaKind;
   value: string;
   placeholder: string;
   onChange: (value: string) => void;
+  /** A file chosen with the dialog (default: `onChange`). */
+  onChosen?: (value: string) => void;
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -555,7 +606,7 @@ export const MediaInput = ({
     setError(null);
     try {
       const path = await chooseAndImport(kind);
-      if (path) onChange(path);
+      if (path) (onChosen ?? onChange)(path);
     } catch (e) {
       setError(String(e));
     } finally {

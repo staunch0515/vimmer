@@ -6,6 +6,7 @@ One run makes one Messages API call and prints one JSON object on stdout:
 
     {"ok": true, "kind": "style", "style": {...}, "model": .., "usage": {..}, "warnings": [..]}
     {"ok": true, "kind": "scene", "svg": "<svg ...>...</svg>", "model": .., "usage": {..}, ..}
+    {"ok": true, "kind": "review", "verdict": "fine" | "revised", "svg": "<svg ...>" (revised only), ..}
     {"ok": false, "error": {"kind": "...", "message": "..."}, "usage": {...} | null, ...}
 
 The request comes from a JSON file written by the Rust side (`--request FILE`):
@@ -15,6 +16,10 @@ The request comes from a JSON file written by the Rust side (`--request FILE`):
      "scenes": [{"text": .., "image_prompt": ..}, ...]}
     {"kind": "scene", ... same header ..., "style": {...}, "scene": {"text": .., "image_prompt": ..},
      "history": [{"assistant": "<svg ...", "feedback": "..."}]}
+    {"kind": "review", ... same header ..., "style": {...}, "scene": {...}, "svg": "<svg ...>",
+     "image_path": "/path/of/the/rendered/picture.jpg"}
+
+A review shows Claude the rendered picture and asks it to answer FINE or return a corrected SVG.
 
 The SVG is NOT trusted here or anywhere: the Rust side sanitizes it before it is stored or drawn.
 The API key is read from ANTHROPIC_API_KEY only (by the SDK) and is never printed or written.
@@ -23,6 +28,7 @@ generate_storyboard.py, which sits in the same directory.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -36,8 +42,10 @@ if HERE not in sys.path:
 import generate_storyboard as gs  # noqa: E402
 
 DEFAULT_MODEL = "claude-opus-5-5"
-DEFAULT_EFFORT = "low"
-KINDS = ("style", "scene")
+# Mirrors `illustrate::DEFAULT_EFFORT` in src/illustrate.rs, which is what the app and the CLI send;
+# this is only the fallback for a request without `effort`.
+DEFAULT_EFFORT = "medium"
+KINDS = ("style", "scene", "review")
 # `simple`: the original few-dozen-shapes flat pictures. `rich`: layered, lit, textured ones.
 DETAILS = ("simple", "rich")
 DEFAULT_DETAIL = "simple"
@@ -46,7 +54,12 @@ DEFAULT_MAX_TOKENS = {
     ("simple", "scene"): 32000,
     ("rich", "style"): 8000,
     ("rich", "scene"): 48000,
+    # A review may answer with a whole new SVG.
+    ("simple", "review"): 32000,
+    ("rich", "review"): 48000,
 }
+# The API accepts images up to 5 MB; a bigger picture is not sent.
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 STYLE_SCHEMA = {
     "type": "object",
@@ -269,6 +282,25 @@ Dark foreground shapes may enter it from the side edges.
 Style guide (follow it exactly; every scene of this video uses it):
 {style}"""
 
+REVIEW_ADDENDUM = """
+
+This time you are REVIEWING a finished illustration. The user message shows the picture as it \
+renders (the rasterized SVG) and the SVG source it came from, together with what the scene is \
+about. Look at the picture and check these concrete things:
+1. Is the main subject recognisable at a glance, does it match the scene description, and is it \
+completely inside the frame (at least {margin}px from every edge)?
+2. Is the lower {text_band} (y > {calm_y}) calm and fairly dark, with no bright shapes, \
+highlights, particles or busy detail where white text will be laid?
+3. Are there broken or overlapping shapes: parts that float apart, shapes cut off by a wrong \
+clip, forms covering the subject, a layer drawn in the wrong order, large empty or flat areas \
+that look like a mistake?
+4. Does it follow the style guide (palette, light direction, layers, texture)?
+
+Answer in one of two ways, and nothing else:
+- If all four are fine, or the flaws are too small to matter, reply with exactly `FINE`.
+- Otherwise reply with the complete corrected SVG document (start with `<svg`, end with \
+`</svg>`), keeping what works and fixing only what is wrong. No commentary, no Markdown fence."""
+
 SVG_RE = re.compile(r"<svg\b.*</svg\s*>", re.S | re.I)
 
 
@@ -357,6 +389,45 @@ def scene_messages(req):
     return messages
 
 
+def review_messages(req):
+    scene = req["scene"]
+    prompt = (scene.get("image_prompt") or "").strip() or scene.get("text", "").strip()
+    path = req.get("image_path")
+    media_type = "image/jpeg" if str(path).lower().endswith((".jpg", ".jpeg")) else "image/png"
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            data = f.read()
+    except (OSError, TypeError) as e:
+        raise gs.Failure("input", f"cannot read the picture to review: {e}")
+    if size > MAX_IMAGE_BYTES:
+        raise gs.Failure("input", f"the picture is {size} bytes, over the {MAX_IMAGE_BYTES} byte image limit")
+    text = (
+        f"<video title>{req.get('title', '').strip()}</video title>\n"
+        f"<scene text>{scene.get('text', '').strip()}</scene text>\n"
+        f"<picture>{prompt}</picture>\n\n"
+        f"<svg source>\n{req['svg']}\n</svg source>\n\n"
+        "Review the rendered picture above against the checklist. Reply `FINE`, or the complete "
+        "corrected SVG."
+    )
+    return [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": media_type,
+                        "data": base64.b64encode(data).decode("ascii"),
+                    },
+                },
+                {"type": "text", "text": text},
+            ],
+        }
+    ]
+
+
 def detail(req):
     return req.get("detail") or DEFAULT_DETAIL
 
@@ -370,9 +441,15 @@ def system_prompt(req):
             language=req.get("language", "en"),
             **bands,
         )
-    return (RICH_SCENE_SYSTEM if rich else SCENE_SYSTEM).format(
+    system = (RICH_SCENE_SYSTEM if rich else SCENE_SYSTEM).format(
         style=format_style(req["style"]), **bands
     )
+    if req["kind"] == "review":
+        system += REVIEW_ADDENDUM.format(**bands)
+    return system
+
+
+MESSAGES = {"style": style_messages, "scene": scene_messages, "review": review_messages}
 
 
 def request_params(req):
@@ -382,7 +459,7 @@ def request_params(req):
         "model": req["model"],
         "max_tokens": req.get("max_tokens") or DEFAULT_MAX_TOKENS[(detail(req), kind)],
         "system": system_prompt(req),
-        "messages": style_messages(req) if kind == "style" else scene_messages(req),
+        "messages": MESSAGES[kind](req),
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": req["effort"]},
     }
@@ -443,6 +520,21 @@ def interpret(message, req):
             raise gs.Failure("bad_reply", "the style reply is not an object", usage, model, stop)
         result["style"] = style
         return result
+    if req["kind"] == "review":
+        svg = extract_svg(text)
+        if svg is not None:
+            result.update(verdict="revised", svg=svg)
+        elif re.match(r"^\W*FINE\b", text, re.I):
+            result["verdict"] = "fine"
+        else:
+            raise gs.Failure(
+                "bad_reply",
+                "the review reply is neither FINE nor an SVG: " + text[:120],
+                usage,
+                model,
+                stop,
+            )
+        return result
     svg = extract_svg(text)
     # A reply without a complete <svg> element is still returned, so the Rust side can send it
     # back with the checker's complaint and ask for a correction.
@@ -470,7 +562,9 @@ def load_request(path):
     for key in ("width", "height"):
         if not isinstance(req.get(key), int) or not 16 <= req[key] <= 8192:
             raise gs.Failure("usage", f"{key} must be an integer between 16 and 8192")
-    if req["kind"] == "scene":
+    if req["kind"] == "review" and not (isinstance(req.get("svg"), str) and req.get("image_path")):
+        raise gs.Failure("usage", "a review request needs `svg` and `image_path`")
+    if req["kind"] in ("scene", "review"):
         if not isinstance(req.get("style"), dict):
             raise gs.Failure("usage", "a scene request needs a `style` object")
         if not isinstance(req.get("scene"), dict):
@@ -488,7 +582,9 @@ def run(req, client_factory=gs.make_client, record=None):
         )
     params = request_params(req)
     client = client_factory(float(req.get("timeout_secs") or 300))
-    what = "a style" if req["kind"] == "style" else "an illustration"
+    what = {"style": "a style", "scene": "an illustration", "review": "a review of an illustration"}[
+        req["kind"]
+    ]
     if detail(req) == "rich":
         what += " (rich)"
     print(

@@ -330,6 +330,28 @@ pub async fn render_timeline_with(
     let (encoded_videos, clip_sounds) =
         crate::video::preprocess_videos(&mut timeline, &cfg, &ctx, &mut warnings).await?;
 
+    // Speech in the clips themselves (outside footage with someone talking): subtitled like
+    // narration, now that the clips' sound files exist. As above, a bug here never fails the render.
+    let before_clip_speech = timeline.subtitles.clone();
+    let clip_cues = crate::wordsubs::add_clip_speech_subtitles(
+        &mut timeline,
+        &cfg,
+        &clip_sounds,
+        probe.clone(),
+        &ctx,
+        &mut warnings,
+    )
+    .await?;
+    if clip_cues > 0 {
+        if let Err(errors) = validate(&timeline) {
+            warnings.push(format!(
+                "subtitles for the speech in video clips dropped, they did not validate: {}",
+                join(&errors)
+            ));
+            timeline.subtitles = before_clip_speech;
+        }
+    }
+
     ctx.emit(Progress::Stage {
         name: "Checking audio".into(),
     });
@@ -730,6 +752,17 @@ async fn run_remotion(
         // The soundtrack is mixed once for the whole timeline (audio.rs), never per chunk.
         .arg("--muted")
         .arg("--log=error");
+    // Remotion's own Chrome cannot start from an exFAT volume ("Target closed"); it is then run
+    // from a copy on the startup disk (vimmer-media chrome_local.rs). Otherwise Remotion picks its
+    // browser itself, as before.
+    let remotion_dir = cfg.remotion_dir.clone();
+    let chrome = tokio::task::spawn_blocking(move || vimmer_media::find_chrome(&remotion_dir))
+        .await
+        .ok()
+        .flatten();
+    if let Some(chrome) = chrome.filter(|c| !c.starts_with(&cfg.remotion_dir)) {
+        cmd.arg(format!("--browser-executable={}", chrome.display()));
+    }
     let output = run_process(cmd, cfg, ctx)
         .await
         .map_err(|e| e.to_string())?;

@@ -295,6 +295,115 @@ fn assets_are_listed_relative_and_sorted() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+fn entry(path: &str, kind: &str, origin: AssetOrigin) -> AssetEntry {
+    AssetEntry::new(path, kind, origin)
+}
+
+#[test]
+fn project_files_come_first_win_duplicates_and_the_cap() {
+    let mut clip = entry("assets/clip1.mp4", "video", AssetOrigin::Project);
+    clip.duration_ms = Some(12_400);
+    clip.width = Some(1080);
+    clip.height = Some(1920);
+    let project = vec![clip, entry("assets/pic.png", "image", AssetOrigin::Project)];
+    let library = vec![
+        entry("assets/pic.png", "image", AssetOrigin::Library),
+        entry("assets/sfx/pop.wav", "audio", AssetOrigin::Library),
+    ];
+    let got = combine_assets(&project, library);
+    let paths: Vec<&str> = got.iter().map(|a| a.path.as_str()).collect();
+    assert_eq!(paths, ["assets/clip1.mp4", "assets/pic.png", "assets/sfx/pop.wav"]);
+    assert_eq!(got[1].origin, AssetOrigin::Project, "a project file shadows the library's");
+
+    // The cap keeps project files and drops library files first.
+    let many_library: Vec<AssetEntry> = (0..MAX_LISTED_ASSETS)
+        .map(|i| entry(&format!("lib/{i:03}.png"), "image", AssetOrigin::Library))
+        .collect();
+    let got = combine_assets(&project, many_library.clone());
+    assert_eq!(got.len(), MAX_LISTED_ASSETS);
+    assert!(got[..2].iter().all(|a| a.origin == AssetOrigin::Project));
+    assert_eq!(got[2].path, "lib/000.png");
+    let many_project: Vec<AssetEntry> = (0..MAX_LISTED_ASSETS + 5)
+        .map(|i| entry(&format!("assets/{i:03}.png"), "image", AssetOrigin::Project))
+        .collect();
+    let got = combine_assets(&many_project, many_library);
+    assert_eq!(got.len(), MAX_LISTED_ASSETS);
+    assert!(got.iter().all(|a| a.origin == AssetOrigin::Project));
+}
+
+#[test]
+fn a_project_folder_is_listed_with_kinds_and_sizes() {
+    let dir = std::env::temp_dir().join(format!("vimmer-edit-proj-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    fs::create_dir_all(dir.join("renders")).unwrap();
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::new(5, 3))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    fs::write(dir.join("assets/pic.png"), &png).unwrap();
+    fs::write(dir.join("assets/clip.mp4"), b"not a video").unwrap();
+    fs::write(dir.join("assets/star.svg"), b"<svg/>").unwrap();
+    fs::write(dir.join("assets/notes.txt"), b"x").unwrap();
+    fs::write(dir.join("renders/out.mp4"), b"a render").unwrap();
+    fs::write(dir.join("project.json"), b"{}").unwrap();
+    let got = list_project_assets(&dir, std::path::Path::new("/nonexistent/ffmpeg"));
+    let summary: Vec<(&str, &str)> = got.iter().map(|a| (a.path.as_str(), a.kind.as_str())).collect();
+    assert_eq!(
+        summary,
+        [("assets/clip.mp4", "video"), ("assets/pic.png", "image"), ("assets/star.svg", "icon")]
+    );
+    assert!(got.iter().all(|a| a.origin == AssetOrigin::Project));
+    assert_eq!((got[1].width, got[1].height, got[1].duration_ms), (Some(5), Some(3), None));
+    assert_eq!(got[0].duration_ms, None, "an unreadable video is listed without numbers");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_request_lists_project_files_before_the_library_with_their_numbers() {
+    let fx = Fixture::new("assets-req");
+    fx.reply(None, &faster());
+    let public = fx.dir.join("public");
+    fs::create_dir_all(public.join("assets")).unwrap();
+    fs::write(public.join("assets/sample.png"), b"x").unwrap();
+    let mut clip = entry("assets/clip1.mp4", "video", AssetOrigin::Project);
+    clip.duration_ms = Some(12_400);
+    clip.width = Some(1080);
+    clip.height = Some(1920);
+    let mut opts = EditOptions::new("背景换成我导入的视频");
+    opts.public_dir = Some(public);
+    opts.project_assets = vec![clip];
+    fx.run(&opts).unwrap();
+    let assets = fx.request(1)["assets"].clone();
+    assert_eq!(
+        assets,
+        json!([
+            {"path": "assets/clip1.mp4", "kind": "video", "origin": "project",
+             "duration_ms": 12400, "width": 1080, "height": 1920},
+            {"path": "assets/sample.png", "kind": "image", "origin": "library"}
+        ])
+    );
+}
+
+#[test]
+fn a_new_path_found_in_the_project_is_not_reported_missing() {
+    let dir = std::env::temp_dir().join(format!("vimmer-edit-inproj-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (public, project) = (dir.join("public"), dir.join("project"));
+    fs::create_dir_all(&public).unwrap();
+    fs::create_dir_all(project.join("assets")).unwrap();
+    fs::write(project.join("assets/mine.png"), b"x").unwrap();
+    let patch = json!([{"op": "replace", "path": "/scenes/0/image", "value": "assets/mine.png"}]);
+    let run = |project_dir: Option<PathBuf>| {
+        let check = EditCheck { public_dir: Some(public.clone()), project_dir };
+        crate::edit::apply_edit(&zh(), &patch, &check).unwrap().warnings
+    };
+    assert!(run(Some(project.clone())).is_empty());
+    let without = run(None);
+    assert!(without.iter().any(|w| w.contains("assets/mine.png")), "{without:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 fn chat() -> Conversation {
     serde_json::from_value(json!({
         "dropped": 1,

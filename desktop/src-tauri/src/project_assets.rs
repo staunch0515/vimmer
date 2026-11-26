@@ -2,19 +2,22 @@
 //!
 //! Imported files are copied into `<project>/assets/`; the timeline names them by their
 //! project-relative path (`assets/pic.png`). A file that is already in the project (same bytes,
-//! any name) is not copied again. Removing means moving to the Trash, and only files the timeline
-//! does not use can be removed.
+//! any name) is not copied again. Videos in containers the timeline and the preview do not take
+//! (`.mkv`, `.avi`, `.mts`, ...) are converted to an `.mp4` instead (H.264 + AAC), once per
+//! source: `assets/.converted.json` remembers which source became which file. Removing means
+//! moving to the Trash, and only files the timeline does not use can be removed.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
-use vimmer_media::AudioProbe;
+use vimmer_media::{needs_mp4_conversion, AudioProbe, Limits, MediaError};
 
 use crate::paths::for_each_asset;
 use crate::renders::modified_ms;
@@ -33,6 +36,8 @@ pub struct AssetInfo {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
+    /// A video: whether it has a sound track. `None` for other kinds and unreadable files.
+    pub has_audio: Option<bool>,
     /// Scene ids (and `Music`, `Brand`) that use the file in the timeline given.
     pub used_by: Vec<String>,
     /// Absolute path, for the preview.
@@ -106,7 +111,7 @@ fn media_files(dir: &Path) -> Vec<String> {
 }
 
 /// Width, height and length of a file, where it has them.
-type Probed = (Option<u32>, Option<u32>, Option<u64>);
+type Probed = (Option<u32>, Option<u32>, Option<u64>, Option<bool>);
 /// Keyed by path, size and change time.
 type ProbeCache = Mutex<HashMap<(PathBuf, u64, u64), Probed>>;
 
@@ -121,25 +126,97 @@ fn probe(ffmpeg: &Path, file: &Path, kind: &str, bytes: u64, modified: u64) -> P
     }
     let found: Probed = match kind {
         "image" => match image::image_dimensions(file) {
-            Ok((w, h)) => (Some(w), Some(h), None),
-            Err(_) => (None, None, None),
+            Ok((w, h)) => (Some(w), Some(h), None, None),
+            Err(_) => (None, None, None, None),
         },
         "video" => match vimmer_media::probe_video(ffmpeg, file) {
-            Ok(info) => (Some(info.width), Some(info.height), Some(info.duration_ms)),
-            Err(_) => (None, None, None),
+            Ok(info) => (Some(info.width), Some(info.height), Some(info.duration_ms), Some(info.has_audio)),
+            Err(_) => (None, None, None, None),
         },
         "audio" => {
             let probe = vimmer_media::FfmpegProbe { binary: ffmpeg.to_path_buf() };
-            (None, None, probe.duration_ms(file).ok())
+            (None, None, probe.duration_ms(file).ok(), None)
         }
-        _ => (None, None, None),
+        _ => (None, None, None, None),
     };
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, found);
     found
 }
 
+/// Where the converted imports are remembered, inside an assets folder (hidden: not a media file).
+pub(crate) const CONVERTED_MANIFEST: &str = ".converted.json";
+
+/// Set by `cancel_import`: a running conversion stops.
+static IMPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// A cheap identity of a source file: its size and its first and last MiB. Reading a camcorder
+/// file of several GB in full on every import would take longer than the import.
+pub(crate) fn quick_fingerprint(path: &Path) -> std::io::Result<String> {
+    const PART: u64 = 1 << 20;
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut text = format!("{len}|");
+    let mut buf = vec![0u8; PART as usize];
+    let n = read_full(&mut file, &mut buf)?;
+    text.push_str(&vimmer_media::fingerprint_bytes(&buf[..n]));
+    if len > PART {
+        file.seek(SeekFrom::Start(len.saturating_sub(PART).max(PART)))?;
+        let n = read_full(&mut file, &mut buf)?;
+        text.push_str(&vimmer_media::fingerprint_bytes(&buf[..n]));
+    }
+    Ok(vimmer_media::fingerprint_str(&text))
+}
+
+fn read_manifest(folder: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(folder.join(CONVERTED_MANIFEST))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// A free file name in `folder`: `name`, else `stem-2.ext`, `stem-3.ext`, ...
+pub(crate) fn free_name(folder: &Path, name: &str) -> String {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) => (s.to_string(), format!(".{e}")),
+        None => (name.to_string(), String::new()),
+    };
+    let mut candidate = name.to_string();
+    let mut n = 2;
+    while folder.join(&candidate).exists() {
+        candidate = format!("{stem}-{n}{ext}");
+        n += 1;
+    }
+    candidate
+}
+
+/// Converts the video `src` (a container the timeline does not take) into `folder` as
+/// `<stem>.mp4`, or finds the copy an earlier import made of the same source. Returns the file
+/// name in `folder` and whether it was reused. Runs ffmpeg, so call it off the main thread; a
+/// `cancel_import` stops it. Errors name the file.
+pub(crate) fn import_converted(ffmpeg: &Path, folder: &Path, src: &Path) -> Result<(String, bool), String> {
+    let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
+    let key = quick_fingerprint(src).map_err(|e| format!("Could not read {}: {e}", src.display()))?;
+    let mut manifest = read_manifest(folder);
+    if let Some(done) = manifest.get(&key).filter(|f| folder.join(f).is_file()) {
+        return Ok((done.clone(), true));
+    }
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+    let target = free_name(folder, &format!("{stem}.mp4"));
+    let limits = Limits { timeout: None, cancelled: Arc::new(|| IMPORT_CANCELLED.load(Ordering::Relaxed)) };
+    vimmer_media::convert_to_mp4(ffmpeg, src, &folder.join(&target), &limits).map_err(|e| match e {
+        MediaError::Cancelled => format!("The import of {name} was cancelled."),
+        MediaError::Video { reason, .. } => format!("{name} could not be imported: {reason}"),
+        other => format!("{name} could not be imported: {other}"),
+    })?;
+    manifest.insert(key, target.clone());
+    if let Ok(text) = serde_json::to_string_pretty(&manifest) {
+        let _ = fs::write(folder.join(CONVERTED_MANIFEST), text);
+    }
+    Ok((target, false))
+}
+
 /// True when the two files have the same bytes.
-fn same_content(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_content(a: &Path, b: &Path) -> bool {
     let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else { return false };
     let (mut ba, mut bb) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
     loop {
@@ -182,7 +259,7 @@ impl Studio {
                 let kind = kind_of(&file)?;
                 let bytes = fs::metadata(&file).ok()?.len();
                 let modified = modified_ms(&file);
-                let (width, height, duration_ms) = probe(&self.ffmpeg, &file, kind, bytes, modified);
+                let (width, height, duration_ms, has_audio) = probe(&self.ffmpeg, &file, kind, bytes, modified);
                 Some(AssetInfo {
                     name: file.file_name()?.to_string_lossy().into_owned(),
                     kind,
@@ -191,6 +268,7 @@ impl Studio {
                     width,
                     height,
                     duration_ms,
+                    has_audio,
                     used_by: users.get(&rel).cloned().unwrap_or_default(),
                     file: file.display().to_string(),
                     path: rel,
@@ -201,14 +279,25 @@ impl Studio {
 
     /// Copies files into `<project>/assets/`. A file whose bytes are already in the project is
     /// reused under its existing path; a different file with a taken name gets a numeric suffix.
+    /// A video in another container (`.mkv`, `.avi`, ...) is converted to `.mp4` (see the module
+    /// docs); `cancel_import` stops a conversion.
     pub fn import_assets(&self, dir: &str, sources: &[String]) -> Result<Vec<ImportedAsset>, String> {
         let dir = self.project(dir)?;
         let folder = dir.join(ASSETS_DIR);
         fs::create_dir_all(&folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+        IMPORT_CANCELLED.store(false, Ordering::Relaxed);
         let mut out = Vec::new();
         for source in sources {
             let src = Path::new(source);
             let name = src.file_name().and_then(|n| n.to_str()).ok_or_else(|| format!("Not a file name: {source}"))?;
+            if needs_mp4_conversion(src) {
+                if !src.is_file() {
+                    return Err(format!("Could not read {source}: file not found"));
+                }
+                let (file, reused) = import_converted(&self.ffmpeg, &folder, src)?;
+                out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{file}"), reused });
+                continue;
+            }
             if kind_of(src).is_none() {
                 return Err(format!("{name} is not an image, video, audio, SVG or font file."));
             }
@@ -221,16 +310,7 @@ impl Studio {
                 out.push(ImportedAsset { source: source.clone(), path, reused: true });
                 continue;
             }
-            let (stem, ext) = match name.rsplit_once('.') {
-                Some((s, e)) => (s.to_string(), format!(".{e}")),
-                None => (name.to_string(), String::new()),
-            };
-            let mut candidate = name.to_string();
-            let mut n = 2;
-            while folder.join(&candidate).exists() {
-                candidate = format!("{stem}-{n}{ext}");
-                n += 1;
-            }
+            let candidate = free_name(&folder, name);
             let target = folder.join(&candidate);
             fs::copy(src, &target).map_err(|e| format!("Could not copy to {}: {e}", target.display()))?;
             out.push(ImportedAsset { source: source.clone(), path: format!("{ASSETS_DIR}/{candidate}"), reused: false });
@@ -278,6 +358,12 @@ pub async fn list_assets(app: AppHandle, dir: String, timeline_json: String) -> 
 pub async fn import_assets(app: AppHandle, dir: String, sources: Vec<String>) -> Result<Vec<ImportedAsset>, String> {
     let studio = studio(&app)?;
     blocking(move || studio.import_assets(&dir, &sources)).await
+}
+
+/// Stops a running video conversion of `import_assets` (the import returns an error saying so).
+#[tauri::command]
+pub fn cancel_import() {
+    IMPORT_CANCELLED.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -368,6 +454,79 @@ mod tests {
         assert_eq!((list[2].kind, list[2].used_by.is_empty()), ("icon", true));
         // A broken document: everything lists as unused.
         assert!(fx.studio.assets(&made.dir, "{").unwrap().iter().all(|a| a.used_by.is_empty()));
+    }
+
+    fn ffmpeg_runs(fx: &Fixture) -> bool {
+        let ok = std::process::Command::new(&fx.studio.ffmpeg).arg("-version").output().is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("ffmpeg not found: skipping");
+        }
+        ok
+    }
+
+    fn ffmpeg(fx: &Fixture, args: &[&str]) {
+        let out = std::process::Command::new(&fx.studio.ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
+    fn other_video_containers_are_converted_to_mp4_once() {
+        let fx = Fixture::new("assets-convert");
+        if !ffmpeg_runs(&fx) {
+            return;
+        }
+        let made = fx.studio.create("P", None, "landscape").unwrap();
+        let dir = PathBuf::from(&made.dir);
+        let outside = fx.root.join("downloads");
+        fs::create_dir_all(&outside).unwrap();
+        let avi = outside.join("Camera Clip.AVI");
+        ffmpeg(&fx, &[
+            "-f", "lavfi", "-i", "testsrc2=s=320x240:r=25:d=1",
+            "-f", "lavfi", "-i", "sine=f=440:d=1",
+            "-c:v", "mpeg4", "-c:a", "pcm_s16le", "-shortest", avi.to_str().unwrap(),
+        ]);
+        let s = |p: &Path| p.display().to_string();
+
+        let got = fx.studio.import_assets(&made.dir, &[s(&avi)]).unwrap();
+        assert_eq!((got[0].path.as_str(), got[0].reused), ("assets/Camera Clip.mp4", false));
+        let info = vimmer_media::probe_video(&fx.studio.ffmpeg, &dir.join("assets/Camera Clip.mp4")).unwrap();
+        assert_eq!((info.codec.as_deref(), info.width, info.height, info.has_audio), (Some("h264"), 320, 240, true));
+        // The same source again: no second conversion.
+        let again = fx.studio.import_assets(&made.dir, &[s(&avi)]).unwrap();
+        assert_eq!((again[0].path.as_str(), again[0].reused), ("assets/Camera Clip.mp4", true));
+        let list = fx.studio.assets(&made.dir, TIMELINE).unwrap();
+        let paths: Vec<&str> = list.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, ["assets/Camera Clip.mp4"], "the manifest is not an asset");
+        assert_eq!((list[0].kind, list[0].width, list[0].height), ("video", Some(320), Some(240)));
+        assert!(list[0].duration_ms.is_some_and(|ms| (900..=1100).contains(&ms)), "{:?}", list[0].duration_ms);
+
+        // Not a video ffmpeg can read: the error names the file, nothing is left behind.
+        let bad = outside.join("broken.mkv");
+        fs::write(&bad, b"not a matroska file").unwrap();
+        let err = fx.studio.import_assets(&made.dir, &[s(&bad)]).unwrap_err();
+        assert!(err.contains("broken.mkv"), "{err}");
+        let names: Vec<String> = fs::read_dir(dir.join("assets")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(!names.iter().any(|n| n.starts_with("broken") || n.contains("part")), "{names:?}");
+    }
+
+    #[test]
+    fn a_rotated_phone_clip_lists_with_its_display_size() {
+        let fx = Fixture::new("assets-rotated");
+        if !ffmpeg_runs(&fx) {
+            return;
+        }
+        let made = fx.studio.create("P", None, "landscape").unwrap();
+        let dir = PathBuf::from(&made.dir);
+        let raw = fx.root.join("raw.mp4");
+        ffmpeg(&fx, &["-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=1", "-c:v", "libx264", "-preset", "ultrafast", raw.to_str().unwrap()]);
+        let phone = dir.join("assets/phone.mp4");
+        ffmpeg(&fx, &["-display_rotation", "-90", "-i", raw.to_str().unwrap(), "-c", "copy", phone.to_str().unwrap()]);
+        let list = fx.studio.assets(&made.dir, TIMELINE).unwrap();
+        assert_eq!((list[0].path.as_str(), list[0].width, list[0].height), ("assets/phone.mp4", Some(240), Some(320)));
     }
 
     #[test]

@@ -29,7 +29,7 @@ use vimmer_storyboard::generate::{
     DEFAULT_MAX_RETRIES, DEFAULT_MODEL, EFFORTS,
 };
 use vimmer_storyboard::illustrate::{
-    estimate_cost, illustrate, Detail, IllustrateOptions, IllustrationReport,
+    estimate_cost, illustrate, review_enabled, Detail, IllustrateOptions, IllustrationReport,
     DEFAULT_CONCURRENCY as DEFAULT_ILLUSTRATE_JOBS, DEFAULT_EFFORT as DEFAULT_ILLUSTRATE_EFFORT,
     DEFAULT_MODEL as DEFAULT_ILLUSTRATE_MODEL,
 };
@@ -175,6 +175,11 @@ struct IllustrateArgs {
     /// `simple` (the original flat pictures with a few dozen shapes).
     #[arg(long, default_value = "rich", value_parser = clap::builder::PossibleValuesParser::new(Detail::NAMES))]
     illustrate_detail: String,
+    /// Look-and-revise round: after a picture is drawn and rendered, Claude looks at it once and
+    /// either says it is fine or returns a corrected SVG (one more call per picture, and the
+    /// estimate includes it). `auto`: on for `rich`, off for `simple`.
+    #[arg(long, default_value = "auto", value_parser = ["auto", "on", "off"])]
+    illustrate_review: String,
     /// Illustrations drawn at the same time.
     #[arg(long, default_value_t = DEFAULT_ILLUSTRATE_JOBS)]
     illustrate_jobs: usize,
@@ -626,10 +631,17 @@ async fn run_illustrations(
         .count();
     let model = args.illustrate_model.clone();
     let detail = Detail::parse(&args.illustrate_detail).unwrap_or_default();
-    match estimate_cost(&model, &args.illustrate_effort, detail, todo) {
+    let review = match args.illustrate_review.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let reviewing = review_enabled(detail, review);
+    match estimate_cost(&model, &args.illustrate_effort, detail, todo, reviewing) {
         Some((typical, worst)) => eprintln!(
-            "illustrating {todo} scene(s) with {model} (effort {}, detail {detail}): estimated ${typical:.2} (at most about ${worst:.2} if every picture needs a correction; cached pictures are free)",
-            args.illustrate_effort
+            "illustrating {todo} scene(s) with {model} (effort {}, detail {detail}, review {}): estimated ${typical:.2} (at most about ${worst:.2} if every picture needs a correction; the review is counted at its upper bound; cached pictures are free)",
+            args.illustrate_effort,
+            if reviewing { "on" } else { "off" }
         ),
         None => eprintln!(
             "illustrating {todo} scene(s) with {model}: no price known for this model, cost not estimated"
@@ -652,6 +664,7 @@ async fn run_illustrations(
     opts.model = model;
     opts.effort = args.illustrate_effort.clone();
     opts.detail = detail;
+    opts.review = review;
     opts.concurrency = args.illustrate_jobs.max(1);
     opts.timeout = timeout;
     opts.record_dir = record_dir;

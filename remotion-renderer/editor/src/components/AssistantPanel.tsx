@@ -3,13 +3,14 @@ import type { VideoTimeline } from "../../../src/types/timeline";
 import type { Selection } from "../model";
 import type { Action } from "../state";
 import { serialize } from "../project";
+import { openProjectDir } from "../studio/session";
 import {
   ASSISTANT_MODELS, failureHint, formatCost, proposeEdit,
-  type AssistantModel, type EditProposal,
+  type AssistantModel, type EditProposal, type ProposeArgs,
 } from "../assistant";
 import {
   buildConversation, busy as isBusy, chatReducer, failureOf, initialChat, nextExchangeId, openProposal,
-  type Exchange,
+  type Exchange, type WithProject,
 } from "../chat";
 import type { SavedPrompt } from "../savedPrompts";
 import {
@@ -131,13 +132,17 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
     }));
     chatDispatch({ type: "send", instruction: text, sceneId: sceneForRequest, base: current });
     if (!saved) setInstruction("");
-    const result = await proposeEdit({
+    // The open project's folder (desktop studio): its own media is listed for Claude first.
+    const projectDir = openProjectDir();
+    const request: ProposeArgs & WithProject = {
       timelineJson: current,
       instruction: text,
       sceneId: sceneForRequest,
       model,
       ...(conversation.turns.length ? { conversation } : {}),
-    });
+      ...(projectDir ? { projectDir } : {}),
+    };
+    const result = await proposeEdit(request);
     chatDispatch({ type: "answer", id, generation, result });
   };
 

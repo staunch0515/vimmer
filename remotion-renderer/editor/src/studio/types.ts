@@ -76,6 +76,8 @@ export type AssetInfo = {
   width: number | null;
   height: number | null;
   durationMs: number | null;
+  /** A video: whether it has a sound track; null or absent when not known. */
+  hasAudio?: boolean | null;
   /** Scene ids (and "Music", "Brand") that use the file. */
   usedBy: string[];
   /** Absolute path, for the preview. */

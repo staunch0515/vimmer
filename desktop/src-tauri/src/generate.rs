@@ -170,8 +170,14 @@ pub fn estimate(args: &GenerateArgs) -> Result<Estimate, String> {
     let call = |n: f64| ((input + n * (output + 300.0)) * p_in + output * p_out) / 1e6;
     let storyboard = Cost { typical: call(0.0), worst: call(0.0) + call(1.0) + call(2.0) };
     let pictures = match args.illustrate {
-        true => illustrate::estimate_cost(&args.model, illustrate::DEFAULT_EFFORT, detail(args)?, scenes)
-            .map(|(typical, worst)| Cost { typical, worst }),
+        true => {
+            // The app never turns the look-and-revise round off: it is on for rich pictures
+            // (counted at its upper bound, see `illustrate::estimate_cost`).
+            let detail = detail(args)?;
+            let review = illustrate::review_enabled(detail, None);
+            illustrate::estimate_cost(&args.model, illustrate::DEFAULT_EFFORT, detail, scenes, review)
+                .map(|(typical, worst)| Cost { typical, worst })
+        }
         false => None,
     };
     let total = Cost {
@@ -721,10 +727,11 @@ sed "s/@ENV@/$ANTHROPIC_API_KEY/g" "$dir/reply.json"
         assert!((0.5..=1.2).contains(&pictures.typical), "{pictures:?}");
         assert!((drawn.total.typical - drawn.storyboard.typical - pictures.typical).abs() < 1e-12);
         assert!(drawn.total.worst > drawn.total.typical);
-        // Rich pictures (the app's default when no detail is sent) cost about 3x as much.
+        // Rich pictures (the app's default when no detail is sent) cost about 3x as much, and
+        // about twice that again with the look-and-revise round the app runs for them.
         a.detail = None;
         let rich = estimate(&a).unwrap().illustrate.unwrap();
-        assert!(rich.typical > 2.5 * pictures.typical && rich.typical < 4.0 * pictures.typical, "{rich:?}");
+        assert!(rich.typical > 2.5 * pictures.typical && rich.typical < 7.0 * pictures.typical, "{rich:?}");
         a.detail = Some("rich".into());
         assert_eq!(estimate(&a).unwrap().illustrate, Some(rich));
         a.detail = Some("fancy".into());

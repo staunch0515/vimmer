@@ -16,13 +16,14 @@
 //!
 //! The API key stays in the environment of the helper process (see [`crate::generate`]).
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vimmer_media::{run_limited, Limits, MediaError};
+use vimmer_media::{run_limited, AudioProbe, Limits, MediaError};
 
 use crate::edit::{apply_edit, parse_patch, patch_to_json, EditCheck, EditOutcome};
 use crate::generate::{
@@ -36,7 +37,7 @@ pub const DEFAULT_MAX_RETRIES: u32 = 2;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 /// Longest instruction accepted, in characters.
 pub const MAX_INSTRUCTION_CHARS: usize = 2_000;
-/// Most asset file names listed for Claude.
+/// Most asset files listed for Claude (project files first, then the shared library).
 pub const MAX_LISTED_ASSETS: usize = 200;
 /// Most earlier exchanges of a chat sent with one request.
 pub const MAX_CONVERSATION_TURNS: usize = 12;
@@ -66,8 +67,15 @@ pub struct EditOptions {
     pub max_tokens: Option<u32>,
     pub max_retries: u32,
     pub timeout: Duration,
-    /// Renderer public dir: asset files are listed for Claude and new paths checked against it.
+    /// Renderer public dir: the shared library's files are listed for Claude and new paths
+    /// checked against it.
     pub public_dir: Option<PathBuf>,
+    /// The open project's folder (where `assets/...` paths of its timeline live). A new path that
+    /// exists here is not reported as missing.
+    pub project_dir: Option<PathBuf>,
+    /// The project's own media with what is known about each (see [`list_project_assets`]), listed
+    /// before the library. Empty without a project.
+    pub project_assets: Vec<AssetEntry>,
     /// When set, each raw API reply is saved here as `reply-<attempt>.json`.
     pub record_dir: Option<PathBuf>,
     /// Earlier exchanges of the editor's chat. `None` (the CLI default) sends the request
@@ -86,10 +94,144 @@ impl EditOptions {
             max_retries: DEFAULT_MAX_RETRIES,
             timeout: DEFAULT_TIMEOUT,
             public_dir: None,
+            project_dir: None,
+            project_assets: Vec::new(),
             record_dir: None,
             conversation: None,
         }
     }
+}
+
+/// Where a listed asset comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetOrigin {
+    /// The open project's own folder (what the user imported).
+    Project,
+    /// The shared library under the renderer's public dir.
+    Library,
+}
+
+/// One media file offered to Claude: its path exactly as the timeline names it, its kind
+/// (`image`, `video`, `audio`, `icon` for SVG, `font`) and what is cheaply known about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssetEntry {
+    pub path: String,
+    pub kind: String,
+    pub origin: AssetOrigin,
+    /// Video and audio length in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// Pixels (as displayed), for images and videos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+impl AssetEntry {
+    pub fn new(path: impl Into<String>, kind: impl Into<String>, origin: AssetOrigin) -> Self {
+        Self {
+            path: path.into(),
+            kind: kind.into(),
+            origin,
+            duration_ms: None,
+            width: None,
+            height: None,
+        }
+    }
+}
+
+/// The kind of a media file by its extension; `None` for anything a timeline cannot use.
+pub fn asset_kind(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" => "image",
+        "svg" => "icon",
+        "mp4" | "mov" | "m4v" | "webm" => "video",
+        "mp3" | "wav" | "m4a" | "aac" | "ogg" => "audio",
+        "ttf" | "otf" | "woff" | "woff2" => "font",
+        _ => return None,
+    })
+}
+
+/// The files to list: project files first (in the order given), then library files whose path
+/// the project does not already have, at most [`MAX_LISTED_ASSETS`] in all (the project wins).
+pub fn combine_assets(project: &[AssetEntry], library: Vec<AssetEntry>) -> Vec<AssetEntry> {
+    let mut out: Vec<AssetEntry> = project.iter().take(MAX_LISTED_ASSETS).cloned().collect();
+    let have: HashSet<String> = out.iter().map(|a| a.path.clone()).collect();
+    out.extend(library.into_iter().filter(|a| !have.contains(&a.path)));
+    out.truncate(MAX_LISTED_ASSETS);
+    out
+}
+
+/// A project folder's media (what `vimmer edit` lists when a `project.json` sits beside the
+/// timeline; the desktop app has its own, cached listing with the same fields). Skips renders,
+/// generation sources, the thumbnail, the project's own two files and hidden files. Probes video
+/// and audio with `ffmpeg`; a file that cannot be probed is listed without those numbers.
+pub fn list_project_assets(project_dir: &Path, ffmpeg: &Path) -> Vec<AssetEntry> {
+    fn walk(dir: &Path, rel: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir.join(rel)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            if rel.as_os_str().is_empty()
+                && matches!(
+                    name.as_str(),
+                    "renders" | "source" | "thumb.jpg" | "project.json" | "timeline.json"
+                )
+            {
+                continue;
+            }
+            let child = rel.join(&name);
+            match entry.file_type() {
+                Ok(ft) if ft.is_dir() => walk(dir, &child, out),
+                Ok(ft) if ft.is_file() && asset_kind(&child).is_some() => {
+                    out.push(child.to_string_lossy().replace('\\', "/"))
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(project_dir, Path::new(""), &mut files);
+    files.sort();
+    files.truncate(MAX_LISTED_ASSETS);
+    files
+        .into_iter()
+        .filter_map(|rel| {
+            let file = project_dir.join(&rel);
+            let kind = asset_kind(&file)?;
+            let mut e = AssetEntry::new(rel, kind, AssetOrigin::Project);
+            match kind {
+                "image" => {
+                    if let Ok((w, h)) = image::image_dimensions(&file) {
+                        e.width = Some(w);
+                        e.height = Some(h);
+                    }
+                }
+                "video" => {
+                    if let Ok(info) = vimmer_media::probe_video(ffmpeg, &file) {
+                        e.width = Some(info.width);
+                        e.height = Some(info.height);
+                        e.duration_ms = Some(info.duration_ms);
+                    }
+                }
+                "audio" => {
+                    let probe = vimmer_media::FfmpegProbe {
+                        binary: ffmpeg.to_path_buf(),
+                    };
+                    e.duration_ms = probe.duration_ms(&file).ok();
+                }
+                _ => {}
+            }
+            Some(e)
+        })
+        .collect()
 }
 
 /// The recent part of a chat with the assistant, oldest first, as the editor built it. Not the
@@ -186,7 +328,7 @@ struct HelperRequest<'a> {
     timeline: &'a Value,
     instruction: &'a str,
     scene_id: Option<&'a str>,
-    assets: &'a [String],
+    assets: &'a [AssetEntry],
     model: &'a str,
     effort: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -285,13 +427,17 @@ pub fn check_reply(
 
 /// Media files under the public dir, relative and sorted, for Claude to choose from.
 pub fn list_assets(public_dir: &Path) -> Vec<String> {
-    const EXT: [&str; 19] = [
-        "png", "jpg", "jpeg", "webp", "gif", "svg", "mp3", "wav", "m4a", "aac", "ogg", "mp4",
-        "mov", "m4v", "webm", "ttf", "otf", "woff", "woff2",
-    ];
+    list_library_assets(public_dir, MAX_LISTED_ASSETS)
+        .into_iter()
+        .map(|a| a.path)
+        .collect()
+}
+
+/// The library's files as entries (kind only: nothing is probed), at most `limit`.
+pub fn list_library_assets(public_dir: &Path, limit: usize) -> Vec<AssetEntry> {
     // Normalized clips and their sound, written by the renderer: not assets to choose.
     let skip = public_dir.join("generated").join("videos");
-    let mut out = Vec::new();
+    let mut out: Vec<String> = Vec::new();
     let mut stack = vec![(public_dir.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -306,22 +452,21 @@ pub fn list_assets(public_dir: &Path) -> Vec<String> {
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_dir() && depth < 4 && path != skip {
                 stack.push((path, depth + 1));
-            } else if ft.is_file() {
-                let ext = path
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                if EXT.contains(&ext.as_str()) {
-                    if let Ok(rel) = path.strip_prefix(public_dir) {
-                        out.push(rel.to_string_lossy().replace('\\', "/"));
-                    }
+            } else if ft.is_file() && asset_kind(&path).is_some() {
+                if let Ok(rel) = path.strip_prefix(public_dir) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
                 }
             }
         }
     }
     out.sort();
-    out.truncate(MAX_LISTED_ASSETS);
-    out
+    out.truncate(limit);
+    out.into_iter()
+        .filter_map(|p| {
+            let kind = asset_kind(Path::new(&p))?;
+            Some(AssetEntry::new(p, kind, AssetOrigin::Library))
+        })
+        .collect()
 }
 
 /// Asks Claude for an edit, checking `ANTHROPIC_API_KEY` first.
@@ -355,6 +500,7 @@ pub fn propose_edit_with_key_check(
         };
     let check = EditCheck {
         public_dir: opts.public_dir.clone(),
+        project_dir: opts.project_dir.clone(),
     };
     // Problems with the input are reported before any call is made.
     let input_problem = if opts.instruction.trim().is_empty() {
@@ -412,11 +558,13 @@ pub fn propose_edit_with_key_check(
     if let Some(dir) = &opts.record_dir {
         fs::create_dir_all(dir).map_err(setup)?;
     }
-    let assets = opts
-        .public_dir
-        .as_deref()
-        .map(list_assets)
-        .unwrap_or_default();
+    let assets = combine_assets(
+        &opts.project_assets,
+        opts.public_dir
+            .as_deref()
+            .map(|d| list_library_assets(d, MAX_LISTED_ASSETS))
+            .unwrap_or_default(),
+    );
     let library = opts
         .public_dir
         .as_deref()
