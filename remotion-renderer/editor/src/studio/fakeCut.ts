@@ -5,6 +5,7 @@
 import type { CutArgs, CutEstimate, CutProposal, CutResult, PlannedScene } from "../cutFromMedia";
 import { usableForCut, analyzed } from "../cutFromMedia";
 import type { AssetInfo } from "./types";
+import type { EndpointReport } from "../endpoint";
 
 const PRICES: Record<string, [number, number]> = {
   "claude-opus-5-5": [4, 20],
@@ -17,7 +18,7 @@ const roughTokens = (text: string) => [...text].reduce((n, c) => n + (c.charCode
 const picked = (assets: AssetInfo[], ids: string[] | null) =>
   assets.filter(usableForCut).filter((a) => (ids ? ids.includes(a.id!) : analyzed(a)));
 
-export const fakeCutEstimate = (assets: AssetInfo[], args: CutArgs, noApiKey = false): CutEstimate => {
+export const fakeCutEstimate = (assets: AssetInfo[], args: CutArgs, noApiKey = false, endpoint?: EndpointReport): CutEstimate => {
   const files = picked(assets, args.ids);
   const chars = files.reduce((n, a) => n + 80 + (a.understanding?.summary.length ?? 0) + (a.transcript?.text.length ?? 0), 0);
   const input = Math.round(2400 + chars * 0.8 + roughTokens(args.intent) + 120);
@@ -46,6 +47,7 @@ export const fakeCutEstimate = (assets: AssetInfo[], args: CutArgs, noApiKey = f
         ? "项目里还没有分析过的视频或图片：先在素材面板分析素材，或选中要用的文件。"
         : null,
     sendsImages: false,
+    ...(endpoint ? { endpoint } : {}),
   };
 };
 

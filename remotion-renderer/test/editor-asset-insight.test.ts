@@ -105,14 +105,14 @@ test("the confirmation says what is sent and what it costs", () => {
   assert.deepEqual(f.skipped, ["f.ttf：字体不分析"]);
   assert.match(f.statement, /7 张画面截图/);
   assert.match(f.statement, /1 段本机转写文字/);
-  assert.match(f.statement, /发送到 Anthropic 的 API/);
+  assert.match(f.statement, /发送到 Anthropic 接口（/);
   assert.match(f.statement, /\$0\.0017/);
   const custom = confirmFacts(
     { ...e, endpoint: { custom: true, endpoint: "localhost:11434", malformed: false, baseUrlOrigin: "environment", credentialVar: "ANTHROPIC_AUTH_TOKEN", credentialPresent: true, credentialOrigin: "environment", apiKeyPresent: true, shellOnly: [] } },
     { m_1: "beach.mp4", m_2: "cafe.jpg", m_3: "f.ttf" },
   );
   assert.match(custom.statement, /发送到 你配置的接口 localhost:11434（来自 ANTHROPIC_BASE_URL，不是 Anthropic 官方）/);
-  assert.doesNotMatch(custom.statement, /Anthropic 的 API/);
+  assert.doesNotMatch(custom.statement, /Anthropic 接口/);
   assert.equal(formatUsd(0), "$0");
   assert.equal(formatUsd(0.25), "$0.25");
 });

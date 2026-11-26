@@ -10,7 +10,9 @@ import {
   TOOL_FIELDS, endpointCheck, endpointReport, getPreferences, originText, preferencesStatus, setPreferences,
   type Engine, type Preferences, type PreferencesView, type ToolKey, type ToolStatus,
 } from "../prefs";
-import { endpointNotes, endpointStatusText, reachabilityText, type EndpointReport } from "../endpoint";
+import {
+  DEFAULT_ENDPOINT_MODE, ENDPOINT_MODES, endpointNotes, endpointStatusText, reachabilityText, type EndpointReport,
+} from "../endpoint";
 import { errorText, useStudioApi } from "./api";
 import { DEFAULT_UNDERSTANDING_MODEL, UNDERSTANDING_MODELS } from "./assetInsight";
 import { Modal } from "./Modal";
@@ -212,9 +214,39 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               ))}
             </select>
             <span className="dim small-text">
-              素材面板的「分析素材…」只在你确认后才把画面截图和本机转写发送到 Anthropic 的 API；费用估算按这里选的模型计算。本机转写始终只在本机进行。
+              素材面板的「分析素材…」只在你确认后才把画面截图和本机转写发送到下面「接口地址」所选的接口；费用估算按这里选的模型计算。本机转写始终只在本机进行。
             </span>
           </label>
+        </section>
+
+        <section className="prefs-group" data-prefs-group="endpoint">
+          <div className="prefs-title">接口地址 API endpoint</div>
+          <p className="dim small-text">文案生成、配图、编辑助手、素材分析和按素材出片的请求发到哪里。命令行 vimmer 不受这里影响，仍按环境变量。</p>
+          {ENDPOINT_MODES.map((m) => (
+            <label key={m.value} className="check" data-endpoint-mode={m.value}>
+              <input
+                type="radio"
+                name="apiEndpoint"
+                checked={(draft.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) === m.value}
+                data-pref="apiEndpoint"
+                onChange={() => set({ apiEndpoint: m.value === DEFAULT_ENDPOINT_MODE ? null : m.value })}
+              />
+              <span>
+                {m.label}
+                <span className="dim small-text" style={{ display: "block" }}>{m.hint}</span>
+              </span>
+            </label>
+          ))}
+          {(draft.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) !== (view.stored.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) ? (
+            <span className="dim small-text">保存后生效。</span>
+          ) : endpoint ? (
+            <>
+              <span className="dim small-text" data-endpoint-status>
+                {endpointStatusText(endpoint, originText(endpoint.credentialOrigin, endpoint.credentialVar))}
+              </span>
+              {endpointNotes(endpoint).map((n) => <span key={n} className="small-text prefs-hint" data-endpoint-mode-note>{n}</span>)}
+            </>
+          ) : null}
         </section>
 
         <section className="prefs-group" data-prefs-group="render">

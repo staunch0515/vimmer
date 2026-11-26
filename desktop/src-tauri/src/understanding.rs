@@ -368,7 +368,7 @@ fn describe_for_real(studio: &Studio, dir: &str, id: &str, limits: &Limits) -> R
     let model = crate::prefs::understanding_model();
     let mut helper = crate::prefs::llm_helper().map_err(|e| (e, 0.0, true))?;
     let key = crate::api_key::helper_key().ok_or_else(|| (crate::api_key::NO_KEY_MESSAGE.to_string(), 0.0, true))?;
-    key.give_to(&mut helper);
+    crate::api_key::prepare_helper(&key, &mut helper);
     let work = std::env::temp_dir().join(format!("vimmer-understand-{}", std::process::id()));
     let ffmpeg = crate::prefs::ffmpeg();
     let language = description_language(&project);
@@ -397,6 +397,9 @@ fn describe_for_real(studio: &Studio, dir: &str, id: &str, limits: &Limits) -> R
             let mut message = crate::api_key::scrub(&f.message, key.secret());
             if f.kind == "connection" {
                 message = crate::api_key::with_endpoint_note(&message, &crate::api_key::endpoint_report());
+            }
+            if f.kind == "auth" {
+                message = crate::api_key::with_key_note(&message, &crate::api_key::endpoint_report());
             }
             Err((message, f.usage.cost_usd, f.is_fatal()))
         }

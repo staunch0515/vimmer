@@ -96,9 +96,10 @@ export const formatUsd = (usd: number): string => {
   return `$${usd.toFixed(2)}`;
 };
 
-/** Where the confirmation says the frames go: Anthropic's API, or the configured custom address. */
+/** Where the confirmation says the frames go: Anthropic's API (always, with the preference
+ * `anthropic`), or the custom address the environment configures (preference `environment`). */
 export const destinationText = (r: EndpointReport | null | undefined): string => {
-  if (!r || !r.custom) return "Anthropic 的 API";
+  if (!r || !r.custom) return "Anthropic 接口";
   const source = r.baseUrlOrigin === "loginShell" ? "登录 shell 的 ANTHROPIC_BASE_URL" : "ANTHROPIC_BASE_URL";
   return `你配置的接口 ${r.endpoint ?? "（地址无法解析）"}（来自 ${source}，不是 Anthropic 官方）`;
 };

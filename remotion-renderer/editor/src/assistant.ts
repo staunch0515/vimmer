@@ -82,11 +82,21 @@ export const proposeEdit = async (args: ProposeArgs): Promise<EditResult> => {
 };
 
 /** A clear next step for the common setup problems. */
-export const failureHint = (f: EditFailure, endpoint?: { custom: boolean; endpoint: string | null; credentialVar: string } | null): string | null => {
+export const failureHint = (
+  f: EditFailure,
+  endpoint?: { custom: boolean; endpoint: string | null; credentialVar: string; mode?: string; ignored?: string[]; keyLooksWrong?: boolean } | null,
+): string | null => {
   // A custom ANTHROPIC_BASE_URL (endpoint report): say which address and credential, not Anthropic.
   if (endpoint?.custom && (f.error.kind === "no_api_key" || f.error.kind === "auth" || f.error.kind === "connection")) {
     const where = `${endpoint.endpoint ?? "无法解析的地址"}（ANTHROPIC_BASE_URL）`;
     return `当前使用自定义接口 ${where}，凭据为 ${endpoint.credentialVar}。请确认该服务在运行、凭据有效；助手脚本另要求 ANTHROPIC_API_KEY 非空。`;
+  }
+  // 接口地址 = Anthropic 官方: a token in the environment does not stand in for the key.
+  if (f.error.kind === "no_api_key" && endpoint?.mode === "anthropic" && endpoint.ignored?.includes("ANTHROPIC_AUTH_TOKEN")) {
+    return "请求发送到 Anthropic 接口，需要 ANTHROPIC_API_KEY；环境里的 ANTHROPIC_AUTH_TOKEN 不会被使用。在 ~/.zshrc 里设置 ANTHROPIC_API_KEY 后重启应用。";
+  }
+  if (f.error.kind === "auth" && endpoint?.keyLooksWrong) {
+    return `Check ${endpoint.credentialVar} in ~/.zshrc: Claude did not accept it, and it does not look like an Anthropic key (those start with sk-ant-).`;
   }
   switch (f.error.kind) {
     case "no_api_key":

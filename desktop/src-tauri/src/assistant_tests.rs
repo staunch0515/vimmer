@@ -476,3 +476,22 @@ fn project_files_carry_what_the_media_list_knows_about_them() {
     assert!(!req.to_string().contains("旧的描述"), "a stale description is not sent");
     assert!(req["media_note"].as_str().unwrap().contains("NOT ANALYZED"));
 }
+
+#[cfg(test)]
+mod auth_message_tests {
+    use crate::api_key::{endpoint_report_with, EndpointMode};
+
+    #[test]
+    fn the_auth_message_says_when_the_key_does_not_look_like_an_anthropic_key() {
+        let fake = "fake-key-from-another-service-999";
+        let lookup = move |n: &str| (n == "ANTHROPIC_API_KEY").then(|| fake.to_string());
+        let none = |_: &str| None;
+        let wrong = endpoint_report_with(EndpointMode::Anthropic, &lookup, &none);
+        let m = crate::assistant::auth_message("401", &wrong);
+        assert!(m.contains("does not look like an Anthropic API key") && m.contains("~/.zshrc"), "{m}");
+        assert!(!m.contains(fake));
+        let ant = |n: &str| (n == "ANTHROPIC_API_KEY").then(|| "sk-ant-fake-555".to_string());
+        let right = endpoint_report_with(EndpointMode::Anthropic, &ant, &none);
+        assert_eq!(crate::assistant::auth_message("401", &right), "Claude rejected the API key: 401. Check ANTHROPIC_API_KEY in ~/.zshrc.");
+    }
+}

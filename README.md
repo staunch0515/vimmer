@@ -2113,9 +2113,14 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
 - **口播剪辑 (local).** For a video with speech: its recognized words as editable text. Deleting
   words removes that span from the cut; one click removes long silences or filler words; repeated
   takes are marked for you to choose. The kept spans become scenes over the same file.
-- **Where requests go.** The helpers use the Anthropic SDK, which follows `ANTHROPIC_BASE_URL`
-  and prefers `ANTHROPIC_AUTH_TOKEN` over `ANTHROPIC_API_KEY`. 偏好设置 shows the effective
-  address and which credential is present (never its value), and has 测试连接.
+- **Where requests go.** The desktop app sends its model requests to Anthropic with
+  `ANTHROPIC_API_KEY`: by default (偏好设置 → 接口地址 → Anthropic) it starts its helpers
+  without `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, so a shell that routes other tools
+  elsewhere does not affect it, however the app was launched. "跟随环境" keeps the SDK's own
+  behaviour (follow the base URL, prefer the auth token). 偏好设置 shows the effective address,
+  which credential is present (never its value), what is being ignored, a hint when the key does
+  not look like an Anthropic key, and 测试连接. The `vimmer` command line always follows the
+  environment.
 - Command line: `vimmer assets transcribe | understand <project> [--ids …] [--estimate]`,
   `vimmer generate-from-media <project> --intent "…" [--ids …] [--seconds N] [--estimate]`.
 

@@ -185,8 +185,9 @@ export type FakeOptions = {
   understandingModel?: () => string | null | undefined;
   /** P3: no ANTHROPIC_API_KEY (the analyze dialog explains, nothing starts). */
   noApiKey?: boolean;
-  /** P3: the endpoint report the analyze confirmation shows (default: Anthropic's own). */
-  endpoint?: EndpointReport;
+  /** P3: the endpoint report the analyze confirmation shows (default: Anthropic's own); a
+   * function is asked at each estimate (it follows the 接口地址 preference). */
+  endpoint?: EndpointReport | (() => EndpointReport);
   /** P3: milliseconds one fake description takes. */
   describeMs?: number;
 };
@@ -322,7 +323,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     return {
       model, items, totalUsd: Math.round(total * 1e6) / 1e6, skipped,
       problem: options.noApiKey ? "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again." : null,
-      ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+      ...(options.endpoint ? { endpoint: typeof options.endpoint === "function" ? options.endpoint() : options.endpoint } : {}),
     };
   };
   const setAsset = (p: FakeProject, id: string, change: Partial<AssetInfo>) => {
@@ -932,6 +933,9 @@ export const createFakePreferences = (shell: Record<string, string> = { VIMMER_K
         throw new Error(`Unknown voice engine \`${clean.newProjectEngine}\` (kokoro or say).`);
       }
       if (typeof clean.chunkMs === "number" && clean.chunkMs < 1000) throw new Error("The chunk length must be at least 1000 ms.");
+      if (clean.apiEndpoint && !["anthropic", "environment"].includes(String(clean.apiEndpoint))) {
+        throw new Error(`Unknown API endpoint \`${clean.apiEndpoint}\` (anthropic or environment).`);
+      }
       if (clean.understandingModel && !["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].includes(String(clean.understandingModel))) {
         throw new Error(`Unknown model \`${clean.understandingModel}\` for describing media.`);
       }

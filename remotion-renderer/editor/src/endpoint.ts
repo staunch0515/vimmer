@@ -3,7 +3,28 @@
 
 export type EndpointOrigin = "preference" | "environment" | "loginShell" | "default";
 
+/** The preference "接口地址 API endpoint" (prefs.rs `apiEndpoint`); missing: `anthropic`. */
+export type EndpointMode = "anthropic" | "environment";
+
+export const DEFAULT_ENDPOINT_MODE: EndpointMode = "anthropic";
+
+/** The choices with their one-line explanations, for the preferences dialog. */
+export const ENDPOINT_MODES: { value: EndpointMode; label: string; hint: string }[] = [
+  {
+    value: "anthropic",
+    label: "Anthropic 官方接口（默认）",
+    hint: "始终发送到 api.anthropic.com，使用 ANTHROPIC_API_KEY；环境里的 ANTHROPIC_BASE_URL 和 ANTHROPIC_AUTH_TOKEN 不会传给 Claude 助手。",
+  },
+  {
+    value: "environment",
+    label: "跟随环境变量",
+    hint: "按应用启动时的环境决定：设置了 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN 就用它们（从终端和从访达启动可能不同）。",
+  },
+];
+
 export type EndpointReport = {
+  /** The preference the report was made for (older shells: missing, i.e. the environment decides). */
+  mode?: EndpointMode;
   /** A base URL other than Anthropic's own is set (also when it cannot be parsed). */
   custom: boolean;
   /** `host:port` of the custom address; null for Anthropic's own or a malformed URL. */
@@ -17,7 +38,17 @@ export type EndpointReport = {
   apiKeyPresent: boolean;
   /** Variables only the login shell has: the helper processes do not inherit them. */
   shellOnly: string[];
+  /** With `anthropic`: variables found in the environment that the helpers do not get. */
+  ignored?: string[];
+  /** A sentence about `ignored` ("已忽略环境里的 ANTHROPIC_BASE_URL（localhost:11434）和 …"). */
+  note?: string | null;
+  /** The endpoint is Anthropic's and the credential does not start with `sk-ant-` (prefix only). */
+  keyLooksWrong?: boolean;
 };
+
+/** "ANTHROPIC_API_KEY 看起来不是 Anthropic 的密钥 …" — never any part of the key. */
+export const keyFormatHint = (r: Pick<EndpointReport, "credentialVar">): string =>
+  `${r.credentialVar} 看起来不是 Anthropic 的密钥（Anthropic 的密钥以 sk-ant- 开头），可能是其他服务的密钥。`;
 
 export type Reachability = {
   state: "reachable" | "refused" | "timedOut" | "unresolved" | "unusable" | "error";
@@ -36,7 +67,15 @@ export const customAddressText = (r: EndpointReport): string =>
 /** The preferences status line for the credential row. The default endpoint keeps the old wording. */
 export const endpointStatusText = (r: EndpointReport, originLabel: string): string => {
   const credential = r.credentialPresent ? `已找到（${r.credentialVar}）` : "未找到";
+  if (r.mode === "anthropic") {
+    const key = r.credentialPresent ? `已找到（${originLabel}；不保存在这里）` : "未找到 ANTHROPIC_API_KEY";
+    return `接口：Anthropic 官方（api.anthropic.com） · 凭据：${key}${r.keyLooksWrong ? " · 不像 Anthropic 的密钥" : ""}`;
+  }
   if (!r.custom) {
+    if (r.mode === "environment") {
+      const key = r.credentialPresent ? `已找到（${r.credentialVar}，${originLabel}）` : "未找到";
+      return `接口：Anthropic 官方（环境未设置其他地址） · 凭据：${key}${r.keyLooksWrong ? " · 不像 Anthropic 的密钥" : ""}`;
+    }
     return r.credentialPresent ? `已找到（${originLabel}；不保存在这里）` : "未找到";
   }
   return `接口：${customAddressText(r)} · 凭据：${credential}`;
@@ -45,6 +84,8 @@ export const endpointStatusText = (r: EndpointReport, originLabel: string): stri
 /** Extra lines under the status: what would surprise someone reading only the first line. */
 export const endpointNotes = (r: EndpointReport): string[] => {
   const notes: string[] = [];
+  if (r.note) notes.push(r.note);
+  if (r.keyLooksWrong) notes.push(keyFormatHint(r));
   if (r.malformed) notes.push("ANTHROPIC_BASE_URL 不是有效的 http(s) 地址，请求会失败。");
   if (r.shellOnly.length) {
     notes.push(`${r.shellOnly.join("、")} 只在登录 shell 里设置；Claude 助手进程只继承应用自己的环境，不会用到它。`);

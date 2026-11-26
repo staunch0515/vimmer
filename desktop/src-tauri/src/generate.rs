@@ -315,6 +315,7 @@ fn run(
                 FailureKind::Api(k) if k == "connection" => {
                     crate::api_key::with_endpoint_note(&failure.message, &crate::api_key::endpoint_report())
                 }
+                FailureKind::Api(k) if k == "auth" => crate::api_key::with_key_note(&failure.message, &crate::api_key::endpoint_report()),
                 _ => failure.message.clone(),
             };
             return GenerateFinished::failed(kind, message, &failure.usage);
@@ -500,7 +501,8 @@ pub fn start_generate(app: AppHandle, state: State<'_, GenerateState>, args: Gen
                 Ok(h) => h,
                 Err(e) => return GenerateFinished::failed("helper", e, &none),
             };
-            key.give_to(&mut helper);
+            // Key and endpoint preference; the same helper also draws the illustrations.
+            crate::api_key::prepare_helper(&key, &mut helper);
             let remotion_dir = crate::render::default_remotion_dir();
             let work_dir = cache.join(format!("generate-{}", crate::render::unix_millis()));
             let env = GenerateEnv {

@@ -67,7 +67,7 @@ test("the confirmation says only text is sent, where, the cost and the un-analyz
   assert.equal(e.skipped.length, 1);
   assert.equal(e.sendsImages, false);
   const text = cf.confirmStatement(e);
-  assert.match(text, /^将把 2 个文件的文件名、时长、尺寸、已保存的文字描述和本机转写发送到 Anthropic 的 API（Claude Sonnet 5\.5），预计费用 \$/);
+  assert.match(text, /^将把 2 个文件的文件名、时长、尺寸、已保存的文字描述和本机转写发送到 Anthropic 接口（Claude Sonnet 5\.5），预计费用 \$/);
   assert.match(text, /只发送文字，不发送任何画面或图片，也不发送文件路径和工程名。$/);
   const custom = cf.confirmStatement({ ...e, endpoint: { custom: true, endpoint: "localhost:11434", malformed: false, baseUrlOrigin: "loginShell", credentialVar: "ANTHROPIC_API_KEY", credentialPresent: true, credentialOrigin: "loginShell", apiKeyPresent: true, shellOnly: [] } });
   assert.match(custom, /你配置的接口 localhost:11434/);

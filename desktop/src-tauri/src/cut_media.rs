@@ -162,6 +162,10 @@ pub fn run_cut(
                 if f.kind == FailureKind::Helper && f.message.contains("install_llm.sh") {
                     v["error"]["kind"] = "helper_missing".into();
                 }
+                if f.kind == FailureKind::Api("auth".into()) {
+                    let m = v["error"]["message"].as_str().unwrap_or_default().to_string();
+                    v["error"]["message"] = crate::api_key::with_key_note(&m, &crate::api_key::endpoint_report()).into();
+                }
                 v
             }
         }
@@ -228,7 +232,7 @@ pub fn cut_from_media_start(app: AppHandle, state: State<'_, CutState>, dir: Str
                 Ok(h) => h,
                 Err(e) => return json!({"ok": false, "error": {"kind": "helper_missing", "message": e}}),
             };
-            key.give_to(&mut helper);
+            crate::api_key::prepare_helper(&key, &mut helper);
             let env = CutEnv {
                 helper,
                 work_dir: cache.join(format!("{id}-{}", crate::render::unix_millis())),

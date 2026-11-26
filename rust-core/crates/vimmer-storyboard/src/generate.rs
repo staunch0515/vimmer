@@ -212,26 +212,51 @@ pub struct LlmHelper {
 
 /// Environment variables given to the helper process. `Debug` shows the names only, so a value
 /// (an API key) cannot reach a log through a debug print.
+///
+/// Besides variables to set, it can name variables to REMOVE from what the child would
+/// otherwise inherit from this process (`Command::env_remove`), so an inherited value cannot
+/// leak through. Setting a removed name un-removes it, and removing a set name drops the value.
 #[derive(Clone, Default)]
-pub struct HelperEnv(Vec<(String, String)>);
+pub struct HelperEnv {
+    set: Vec<(String, String)>,
+    removed: Vec<String>,
+}
 
 impl HelperEnv {
     pub fn set(&mut self, name: impl Into<String>, value: impl Into<String>) {
         let name = name.into();
-        self.0.retain(|(n, _)| *n != name);
-        self.0.push((name, value.into()));
+        self.set.retain(|(n, _)| *n != name);
+        self.removed.retain(|n| *n != name);
+        self.set.push((name, value.into()));
     }
+    /// The child process will not have `name`, even when this process has it.
+    pub fn remove(&mut self, name: impl Into<String>) {
+        let name = name.into();
+        self.set.retain(|(n, _)| *n != name);
+        if !self.removed.contains(&name) {
+            self.removed.push(name);
+        }
+    }
+    /// No variable set and none removed: the child inherits exactly this process's environment.
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.set.is_empty() && self.removed.is_empty()
     }
+    /// Names of the variables set (not the removed ones).
     pub fn names(&self) -> Vec<&str> {
-        self.0.iter().map(|(n, _)| n.as_str()).collect()
+        self.set.iter().map(|(n, _)| n.as_str()).collect()
+    }
+    /// Names of the variables removed from the child's environment.
+    pub fn removed(&self) -> Vec<&str> {
+        self.removed.iter().map(String::as_str).collect()
     }
     pub(crate) fn apply_to(&self, cmd: &mut Command) {
         self.apply(cmd);
     }
     fn apply(&self, cmd: &mut Command) {
-        for (name, value) in &self.0 {
+        for name in &self.removed {
+            cmd.env_remove(name);
+        }
+        for (name, value) in &self.set {
             cmd.env(name, value);
         }
     }
@@ -239,7 +264,11 @@ impl HelperEnv {
 
 impl fmt::Debug for HelperEnv {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.names()).finish()
+        if self.removed.is_empty() {
+            f.debug_list().entries(self.names()).finish()
+        } else {
+            f.debug_struct("HelperEnv").field("set", &self.names()).field("removed", &self.removed).finish()
+        }
     }
 }
 

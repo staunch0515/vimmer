@@ -20,32 +20,37 @@ const names = (key: string) => (query.has(key) ? query.get(key)!.split(",").filt
 // ?noMedia: an older shell without media_manifest / media_derived (the preview falls back).
 const noMedia = query.has("noMedia");
 // ?mediaMs=20000: how long the pending proxies take.
-// ?customEndpoint[=host:port]: the shell routes the SDK to a local server with an auth token
-// (ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN); ?endpointState=refused|timedOut: the 测试连接 result.
+// ?customEndpoint[=host:port]: the environment routes the SDK to a local server with an auth token
+// (ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN); with 接口地址 = Anthropic (the default) they are
+// ignored, with 跟随环境变量 they are used. ?keyNotAnthropic: the key lacks the sk-ant- prefix.
+// ?endpointState=refused|timedOut: the 测试连接 result.
 const customEndpoint = query.has("customEndpoint");
-const fakeEndpoint: EndpointReport = customEndpoint
-  ? {
-      custom: true,
-      endpoint: query.get("customEndpoint") || "localhost:11434",
-      malformed: false,
-      baseUrlOrigin: "environment",
-      credentialVar: "ANTHROPIC_AUTH_TOKEN",
-      credentialPresent: true,
-      credentialOrigin: "environment",
-      apiKeyPresent: true,
-      shellOnly: [],
-    }
-  : {
-      custom: false,
-      endpoint: null,
-      malformed: false,
-      baseUrlOrigin: "default",
-      credentialVar: "ANTHROPIC_API_KEY",
-      credentialPresent: !query.has("noApiKey"),
-      credentialOrigin: query.has("noApiKey") ? "default" : "environment",
-      apiKeyPresent: !query.has("noApiKey"),
-      shellOnly: [],
+const customAddress = query.get("customEndpoint") || "localhost:11434";
+const keyLooksWrong = query.has("keyNotAnthropic") && !query.has("noApiKey");
+const fakeEndpoint = (): EndpointReport => {
+  const mode = prefs.get().stored.apiEndpoint === "environment" ? "environment" : "anthropic";
+  const key = {
+    credentialPresent: !query.has("noApiKey"),
+    credentialOrigin: query.has("noApiKey") ? "default" : "environment",
+    apiKeyPresent: !query.has("noApiKey"),
+  } as const;
+  if (mode === "environment" && customEndpoint) {
+    return {
+      mode, custom: true, endpoint: customAddress, malformed: false, baseUrlOrigin: "environment",
+      credentialVar: "ANTHROPIC_AUTH_TOKEN", credentialPresent: true, credentialOrigin: "environment", apiKeyPresent: true,
+      shellOnly: [], ignored: [], note: null, keyLooksWrong: false,
     };
+  }
+  const ignored = mode === "anthropic" && customEndpoint ? ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"] : [];
+  return {
+    mode, custom: false, endpoint: null, malformed: false, baseUrlOrigin: "default",
+    credentialVar: "ANTHROPIC_API_KEY", ...key, shellOnly: [], ignored,
+    note: ignored.length
+      ? `已忽略环境里的 ANTHROPIC_BASE_URL（${customAddress}）和 ANTHROPIC_AUTH_TOKEN，请求发送到 Anthropic 官方接口（api.anthropic.com），使用 ANTHROPIC_API_KEY。`
+      : null,
+    keyLooksWrong,
+  };
+};
 const fake = createFakeApi({
   mediaFail: names("mediaFail"),
   mediaPending: names("mediaPending"),
@@ -254,17 +259,18 @@ const handlers: Record<string, (a: Args) => unknown> = {
         },
         preferences_status: async () => {
           const rows = await prefs.status();
+          const e = fakeEndpoint();
           return rows.map((r: { id: string; hint: string | null }) =>
             r.id === "apiKey"
-              ? { ...r, label: fakeEndpoint.credentialVar, found: fakeEndpoint.credentialPresent, origin: fakeEndpoint.credentialOrigin, hint: fakeEndpoint.credentialPresent ? null : r.hint }
+              ? { ...r, label: e.credentialVar, found: e.credentialPresent, origin: e.credentialOrigin, hint: e.credentialPresent ? null : r.hint }
               : r,
           );
         },
-        endpoint_report: () => fakeEndpoint,
+        endpoint_report: () => fakeEndpoint(),
         endpoint_check: async () => {
           await new Promise((r) => window.setTimeout(r, 400));
           const state = query.get("endpointState") ?? "reachable";
-          const endpoint = fakeEndpoint.endpoint ?? "api.anthropic.com:443";
+          const endpoint = fakeEndpoint().endpoint ?? "api.anthropic.com:443";
           return { state, endpoint, detail: "" };
         },
       }),
@@ -287,7 +293,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
     await new Promise((r) => window.setTimeout(r, 600));
     return fakeProposeEdit(a.args, await projectFiles(a));
   },
-  cut_from_media_estimate: async (a) => fakeCutEstimate(await projectFiles(a), a.args, query.has("noApiKey")),
+  cut_from_media_estimate: async (a) => fakeCutEstimate(await projectFiles(a), a.args, query.has("noApiKey"), fakeEndpoint()),
   cut_from_media_start: async (a) => {
     if (!a.args.confirmed) throw new Error("This sends the files' descriptions to Claude and costs money: confirm the estimate first.");
     return cutRunner.start(await projectFiles(a), a.args);

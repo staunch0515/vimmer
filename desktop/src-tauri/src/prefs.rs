@@ -63,6 +63,11 @@ pub struct Preferences {
     /// `vimmer_storyboard::understand::MODELS`. Missing: `claude-haiku-5-5`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub understanding_model: Option<String>,
+    /// "接口地址 API endpoint": `anthropic` or `environment` ([`crate::api_key::EndpointMode`]).
+    /// Missing: `anthropic`, i.e. the helpers never see `ANTHROPIC_BASE_URL` or
+    /// `ANTHROPIC_AUTH_TOKEN`, however the app was started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_endpoint: Option<String>,
     /// Keys of a newer version, kept when this one saves.
     #[serde(flatten)]
     pub other: Map<String, Value>,
@@ -87,6 +92,7 @@ impl Default for Preferences {
             image_jobs: None,
             render_jobs: None,
             understanding_model: None,
+            api_endpoint: None,
             other: Map::new(),
         }
     }
@@ -265,8 +271,15 @@ pub fn validated(mut next: Preferences, stored: &Preferences) -> Result<Preferen
         &mut next.llm_python,
         &mut next.new_project_engine,
         &mut next.understanding_model,
+        &mut next.api_endpoint,
     ] {
         *slot = clean(slot.as_deref());
+    }
+    if let Some(m) = &next.api_endpoint {
+        match crate::api_key::EndpointMode::parse(m) {
+            Some(mode) => next.api_endpoint = Some(mode.as_str().into()),
+            None => return Err(format!("Unknown API endpoint `{m}` (anthropic or environment).")),
+        }
     }
     if let Some(m) = &next.understanding_model {
         if !vimmer_storyboard::understand::MODELS.contains(&m.as_str()) {
@@ -420,6 +433,15 @@ pub fn understanding_model_of(p: &Preferences) -> String {
     clean(p.understanding_model.as_deref())
         .filter(|m| vimmer_storyboard::understand::MODELS.contains(&m.as_str()))
         .unwrap_or_else(|| vimmer_storyboard::understand::DEFAULT_MODEL.to_string())
+}
+
+/// Where the Claude helpers send requests: the preference, else `anthropic`.
+pub fn api_endpoint() -> crate::api_key::EndpointMode {
+    api_endpoint_of(&current())
+}
+
+pub fn api_endpoint_of(p: &Preferences) -> crate::api_key::EndpointMode {
+    p.api_endpoint.as_deref().and_then(crate::api_key::EndpointMode::parse).unwrap_or_default()
 }
 
 pub fn new_project_engine() -> Option<String> {
@@ -588,7 +610,8 @@ pub fn status() -> Vec<ToolStatus> {
         },
     });
 
-    // Presence only: which credential variable the helpers will use, never its value.
+    // Presence only: which credential variable the helpers will use, never its value (for the
+    // endpoint preference in force).
     let endpoint = crate::api_key::endpoint_report();
     out.push(ToolStatus {
         id: "apiKey",
@@ -794,6 +817,7 @@ mod tests {
         let opus = Preferences { understanding_model: Some("claude-opus-5-5".into()), ..Preferences::default() };
         assert_eq!(understanding_model_of(&opus), "claude-opus-5-5");
         assert!(bad(Preferences { image_jobs: Some(MAX_JOBS + 1), ..Preferences::default() }).contains("image jobs"));
+        assert!(bad(Preferences { api_endpoint: Some("ollama".into()), ..Preferences::default() }).contains("ollama"));
         let ok = validated(
             Preferences { ffmpeg: Some("  ".into()), kokoro_python: Some(" /k/python ".into()), new_project_engine: Some("Say".into()), ..Preferences::default() },
             &stored,
@@ -848,6 +872,35 @@ mod tests {
         assert_eq!(load(&dir.join("nope.json")), Preferences::default());
         std::fs::write(&file, "not json").unwrap();
         assert_eq!(load(&file), Preferences::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "接口地址": `anthropic` unless the file says `environment`; saved, read back, unset again.
+    #[test]
+    fn the_api_endpoint_preference_defaults_to_anthropic_and_persists() {
+        use crate::api_key::EndpointMode;
+        assert_eq!(api_endpoint_of(&Preferences::default()), EndpointMode::Anthropic);
+        assert_eq!(api_endpoint(), EndpointMode::Anthropic, "no preferences file: the default");
+        let garbage = Preferences { api_endpoint: Some("nonsense".into()), ..Preferences::default() };
+        assert_eq!(api_endpoint_of(&garbage), EndpointMode::Anthropic, "an unknown stored value falls back");
+
+        let dir = temp_dir("endpoint");
+        let file = dir.join(FILE_NAME);
+        std::fs::write(&file, "{\n  \"backgroundNarration\": true\n}\n").unwrap();
+        let mut store = Store::open(file.clone());
+        assert_eq!(api_endpoint_of(store.get()), EndpointMode::Anthropic, "an older file");
+        store.update(|p| p.api_endpoint = Some(" environment ".into())).unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(written["apiEndpoint"], "environment");
+        assert_eq!(api_endpoint_of(Store::open(file.clone()).get()), EndpointMode::Environment);
+        assert!(store.update(|p| p.api_endpoint = Some("localhost".into())).is_err());
+        assert_eq!(api_endpoint_of(store.get()), EndpointMode::Environment, "a refused value changes nothing");
+        store.update(|p| p.api_endpoint = Some("anthropic".into())).unwrap();
+        assert_eq!(api_endpoint_of(Store::open(file.clone()).get()), EndpointMode::Anthropic);
+        store.update(|p| p.api_endpoint = None).unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(written.get("apiEndpoint").is_none());
+        assert_eq!(api_endpoint_of(store.get()), EndpointMode::Anthropic);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
