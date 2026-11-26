@@ -61,7 +61,11 @@ pub fn local_chrome_in(exe: &Path, cache: &Path) -> std::io::Result<PathBuf> {
         return Ok(local);
     }
     std::fs::create_dir_all(cache)?;
-    let staging = cache.join(format!(".copy-{}-{modified}-{}", meta.len(), std::process::id()));
+    let staging = cache.join(format!(
+        ".copy-{}-{modified}-{}",
+        meta.len(),
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&staging);
     copy_tree(dir, &staging)?;
     #[cfg(unix)]
@@ -76,7 +80,10 @@ pub fn local_chrome_in(exe: &Path, cache: &Path) -> std::io::Result<PathBuf> {
     if local.is_file() {
         Ok(local)
     } else {
-        Err(std::io::Error::other(format!("could not copy Chrome to {}", target.display())))
+        Err(std::io::Error::other(format!(
+            "could not copy Chrome to {}",
+            target.display()
+        )))
     }
 }
 
@@ -95,14 +102,22 @@ mod tests {
 
     #[test]
     fn only_other_volumes_need_a_copy() {
-        assert!(!needs_local_copy(Path::new("/Users/me/p/node_modules/.remotion/chrome-headless-shell")));
-        assert_eq!(needs_local_copy(Path::new("/Volumes/Disk/p/chrome-headless-shell")), cfg!(target_os = "macos"));
+        assert!(!needs_local_copy(Path::new(
+            "/Users/me/p/node_modules/.remotion/chrome-headless-shell"
+        )));
+        assert_eq!(
+            needs_local_copy(Path::new("/Volumes/Disk/p/chrome-headless-shell")),
+            cfg!(target_os = "macos")
+        );
     }
 
     #[test]
     fn a_chrome_on_the_startup_disk_is_used_as_it_is() {
         let exe = std::env::temp_dir().join("vimmer-chrome-local-test/chrome-headless-shell");
-        assert_eq!(local_chrome_in(&exe, Path::new("/nonexistent")).unwrap(), exe);
+        assert_eq!(
+            local_chrome_in(&exe, Path::new("/nonexistent")).unwrap(),
+            exe
+        );
     }
 
     #[test]

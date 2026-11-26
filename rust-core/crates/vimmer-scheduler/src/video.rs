@@ -3,7 +3,7 @@
 //! Each clip is probed (ffprobe) and normalized by ffmpeg into
 //! `public/generated/videos/<key>.mp4`: exactly the frames it shows (trimmed, at its speed, fitted
 //! to its scene or layer, constant fps), upright, sized for its `fit` in its box (the frame for a
-//! background, the layer box for a layer; `cover` is cut to the box, never enlarged) and BT.709 SDR
+//! background, the layer box for a layer; `cover` covers it whole, uncut, never enlarged; the renderer crops) and BT.709 SDR
 //! (HDR sources tone-mapped when ffmpeg has `zscale`+`tonemap` or `libplacebo`). The render copy of the timeline then points at that file with a trivial
 //! clip (`trim 0..its length`, speed 1), so the renderer only maps a scene or layer frame to a clip
 //! frame (freeze or loop, `motion/video.ts`), never seeks a long file at a speed. A clip that is
@@ -581,9 +581,8 @@ mod tests {
                 height: 3840
             }
         );
-        // Cover in a landscape frame: scaled to the frame width, cut to the frame.
-        let size = p.job.size();
-        assert_eq!((size.scale, size.output()), ((1920, 3412), (1920, 1080)));
+        // Cover in a landscape frame: scaled to the frame width, uncut (the renderer crops).
+        assert_eq!(p.job.size(), (1920, 3412));
         let tone = p.job.tone_map.clone().unwrap();
         assert_eq!(
             (tone.mapper, tone.transfer.as_str()),
@@ -608,7 +607,7 @@ mod tests {
             "x",
         )
         .unwrap();
-        assert_eq!(p.job.size().output(), (606, 1080));
+        assert_eq!(p.job.size(), (606, 1080));
         assert_eq!(p.job.tone_map, None);
         assert_eq!(w.len(), 1);
         assert!(

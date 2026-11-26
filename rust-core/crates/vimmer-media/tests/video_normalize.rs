@@ -1,5 +1,5 @@
 //! Normalizes generated clips with the real ffmpeg: a rotated phone clip comes out upright at its
-//! display shape, `cover` / `contain` give the planned sizes with the exact frame count, and an
+//! display shape, `cover` (uncut) / `contain` give the planned sizes with the exact frame count, and an
 //! HLG clip is tone-mapped and tagged BT.709. Without ffmpeg (or ffprobe / libx265 for the HDR
 //! case) the tests print a note and pass.
 
@@ -148,26 +148,27 @@ fn a_rotated_phone_clip_is_upright_and_sized_by_its_display_shape() {
     assert_eq!((info.coded_width, info.coded_height), (1280, 720));
     assert_eq!((info.width, info.height), (720, 1280), "{info:?}");
 
-    // Cover in a 640x360 landscape box: 640x1137 scaled, the centre 640x360 kept.
+    // Cover in a 640x360 landscape box: scaled to the box width, the whole picture kept (the
+    // renderer crops to the box).
     let cover = job(&src, &info, (640, 360), ImageFit::Cover, 45);
     let dst = dir.join("cover.mp4");
     normalize(&cover, &dst);
     let out = probe_video(Path::new(FFMPEG), &dst).unwrap();
-    assert_eq!((out.width, out.height, out.rotation), (640, 360, 0));
+    assert_eq!((out.width, out.height, out.rotation), (640, 1136, 0));
     assert_eq!(out.color_transfer.as_deref(), Some("bt709"));
     assert_eq!(out.color_primaries.as_deref(), Some("bt709"));
-    let frames = frames_rgb(&dst, 640, 360);
+    let frames = frames_rgb(&dst, 640, 1136);
     assert_eq!(frames.len(), 45, "exactly the planned frames");
-    // Upright: blue above red (the centre band straddles the border).
+    // Upright: blue above red.
     assert!(
         is_blue(pixel(&frames[0], 640, 320, 10)),
         "{:?}",
         pixel(&frames[0], 640, 320, 10)
     );
     assert!(
-        is_red(pixel(&frames[0], 640, 320, 350)),
+        is_red(pixel(&frames[0], 640, 320, 1126)),
         "{:?}",
-        pixel(&frames[0], 640, 320, 350)
+        pixel(&frames[0], 640, 320, 1126)
     );
 
     // Contain in the same box: 202x360, portrait, still upright.
@@ -181,19 +182,19 @@ fn a_rotated_phone_clip_is_upright_and_sized_by_its_display_shape() {
     assert!(is_blue(pixel(&frames[0], 202, 100, 20)));
     assert!(is_red(pixel(&frames[0], 202, 100, 340)));
 
-    // A landscape clip (the unrotated one) in a portrait box: covers its height, cut to 9:16.
+    // A landscape clip (the unrotated one) in a portrait box: covers its height, uncut.
     let raw = dir.join("raw.mp4");
     let info = probe_video(Path::new(FFMPEG), &raw).unwrap();
     let portrait = job(&raw, &info, (360, 640), ImageFit::Cover, 15);
     let dst = dir.join("portrait.mp4");
     normalize(&portrait, &dst);
     let out = probe_video(Path::new(FFMPEG), &dst).unwrap();
-    assert_eq!((out.width, out.height), (360, 640));
-    let frames = frames_rgb(&dst, 360, 640);
+    assert_eq!((out.width, out.height), (1136, 640));
+    let frames = frames_rgb(&dst, 1136, 640);
     assert_eq!(frames.len(), 15);
-    // Centre cut of red|blue: red left of the middle, blue right of it.
-    assert!(is_red(pixel(&frames[0], 360, 20, 320)));
-    assert!(is_blue(pixel(&frames[0], 360, 340, 320)));
+    // Red left, blue right, all of it.
+    assert!(is_red(pixel(&frames[0], 1136, 20, 320)));
+    assert!(is_blue(pixel(&frames[0], 1136, 1116, 320)));
     let _ = std::fs::remove_dir_all(dir);
 }
 

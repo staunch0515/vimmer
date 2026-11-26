@@ -2,8 +2,8 @@
 //! synthesize narration (macOS `say` or local Kokoro), and recognize it again to time subtitles word by word.
 
 pub mod align;
-pub mod avatar;
 pub mod audio;
+pub mod avatar;
 pub mod beats;
 mod cdp;
 pub mod chrome_local;
@@ -18,13 +18,13 @@ pub mod video_import;
 pub mod video_norm;
 pub mod video_probe;
 
-pub use avatar::{
-    avatar_home, capability as avatar_capability, describe_estimate, estimate_seconds as avatar_estimate_seconds,
-    AvatarEngine, AvatarEvent, AvatarSettings, Capability as AvatarCapability, AVATAR_ENGINE_VERSION,
-    AVATAR_FPS, AVATAR_INSTALL_HINT,
-};
 pub use align::{align_words, is_cjk, split_units, AlignedWord, RecognizedToken};
 pub use audio::{has_audio_stream, parse_ffmpeg_duration_ms, AudioProbe, FfmpegProbe};
+pub use avatar::{
+    avatar_home, capability as avatar_capability, describe_estimate,
+    estimate_seconds as avatar_estimate_seconds, AvatarEngine, AvatarEvent, AvatarSettings,
+    Capability as AvatarCapability, AVATAR_ENGINE_VERSION, AVATAR_FPS, AVATAR_INSTALL_HINT,
+};
 pub use beats::{
     analyze, decode_mono, detect_beats, detect_beats_cached, BeatAnalysis, LOW_CONFIDENCE,
 };
@@ -34,8 +34,8 @@ pub use estimate::{
 pub use image_norm::{letterbox, normalize_image};
 pub use kokoro::{
     batch_timeout, engine_for_voice, is_say_voice, looks_like_kokoro_voice, resolve_kokoro_voice,
-    KokoroItem, KokoroLang, KokoroSpeech, TtsEngine, ENV_KOKORO_MODELS, ENV_KOKORO_PYTHON,
-    ENV_TTS, KOKORO_INSTALL_HINT,
+    KokoroItem, KokoroLang, KokoroSpeech, TtsEngine, ENV_KOKORO_MODELS, ENV_KOKORO_PYTHON, ENV_TTS,
+    KOKORO_INSTALL_HINT,
 };
 pub use process::{run_limited, Limits};
 pub use speech::{default_voice_for, SaySpeech, Speech};
@@ -51,12 +51,12 @@ pub use video_import::{
     convert_to_mp4, mp4_import_args, needs_mp4_conversion, CONVERTED_VIDEO_EXTENSIONS,
 };
 pub use video_norm::{
-    atempo_chain, fingerprint, fingerprint_bytes, fingerprint_str, fit_size, ClipJob, FitSize,
-    ToneMap, CLIP_GOP, CLIP_SAMPLE_RATE,
+    atempo_chain, fingerprint, fingerprint_bytes, fingerprint_str, fit_size, ClipJob, ToneMap,
+    CLIP_GOP, CLIP_SAMPLE_RATE,
 };
 pub use video_probe::{
-    ffprobe_path, is_hdr_transfer, parse_ffprobe_json, parse_video_info, probe_video,
-    tone_mapper, tone_mapper_from_filters, ToneMapper, VideoInfo,
+    ffprobe_path, is_hdr_transfer, parse_ffprobe_json, parse_video_info, probe_video, tone_mapper,
+    tone_mapper_from_filters, ToneMapper, VideoInfo,
 };
 
 #[derive(Debug, thiserror::Error)]

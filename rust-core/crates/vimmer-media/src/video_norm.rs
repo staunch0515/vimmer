@@ -72,60 +72,32 @@ impl Fnv128 {
     }
 }
 
-/// The picture size of a normalized clip: scale the source (display size) to `scale`, then cut
-/// the centre `crop` when there is one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FitSize {
-    pub scale: (u32, u32),
-    pub crop: Option<(u32, u32)>,
-}
-
-impl FitSize {
-    /// The size of the written picture.
-    pub fn output(&self) -> (u32, u32) {
-        self.crop.unwrap_or(self.scale)
-    }
-}
-
 /// Largest even number at most `x` (at least 2).
 fn floor_even(x: f64) -> u32 {
     (((x + 1e-6).floor() as u32) / 2 * 2).max(2)
 }
 
-/// How big a clip of display size `source` is written for a `fit` in a `target` box, in pixels:
+/// How big a clip of display size `source` is written for a `fit` in a `target` box, in pixels.
+/// The aspect is always kept; nothing is cut off.
 ///
-/// * `cover`: scaled so it covers the box, never above its own size, then cut to the box's aspect
-///   around the centre. The renderer shows it with `object-fit: cover` (centred) in an element the
-///   size of the box, and scene motion / keyframes transform that element, so the cut-off part
-///   could never show. A source smaller than the box keeps its pixels (the renderer enlarges it).
+/// * `cover`: scaled so it covers the box, never above its own size. The renderer cuts it to the
+///   box (`object-fit: cover`), so a `object-position` other than the centre still has the whole
+///   picture to show. A source smaller than the box keeps its pixels (the renderer enlarges it).
 /// * `contain`: scaled to fit inside the box, never above its own size.
 ///
 /// Sizes are even (yuv420p). A zero-sized box or source keeps the source size.
-pub fn fit_size(source: Resolution, target: Resolution, fit: ImageFit) -> FitSize {
+pub fn fit_size(source: Resolution, target: Resolution, fit: ImageFit) -> (u32, u32) {
     let (sw, sh) = (f64::from(source.width), f64::from(source.height));
     let (bw, bh) = (f64::from(target.width), f64::from(target.height));
     if sw <= 0.0 || sh <= 0.0 || bw <= 0.0 || bh <= 0.0 {
-        return FitSize {
-            scale: (floor_even(sw.max(2.0)), floor_even(sh.max(2.0))),
-            crop: None,
-        };
+        return (floor_even(sw.max(2.0)), floor_even(sh.max(2.0)));
     }
     let s = match fit {
         ImageFit::Cover => (bw / sw).max(bh / sh),
         ImageFit::Contain => (bw / sw).min(bh / sh),
     }
     .min(1.0);
-    let scale = (floor_even(sw * s), floor_even(sh * s));
-    let crop = match fit {
-        ImageFit::Contain => None,
-        ImageFit::Cover => {
-            let (w, h) = (f64::from(scale.0), f64::from(scale.1));
-            let cw = scale.0.min(floor_even(h * bw / bh));
-            let ch = scale.1.min(floor_even(w * bh / bw));
-            ((cw, ch) != scale).then_some((cw, ch))
-        }
-    };
-    FitSize { scale, crop }
+    (floor_even(sw * s), floor_even(sh * s))
 }
 
 /// Turning an HDR source into BT.709 SDR: the mapper and what the source is.
@@ -200,11 +172,7 @@ pub struct ClipJob {
 impl ClipJob {
     /// Everything but the source bytes that changes the output, for the cache key.
     pub fn key(&self) -> String {
-        let size = self.size();
-        let (w, h) = size.scale;
-        let crop = size
-            .crop
-            .map_or(String::new(), |(cw, ch)| format!("c{cw}x{ch}"));
+        let (w, h) = self.size();
         let tone = self.tone_map.as_ref().map_or(String::from("sdr"), |t| {
             format!(
                 "{}:{}:{}:{}",
@@ -215,13 +183,13 @@ impl ClipJob {
             )
         });
         format!(
-            "v2|{}|{}|{:.6}|{}|{}|{w}x{h}{crop}|{tone}|bt709",
+            "v2|{}|{}|{:.6}|{}|{}|{w}x{h}|{tone}|bt709",
             self.trim_start_ms, self.source_ms, self.speed, self.fps, self.frames,
         )
     }
 
     /// The written picture size (see [`fit_size`]).
-    pub fn size(&self) -> FitSize {
+    pub fn size(&self) -> (u32, u32) {
         fit_size(self.source_size, self.target, self.fit)
     }
 
@@ -241,20 +209,15 @@ impl ClipJob {
     }
 
     /// The video filter: restart time at 0, apply the speed, resample to a constant `fps`, scale
-    /// (and cut) for the fit, tone-map HDR to BT.709, square pixels, yuv420p, and repeat the last
+    /// for the fit, tone-map HDR to BT.709, square pixels, yuv420p, and repeat the last
     /// frame if the file is short.
     pub fn video_filter(&self) -> String {
-        let size = self.size();
+        let (w, h) = self.size();
         let mut f = format!(
             "setpts=(PTS-STARTPTS)/{speed:.6},fps={fps},scale={w}:{h}",
             speed = self.speed,
             fps = self.fps,
-            w = size.scale.0,
-            h = size.scale.1,
         );
-        if let Some((cw, ch)) = size.crop {
-            f.push_str(&format!(",crop={cw}:{ch}"));
-        }
         if let Some(tone) = &self.tone_map {
             f.push(',');
             f.push_str(&tone.filter());
@@ -427,60 +390,34 @@ mod tests {
         Resolution { width, height }
     }
 
-    fn fit(sw: u32, sh: u32, bw: u32, bh: u32, f: ImageFit) -> FitSize {
+    fn fit(sw: u32, sh: u32, bw: u32, bh: u32, f: ImageFit) -> (u32, u32) {
         fit_size(res(sw, sh), res(bw, bh), f)
     }
 
     #[test]
-    fn cover_covers_the_box_and_cuts_to_its_aspect() {
+    fn cover_covers_the_box_and_keeps_the_whole_picture() {
         // A 4K portrait phone clip in a landscape frame: scaled to the frame's width (not down to
-        // 608x1080), then the centre band.
-        let p = fit(2160, 3840, 1920, 1080, ImageFit::Cover);
-        assert_eq!(p.scale, (1920, 3412));
-        assert_eq!(p.crop, Some((1920, 1080)));
+        // 608x1080), nothing cut; the renderer shows the part in the box.
+        assert_eq!(fit(2160, 3840, 1920, 1080, ImageFit::Cover), (1920, 3412));
         // A 4K landscape clip in a portrait frame: scaled to the frame's height.
-        let l = fit(3840, 2160, 1080, 1920, ImageFit::Cover);
-        assert_eq!(l.scale, (3412, 1920));
-        assert_eq!(l.output(), (1080, 1920));
-        // Same aspect: just scaled, nothing to cut.
-        assert_eq!(fit(3840, 2160, 1920, 1080, ImageFit::Cover).crop, None);
-        assert_eq!(
-            fit(3840, 2160, 1920, 1080, ImageFit::Cover).scale,
-            (1920, 1080)
-        );
-        // Smaller than the box: never enlarged, cut to the box's aspect at its own size.
-        let small = fit(1080, 1920, 1920, 1080, ImageFit::Cover);
-        assert_eq!(small.scale, (1080, 1920));
-        assert_eq!(small.crop, Some((1080, 606)));
+        assert_eq!(fit(3840, 2160, 1080, 1920, ImageFit::Cover), (3412, 1920));
+        // Same aspect: just scaled.
+        assert_eq!(fit(3840, 2160, 1920, 1080, ImageFit::Cover), (1920, 1080));
+        // Smaller than the box: never enlarged.
+        assert_eq!(fit(1080, 1920, 1920, 1080, ImageFit::Cover), (1080, 1920));
         // A PiP layer box (576x324 of a 1080p frame) from a portrait clip.
-        let pip = fit(1080, 1920, 576, 324, ImageFit::Cover);
-        assert_eq!((pip.scale, pip.crop), ((576, 1024), Some((576, 324))));
+        assert_eq!(fit(1080, 1920, 576, 324, ImageFit::Cover), (576, 1024));
     }
 
     #[test]
     fn contain_fits_inside_and_never_enlarges() {
-        assert_eq!(
-            fit(2160, 3840, 1920, 1080, ImageFit::Contain),
-            FitSize {
-                scale: (606, 1080),
-                crop: None
-            }
-        );
-        assert_eq!(
-            fit(3840, 2160, 1080, 1920, ImageFit::Contain).scale,
-            (1080, 606)
-        );
-        assert_eq!(
-            fit(640, 360, 1920, 1080, ImageFit::Contain).scale,
-            (640, 360)
-        );
+        assert_eq!(fit(2160, 3840, 1920, 1080, ImageFit::Contain), (606, 1080));
+        assert_eq!(fit(3840, 2160, 1080, 1920, ImageFit::Contain), (1080, 606));
+        assert_eq!(fit(640, 360, 1920, 1080, ImageFit::Contain), (640, 360));
         // Odd sizes become even, without exceeding the source.
-        assert_eq!(
-            fit(641, 361, 1920, 1080, ImageFit::Contain).scale,
-            (640, 360)
-        );
+        assert_eq!(fit(641, 361, 1920, 1080, ImageFit::Contain), (640, 360));
         // No box: the source size.
-        assert_eq!(fit(1280, 720, 0, 0, ImageFit::Cover).scale, (1280, 720));
+        assert_eq!(fit(1280, 720, 0, 0, ImageFit::Cover), (1280, 720));
     }
 
     #[test]
@@ -506,12 +443,10 @@ mod tests {
     }
 
     #[test]
-    fn video_filter_cuts_for_cover_and_tone_maps_hdr() {
+    fn video_filter_scales_for_the_fit_and_tone_maps_hdr() {
         let mut j = job();
         j.source_size = res(2160, 3840);
-        assert!(j
-            .video_filter()
-            .contains(",scale=1920:3412,crop=1920:1080,setsar=1,"));
+        assert!(j.video_filter().contains(",scale=1920:3412,setsar=1,"));
         j.fit = ImageFit::Contain;
         assert!(j.video_filter().contains(",scale=606:1080,setsar=1,"));
         j.tone_map = Some(ToneMap {
@@ -561,10 +496,12 @@ mod tests {
         cover.fit = ImageFit::Cover;
         c.fit = ImageFit::Contain;
         assert_ne!(cover.key(), c.key(), "a different fit is a different size");
-        c.fit = ImageFit::Contain;
         let mut d = job();
+        d.target = res(640, 360);
+        assert_ne!(a.key(), d.key(), "a smaller box is a smaller file");
+        // Uncut cover: a 1280x720 clip covering a portrait 1080x1920 box is the same file.
         d.target = res(1080, 1920);
-        assert_ne!(a.key(), d.key());
+        assert_eq!(a.key(), d.key());
         assert_eq!(fingerprint_str("abc"), fingerprint_str("abc"));
         assert_ne!(fingerprint_str("abc"), fingerprint_str("abd"));
         assert_eq!(fingerprint_str("").len(), 32);

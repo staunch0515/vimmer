@@ -302,8 +302,9 @@ ended (`seam-a` / `seam-b` in the demo).
 **Phone clips and other outside video.** Files are probed with `ffprobe` (JSON; the `ffmpeg -i`
 banner is the fallback when ffprobe is missing). Rotation metadata is honoured: sizes everywhere
 (asset list, `vimmer check`, scaling) are the upright display size. Scaling follows `fit`: a
-`cover` clip is scaled to cover its box (the frame, or the layer's box) and cut to the box's
-shape, a `contain` clip to fit inside it; neither is enlarged beyond the source's own size. HDR
+`cover` clip is scaled to just cover its box (the frame, or the layer's box) and keeps its own
+shape (the renderer's `object-fit: cover` does the cutting, so `motion` and keyframes can show
+the rest), a `contain` clip to fit inside it; neither is enlarged beyond the source's own size. HDR
 sources (HLG or PQ) are tone-mapped to BT.709 with ffmpeg's `zscale` + `tonemap` or `libplacebo`,
 whichever the ffmpeg has; with neither, the clip is converted as before and the render warns.
 Normalized clips are always tagged BT.709.
