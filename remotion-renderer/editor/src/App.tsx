@@ -27,6 +27,7 @@ import {
   parseScenesClip,
   pasteScenes,
   selectAllScenes,
+  sceneSelection,
   selectedScenes,
   splitScene,
   type OpResult,
@@ -102,6 +103,8 @@ import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenP
 import { toIds } from "./mediaRefs";
 import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./studio/types";
 import { mediaStore } from "./clipMedia";
+import { useTimelineMedia } from "./timelineMedia";
+import { consecutive, spreadClip } from "./clipTrim";
 
 // Unsaved work is mirrored here so a crash or reload does not lose it. Cleared on save.
 const DRAFT_KEY = "vimmer-studio-draft";
@@ -378,7 +381,17 @@ export const App = () => {
     () => buildTimeMap(timeline, good, resolved.current, (s) => (s.template ? templateInfo(s.template.name)?.default_ms : undefined)),
     [timeline, good, resolved.current],
   );
-  const preview = useMemo(() => playedTimeline(timeline, previewTimeline, good, timeMap), [timeline, previewTimeline, good, timeMap]);
+  const played = useMemo(() => playedTimeline(timeline, previewTimeline, good, timeMap), [timeline, previewTimeline, good, timeMap]);
+  // While a clip's trim handle is dragged on the timeline (P2 batch B), the preview shows the frame
+  // at the handle: that scene's clip is a one-frame still of it, and the playhead stands on the
+  // scene's first frame (it goes back where it was when the gesture ends).
+  const [trimPeek, setTrimPeek] = useState<{ index: number; clip: VideoClip } | null>(null);
+  const preview = useMemo(
+    () => (trimPeek && played.scenes[trimPeek.index] ? { ...played, scenes: played.scenes.map((s, i) => (i === trimPeek.index ? { ...s, video: trimPeek.clip } : s)) } : played),
+    [played, trimPeek],
+  );
+  // Filmstrips, waveforms and file lengths for the timeline rows (timelineMedia.ts).
+  const timelineMedia = useTimelineMedia(timeline, assetRoot, good?.json ?? null);
   const marks = useMemo(
     () => beatMarks(musicForBeats(timeline.music, pickedTrack), beats, timeMap.totalMs),
     [timeline, beats, pickedTrack, timeMap.totalMs],
@@ -920,6 +933,64 @@ export const App = () => {
   const doNudgeScenes = (delta: -1 | 1) => applyOp(nudgeScenes(timeline, pickedScenes, delta, focusId));
   const doReorder = (indices: number[], gap: number) => applyOp(moveScenesTo(timeline, indices, gap, focusId));
 
+  // ---- Clips on the timeline (P2 batch B, clipTrim.ts) ----
+  // The preview follows a trim handle: the still at the handle, on the scene's first frame.
+  const peekFrom = useRef<number | null>(null);
+  const onTrimPeek = (p: { index: number; clip: VideoClip } | null) => {
+    if (p && peekFrom.current === null) {
+      peekFrom.current = frame;
+      playerRef.current?.pause();
+      const sp = timeMap.spans[p.index];
+      if (sp) seek(sp.startFrame);
+    }
+    if (!p && peekFrom.current !== null) {
+      seek(peekFrom.current);
+      peekFrom.current = null;
+    }
+    setTrimPeek(p);
+  };
+  /**
+   * The file `src` spread over the consecutive scenes `indices` as one long take (also "重新铺开":
+   * the same file again, from where the first scene starts it, at the scenes' current lengths).
+   * One undo step; the note says how far the file went.
+   */
+  const doSpread = async (indices: number[], src: string, facts?: { ms?: number | null; hasAudio?: boolean | null }) => {
+    if (!consecutive(indices)) return say(["铺开片段需要选中至少两个相邻的场景"], true);
+    let fileMs = facts?.ms ?? timelineMedia.fileMs(src);
+    let hasAudio = facts?.hasAudio ?? timelineMedia.hasAudio(src);
+    if (fileMs == null || hasAudio == null) {
+      const known = await clipFactsOf(src);
+      fileMs ??= known.ms;
+      hasAudio ??= known.hasAudio;
+    }
+    const t = stateRef.current.timeline;
+    // The clip being spread, when a selected scene has it (the shown one first): its settings go to scenes without a clip.
+    const shownIndex = state.selection.kind === "scene" ? state.selection.index : -1;
+    const template = [shownIndex, ...indices].map((i) => t.scenes[i]?.video).find((v) => v?.src === src) ?? null;
+    const r = spreadClip({ timeline: t, indices, src, frames: (i) => timeMap.spans[i]?.frames ?? msToFrames(t.scenes[i]?.duration_ms ?? 0, fps), fileMs, hasAudio, template });
+    if ("error" in r) return say([r.error], true);
+    dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(indices, state.selection.kind === "scene" && indices.includes(state.selection.index) ? state.selection.index : indices[0]) });
+    if (tab !== "assistant") setTab("scene");
+    say([r.note, ...(fileMs == null ? ["文件长度未知，没有检查素材是否够长"] : [])], r.partial !== null || r.untouched.length > 0);
+  };
+  /** An asset dropped on a scene block: a video on a selected scene of a multi-selection spreads over it. */
+  const onDropAsset = (index: number, asset: AssetDrag) => {
+    const ref = assetRefOf(asset);
+    if (asset.kind === "video" && pickedScenes.length > 1 && pickedScenes.includes(index)) {
+      void doSpread(pickedScenes, ref, { ms: asset.durationMs ?? null, hasAudio: asset.hasAudio ?? null });
+      return;
+    }
+    if (asset.kind === "video") void assignSceneClip(index, ref, asset.durationMs ?? null, asset.hasAudio ?? null);
+    else if (asset.kind === "image") dispatch({ type: "patchScene", index, patch: { image: ref } });
+    else if (asset.kind === "audio") dispatch({ type: "patchScene", index, patch: { audio: { offset_ms: timeline.scenes[index]?.audio?.offset_ms ?? 0, source: ref } } });
+    else return;
+    select({ kind: "scene", index });
+  };
+  // The asset panel's "铺到所选场景": when consecutive scenes are selected.
+  const spreadAsset = pickedScenes.length > 1 && consecutive(pickedScenes)
+    ? (asset: AssetInfo) => void doSpread(pickedScenes, assetRefOf(asset), { ms: asset.durationMs ?? null, hasAudio: asset.hasAudio ?? null })
+    : undefined;
+
   /** Splits the scene under the playhead at the playhead (S, ⌘B, the timeline's ✂ button). */
   const doSplit = async () => {
     const t = stateRef.current.timeline;
@@ -1230,6 +1301,8 @@ export const App = () => {
               timelineJson={text}
               sceneLabel={timeline.scenes[currentSceneIndex()]?.id ?? null}
               onUseAsset={applyAsset}
+              onSpreadAsset={spreadAsset}
+              spreadCount={pickedScenes.length}
               assetsKey={assetsKey}
               rendersKey={rendersKey}
               onProjectChanged={setProject}
@@ -1344,6 +1417,10 @@ export const App = () => {
         onAddScene={doAddScene}
         onHelp={() => setHelpOpen((o) => !o)}
         api={timelineApi}
+        media={timelineMedia}
+        onTrimPeek={onTrimPeek}
+        onSpread={(indices, src) => void doSpread(indices, src)}
+        onDropAsset={onDropAsset}
       />
         }
       />

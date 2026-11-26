@@ -33,6 +33,9 @@ type Props = {
   sceneLabel?: string | null;
   /** Puts the asset into the current scene. Absent: the panel only manages files. */
   onUse?: (asset: AssetInfo) => void;
+  /** "铺到所选场景": the video over the selected consecutive scenes, one long take (P2 batch B). */
+  onSpread?: (asset: AssetInfo) => void;
+  spreadCount?: number;
   /** Bumped by the owner when files changed outside the panel (an import from the inspector). */
   refreshKey?: number;
   /** The project's media files, each time the list is read. */
@@ -83,7 +86,7 @@ const Preview = ({ asset, url }: { asset: AssetInfo; url: string }) => {
   }
 };
 
-export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
+export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spreadCount, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
   const api = useStudioApi();
   const [assets, setAssets] = useState<AssetInfo[] | null>(null);
   const [filter, setFilter] = useState<AssetFilter>("all");
@@ -331,6 +334,16 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, refreshKey = 
                 title={sceneLabel ? `In scene ${sceneLabel}` : "In the current scene"}
               >
                 {USE_LABEL[current.kind]}
+              </button>
+            )}
+            {onSpread && current.kind === "video" && (
+              <button
+                className="btn small"
+                onClick={() => onSpread(current)}
+                title="把这段视频从头连续铺到所选的相邻场景：一段长镜头接着放，每个场景按自己的长度取下一段"
+                data-spread-asset
+              >
+                铺到所选 {spreadCount ?? ""} 个场景
               </button>
             )}
             <button className="btn small" onClick={() => void run(() => api.reveal(current.file))}>

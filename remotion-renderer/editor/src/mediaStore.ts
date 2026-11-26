@@ -37,6 +37,8 @@ export class MediaStore {
   private legacyAsked = new Set<string>();
   private metaAsked = new Set<string>();
   private wanted = new Set<string>();
+  /** What each user of the store wants (the preview, the timeline): `wanted` is their union. */
+  private wantedBy = new Map<string, Set<string>>();
   private listening = false;
   private poll: ReturnType<typeof setTimeout> | null = null;
 
@@ -65,10 +67,12 @@ export class MediaStore {
 
   /**
    * The files the timeline uses now. `projectDir` and `inProject` tell which are the open
-   * project's (asked through its manifest). Asks only what was not asked yet.
+   * project's (asked through its manifest). Asks only what was not asked yet. `owner`: who wants
+   * them (each owner's list replaces its previous one; the store wants all owners' files).
    */
-  want(files: { file: string; path: string; inProject: boolean }[], projectDir: string | null): void {
-    this.wanted = new Set(files.map((f) => f.file));
+  want(files: { file: string; path: string; inProject: boolean }[], projectDir: string | null, owner = "preview"): void {
+    this.wantedBy.set(owner, new Set(files.map((f) => f.file)));
+    this.wanted = new Set([...this.wantedBy.values()].flatMap((s) => [...s]));
     this.listen();
     const fresh = files.filter((f) => !this.map.has(f.file));
     if (fresh.length === 0) return this.schedulePoll();

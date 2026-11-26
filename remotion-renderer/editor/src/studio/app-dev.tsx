@@ -33,6 +33,13 @@ const resolveTimeline = async (a: Args) => {
   await new Promise((r) => window.setTimeout(r, resolveMs));
   if (mine !== resolveGeneration) return { schema: "vimmer-resolve/1", ok: false, cancelled: true, superseded: true, errors: ["superseded by a newer resolve request"] };
   if (query.has("resolveFail")) return { schema: "vimmer-resolve/1", ok: false, errors: ["mocked shell: ?resolveFail"] };
+  // ?realResolve: the dev server's real `vimmer resolve` (VIMMER_BIN), for timelines that name
+  // files by path (the fake resolver does not follow clips: 随素材 scenes keep their saved length).
+  if (query.has("realResolve")) {
+    const res = await fetch("/__vimmer/resolve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ timelineJson: a.args.timelineJson, mode: "fast" }) });
+    if (mine !== resolveGeneration) return { schema: "vimmer-resolve/1", ok: false, cancelled: true, superseded: true, errors: ["superseded by a newer resolve request"] };
+    return res.json();
+  }
   const json = fakeResolution(a.args.timelineJson, synthesized) as FakeJson;
   background.observe(json);
   return json;

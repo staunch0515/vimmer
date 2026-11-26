@@ -300,6 +300,24 @@ export const withDraggedLength = (map: TimeMap, index: number, savedMs: number):
   return { ...map, spans, totalFrames, totalMs: frameMs(totalFrames, map.fps), shift: null };
 };
 
+/**
+ * The map while scene `index` is shown `frames` long (a trim of a clip the scene follows, P2 batch
+ * B): later scenes move by the difference; beat sync is not re-run until the drop.
+ */
+export const withSpanFrames = (map: TimeMap, index: number, frames: number): TimeMap => {
+  const sp = map.spans[index];
+  if (!sp || frames === sp.frames) return map;
+  const delta = frames - sp.frames;
+  const spans = map.spans.map((s, i) => {
+    if (i < index) return s;
+    const startFrame = i === index ? s.startFrame : s.startFrame + delta;
+    const f = i === index ? frames : s.frames;
+    return { ...s, startFrame, frames: f, startMs: frameMs(startFrame, map.fps), endMs: frameMs(startFrame + f, map.fps) };
+  });
+  const totalFrames = Math.max(1, map.totalFrames + delta);
+  return { ...map, spans, totalFrames, totalMs: frameMs(totalFrames, map.fps), shift: null };
+};
+
 /** The saved length a right-edge drag that ends at display time `edgeMs` asks for (10 ms steps). */
 export const draggedSavedMs = (sp: Span, edgeMs: number, minMs = 100): number => Math.max(minMs, Math.round((edgeMs - sp.startMs) / 10) * 10);
 

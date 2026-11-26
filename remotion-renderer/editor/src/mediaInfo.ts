@@ -3,7 +3,7 @@
 // size. Pure: no Tauri, no DOM, so the state transitions are tested in node
 // (test/editor-media-info.test.ts). mediaStore.ts asks the shell and keeps the live map.
 
-import type { MediaAsset, MediaDerived, MediaDerivedState, MediaProgress } from "./studio/types";
+import type { MediaAsset, MediaDerived, MediaDerivedState, MediaProgress, MediaStrip } from "./studio/types";
 
 /**
  * - `unknown`: not answered yet (asked, or about to be).
@@ -28,6 +28,9 @@ export type SourceMedia = {
   width: number | null;
   height: number | null;
   hasAudio: boolean | null;
+  /** The filmstrip (absolute path and tile geometry) and the waveform peaks file, when made (P2 batch B). */
+  strip?: MediaStrip | null;
+  wave?: string | null;
   /** The old `clip_audio` answer, used when there are no derived files: undefined while asked. */
   legacyAudio?: string | null;
 };
@@ -54,6 +57,8 @@ const withDerived = (base: SourceMedia, d: MediaDerived): SourceMedia => ({
   error: d.error ?? null,
   proxy: d.state === "ready" ? d.proxy ?? null : null,
   audio: d.state === "ready" ? d.audio ?? null : null,
+  strip: d.strip ?? base.strip ?? null,
+  wave: d.wave ?? base.wave ?? null,
   progress: d.state === "ready" ? 1 : d.state === "pending" ? base.progress : 0,
 });
 

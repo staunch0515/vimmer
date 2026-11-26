@@ -184,6 +184,14 @@ const CLIP_FACTS: Record<string, { durationMs: number; width: number; height: nu
   "pip-cellauto-2s.webm": { durationMs: 2000, width: 480, height: 270, hasAudio: false },
 };
 
+/** The filmstrip geometry of the import pipeline (media_cache.rs strip_geometry). */
+export const fakeStripGeometry = (durationMs: number, width: number, height: number) => {
+  const intervalMs = Math.max(1000, Math.ceil(durationMs / 120));
+  const tiles = Math.min(120, Math.max(1, Math.ceil(durationMs / intervalMs)));
+  const aspect = width > 0 && height > 0 ? width / height : 16 / 9;
+  return { tiles, tileWidth: Math.min(Math.max(1, Math.round(90 * aspect)), Math.floor(65000 / tiles)), tileHeight: 90, intervalMs };
+};
+
 export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
   let projects = options.empty ? [] : seed(Date.now());
   let root = ROOT;
@@ -246,12 +254,28 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     const name = baseName(file);
     const kind = kindOfFile(name);
     const none: MediaDerived = { state: "none", error: null, proxy: null, audio: null, strip: null, wave: null };
+    // The filmstrip and peaks of the test media, made by scripts/make-fake-derived-media.mjs into
+    // public/generated/media/fake-<name>/ (served by the dev server; missing: the timeline shows
+    // plain blocks, as with a strip that failed).
+    const cache = `${file.replace(/\/assets\/.*$/, "")}/generated/media/${keyOf(file)}`;
+    if (kind === "audio") {
+      const sound: MediaDerived = { ...none, state: "ready", wave: `${cache}/wave.json` };
+      mediaState.set(file, sound);
+      return sound;
+    }
     if (kind !== "video") {
       mediaState.set(file, none);
       return none;
     }
     const facts = CLIP_FACTS[name];
-    const ready: MediaDerived = { ...none, state: "ready", proxy: file, audio: facts?.hasAudio ? file : null };
+    const ready: MediaDerived = {
+      ...none,
+      state: "ready",
+      proxy: file,
+      audio: facts?.hasAudio ? file : null,
+      strip: facts ? { file: `${cache}/strip.jpg`, ...fakeStripGeometry(facts.durationMs, facts.width, facts.height) } : null,
+      wave: facts?.hasAudio ? `${cache}/wave.json` : null,
+    };
     const say = (state: MediaProgress["state"], progress: number, error: string | null = null) =>
       mediaListeners.forEach((l) => l({ key: keyOf(file), file, state, progress, error }));
     if (mediaFail.has(name)) {

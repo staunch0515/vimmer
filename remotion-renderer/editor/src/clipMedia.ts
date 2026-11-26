@@ -24,7 +24,7 @@ export type ClipMedia = {
  * The derived media of `sources` (timeline paths), re-rendering when any of it changes. Null
  * outside the desktop app or without an asset root (everything then falls back).
  */
-export const useClipMedia = (sources: string[], assetRoot: string | null | undefined): ClipMedia | null => {
+export const useClipMedia = (sources: string[], assetRoot: string | null | undefined, owner = "preview"): ClipMedia | null => {
   const enabled = inTauri() && assetRoot != null;
   const s = enabled ? mediaStore() : null;
   const version = useSyncExternalStore(s?.subscribe ?? noSubscribe, s?.getVersion ?? zero, zero);
@@ -41,8 +41,9 @@ export const useClipMedia = (sources: string[], assetRoot: string | null | undef
         return { path, file, inProject: inProject === "1" };
       }),
       dir,
+      owner,
     );
-  }, [s, key, dir]);
+  }, [s, key, dir, owner]);
   return useMemo(() => {
     if (!s || assetRoot == null) return null;
     const fileOf = (src: string) => resolveAssetPath(src, assetRoot);
