@@ -1,0 +1,145 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": null,
+    "placements": []
+  },
+  "chunks": [
+    {
+      "frame_count": 105,
+      "index": 0,
+      "scenes": [
+        0,
+        2
+      ],
+      "start_frame": 0
+    },
+    {
+      "frame_count": 93,
+      "index": 1,
+      "scenes": [
+        2,
+        4
+      ],
+      "start_frame": 105
+    },
+    {
+      "frame_count": 93,
+      "index": 2,
+      "scenes": [
+        4,
+        6
+      ],
+      "start_frame": 198
+    },
+    {
+      "frame_count": 90,
+      "index": 3,
+      "scenes": [
+        6,
+        8
+      ],
+      "start_frame": 291
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": 3000,
+    "speech_ms": []
+  },
+  "encoded_videos": 0,
+  "fixture": "chunk-transitions-demo",
+  "normalized_images": 4,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 2600,
+      "frames": 78,
+      "id": "pan",
+      "start_frame": 0,
+      "stored_ms": 2600,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 900,
+      "frames": 27,
+      "id": "slide",
+      "start_frame": 78,
+      "stored_ms": 900,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2400,
+      "frames": 72,
+      "id": "zoomer",
+      "start_frame": 105,
+      "stored_ms": 2400,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 700,
+      "frames": 21,
+      "id": "zoom",
+      "start_frame": 177,
+      "stored_ms": 700,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2500,
+      "frames": 75,
+      "id": "drift",
+      "start_frame": 198,
+      "stored_ms": 2500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 600,
+      "frames": 18,
+      "id": "wipe",
+      "start_frame": 273,
+      "stored_ms": 600,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2200,
+      "frames": 66,
+      "id": "words",
+      "start_frame": 291,
+      "stored_ms": 2200,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 800,
+      "frames": 24,
+      "id": "end",
+      "start_frame": 357,
+      "stored_ms": 800,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [],
+    "subtitle_cues": {
+      "after": 3,
+      "before": 3
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 381,
+  "warnings": []
+}

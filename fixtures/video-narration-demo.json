@@ -1,0 +1,40 @@
+{
+  "fps": 30,
+  "resolution": { "width": 1920, "height": 1080 },
+  "scenes": [
+    {
+      "id": "freeze-talk",
+      "duration_ms": 2000,
+      "text": "A two second clip holds its last frame while the narration keeps going for much longer.",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": {},
+      "video": { "src": "assets/clips/counter-6s.mp4", "trim_start_ms": 1000, "trim_end_ms": 3000 }
+    },
+    {
+      "id": "loop-talk",
+      "duration_ms": 3000,
+      "text": "A looping clip under a short line.",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": {},
+      "video": { "src": "assets/clips/gradients-2s.mp4", "fit_time": "loop" }
+    },
+    {
+      "id": "cut-talk",
+      "duration_ms": 4000,
+      "text": "The clip is cut here.",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": {},
+      "video": { "src": "assets/clips/counter-6s.mp4" }
+    }
+  ],
+  "subtitles": []
+}

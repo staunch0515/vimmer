@@ -1,0 +1,100 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": null,
+    "placements": []
+  },
+  "chunks": [
+    {
+      "frame_count": 810,
+      "index": 0,
+      "scenes": [
+        0,
+        6
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 0,
+  "fixture": "brand-templates-demo",
+  "normalized_images": 0,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 4000,
+      "frames": 120,
+      "id": "intro",
+      "start_frame": 0,
+      "stored_ms": 4000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "chapter",
+      "start_frame": 120,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 5000,
+      "frames": 150,
+      "id": "body",
+      "start_frame": 210,
+      "stored_ms": 5000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 5000,
+      "frames": 150,
+      "id": "quote",
+      "start_frame": 360,
+      "stored_ms": 5000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 6000,
+      "frames": 180,
+      "id": "list",
+      "start_frame": 510,
+      "stored_ms": 6000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 4000,
+      "frames": 120,
+      "id": "outro",
+      "start_frame": 690,
+      "stored_ms": 4000,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [],
+    "subtitle_cues": {
+      "after": 2,
+      "before": 2
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 810,
+  "warnings": []
+}

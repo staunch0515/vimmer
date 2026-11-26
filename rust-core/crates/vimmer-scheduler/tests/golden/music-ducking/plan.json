@@ -1,0 +1,116 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": "assets/pad-loop.m4a",
+    "placements": [
+      {
+        "audible_ms": 3700,
+        "end": 336000,
+        "gain": 1.0,
+        "scene": 1,
+        "skip": 0,
+        "source": "generated/tts/first-00693f1477544356.wav",
+        "start": 144000
+      },
+      {
+        "audible_ms": 3350,
+        "end": 632000,
+        "gain": 1.0,
+        "scene": 3,
+        "skip": 0,
+        "source": "generated/tts/second-7c97e0526d96635a.wav",
+        "start": 456000
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 485,
+      "index": 0,
+      "scenes": [
+        0,
+        5
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 0,
+  "fixture": "music-ducking",
+  "normalized_images": 4,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "intro",
+      "start_frame": 0,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/first-00693f1477544356.wav",
+      "final_ms": 4000,
+      "frames": 120,
+      "id": "first",
+      "start_frame": 90,
+      "stored_ms": 3500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2500,
+      "frames": 75,
+      "id": "breath",
+      "start_frame": 210,
+      "stored_ms": 2500,
+      "text_pages": []
+    },
+    {
+      "audio": "generated/tts/second-7c97e0526d96635a.wav",
+      "final_ms": 3650,
+      "frames": 110,
+      "id": "second",
+      "start_frame": 285,
+      "stored_ms": 3500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "outro",
+      "start_frame": 395,
+      "stored_ms": 3000,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [
+      "first",
+      "second"
+    ],
+    "subtitle_cues": {
+      "after": 0,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 485,
+  "warnings": [
+    "scene `first` was extended from 3500 ms to 4000 ms to fit its narration",
+    "scene `second` was extended from 3500 ms to 3650 ms to fit its narration"
+  ]
+}

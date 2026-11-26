@@ -1,0 +1,385 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 2467,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -10,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#0f172a",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "title",
+          "x": 0.08,
+          "y": 0.36,
+          "width": 0.84,
+          "start_ms": 300,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "text",
+          "text": "Cuts on the beat",
+          "font_size": 0.1,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        }
+      ],
+      "sfx": [
+        {
+          "src": "assets/sfx/pop.wav",
+          "on": {
+            "layer": "title",
+            "event": "enter"
+          },
+          "volume": 0.8,
+          "duck_music": false
+        },
+        {
+          "src": "assets/sfx/whoosh.wav",
+          "at_ms": 1800,
+          "volume": 0.6,
+          "duck_music": false
+        }
+      ]
+    },
+    {
+      "id": "count",
+      "duration_ms": 2667,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -10,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#7c2d12",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "num",
+          "x": 0.2,
+          "y": 0.3,
+          "width": 0.6,
+          "start_ms": 400,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 200
+          },
+          "kind": "counter",
+          "from": 0.0,
+          "to": 120.0,
+          "duration_ms": 1600,
+          "ease": "ease_out",
+          "decimals": 0,
+          "suffix": " BPM",
+          "separator": ",",
+          "decimal_mark": ".",
+          "font_size": 0.14,
+          "weight": 700,
+          "align": "center"
+        }
+      ],
+      "sfx": [
+        {
+          "src": "assets/sfx/click.wav",
+          "on": {
+            "layer": "num",
+            "event": "enter"
+          },
+          "volume": 0.9,
+          "duck_music": false
+        },
+        {
+          "src": "assets/sfx/ding.wav",
+          "at_ms": 2000,
+          "volume": 0.5,
+          "duck_music": false
+        }
+      ]
+    },
+    {
+      "id": "narrated",
+      "duration_ms": 3933,
+      "text": "Every cut lands on a beat.",
+      "highlights": [
+        "beat"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": {
+        "source": "generated/tts/narrated-8814ef2d00c3f46f.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "list",
+      "duration_ms": 1867,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -10,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#14532d",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "one",
+          "x": 0.08,
+          "y": 0.18,
+          "width": 0.84,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 250
+          },
+          "kind": "text",
+          "text": "Kick",
+          "font_size": 0.09,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "two",
+          "x": 0.08,
+          "y": 0.4,
+          "width": 0.84,
+          "start_ms": 500,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 250
+          },
+          "kind": "text",
+          "text": "Snare",
+          "font_size": 0.09,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "three",
+          "x": 0.08,
+          "y": 0.62,
+          "width": 0.84,
+          "start_ms": 1000,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 250
+          },
+          "kind": "text",
+          "text": "Hat",
+          "font_size": 0.09,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        }
+      ],
+      "sfx": [
+        {
+          "src": "assets/sfx/pop.wav",
+          "on": {
+            "layer": "one",
+            "event": "enter"
+          },
+          "volume": 0.8,
+          "duck_music": false
+        },
+        {
+          "src": "assets/sfx/pop.wav",
+          "on": {
+            "layer": "two",
+            "event": "enter"
+          },
+          "volume": 0.8,
+          "duck_music": false
+        },
+        {
+          "src": "assets/sfx/pop.wav",
+          "on": {
+            "layer": "three",
+            "event": "enter"
+          },
+          "volume": 0.8,
+          "duck_music": false
+        }
+      ]
+    },
+    {
+      "id": "quote",
+      "duration_ms": 2833,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "wipe_left",
+        "duration_ms": 300
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "bg",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1.0,
+          "height": 1.0,
+          "z": -10,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#312e81",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "q",
+          "x": 0.08,
+          "y": 0.38,
+          "width": 0.84,
+          "end_ms": 2300,
+          "exit": {
+            "kind": "fade",
+            "duration_ms": 300
+          },
+          "kind": "text",
+          "text": "“The picture moves with the music.”",
+          "font_size": 0.07,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        }
+      ],
+      "sfx": [
+        {
+          "src": "assets/sfx/swoosh-down.wav",
+          "on": {
+            "layer": "q",
+            "event": "exit"
+          },
+          "volume": 0.7,
+          "duck_music": false
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "duration_ms": 2810,
+      "text": null,
+      "highlights": [],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "zoom_out",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "end",
+          "x": 0.08,
+          "y": 0.4,
+          "width": 0.84,
+          "start_ms": 200,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 300
+          },
+          "kind": "text",
+          "text": "Thanks for watching",
+          "font_size": 0.09,
+          "color": "#ffffff",
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        }
+      ],
+      "sfx": [
+        {
+          "src": "assets/sfx/ding.wav",
+          "on": {
+            "layer": "end",
+            "event": "enter"
+          },
+          "volume": 0.8,
+          "duck_music": true
+        }
+      ]
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

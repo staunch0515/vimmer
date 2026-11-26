@@ -1,0 +1,219 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "first",
+      "duration_ms": 4800,
+      "text": "Every word lights up as it is spoken.",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "static",
+      "audio": {
+        "source": "generated/tts/first-8b26111778645f26.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "second",
+      "duration_ms": 4000,
+      "text": "Then the next line follows along.",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "static",
+      "audio": {
+        "source": "generated/tts/second-8ac6e31f04517970.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 3800,
+      "text": "Every word lights up as it is spoken.",
+      "words": [
+        {
+          "text": "Every ",
+          "start_ms": 0,
+          "end_ms": 567
+        },
+        {
+          "text": "word ",
+          "start_ms": 567,
+          "end_ms": 1133
+        },
+        {
+          "text": "lights ",
+          "start_ms": 1133,
+          "end_ms": 1700
+        },
+        {
+          "text": "up ",
+          "start_ms": 1700,
+          "end_ms": 2267
+        },
+        {
+          "text": "as ",
+          "start_ms": 2267,
+          "end_ms": 2800
+        },
+        {
+          "text": "it ",
+          "start_ms": 2800,
+          "end_ms": 3367
+        },
+        {
+          "text": "is ",
+          "start_ms": 3367,
+          "end_ms": 3800
+        },
+        {
+          "text": "spoken.",
+          "start_ms": 3800,
+          "end_ms": 3800
+        }
+      ]
+    },
+    {
+      "start_ms": 3800,
+      "end_ms": 7800,
+      "text": "Then the next line follows along.",
+      "words": [
+        {
+          "text": "Then ",
+          "start_ms": 4800,
+          "end_ms": 5333
+        },
+        {
+          "text": "the ",
+          "start_ms": 5333,
+          "end_ms": 5867
+        },
+        {
+          "text": "next ",
+          "start_ms": 5867,
+          "end_ms": 6400
+        },
+        {
+          "text": "line ",
+          "start_ms": 6400,
+          "end_ms": 6933
+        },
+        {
+          "text": "follows ",
+          "start_ms": 6933,
+          "end_ms": 7467
+        },
+        {
+          "text": "along.",
+          "start_ms": 7467,
+          "end_ms": 7800
+        }
+      ]
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 0,
+        "end_ms": 3800,
+        "text": "Every word lights up as it is spoken.",
+        "words": [
+          {
+            "text": "Every ",
+            "start_ms": 0,
+            "end_ms": 562
+          },
+          {
+            "text": "word ",
+            "start_ms": 562,
+            "end_ms": 1125
+          },
+          {
+            "text": "lights ",
+            "start_ms": 1125,
+            "end_ms": 1687
+          },
+          {
+            "text": "up ",
+            "start_ms": 1687,
+            "end_ms": 2250
+          },
+          {
+            "text": "as ",
+            "start_ms": 2250,
+            "end_ms": 2812
+          },
+          {
+            "text": "it ",
+            "start_ms": 2812,
+            "end_ms": 3375
+          },
+          {
+            "text": "is ",
+            "start_ms": 3375,
+            "end_ms": 3800
+          },
+          {
+            "text": "spoken.",
+            "start_ms": 3800,
+            "end_ms": 3800
+          }
+        ]
+      },
+      {
+        "start_ms": 3800,
+        "end_ms": 7800,
+        "text": "Then the next line follows along.",
+        "words": [
+          {
+            "text": "Then ",
+            "start_ms": 4800,
+            "end_ms": 5335
+          },
+          {
+            "text": "the ",
+            "start_ms": 5335,
+            "end_ms": 5870
+          },
+          {
+            "text": "next ",
+            "start_ms": 5870,
+            "end_ms": 6405
+          },
+          {
+            "text": "line ",
+            "start_ms": 6405,
+            "end_ms": 6940
+          },
+          {
+            "text": "follows ",
+            "start_ms": 6940,
+            "end_ms": 7475
+          },
+          {
+            "text": "along.",
+            "start_ms": 7475,
+            "end_ms": 7800
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": "assets/music/library/calm-drift.m4a",
+    "placements": [
+      {
+        "audible_ms": 10480,
+        "end": 599040,
+        "gain": 1.0,
+        "scene": 5,
+        "skip": 0,
+        "source": "assets/voiceover-demo.wav",
+        "start": 96000
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 420,
+      "index": 0,
+      "scenes": [
+        0,
+        5
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 0,
+  "fixture": "voiceover-demo",
+  "normalized_images": 4,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 2000,
+      "frames": 60,
+      "id": "intro",
+      "start_frame": 0,
+      "stored_ms": 2000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "cup",
+      "start_frame": 60,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3000,
+      "frames": 90,
+      "id": "grind",
+      "start_frame": 150,
+      "stored_ms": 3000,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 3500,
+      "frames": 105,
+      "id": "pour",
+      "start_frame": 240,
+      "stored_ms": 3500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2500,
+      "frames": 75,
+      "id": "outro",
+      "start_frame": 345,
+      "stored_ms": 2500,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 0,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [],
+    "subtitle_cues": {
+      "after": 0,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 420,
+  "warnings": []
+}

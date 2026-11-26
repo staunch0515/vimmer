@@ -1,0 +1,93 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "pan",
+      "duration_ms": 2600,
+      "text": "A slide comes in right before the chunk ends",
+      "highlights": [
+        "slide"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "pan_left",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "glow",
+          "x": 0.5,
+          "y": 0.66,
+          "width": 0.8,
+          "height": 0.42,
+          "anchor": "center",
+          "z": -1,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 0.8,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 2600,
+              "scale": 1.2,
+              "x": 6.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#6366f155",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        }
+      ]
+    },
+    {
+      "id": "slide",
+      "duration_ms": 900,
+      "text": "slide_left",
+      "highlights": [],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "slide_left",
+        "duration_ms": 500
+      },
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 2000,
+      "end_ms": 3500,
+      "text": "This cue crosses a chunk seam"
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 2000,
+        "end_ms": 4500,
+        "text": "This cue crosses a chunk seam"
+      }
+    ]
+  }
+}

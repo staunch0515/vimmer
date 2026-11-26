@@ -195,7 +195,7 @@ pub async fn render_timeline(
 
 /// Renders a whole timeline, reporting progress and honouring cancellation through `ctx`.
 pub async fn render_timeline_with(
-    mut timeline: VideoTimeline,
+    timeline: VideoTimeline,
     cfg: SchedulerConfig,
     probe: Arc<dyn AudioProbe>,
     speech: Arc<dyn Speech>,
@@ -203,7 +203,111 @@ pub async fn render_timeline_with(
 ) -> Result<RunReport, SchedulerError> {
     // Remotion runs inside `remotion_dir`, so a relative props or output path handed to it
     // would resolve against the wrong directory. Anchor every path at our own cwd first.
-    let mut cfg = cfg.absolutized()?;
+    let cfg = cfg.absolutized()?;
+    let RenderPlan {
+        timeline,
+        chunks,
+        placements,
+        clip_ms,
+        has_sfx,
+        normalized_images,
+        encoded_videos,
+        warnings,
+        notes,
+        avatar,
+        stopped_early,
+    } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
+    if stopped_early {
+        return Ok(RunReport {
+            output: cfg.output.clone(),
+            chunks: 0,
+            normalized_images,
+            encoded_videos,
+            warnings,
+            notes,
+            avatar,
+        });
+    }
+
+    ctx.emit(Progress::Stage {
+        name: "Rendering video".into(),
+    });
+    let rendered = render_chunks(&timeline, &chunks, &cfg, &ctx).await?;
+
+    ctx.emit(Progress::Stage {
+        name: "Joining segments".into(),
+    });
+    // Chunks are rendered without audio; the whole soundtrack is mixed once, from the timeline,
+    // so the audio never drifts at a seam (see audio.rs).
+    let joined = cfg.work_dir.join("joined.mp4");
+    concat(&rendered, &joined, &cfg, &ctx).await?;
+    if let Some(parent) = cfg.output.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    ctx.emit(Progress::Stage {
+        name: "Mixing audio".into(),
+    });
+    let mixed = crate::audio::mux_soundtrack(
+        &timeline,
+        &placements,
+        &clip_ms,
+        has_sfx,
+        &joined,
+        &cfg.output,
+        &cfg,
+        &ctx,
+    )
+    .await?;
+    if !mixed {
+        tokio::fs::copy(&joined, &cfg.output).await?;
+    }
+    let _ = tokio::fs::remove_file(&joined).await;
+
+    ctx.emit(Progress::Done {
+        output: cfg.output.display().to_string(),
+    });
+    Ok(RunReport {
+        output: cfg.output.clone(),
+        chunks: chunks.len(),
+        normalized_images,
+        encoded_videos,
+        warnings,
+        notes,
+        avatar,
+    })
+}
+
+/// Everything a render decides before Remotion runs: the final timeline (narrated, beat-synced,
+/// subtitled, paged, images and clips prepared, avatar attached), its chunks and the planned
+/// soundtrack. [`render_timeline_with`] renders exactly this; the golden tests snapshot it.
+#[derive(Debug, Clone)]
+pub struct RenderPlan {
+    pub timeline: VideoTimeline,
+    pub chunks: Vec<Chunk>,
+    /// Every sound to mix, in mix order, and the audible length of each (0: does not duck).
+    pub placements: Vec<crate::audio::Placement>,
+    pub clip_ms: Vec<u64>,
+    pub has_sfx: bool,
+    pub normalized_images: usize,
+    pub encoded_videos: usize,
+    pub warnings: Vec<String>,
+    pub notes: Vec<String>,
+    pub avatar: Vec<crate::avatar::RunStatus>,
+    /// The avatar mode stops before rendering (see `AvatarMode::stops_early`): `chunks` is empty
+    /// and the voice-over and sound effects are not planned.
+    pub stopped_early: bool,
+}
+
+/// The part of [`render_timeline_with`] before the chunks are rendered. `cfg` must be
+/// absolutized ([`SchedulerConfig::absolutized`]).
+pub async fn plan_render(
+    mut timeline: VideoTimeline,
+    cfg: &SchedulerConfig,
+    probe: Arc<dyn AudioProbe>,
+    speech: Arc<dyn Speech>,
+    ctx: &RenderContext,
+) -> Result<RenderPlan, SchedulerError> {
+    let (mut cfg, ctx) = (cfg.clone(), ctx.clone());
     // Which scene audio files are recordings is read from their paths, before staging renames
     // them (word subtitles time recordings like narration).
     cfg.word_subtitles.recorded_scenes = crate::wordsubs::recorded_scenes(&timeline);
@@ -388,14 +492,18 @@ pub async fn render_timeline_with(
     )
     .await?;
     if cfg.avatar.mode.stops_early() {
-        return Ok(RunReport {
-            output: cfg.output.clone(),
-            chunks: 0,
+        return Ok(RenderPlan {
+            timeline,
+            chunks: Vec::new(),
+            placements,
+            clip_ms,
+            has_sfx: false,
             normalized_images,
             encoded_videos,
             warnings,
             notes,
             avatar,
+            stopped_early: true,
         });
     }
     placements.extend(voiceover);
@@ -418,51 +526,18 @@ pub async fn render_timeline_with(
     }
 
     let chunks = plan_chunks(&timeline, cfg.chunk_ms);
-    ctx.emit(Progress::Stage {
-        name: "Rendering video".into(),
-    });
-    let rendered = render_chunks(&timeline, &chunks, &cfg, &ctx).await?;
-
-    ctx.emit(Progress::Stage {
-        name: "Joining segments".into(),
-    });
-    // Chunks are rendered without audio; the whole soundtrack is mixed once, from the timeline,
-    // so the audio never drifts at a seam (see audio.rs).
-    let joined = cfg.work_dir.join("joined.mp4");
-    concat(&rendered, &joined, &cfg, &ctx).await?;
-    if let Some(parent) = cfg.output.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    ctx.emit(Progress::Stage {
-        name: "Mixing audio".into(),
-    });
-    let mixed = crate::audio::mux_soundtrack(
-        &timeline,
-        &placements,
-        &clip_ms,
+    Ok(RenderPlan {
+        timeline,
+        chunks,
+        placements,
+        clip_ms,
         has_sfx,
-        &joined,
-        &cfg.output,
-        &cfg,
-        &ctx,
-    )
-    .await?;
-    if !mixed {
-        tokio::fs::copy(&joined, &cfg.output).await?;
-    }
-    let _ = tokio::fs::remove_file(&joined).await;
-
-    ctx.emit(Progress::Done {
-        output: cfg.output.display().to_string(),
-    });
-    Ok(RunReport {
-        output: cfg.output.clone(),
-        chunks: chunks.len(),
         normalized_images,
         encoded_videos,
         warnings,
         notes,
         avatar,
+        stopped_early: false,
     })
 }
 

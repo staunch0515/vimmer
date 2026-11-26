@@ -1,0 +1,27 @@
+{
+  "fps": 30,
+  "resolution": { "width": 1920, "height": 1080 },
+  "scenes": [
+    {
+      "id": "talking-clip",
+      "duration_ms": 3000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "video": { "src": "assets/clips/life-tone-4s.mp4", "volume": 0.8 }
+    },
+    {
+      "id": "after",
+      "duration_ms": 2000,
+      "text": "No sound here",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "video": { "src": "assets/clips/gradients-2s.mp4" }
+    }
+  ],
+  "subtitles": []
+}

@@ -10,6 +10,7 @@ pub mod layer;
 pub mod library;
 pub mod look;
 pub mod model;
+pub mod resolve;
 pub mod srt;
 pub mod template;
 pub mod text_layout;
@@ -47,6 +48,11 @@ pub use model::{
     MusicPick, Narration, Resolution, Scene, SfxTrigger, SnapMode, SoundEffect, SubtitleBox,
     SubtitleCue, Transition, TransitionKind, VideoTimeline, WordTiming, MAX_DURATION_MS,
     MAX_FRAMES, TARGET_FPS,
+};
+pub use resolve::{
+    resolve as resolve_timeline, speech_length_ms, will_be_narrated, Beats, ClipFacts, ClipFit,
+    Driver, DriverKind, DurationMode, Issue, Measure, Measurements, ResolvedScene,
+    ResolvedTimeline, Severity, Snap, Word, SPEECH_TAIL_MS,
 };
 pub use srt::{parse_srt, SrtError};
 pub use template::{

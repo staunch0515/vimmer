@@ -1,0 +1,333 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "trim-speed",
+      "duration_ms": 1500,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "zoom_in",
+      "video": {
+        "src": "generated/videos/8c7aa91260574bd00f985637177c4dc6.mp4",
+        "trim_end_ms": 1500
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "1–4 s at 2×, zooming",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "loop",
+      "duration_ms": 1800,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/8d48bfe377525bdb2e661deb3ab07546.mp4",
+        "trim_end_ms": 1333,
+        "fit_time": "loop"
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "2 s clip looping",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "freeze",
+      "duration_ms": 1800,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/0d1fd8f6a145af4dd5c06803845a171a.mp4",
+        "trim_end_ms": 1000
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "Then it freezes",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "pip",
+      "duration_ms": 1800,
+      "text": null,
+      "highlights": [],
+      "image": "generated/000-assets-sample-jpeg.png",
+      "motion": "pan_right",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "pip",
+          "x": 0.56,
+          "y": 0.08,
+          "width": 0.38,
+          "height": 0.38,
+          "start_ms": 200,
+          "end_ms": 1700,
+          "keyframes": [
+            {
+              "at_ms": 200,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": -3.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 1700,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 3.0,
+              "ease": "linear"
+            }
+          ],
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "exit": {
+            "kind": "fade",
+            "duration_ms": 300
+          },
+          "kind": "video",
+          "src": "generated/videos/8b5dcbe8580885c91f623e23cca1e477.mp4",
+          "trim_end_ms": 1500,
+          "fit_time": "loop"
+        },
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "Video layer (webm)",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "sound",
+      "duration_ms": 2500,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/1418df64a8d78ca9e25712d6c57a3b23.mp4",
+        "trim_end_ms": 2500,
+        "volume": 0.5
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "Clip sound ducks the music",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "seam-a",
+      "duration_ms": 1600,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/74e73939148b4db83ce60857a7bf3807.mp4",
+        "trim_end_ms": 1600
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 350
+          },
+          "kind": "text",
+          "text": "Across a chunk seam…",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "seam-b",
+      "duration_ms": 1500,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "video": {
+        "src": "generated/videos/effb23e00e532aa9bac4a74afc7df8a4.mp4",
+        "trim_end_ms": 1500
+      },
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "label",
+          "x": 0.06,
+          "y": 0.8,
+          "width": 0.6,
+          "kind": "text",
+          "text": "…seamless",
+          "font_size": 0.042,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#09090bcc",
+            "padding": 0.35,
+            "radius": 0.25
+          },
+          "reveal": "none"
+        }
+      ]
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

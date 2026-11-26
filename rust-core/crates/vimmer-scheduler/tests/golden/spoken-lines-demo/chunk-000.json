@@ -1,0 +1,78 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "headline",
+      "duration_ms": 5540,
+      "text": "Coffee 101",
+      "highlights": [
+        "Coffee"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": {
+        "source": "generated/tts/headline-c4b32e064c8583ff.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha",
+        "text": "Welcome to a short lesson about brewing better coffee at home."
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "voice-only",
+      "duration_ms": 4350,
+      "text": null,
+      "highlights": [],
+      "image": "generated/001-assets-sample-jpeg.png",
+      "motion": "pan_left",
+      "audio": {
+        "source": "generated/tts/voice-only-080ad3c8b7d3227c.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha",
+        "text": "First, grind your beans just before you brew."
+      },
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 500
+      },
+      "keyframes": []
+    },
+    {
+      "id": "unchanged",
+      "duration_ms": 3000,
+      "text": "Then pour slowly and enjoy.",
+      "highlights": [
+        "enjoy"
+      ],
+      "image": "generated/002-assets-design-png.png",
+      "motion": "zoom_out",
+      "audio": {
+        "source": "generated/tts/unchanged-5cc692fcdbafca15.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 500
+      },
+      "keyframes": []
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

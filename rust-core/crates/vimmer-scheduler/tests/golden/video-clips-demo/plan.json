@@ -1,0 +1,119 @@
+{
+  "audio": {
+    "has_sfx": false,
+    "music": "assets/pad-loop.m4a",
+    "placements": [
+      {
+        "audible_ms": 2500,
+        "end": 451200,
+        "gain": 0.5,
+        "scene": 4,
+        "skip": 0,
+        "source": "generated/videos/82afef6c1ea6e0d4f3ef55433920e8ab.wav",
+        "start": 331200
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "frame_count": 375,
+      "index": 0,
+      "scenes": [
+        0,
+        7
+      ],
+      "start_frame": 0
+    }
+  ],
+  "config": {
+    "auto_subtitles": "Off",
+    "chunk_ms": null,
+    "speech_ms": []
+  },
+  "encoded_videos": 8,
+  "fixture": "video-clips-demo",
+  "normalized_images": 1,
+  "notes": [],
+  "scenes": [
+    {
+      "audio": null,
+      "final_ms": 1500,
+      "frames": 45,
+      "id": "trim-speed",
+      "start_frame": 0,
+      "stored_ms": 1500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1800,
+      "frames": 54,
+      "id": "loop",
+      "start_frame": 45,
+      "stored_ms": 1800,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1800,
+      "frames": 54,
+      "id": "freeze",
+      "start_frame": 99,
+      "stored_ms": 1800,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1800,
+      "frames": 54,
+      "id": "pip",
+      "start_frame": 153,
+      "stored_ms": 1800,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 2500,
+      "frames": 75,
+      "id": "sound",
+      "start_frame": 207,
+      "stored_ms": 2500,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1600,
+      "frames": 48,
+      "id": "seam-a",
+      "start_frame": 282,
+      "stored_ms": 1600,
+      "text_pages": []
+    },
+    {
+      "audio": null,
+      "final_ms": 1500,
+      "frames": 45,
+      "id": "seam-b",
+      "start_frame": 330,
+      "stored_ms": 1500,
+      "text_pages": []
+    }
+  ],
+  "stages": {
+    "beat_sync_moved_cuts": 0,
+    "clips_normalized": 8,
+    "cues_with_words": {
+      "after": 0,
+      "before": 0
+    },
+    "narration_stretched": [],
+    "subtitle_cues": {
+      "after": 0,
+      "before": 0
+    },
+    "template_default_length": [],
+    "text_pages": []
+  },
+  "total_frames": 375,
+  "warnings": []
+}

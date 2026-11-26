@@ -1,0 +1,79 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 3833,
+      "text": "Music picked by mood",
+      "highlights": [
+        "by mood"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "talk",
+      "duration_ms": 7800,
+      "text": "No file name here: the timeline just asks for upbeat music, and the library chooses a track.",
+      "highlights": [
+        "upbeat"
+      ],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "pan_left",
+      "audio": {
+        "source": "generated/tts/talk-2625be2989e7b900.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 400
+      },
+      "keyframes": []
+    },
+    {
+      "id": "beat",
+      "duration_ms": 3900,
+      "text": "Cuts land on its beats",
+      "highlights": [
+        "beats"
+      ],
+      "image": "generated/002-assets-quizbuks-taker-cover-center-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "outro",
+      "duration_ms": 6800,
+      "text": "Same video, same track, every time",
+      "highlights": [
+        "every time"
+      ],
+      "image": "generated/003-assets-sample-jpeg.png",
+      "motion": "zoom_out",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": []
+  }
+}

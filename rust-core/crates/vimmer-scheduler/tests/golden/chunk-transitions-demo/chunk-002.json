@@ -1,0 +1,73 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "drift",
+      "duration_ms": 2500,
+      "text": "Keyframes drift to the cut",
+      "highlights": [],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.0,
+          "x": 0.0,
+          "y": 0.0,
+          "opacity": 1.0,
+          "rotation": 0.0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2500,
+          "scale": 1.3,
+          "x": -8.0,
+          "y": 4.0,
+          "opacity": 1.0,
+          "rotation": 0.0,
+          "ease": "ease_in_out"
+        }
+      ]
+    },
+    {
+      "id": "wipe",
+      "duration_ms": 600,
+      "text": "wipe_left",
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "wipe_left",
+        "duration_ms": 500
+      },
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 1400,
+      "text": "So does this one"
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 198,
+    "subtitles": [
+      {
+        "start_ms": 5500,
+        "end_ms": 8000,
+        "text": "So does this one"
+      }
+    ]
+  }
+}

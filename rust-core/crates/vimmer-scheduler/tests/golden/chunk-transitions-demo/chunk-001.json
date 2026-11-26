@@ -1,0 +1,103 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "zoomer",
+      "duration_ms": 2400,
+      "text": "The held frame must be the last one",
+      "highlights": [
+        "last one"
+      ],
+      "image": "generated/002-assets-sample-jpeg.png",
+      "motion": "zoom_out",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "tag",
+          "x": 0.06,
+          "y": 0.1,
+          "width": 0.3,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 2400,
+              "scale": 1.0,
+              "x": 40.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 8.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "text",
+          "text": "moving tag",
+          "font_size": 0.04,
+          "color": "#fafafa",
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        }
+      ]
+    },
+    {
+      "id": "zoom",
+      "duration_ms": 700,
+      "text": "zoom_in",
+      "highlights": [],
+      "image": "generated/003-assets-quizbuks-taker-cover-center-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "zoom_in",
+        "duration_ms": 600
+      },
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 1000,
+      "text": "This cue crosses a chunk seam"
+    },
+    {
+      "start_ms": 2000,
+      "end_ms": 3100,
+      "text": "So does this one"
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 105,
+    "subtitles": [
+      {
+        "start_ms": 2000,
+        "end_ms": 4500,
+        "text": "This cue crosses a chunk seam"
+      },
+      {
+        "start_ms": 5500,
+        "end_ms": 8000,
+        "text": "So does this one"
+      }
+    ]
+  }
+}

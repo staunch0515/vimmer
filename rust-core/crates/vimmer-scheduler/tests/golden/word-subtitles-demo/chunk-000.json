@@ -1,0 +1,685 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "en",
+      "duration_ms": 5900,
+      "text": "Every word lights up as it is spoken.",
+      "highlights": [
+        "spoken"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": {
+        "source": "generated/tts/en-8b26111778645f26.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Samantha"
+      },
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "pause",
+      "duration_ms": 1500,
+      "text": null,
+      "highlights": [],
+      "image": "generated/001-assets-quizbuks-taker-cover-center-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "zh",
+      "duration_ms": 4920,
+      "text": "在西安的钟楼下，每一个字都会在念到时亮起来。",
+      "highlights": [],
+      "image": "generated/002-assets-design-png.png",
+      "motion": "pan_left",
+      "audio": {
+        "source": "generated/tts/zh-4ea6130d54dea815.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Tingting"
+      },
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 500
+      },
+      "keyframes": []
+    },
+    {
+      "id": "ja",
+      "duration_ms": 5300,
+      "text": "日本語のナレーションも、話している言葉に合わせて光ります。",
+      "highlights": [],
+      "image": "generated/003-assets-sample-jpeg.png",
+      "motion": "zoom_out",
+      "audio": {
+        "source": "generated/tts/ja-3e48f8abc7d3fddb.wav",
+        "offset_ms": 0
+      },
+      "narration": {
+        "voice": "Kyoko"
+      },
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 6000,
+      "text": "Every word lights up as it is spoken.",
+      "words": [
+        {
+          "text": "Every ",
+          "start_ms": 0,
+          "end_ms": 700
+        },
+        {
+          "text": "word ",
+          "start_ms": 700,
+          "end_ms": 1400
+        },
+        {
+          "text": "lights ",
+          "start_ms": 1400,
+          "end_ms": 2100
+        },
+        {
+          "text": "up ",
+          "start_ms": 2100,
+          "end_ms": 2800
+        },
+        {
+          "text": "as ",
+          "start_ms": 2800,
+          "end_ms": 3500
+        },
+        {
+          "text": "it ",
+          "start_ms": 3500,
+          "end_ms": 4200
+        },
+        {
+          "text": "is ",
+          "start_ms": 4200,
+          "end_ms": 4900
+        },
+        {
+          "text": "spoken.",
+          "start_ms": 4900,
+          "end_ms": 5600
+        }
+      ]
+    },
+    {
+      "start_ms": 6500,
+      "end_ms": 8433,
+      "text": "在西安的钟楼下，",
+      "words": [
+        {
+          "text": "在",
+          "start_ms": 7400,
+          "end_ms": 7567
+        },
+        {
+          "text": "西",
+          "start_ms": 7567,
+          "end_ms": 7700
+        },
+        {
+          "text": "安",
+          "start_ms": 7700,
+          "end_ms": 7867
+        },
+        {
+          "text": "的",
+          "start_ms": 7867,
+          "end_ms": 8000
+        },
+        {
+          "text": "钟",
+          "start_ms": 8000,
+          "end_ms": 8167
+        },
+        {
+          "text": "楼",
+          "start_ms": 8167,
+          "end_ms": 8300
+        },
+        {
+          "text": "下，",
+          "start_ms": 8300,
+          "end_ms": 8433
+        }
+      ]
+    },
+    {
+      "start_ms": 8433,
+      "end_ms": 11433,
+      "text": "每一个字都会在念到时亮起来。",
+      "words": [
+        {
+          "text": "每",
+          "start_ms": 8467,
+          "end_ms": 8600
+        },
+        {
+          "text": "一",
+          "start_ms": 8600,
+          "end_ms": 8767
+        },
+        {
+          "text": "个",
+          "start_ms": 8767,
+          "end_ms": 8900
+        },
+        {
+          "text": "字",
+          "start_ms": 8900,
+          "end_ms": 9067
+        },
+        {
+          "text": "都",
+          "start_ms": 9067,
+          "end_ms": 9200
+        },
+        {
+          "text": "会",
+          "start_ms": 9200,
+          "end_ms": 9367
+        },
+        {
+          "text": "在",
+          "start_ms": 9367,
+          "end_ms": 9500
+        },
+        {
+          "text": "念",
+          "start_ms": 9500,
+          "end_ms": 9667
+        },
+        {
+          "text": "到",
+          "start_ms": 9667,
+          "end_ms": 9800
+        },
+        {
+          "text": "时",
+          "start_ms": 9800,
+          "end_ms": 9967
+        },
+        {
+          "text": "亮",
+          "start_ms": 9967,
+          "end_ms": 10100
+        },
+        {
+          "text": "起",
+          "start_ms": 10100,
+          "end_ms": 10267
+        },
+        {
+          "text": "来。",
+          "start_ms": 10267,
+          "end_ms": 10400
+        }
+      ]
+    },
+    {
+      "start_ms": 11433,
+      "end_ms": 13200,
+      "text": "日本語のナレーションも、",
+      "words": [
+        {
+          "text": "日",
+          "start_ms": 12333,
+          "end_ms": 12533
+        },
+        {
+          "text": "本",
+          "start_ms": 12533,
+          "end_ms": 12700
+        },
+        {
+          "text": "語",
+          "start_ms": 12700,
+          "end_ms": 12900
+        },
+        {
+          "text": "の",
+          "start_ms": 12900,
+          "end_ms": 13067
+        },
+        {
+          "text": "ナ",
+          "start_ms": 13067,
+          "end_ms": 13200
+        },
+        {
+          "text": "レー",
+          "start_ms": 13200,
+          "end_ms": 13200
+        },
+        {
+          "text": "ショ",
+          "start_ms": 13200,
+          "end_ms": 13200
+        },
+        {
+          "text": "ン",
+          "start_ms": 13200,
+          "end_ms": 13200
+        },
+        {
+          "text": "も、",
+          "start_ms": 13200,
+          "end_ms": 13200
+        }
+      ]
+    },
+    {
+      "start_ms": 13200,
+      "end_ms": 16067,
+      "text": "話している言葉に合わせて光ります。",
+      "words": [
+        {
+          "text": "話",
+          "start_ms": 14367,
+          "end_ms": 14567
+        },
+        {
+          "text": "し",
+          "start_ms": 14567,
+          "end_ms": 14733
+        },
+        {
+          "text": "て",
+          "start_ms": 14733,
+          "end_ms": 14933
+        },
+        {
+          "text": "い",
+          "start_ms": 14933,
+          "end_ms": 15100
+        },
+        {
+          "text": "る",
+          "start_ms": 15100,
+          "end_ms": 15300
+        },
+        {
+          "text": "言",
+          "start_ms": 15300,
+          "end_ms": 15467
+        },
+        {
+          "text": "葉",
+          "start_ms": 15467,
+          "end_ms": 15667
+        },
+        {
+          "text": "に",
+          "start_ms": 15667,
+          "end_ms": 15867
+        },
+        {
+          "text": "合",
+          "start_ms": 15867,
+          "end_ms": 16033
+        },
+        {
+          "text": "わ",
+          "start_ms": 16033,
+          "end_ms": 16067
+        },
+        {
+          "text": "せ",
+          "start_ms": 16067,
+          "end_ms": 16067
+        },
+        {
+          "text": "て",
+          "start_ms": 16067,
+          "end_ms": 16067
+        },
+        {
+          "text": "光",
+          "start_ms": 16067,
+          "end_ms": 16067
+        },
+        {
+          "text": "り",
+          "start_ms": 16067,
+          "end_ms": 16067
+        },
+        {
+          "text": "ま",
+          "start_ms": 16067,
+          "end_ms": 16067
+        },
+        {
+          "text": "す。",
+          "start_ms": 16067,
+          "end_ms": 16067
+        }
+      ]
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 0,
+        "end_ms": 6000,
+        "text": "Every word lights up as it is spoken.",
+        "words": [
+          {
+            "text": "Every ",
+            "start_ms": 0,
+            "end_ms": 700
+          },
+          {
+            "text": "word ",
+            "start_ms": 700,
+            "end_ms": 1400
+          },
+          {
+            "text": "lights ",
+            "start_ms": 1400,
+            "end_ms": 2100
+          },
+          {
+            "text": "up ",
+            "start_ms": 2100,
+            "end_ms": 2800
+          },
+          {
+            "text": "as ",
+            "start_ms": 2800,
+            "end_ms": 3500
+          },
+          {
+            "text": "it ",
+            "start_ms": 3500,
+            "end_ms": 4200
+          },
+          {
+            "text": "is ",
+            "start_ms": 4200,
+            "end_ms": 4900
+          },
+          {
+            "text": "spoken.",
+            "start_ms": 4900,
+            "end_ms": 5600
+          }
+        ]
+      },
+      {
+        "start_ms": 6500,
+        "end_ms": 8433,
+        "text": "在西安的钟楼下，",
+        "words": [
+          {
+            "text": "在",
+            "start_ms": 7400,
+            "end_ms": 7550
+          },
+          {
+            "text": "西",
+            "start_ms": 7550,
+            "end_ms": 7700
+          },
+          {
+            "text": "安",
+            "start_ms": 7700,
+            "end_ms": 7850
+          },
+          {
+            "text": "的",
+            "start_ms": 7850,
+            "end_ms": 8000
+          },
+          {
+            "text": "钟",
+            "start_ms": 8000,
+            "end_ms": 8150
+          },
+          {
+            "text": "楼",
+            "start_ms": 8150,
+            "end_ms": 8300
+          },
+          {
+            "text": "下，",
+            "start_ms": 8300,
+            "end_ms": 8433
+          }
+        ]
+      },
+      {
+        "start_ms": 8433,
+        "end_ms": 11420,
+        "text": "每一个字都会在念到时亮起来。",
+        "words": [
+          {
+            "text": "每",
+            "start_ms": 8450,
+            "end_ms": 8600
+          },
+          {
+            "text": "一",
+            "start_ms": 8600,
+            "end_ms": 8750
+          },
+          {
+            "text": "个",
+            "start_ms": 8750,
+            "end_ms": 8900
+          },
+          {
+            "text": "字",
+            "start_ms": 8900,
+            "end_ms": 9050
+          },
+          {
+            "text": "都",
+            "start_ms": 9050,
+            "end_ms": 9200
+          },
+          {
+            "text": "会",
+            "start_ms": 9200,
+            "end_ms": 9350
+          },
+          {
+            "text": "在",
+            "start_ms": 9350,
+            "end_ms": 9500
+          },
+          {
+            "text": "念",
+            "start_ms": 9500,
+            "end_ms": 9650
+          },
+          {
+            "text": "到",
+            "start_ms": 9650,
+            "end_ms": 9800
+          },
+          {
+            "text": "时",
+            "start_ms": 9800,
+            "end_ms": 9950
+          },
+          {
+            "text": "亮",
+            "start_ms": 9950,
+            "end_ms": 10100
+          },
+          {
+            "text": "起",
+            "start_ms": 10100,
+            "end_ms": 10250
+          },
+          {
+            "text": "来。",
+            "start_ms": 10250,
+            "end_ms": 10400
+          }
+        ]
+      },
+      {
+        "start_ms": 11433,
+        "end_ms": 13200,
+        "text": "日本語のナレーションも、",
+        "words": [
+          {
+            "text": "日",
+            "start_ms": 12333,
+            "end_ms": 12518
+          },
+          {
+            "text": "本",
+            "start_ms": 12518,
+            "end_ms": 12703
+          },
+          {
+            "text": "語",
+            "start_ms": 12703,
+            "end_ms": 12888
+          },
+          {
+            "text": "の",
+            "start_ms": 12888,
+            "end_ms": 13073
+          },
+          {
+            "text": "ナ",
+            "start_ms": 13073,
+            "end_ms": 13200
+          },
+          {
+            "text": "レー",
+            "start_ms": 13200,
+            "end_ms": 13200
+          },
+          {
+            "text": "ショ",
+            "start_ms": 13200,
+            "end_ms": 13200
+          },
+          {
+            "text": "ン",
+            "start_ms": 13200,
+            "end_ms": 13200
+          },
+          {
+            "text": "も、",
+            "start_ms": 13200,
+            "end_ms": 13200
+          }
+        ]
+      },
+      {
+        "start_ms": 13200,
+        "end_ms": 16070,
+        "text": "話している言葉に合わせて光ります。",
+        "words": [
+          {
+            "text": "話",
+            "start_ms": 14370,
+            "end_ms": 14555
+          },
+          {
+            "text": "し",
+            "start_ms": 14555,
+            "end_ms": 14740
+          },
+          {
+            "text": "て",
+            "start_ms": 14740,
+            "end_ms": 14925
+          },
+          {
+            "text": "い",
+            "start_ms": 14925,
+            "end_ms": 15110
+          },
+          {
+            "text": "る",
+            "start_ms": 15110,
+            "end_ms": 15295
+          },
+          {
+            "text": "言",
+            "start_ms": 15295,
+            "end_ms": 15481
+          },
+          {
+            "text": "葉",
+            "start_ms": 15481,
+            "end_ms": 15666
+          },
+          {
+            "text": "に",
+            "start_ms": 15666,
+            "end_ms": 15851
+          },
+          {
+            "text": "合",
+            "start_ms": 15851,
+            "end_ms": 16036
+          },
+          {
+            "text": "わ",
+            "start_ms": 16036,
+            "end_ms": 16070
+          },
+          {
+            "text": "せ",
+            "start_ms": 16070,
+            "end_ms": 16070
+          },
+          {
+            "text": "て",
+            "start_ms": 16070,
+            "end_ms": 16070
+          },
+          {
+            "text": "光",
+            "start_ms": 16070,
+            "end_ms": 16070
+          },
+          {
+            "text": "り",
+            "start_ms": 16070,
+            "end_ms": 16070
+          },
+          {
+            "text": "ま",
+            "start_ms": 16070,
+            "end_ms": 16070
+          },
+          {
+            "text": "す。",
+            "start_ms": 16070,
+            "end_ms": 16070
+          }
+        ]
+      }
+    ]
+  }
+}

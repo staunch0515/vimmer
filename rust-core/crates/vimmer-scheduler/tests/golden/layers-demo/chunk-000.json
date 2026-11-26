@@ -1,0 +1,501 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 3500,
+      "text": null,
+      "highlights": [],
+      "image": "generated/000-assets-sample-jpeg.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "panel",
+          "x": 0.06,
+          "y": 0.5,
+          "width": 0.56,
+          "height": 0.34,
+          "z": -1,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 500
+          },
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#09090bcc",
+          "stroke": "#ffffff22",
+          "stroke_width": 0.002,
+          "corner_radius": 0.025
+        },
+        {
+          "id": "title",
+          "x": 0.09,
+          "y": 0.54,
+          "width": 0.5,
+          "start_ms": 200,
+          "kind": "text",
+          "text": "Layers stack graphics on any scene",
+          "font_size": 0.075,
+          "weight": 700,
+          "align": "left",
+          "line_height": 1.1,
+          "background": null,
+          "highlights": [
+            "Layers"
+          ],
+          "reveal": "words"
+        },
+        {
+          "id": "subtitle",
+          "x": 0.09,
+          "y": 0.75,
+          "width": 0.5,
+          "start_ms": 900,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 400
+          },
+          "kind": "text",
+          "text": "image · text · shape · icon",
+          "font_size": 0.035,
+          "color": "#d4d4d8",
+          "weight": 500,
+          "align": "left",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "star",
+          "x": 0.84,
+          "y": 0.22,
+          "width": 0.09,
+          "height": 0.16,
+          "anchor": "center",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": -15.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 3500,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 20.0,
+              "ease": "linear"
+            }
+          ],
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 500
+          },
+          "kind": "icon",
+          "src": "assets/icons/star.svg",
+          "color": "#facc15"
+        },
+        {
+          "id": "progress",
+          "x": 0.0,
+          "y": 0.982,
+          "width": 1.0,
+          "height": 0.018,
+          "z": 5,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": -100.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "linear"
+            },
+            {
+              "at_ms": 3500,
+              "scale": 1.0,
+              "x": -70.833336,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#facc15",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "duration_ms": 4000,
+      "text": "Scene text sits between the layers",
+      "highlights": [
+        "between"
+      ],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 500
+      },
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "glow",
+          "x": 0.5,
+          "y": 0.66,
+          "width": 0.8,
+          "height": 0.42,
+          "anchor": "center",
+          "z": -2,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 0.9,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 4000,
+              "scale": 1.1,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#6366f155",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "underline",
+          "x": 0.2,
+          "y": 0.86,
+          "width": 0.6,
+          "height": 0.0,
+          "z": -1,
+          "start_ms": 400,
+          "enter": {
+            "kind": "slide_right",
+            "duration_ms": 500
+          },
+          "kind": "shape",
+          "shape": "line",
+          "fill": null,
+          "stroke": "#a5b4fc",
+          "stroke_width": 0.006,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "photo",
+          "x": 0.68,
+          "y": 0.07,
+          "width": 0.26,
+          "height": 0.34,
+          "start_ms": 300,
+          "end_ms": 3700,
+          "rotation": 3.0,
+          "enter": {
+            "kind": "slide_left",
+            "duration_ms": 500
+          },
+          "exit": {
+            "kind": "fade",
+            "duration_ms": 400
+          },
+          "kind": "image",
+          "src": "assets/sample.png",
+          "fit": "cover",
+          "corner_radius": 0.02
+        },
+        {
+          "id": "check",
+          "x": 0.07,
+          "y": 0.09,
+          "width": 0.07,
+          "height": 0.125,
+          "start_ms": 600,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "icon",
+          "src": "assets/icons/check-circle.svg",
+          "color": "#22c55e"
+        },
+        {
+          "id": "badge",
+          "x": 0.15,
+          "y": 0.11,
+          "width": 0.3,
+          "z": 2,
+          "start_ms": 700,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 300
+          },
+          "kind": "text",
+          "text": "z ≥ 0 draws over the text",
+          "font_size": 0.035,
+          "color": "#09090b",
+          "weight": 600,
+          "align": "left",
+          "line_height": 1.2,
+          "background": {
+            "color": "#fafafa",
+            "padding": 0.45,
+            "radius": 0.4
+          },
+          "reveal": "none"
+        },
+        {
+          "id": "progress",
+          "x": 0.0,
+          "y": 0.982,
+          "width": 1.0,
+          "height": 0.018,
+          "z": 5,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": -70.833336,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "linear"
+            },
+            {
+              "at_ms": 4000,
+              "scale": 1.0,
+              "x": -37.5,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#facc15",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        }
+      ]
+    },
+    {
+      "id": "outro",
+      "duration_ms": 4500,
+      "text": "Same box, any kind",
+      "highlights": [],
+      "image": "generated/001-assets-design-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": [],
+      "layers": [
+        {
+          "id": "frame",
+          "x": 0.04,
+          "y": 0.06,
+          "width": 0.92,
+          "height": 0.86,
+          "kind": "shape",
+          "shape": "rect",
+          "fill": null,
+          "stroke": "#fafafa66",
+          "stroke_width": 0.004,
+          "corner_radius": 0.03
+        },
+        {
+          "id": "arrow",
+          "x": 0.12,
+          "y": 0.45,
+          "width": 0.08,
+          "height": 0.14,
+          "anchor": "center",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 2000,
+              "scale": 1.0,
+              "x": 60.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 4500,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "icon",
+          "src": "assets/icons/arrow-right.svg",
+          "color": "#6366f1"
+        },
+        {
+          "id": "card",
+          "x": 0.62,
+          "y": 0.12,
+          "width": 0.3,
+          "height": 0.2,
+          "z": 1,
+          "rotation": -4.0,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 500
+          },
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#ef4444",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.02
+        },
+        {
+          "id": "card-text",
+          "x": 0.62,
+          "y": 0.12,
+          "width": 0.3,
+          "height": 0.2,
+          "z": 2,
+          "start_ms": 300,
+          "end_ms": 3800,
+          "rotation": -4.0,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 300
+          },
+          "exit": {
+            "kind": "slide_up",
+            "duration_ms": 500
+          },
+          "kind": "text",
+          "text": "Exit slides up",
+          "font_size": 0.045,
+          "weight": 700,
+          "align": "center",
+          "line_height": 1.2,
+          "background": null,
+          "reveal": "none"
+        },
+        {
+          "id": "dot",
+          "x": 0.18,
+          "y": 0.7,
+          "width": 0.05,
+          "height": 0.089,
+          "anchor": "center",
+          "z": -1,
+          "exit": {
+            "kind": "pop",
+            "duration_ms": 400
+          },
+          "kind": "shape",
+          "shape": "ellipse",
+          "fill": "#22c55e",
+          "stroke": "#fafafa",
+          "stroke_width": 0.004,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "progress",
+          "x": 0.0,
+          "y": 0.982,
+          "width": 1.0,
+          "height": 0.018,
+          "z": 5,
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": -37.5,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "linear"
+            },
+            {
+              "at_ms": 4500,
+              "scale": 1.0,
+              "x": 0.0,
+              "y": 0.0,
+              "opacity": 1.0,
+              "rotation": 0.0,
+              "ease": "ease_in_out"
+            }
+          ],
+          "kind": "shape",
+          "shape": "rect",
+          "fill": "#facc15",
+          "stroke": null,
+          "stroke_width": 0.0,
+          "corner_radius": 0.0
+        }
+      ]
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 6800,
+      "end_ms": 8600,
+      "text": "Subtitles stay on top of every layer"
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 0,
+    "subtitles": [
+      {
+        "start_ms": 6800,
+        "end_ms": 8600,
+        "text": "Subtitles stay on top of every layer"
+      }
+    ]
+  }
+}

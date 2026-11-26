@@ -1,0 +1,56 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "words",
+      "duration_ms": 2200,
+      "text": "Text animates in, then slides away",
+      "highlights": [
+        "slides away"
+      ],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "zoom_in",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    },
+    {
+      "id": "end",
+      "duration_ms": 800,
+      "text": "slide_up",
+      "highlights": [],
+      "image": "generated/002-assets-sample-jpeg.png",
+      "motion": "pan_right",
+      "audio": null,
+      "narration": null,
+      "transition_in": {
+        "kind": "slide_up",
+        "duration_ms": 600
+      },
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 300,
+      "end_ms": 2800,
+      "text": "And the last one runs into the end"
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 291,
+    "subtitles": [
+      {
+        "start_ms": 10000,
+        "end_ms": 12500,
+        "text": "And the last one runs into the end"
+      }
+    ]
+  }
+}

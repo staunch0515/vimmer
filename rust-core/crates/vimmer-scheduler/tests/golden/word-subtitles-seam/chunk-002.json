@@ -1,0 +1,93 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "scenes": [
+    {
+      "id": "three",
+      "duration_ms": 3000,
+      "text": "Scene three",
+      "highlights": [],
+      "image": "generated/000-assets-sample-png.png",
+      "motion": "static",
+      "audio": null,
+      "narration": null,
+      "transition_in": null,
+      "keyframes": []
+    }
+  ],
+  "subtitles": [
+    {
+      "start_ms": 0,
+      "end_ms": 2600,
+      "text": "Ends right before the cut.",
+      "words": [
+        {
+          "text": "Ends ",
+          "start_ms": 0,
+          "end_ms": 0
+        },
+        {
+          "text": "right ",
+          "start_ms": 0,
+          "end_ms": 0
+        },
+        {
+          "text": "before ",
+          "start_ms": 0,
+          "end_ms": 0
+        },
+        {
+          "text": "the ",
+          "start_ms": 600,
+          "end_ms": 900
+        },
+        {
+          "text": "cut.",
+          "start_ms": 900,
+          "end_ms": 1600
+        }
+      ]
+    }
+  ],
+  "music": null,
+  "chunk": {
+    "start_frame": 180,
+    "subtitles": [
+      {
+        "start_ms": 5200,
+        "end_ms": 8600,
+        "text": "Ends right before the cut.",
+        "words": [
+          {
+            "text": "Ends ",
+            "start_ms": 5200,
+            "end_ms": 5500
+          },
+          {
+            "text": "right ",
+            "start_ms": 5500,
+            "end_ms": 5700
+          },
+          {
+            "text": "before ",
+            "start_ms": 5700,
+            "end_ms": 5900
+          },
+          {
+            "text": "the ",
+            "start_ms": 6600,
+            "end_ms": 6900
+          },
+          {
+            "text": "cut.",
+            "start_ms": 6900,
+            "end_ms": 7600
+          }
+        ]
+      }
+    ]
+  }
+}
