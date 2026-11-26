@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 
 const ENDPOINT = "/__vimmer/edit";
@@ -25,7 +25,15 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** The chat so far (see editor/src/chat.ts); the CLI checks its shape and limits again. */
 type Conversation = { turns: unknown[]; dropped: number };
-type Args = { timelineJson: string; instruction: string; sceneId: string | null; model: string; conversation?: Conversation };
+type Args = {
+  timelineJson: string;
+  instruction: string;
+  sceneId: string | null;
+  model: string;
+  conversation?: Conversation;
+  /** The open project's folder: its media is listed for Claude before the shared library. */
+  projectDir?: string;
+};
 const MAX_TURNS = 12;
 
 const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -83,6 +91,13 @@ export const parseArgs = (raw: string): Args | string => {
   if (v.sceneId != null && (typeof v.sceneId !== "string" || v.sceneId.length > 64)) return "bad sceneId";
   if (typeof v.model !== "string" || !MODELS.has(v.model)) return "unknown model";
   const args: Args = { timelineJson: v.timelineJson, instruction: v.instruction, sceneId: v.sceneId ?? null, model: v.model };
+  if (v.projectDir != null) {
+    // Only a real project folder (absolute, with its project.json) is passed on.
+    if (typeof v.projectDir !== "string" || v.projectDir.length > 4096 || !isAbsolute(v.projectDir) || !existsSync(join(v.projectDir, "project.json"))) {
+      return "projectDir is not a project folder";
+    }
+    args.projectDir = v.projectDir;
+  }
   if (v.conversation != null) {
     const c = v.conversation as Partial<Conversation>;
     if (typeof c !== "object" || !Array.isArray(c.turns)) return "conversation.turns must be a list";
@@ -113,6 +128,7 @@ export const cliArgs = (a: Args, publicDir: string, conversationFile?: string): 
   const out = ["edit", "--dry-run", "--json", "--public-dir", publicDir, "--model", a.model];
   if (a.sceneId) out.push("--scene", a.sceneId);
   if (conversationFile) out.push("--conversation", conversationFile);
+  if (a.projectDir) out.push("--project-dir", a.projectDir);
   out.push("--", "-", a.instruction);
   return out;
 };
@@ -133,7 +149,7 @@ const probed = new Map<string, string>();
  * Null when `bin` has `vimmer edit --dry-run --json` (and `--conversation` when `chat`), else
  * what to do. Probed once per build (path and mtime).
  */
-export const checkEditCli = async (bin: string, chat = false): Promise<string | null> => {
+export const checkEditCli = async (bin: string, chat = false, project = false): Promise<string | null> => {
   let stamp: string;
   try {
     stamp = `${bin}@${statSync(bin).mtimeMs}`;
@@ -160,6 +176,7 @@ export const checkEditCli = async (bin: string, chat = false): Promise<string | 
   }
   if (!helpHasEdit(help)) return `The vimmer CLI at ${bin} is too old: it has no \`vimmer edit --dry-run --json\`. ${BUILD_CLI}`;
   if (chat && !helpHasChat(help)) return `The vimmer CLI at ${bin} is too old for follow-up messages (no \`vimmer edit --conversation\`). ${BUILD_CLI}`;
+  if (project && !help.includes("--project-dir")) return `The vimmer CLI at ${bin} is too old to list a project's media (no \`vimmer edit --project-dir\`). ${BUILD_CLI}`;
   return null;
 };
 
@@ -621,7 +638,7 @@ export const assistantPlugin = (repo: string, publicDir: string): Plugin => ({
         if (typeof args === "string") return fail(res, 400, "input", args);
         const bin = findVimmer(repo);
         if (!bin) return fail(res, 200, "no_binary", `The vimmer CLI was not found in rust-core/target. ${BUILD_CLI}`);
-        const stale = await checkEditCli(bin, !!args.conversation);
+        const stale = await checkEditCli(bin, !!args.conversation, !!args.projectDir);
         if (stale) return fail(res, 200, "no_binary", stale);
         if (busy) return fail(res, 200, "busy", "Another proposal is still running.");
         busy = true;

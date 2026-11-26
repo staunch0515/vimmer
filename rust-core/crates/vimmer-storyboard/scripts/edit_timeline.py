@@ -191,6 +191,40 @@ def avatar_summary(timeline):
     return [f"Narrator avatar (数字人讲解人) at {path}: {_clip(settings, 160)}"]
 
 
+def asset_line(a):
+    """One asset as `path — kind, 12.4 s, 1080×1920` (a plain string is just the path)."""
+    if isinstance(a, str):
+        return f"- {a}"
+    bits = [str(a.get("kind") or "file")]
+    if a.get("duration_ms") is not None:
+        bits.append(f"{a['duration_ms'] / 1000:.1f} s")
+    if a.get("width") and a.get("height"):
+        bits.append(f"{a['width']}×{a['height']}")
+    return f"- {a['path']} — {', '.join(bits)}"
+
+
+def asset_block(assets):
+    """The asset list: the project's own files first, then the shared library."""
+    if not assets:
+        return ["Asset files available: only the paths already used in the timeline."]
+    project = [a for a in assets if isinstance(a, dict) and a.get("origin") == "project"]
+    rest = [a for a in assets if not (isinstance(a, dict) and a.get("origin") == "project")]
+    out = []
+    if project:
+        out.append(
+            "Project files (imported by the user into this project; use exactly these paths; "
+            "kind, length, size in pixels as shown):"
+        )
+        out.extend(asset_line(a) for a in project)
+        if rest:
+            out.append("Shared library files (bundled with Vimmer):")
+            out.extend(asset_line(a) for a in rest)
+    else:
+        out.append("Asset files available (use exactly these paths):")
+        out.extend(asset_line(a) for a in rest)
+    return out
+
+
 def build_user_message(req):
     timeline = req["timeline"]
     lines, total = scene_table(timeline)
@@ -221,12 +255,7 @@ def build_user_message(req):
         out.append(f"Selected scene: {scene_id} (\"this scene\" means this one).")
     else:
         out.append("Selected scene: none.")
-    assets = req.get("assets") or []
-    if assets:
-        out.append("Asset files available (use exactly these paths):")
-        out.extend(f"- {a}" for a in assets)
-    else:
-        out.append("Asset files available: only the paths already used in the timeline.")
+    out.extend(asset_block(req.get("assets") or []))
     tracks = req.get("music_tracks") or []
     if tracks:
         out.append(

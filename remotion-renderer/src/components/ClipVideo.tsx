@@ -16,7 +16,8 @@ const snapFrame = (at: number): number => (Math.abs(at - Math.round(at)) < 1e-6 
 
 // One video clip, showing the file frame for `frame` of its `span` frames (motion/video.ts). The
 // player never runs the clip on its own clock: the frame is chosen here and held with <Freeze>, so
-// a chunk shows exactly what a full render shows. Always muted: clip sound is mixed by the Rust core.
+// a chunk shows exactly what a full render shows. Always muted: clip sound is mixed by the Rust core
+// (render) or played by the editor's Web Audio mixer from audioPlan's clip items (preview).
 export const ClipVideo: React.FC<{ clip: VideoClip; frame: number; span: number; style?: CSSProperties }> = ({
   clip,
   frame,

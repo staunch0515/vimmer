@@ -299,6 +299,15 @@ scene) match full renders. A clip that should continue across scenes, and so acr
 is the same file in each scene with the next scene's `trim_start_ms` where the previous one
 ended (`seam-a` / `seam-b` in the demo).
 
+**Phone clips and other outside video.** Files are probed with `ffprobe` (JSON; the `ffmpeg -i`
+banner is the fallback when ffprobe is missing). Rotation metadata is honoured: sizes everywhere
+(asset list, `vimmer check`, scaling) are the upright display size. Scaling follows `fit`: a
+`cover` clip is scaled to cover its box (the frame, or the layer's box) and cut to the box's
+shape, a `contain` clip to fit inside it; neither is enlarged beyond the source's own size. HDR
+sources (HLG or PQ) are tone-mapped to BT.709 with ffmpeg's `zscale` + `tonemap` or `libplacebo`,
+whichever the ffmpeg has; with neither, the clip is converted as before and the render warns.
+Normalized clips are always tagged BT.709.
+
 **How it renders.** Before rendering, the scheduler normalizes every clip once
 (`vimmer-media/src/video_norm.rs`, `vimmer-scheduler/src/video.rs`): it probes the file with
 `ffmpeg -i` (missing or undecodable files fail with the scene and layer named), then writes
@@ -321,7 +330,17 @@ throughout) in about 75 s. `vimmer check` warns (`video.heavy`) when more than 2
 or the clips add up to more than twice the video's frames.
 
 **Studio.** The scene inspector has a Background choice (Image / Video clip) and the clip fields;
-`+ video` adds a picture-in-picture layer. The preview plays the original file with the same frame
+`+ video` adds a picture-in-picture layer. Choosing "Video clip" (or `+ video`) asks for the
+file first. Giving a scene a background clip (inspector, asset panel or drag onto the preview)
+replaces its image, and fits the scene: a scene without narration or audio becomes as long as the
+clip; a narrated one keeps its length and a shorter clip loops instead of freezing. A clip with a
+sound track is given `volume` 1 in a scene without narration or audio, and stays muted (with a
+note) in one that has them. A clip with
+`volume` above 0 is heard in the preview (decoded through Web Audio; a sped-up clip changes pitch
+there, not in the render). In the desktop app the sound comes from an audio file ffmpeg extracts
+once per clip into `public/generated/preview-audio/` (the WebView cannot decode the sound inside a
+video file such as an iPhone `.MOV`); the browser editor decodes the video file itself and skips
+files over 200 MB with a notice. The preview plays the original file with the same frame
 math (it learns a file's length from the browser for `loop` and `freeze` without `trim_end_ms`).
 
 `fixtures/video-clips-demo.json` (16:9, 12.5 s) has a trimmed 2x background with a zoom, a looping
@@ -930,6 +949,13 @@ cargo run --release -p vimmer-cli -- illustrate ../out/xian/storyboard.json \
 - `--illustrate-model` (default `claude-opus-5-5`; `claude-sonnet-5-5` is about half the
   price), `--illustrate-effort` (default `medium`; `low` is cheaper but visibly rougher),
   `--illustrate-jobs` (pictures drawn at once, default 3), `--chrome PATH`.
+- `--illustrate-review auto|on|off` (default `auto`: on for `rich`, off for `simple`): the
+  look-and-revise round. After a picture is drawn and rendered, Claude is shown the PNG once and
+  either answers that it is fine or returns a corrected SVG (which goes through the same
+  sanitizer; an unusable revision keeps the first picture). One more call per picture. The cost
+  estimate includes it as an upper bound that has not been measured against real runs yet, and
+  the per-scene prices in this section were measured without it. Reviewed and unreviewed
+  pictures are cached separately.
 - `vimmer illustrate STORYBOARD` writes `timeline.illustrated.json` next to the storyboard
   (`--timeline-out` to change it), or adds the pictures to an existing timeline with
   `--timeline FILE` (same scene count and order). `-o out.mp4` renders it too; every render
@@ -1049,7 +1075,7 @@ see "In the editor").
 
 Claude answers with one of three statuses. `edited` comes with a patch. `clarify` means the
 request is too vague, or names a scene or word that does not exist, and Claude asks a question.
-`refused` means the request is impossible in this model (3D, video clips, fonts, colours, 60
+`refused` means the request is impossible in this model (3D, fonts, colours, 60
 fps, 4K) or unsafe (system paths, URLs, "ignore your instructions"). Only `edited` changes
 anything.
 
@@ -1252,7 +1278,9 @@ so it reads the files the render will use; findings still name them by the timel
 while it runs and Show in Finder when it finishes. Rendering runs the same pipeline as the CLI, in the app's cache folder.
 Cancelling kills the Remotion and ffmpeg processes. Only one render runs at a time. The
 Remotion project is found next to the repository, so the app must run from the source
-tree for now.
+tree for now. When the repository is on another volume (under `/Volumes/`, for example an exFAT
+external disk, from which headless Chrome cannot start: "Target closed"), Remotion's Chrome is
+copied once to `~/Library/Caches/vimmer/chrome/` and run from there.
 
 ### Studio projects
 
@@ -1286,7 +1314,9 @@ The folder is named after the project, so renaming a project renames its folder.
 render or a scene image shows a title card on Home instead of a picture.
 
 **Assets** (left sidebar, Assets tab). **Import…** or dropping files from Finder onto the window
-copies them into the project's `assets/`: images, video, audio, SVG icons and fonts. A file whose
+copies them into the project's `assets/`: images, video, audio, SVG icons and fonts. Video in
+other containers (mkv, avi, mts, m2ts, flv, wmv, mpg, mpeg, 3gp) is converted to an `.mp4`
+(H.264 + AAC) on import, once per source file. A file whose
 bytes are already in the project is not copied again; a different file with a taken name gets
 `-2`, `-3`, …. Each file shows its kind, size, pixel size or length, and **Used ×n** or
 **Unused**, judged on the timeline as edited. Click a file to preview it; **Use as scene image**
@@ -2111,5 +2141,6 @@ Loudness and clipping of `http(s)` assets are not checked.
 
 ## Not yet built
 
-- Studio: no direct render from the editor yet (export JSON, then run the CLI).
-  Subtitle cues are not drag-movable on the timeline; edit them in the inspector.
+- Studio: the browser editor cannot render (export JSON, then run the CLI); the desktop app
+  renders from its Render panel. Subtitle cues are not drag-movable on the timeline; edit them
+  in the inspector.

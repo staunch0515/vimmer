@@ -113,6 +113,42 @@ class EditHelperTest(unittest.TestCase):
         self.assertIn("<instruction>\n第二段节奏快一点\n</instruction>", user)
         self.assertIn('"id": "scene-01"', user)
 
+    def test_assets_show_project_files_first_with_kind_length_and_size(self):
+        req = request(assets=[
+            {"path": "assets/clip1.mp4", "kind": "video", "origin": "project",
+             "duration_ms": 12400, "width": 1080, "height": 1920},
+            {"path": "assets/voice.wav", "kind": "audio", "origin": "project", "duration_ms": 3000},
+            {"path": "assets/logo.png", "kind": "image", "origin": "project", "width": 512, "height": 256},
+            {"path": "assets/broken.mov", "kind": "video", "origin": "project"},
+            {"path": "assets/sfx/pop.wav", "kind": "audio", "origin": "library"},
+            "assets/old-style.png",
+        ])
+        user = et.build_user_message(req)
+        self.assertIn("- assets/clip1.mp4 — video, 12.4 s, 1080×1920", user)
+        self.assertIn("- assets/voice.wav — audio, 3.0 s", user)
+        self.assertIn("- assets/logo.png — image, 512×256", user)
+        self.assertIn("- assets/broken.mov — video\n", user)
+        self.assertIn("- assets/sfx/pop.wav — audio\n", user)
+        self.assertIn("- assets/old-style.png\n", user)
+        project = user.index("Project files")
+        library = user.index("Shared library files")
+        self.assertLess(project, user.index("assets/clip1.mp4"))
+        self.assertLess(user.index("assets/broken.mov"), library)
+        self.assertLess(library, user.index("assets/sfx/pop.wav"))
+
+    def test_assets_without_a_project_keep_the_old_heading(self):
+        user = et.build_user_message(request(assets=[{"path": "assets/a.png", "kind": "image", "origin": "library"}]))
+        self.assertIn("Asset files available (use exactly these paths):\n- assets/a.png — image", user)
+        self.assertNotIn("Project files", user)
+        none = et.build_user_message(request(assets=[]))
+        self.assertIn("Asset files available: only the paths already used in the timeline.", none)
+
+    def test_prompt_tells_how_to_use_clip_lengths_and_project_files(self):
+        with open(PROMPT, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("prefer a project file over a library file", text)
+        self.assertIn("compare the clip's length with the scene's `duration_ms`", text)
+
     def test_music_library_and_current_track_are_listed(self):
         req = {
             "timeline": {"resolution": {"width": 1920, "height": 1080}, "scenes": [],

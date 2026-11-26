@@ -8,6 +8,7 @@ import { clampBox } from "./subtitleBox";
 import { endMerge, record, redo, undo, type Merge } from "./history";
 import * as vo from "./voiceover";
 import { withAvatar, withSceneAvatar } from "./avatarUi";
+import { withBackground, withoutCarriedTrims } from "./background";
 
 export type EditorState = {
   timeline: VideoTimeline;
@@ -21,6 +22,8 @@ export type EditorState = {
 export type Action =
   | { type: "load"; timeline: VideoTimeline }
   | { type: "select"; selection: Selection }
+  // A scene keeps exactly one background: setting a clip clears the image and the other way round
+  // (background.ts withBackground).
   | { type: "patchScene"; index: number; patch: Partial<Scene> }
   | { type: "addScene" }
   | { type: "deleteScene"; index: number }
@@ -31,7 +34,8 @@ export type Action =
   | { type: "patchKeyframe"; sceneIndex: number; index: number; patch: Partial<Keyframe> }
   | { type: "moveKeyframe"; sceneIndex: number; index: number; atMs: number }
   | { type: "deleteKeyframe"; sceneIndex: number; index: number }
-  | { type: "addLayer"; sceneIndex: number; kind: LayerKind }
+  // `src`: the file of a new image, icon or video layer (chosen before the layer is added).
+  | { type: "addLayer"; sceneIndex: number; kind: LayerKind; src?: string }
   // `patch` replaces whole keys; a key set to undefined is removed (back to its default).
   | { type: "patchLayer"; sceneIndex: number; index: number; patch: Partial<Record<string, unknown>> }
   | { type: "deleteLayer"; sceneIndex: number; index: number }
@@ -204,7 +208,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "endMerge":
       return state;
     case "patchScene": {
-      const scenes = t.scenes.map((s, i) => (i === action.index ? { ...s, ...action.patch } : s));
+      const scenes = t.scenes.map((s, i) => (i === action.index ? withBackground(s, action.patch) : s));
       return commit(state, { ...t, scenes: normalizeScenes(scenes) });
     }
     case "setTransition": {
@@ -268,7 +272,9 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "addLayer": {
       const scene = t.scenes[action.sceneIndex];
       if (!scene) return state;
-      const layers = [...(scene.layers ?? []), newLayer(action.kind, scene, t.resolution)];
+      const made = newLayer(action.kind, scene, t.resolution);
+      const layer = action.src && "src" in made ? ({ ...made, src: action.src } as Layer) : made;
+      const layers = [...(scene.layers ?? []), layer];
       return commit(state, withLayers(t, action.sceneIndex, layers), {
         kind: "layer", sceneIndex: action.sceneIndex, index: layers.length - 1,
       });
@@ -276,9 +282,11 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "patchLayer": {
       const layer = t.scenes[action.sceneIndex]?.layers?.[action.index];
       if (!layer) return state;
-      const merged = Object.fromEntries(
+      let merged = Object.fromEntries(
         Object.entries({ ...layer, ...action.patch }).filter(([, v]) => v !== undefined),
       ) as Layer;
+      // Another file in a video layer: the old file's trims do not carry over.
+      if (layer.kind === "video" && merged.kind === "video") merged = withoutCarriedTrims(layer, merged);
       const layers = t.scenes[action.sceneIndex].layers!.map((l, i) => (i === action.index ? merged : l));
       return commit(state, withLayers(t, action.sceneIndex, layers));
     }

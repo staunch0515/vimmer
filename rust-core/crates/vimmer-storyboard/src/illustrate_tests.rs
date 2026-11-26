@@ -477,12 +477,12 @@ fn portrait_canvas_is_requested() {
 
 #[test]
 fn estimate_grows_with_scenes_and_effort() {
-    let (opus, opus_max) = estimate_cost("claude-opus-5-5", "medium", Detail::Simple, 8).unwrap();
-    let (sonnet, _) = estimate_cost("claude-sonnet-5-5", "medium", Detail::Simple, 8).unwrap();
-    let (low, _) = estimate_cost("claude-opus-5-5", "low", Detail::Simple, 8).unwrap();
+    let (opus, opus_max) = estimate_cost("claude-opus-5-5", "medium", Detail::Simple, 8, false).unwrap();
+    let (sonnet, _) = estimate_cost("claude-sonnet-5-5", "medium", Detail::Simple, 8, false).unwrap();
+    let (low, _) = estimate_cost("claude-opus-5-5", "low", Detail::Simple, 8, false).unwrap();
     assert!(opus > sonnet && opus > low && opus_max > opus);
     assert!(opus > 0.5 && opus < 2.0, "{opus}");
-    assert_eq!(estimate_cost("claude-unknown", "medium", Detail::Simple, 3), None);
+    assert_eq!(estimate_cost("claude-unknown", "medium", Detail::Simple, 3, false), None);
 }
 
 #[test]
@@ -587,6 +587,7 @@ fn rich_pictures_have_their_own_requests_and_cache() {
     assert_eq!(f.runs(), 3);
 
     f.opts.detail = Detail::Rich;
+    f.opts.review = Some(false); // the look-and-revise round has its own tests below
     f.reply(Some(4), style_reply());
     let (rich, events) = f.run(&sb, true);
     assert_eq!(rich.detail, Detail::Rich);
@@ -641,14 +642,14 @@ fn detail_names_parse_both_ways() {
 fn rich_estimate_stays_under_the_budget_and_above_simple() {
     for scenes in [1, 5, 10] {
         let (simple, simple_max) =
-            estimate_cost("claude-opus-5-5", "medium", Detail::Simple, scenes).unwrap();
+            estimate_cost("claude-opus-5-5", "medium", Detail::Simple, scenes, false).unwrap();
         let (rich, rich_max) =
-            estimate_cost("claude-opus-5-5", "medium", Detail::Rich, scenes).unwrap();
+            estimate_cost("claude-opus-5-5", "medium", Detail::Rich, scenes, false).unwrap();
         assert!(rich > 2.0 * simple && rich_max > rich && rich_max > simple_max);
         assert!(rich < 4.0 * simple, "{rich} vs {simple}");
     }
     // The target: a 5-scene video's rich pictures under about $1.50 with the defaults.
-    let (five, _) = estimate_cost("claude-opus-5-5", DEFAULT_EFFORT, Detail::Rich, 5).unwrap();
+    let (five, _) = estimate_cost("claude-opus-5-5", DEFAULT_EFFORT, Detail::Rich, 5, false).unwrap();
     assert!(five > 0.8 && five < 1.5, "{five}");
 }
 
@@ -789,4 +790,205 @@ fn unsafe_content_inside_rich_features_is_still_stripped() {
         );
         assert!(clean.svg.contains("<feTurbulence"), "the safe parts stay");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The look-and-revise round
+
+const REVISED_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#102030"/><circle cx="700" cy="300" r="150" fill="#33dd88"/></svg>"##;
+
+fn review_reply(verdict: &str, svg: Option<&str>, cost: f64) -> Value {
+    let mut v = json!({"ok": true, "kind": "review", "model": "claude-opus-5-5",
+                       "usage": usage(cost), "verdict": verdict, "warnings": []});
+    if let Some(svg) = svg {
+        v["svg"] = json!(svg);
+    }
+    v
+}
+
+/// A one-scene run with the fake helper: reply 1 is the style, 2 the first SVG, 3 the review.
+fn reviewed(name: &str, review: Value) -> (Fixture, IllustrationReport) {
+    let mut f = Fixture::new(name);
+    f.opts.detail = Detail::Rich;
+    f.reply(Some(1), style_reply());
+    f.reply(Some(2), svg_reply(GOOD_SVG));
+    f.reply(Some(3), review);
+    let (report, _) = f.run(&storyboard(1), true);
+    (f, report)
+}
+
+fn stored_svg(f: &Fixture, r: &IllustrationReport) -> String {
+    fs::read_to_string(f.opts.public_dir.join(r.scenes[0].svg.as_ref().unwrap())).unwrap()
+}
+
+#[test]
+fn review_is_on_by_default_for_rich_only() {
+    assert!(review_enabled(Detail::Rich, None));
+    assert!(!review_enabled(Detail::Simple, None));
+    assert!(!review_enabled(Detail::Rich, Some(false)));
+    assert!(review_enabled(Detail::Simple, Some(true)));
+    let mut o = IllustrateOptions::new("/p", "/c");
+    assert!(!o.review_on());
+    o.detail = Detail::Rich;
+    assert!(o.review_on());
+}
+
+#[test]
+fn a_fine_review_keeps_the_picture_and_is_paid_for() {
+    let (f, report) = reviewed("review-fine", review_reply("fine", None, 0.05));
+    assert_eq!(report.drawn(), 1, "{:?}", report.all_warnings());
+    assert_eq!(f.runs(), 3, "style, picture, review");
+    let s = &report.scenes[0];
+    assert_eq!((s.review.as_deref(), s.calls), (Some("fine"), 2));
+    assert!((s.usage.cost_usd - 0.15).abs() < 1e-9, "the review's tokens are counted: {:?}", s.usage);
+    assert!((report.usage.cost_usd - 0.17).abs() < 1e-9);
+    assert!(stored_svg(&f, &report).contains("#d9a441"), "the first picture stays");
+    // The review request carries what Claude needs to look: the style, the scene, the SVG and
+    // the rendered picture.
+    let req = f.request(3);
+    assert_eq!(req["kind"], "review");
+    assert_eq!(req["detail"], "rich");
+    assert_eq!(req["style"]["name"], "Test style");
+    assert_eq!(req["scene"]["image_prompt"], "picture 1");
+    assert!(req["svg"].as_str().unwrap().contains("#d9a441"));
+    // Claude is shown a reduced JPEG copy of the rendered picture, removed after the call.
+    let image = PathBuf::from(req["image_path"].as_str().unwrap());
+    assert_eq!(image.extension().unwrap(), "jpg");
+    assert!(!image.exists());
+    assert!(f.opts.public_dir.join(report.scenes[0].image.as_ref().unwrap()).is_file());
+}
+
+#[test]
+fn a_revised_svg_replaces_the_picture_after_the_same_checks() {
+    let (f, report) = reviewed("review-revised", review_reply("revised", Some(REVISED_SVG), 0.08));
+    assert_eq!(report.drawn(), 1, "{:?}", report.all_warnings());
+    assert_eq!(f.runs(), 3, "at most one revision: no further call");
+    let s = &report.scenes[0];
+    assert_eq!(s.review.as_deref(), Some("revised"));
+    assert!((s.usage.cost_usd - 0.18).abs() < 1e-9);
+    let svg = stored_svg(&f, &report);
+    assert!(svg.contains("#33dd88") && !svg.contains("#d9a441"), "{svg}");
+    assert_eq!(s.svg_bytes, svg.len());
+    // No temporary files are left beside the pictures.
+    let names: Vec<String> = fs::read_dir(f.opts.public_dir.join(ILLUSTRATION_DIR))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().all(|n| !n.contains("review")), "{names:?}");
+    // The stored picture is the revised one: a re-run uses it without any call.
+    let (again, _) = f.run(&storyboard(1), false);
+    assert!(again.scenes[0].cached);
+    assert_eq!(f.runs(), 3);
+}
+
+#[test]
+fn an_invalid_revision_keeps_the_first_picture() {
+    for (name, reply) in [
+        ("review-broken", review_reply("revised", Some("<svg><rect"), 0.08)),
+        ("review-nosvg", review_reply("revised", None, 0.08)),
+        ("review-garbage", review_reply("maybe", None, 0.08)),
+    ] {
+        let (f, report) = reviewed(name, reply);
+        assert_eq!(report.drawn(), 1, "{name}: {:?}", report.all_warnings());
+        let s = &report.scenes[0];
+        assert_eq!(s.review.as_deref(), Some("kept"), "{name}");
+        assert!(s.warnings.iter().any(|w| w.starts_with("review:") && w.contains("kept the first picture")), "{name}: {:?}", s.warnings);
+        assert!(stored_svg(&f, &report).contains("#d9a441"), "{name}");
+        assert!((s.usage.cost_usd - 0.18).abs() < 1e-9, "{name}: the tokens are still counted");
+        assert_eq!(f.runs(), 3, "{name}: no second revision");
+    }
+}
+
+#[test]
+fn a_hostile_revision_is_sanitized_like_the_first_reply() {
+    let (f, report) = reviewed("review-evil", review_reply("revised", Some(EVIL_SVG), 0.08));
+    assert_eq!(report.scenes[0].review.as_deref(), Some("revised"));
+    let svg = stored_svg(&f, &report);
+    assert!(!svg.contains("script") && !svg.contains("evil.example") && !svg.contains("onload"), "{svg}");
+}
+
+#[test]
+fn a_failed_review_call_keeps_the_first_picture_and_does_not_stop_the_run() {
+    let mut f = Fixture::new("review-failed");
+    f.opts.detail = Detail::Rich;
+    f.reply(Some(1), style_reply());
+    f.reply(Some(2), svg_reply(GOOD_SVG));
+    f.reply(Some(3), json!({"ok": false, "error": {"kind": "bad_reply", "message": "not FINE"}, "usage": usage(0.03)}));
+    f.reply(Some(4), svg_reply(GOOD_SVG));
+    f.reply(Some(5), review_reply("fine", None, 0.05));
+    let (report, _) = f.run(&storyboard(2), true);
+    assert_eq!(report.unavailable, None);
+    assert_eq!(report.drawn(), 2);
+    assert_eq!(report.scenes[0].review.as_deref(), Some("kept"));
+    assert_eq!(report.scenes[1].review.as_deref(), Some("fine"));
+    assert!((report.scenes[0].usage.cost_usd - 0.13).abs() < 1e-9);
+}
+
+#[test]
+fn the_flag_turns_the_review_off_and_the_cache_key_follows_it() {
+    let mut f = Fixture::new("review-off");
+    f.opts.detail = Detail::Rich;
+    f.opts.review = Some(false);
+    f.reply(Some(1), style_reply());
+    f.reply(None, svg_reply(GOOD_SVG));
+    let (off, _) = f.run(&storyboard(1), true);
+    assert_eq!(f.runs(), 2, "style and picture, no review call");
+    assert_eq!(off.scenes[0].review, None);
+    assert_eq!(off.scenes[0].calls, 1);
+    // Unreviewed rich keys are exactly what they were before the review existed.
+    let style = r##"{"name":"Test style","palette":["#000000","#ffffff"]}"##;
+    let old_key = cache_key(&[CACHE_VERSION_RICH, "scene", "claude-opus-5-5", "medium", style, "picture 1", "1920x1080"]);
+    assert_eq!(off.scenes[0].image.as_deref(), Some(format!("{ILLUSTRATION_DIR}/{old_key}.png").as_str()));
+    // Turning the review on is a different cache entry: the picture is drawn and reviewed anew.
+    f.opts.review = None;
+    f.reply(None, review_reply("fine", None, 0.05));
+    f.reply(Some(3), svg_reply(GOOD_SVG));
+    f.reply(Some(4), review_reply("fine", None, 0.05));
+    let (on, _) = f.run(&storyboard(1), true);
+    assert!(!on.scenes[0].cached);
+    assert_ne!(on.scenes[0].image, off.scenes[0].image);
+    assert_eq!(on.scenes[0].review.as_deref(), Some("fine"));
+    assert_eq!(f.runs(), 4);
+    // Both stay cached side by side.
+    let (again_on, _) = f.run(&storyboard(1), false);
+    f.opts.review = Some(false);
+    let (again_off, _) = f.run(&storyboard(1), false);
+    assert!(again_on.scenes[0].cached && again_off.scenes[0].cached);
+    assert_eq!(again_on.scenes[0].image, on.scenes[0].image);
+    assert_eq!(again_off.scenes[0].image, off.scenes[0].image);
+    assert_eq!(f.runs(), 4);
+}
+
+#[test]
+fn simple_pictures_are_not_reviewed_unless_asked() {
+    let mut f = Fixture::new("review-simple");
+    f.reply(Some(1), style_reply());
+    f.reply(None, svg_reply(GOOD_SVG));
+    let (plain, _) = f.run(&storyboard(1), true);
+    assert_eq!((f.runs(), plain.scenes[0].review.clone()), (2, None));
+    f.opts.review = Some(true);
+    f.reply(None, review_reply("fine", None, 0.05));
+    f.reply(Some(3), svg_reply(GOOD_SVG));
+    let (asked, _) = f.run(&storyboard(1), true);
+    assert_eq!(asked.scenes[0].review.as_deref(), Some("fine"));
+    assert_ne!(asked.scenes[0].image, plain.scenes[0].image);
+}
+
+#[test]
+fn the_estimate_counts_the_review_as_an_upper_bound_and_does_not_change_without_it() {
+    for scenes in [1, 5, 10] {
+        let (plain, plain_max) = estimate_cost("claude-opus-5-5", "medium", Detail::Rich, scenes, false).unwrap();
+        let (with, with_max) = estimate_cost("claude-opus-5-5", "medium", Detail::Rich, scenes, true).unwrap();
+        assert!(with > plain && with_max > plain_max);
+        // The review costs at most one more picture call's output plus its (larger) input.
+        let (simple, _) = estimate_cost("claude-opus-5-5", "medium", Detail::Simple, scenes, false).unwrap();
+        assert!(with < 2.5 * plain, "{with} vs {plain}");
+        assert!(plain > 2.0 * simple);
+    }
+    // Priced from the same table: Sonnet is cheaper, an unknown model has no estimate.
+    let (opus, _) = estimate_cost("claude-opus-5-5", "medium", Detail::Rich, 5, true).unwrap();
+    let (sonnet, _) = estimate_cost("claude-sonnet-5-5", "medium", Detail::Rich, 5, true).unwrap();
+    assert!(sonnet < opus);
+    assert_eq!(estimate_cost("claude-unknown", "medium", Detail::Rich, 5, true), None);
 }

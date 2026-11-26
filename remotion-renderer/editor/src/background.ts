@@ -1,0 +1,114 @@
+// A scene's background: an image OR a video clip, never both (the DSL rejects a scene with both;
+// model.ts checkTimeline mirrors it), and what assigning a clip does to the scene's length.
+//
+// Pure, no runtime imports beyond the clip math, so it is unit-tested with Node
+// (test/editor-background.test.ts).
+
+import type { FitTime, Scene, VideoClip, VideoTimeline } from "../../src/types/timeline";
+import { clipSourceMs } from "../../src/motion/video";
+
+/**
+ * The scene after `patch`, with exactly one background: a patch that sets a clip clears the image,
+ * a patch that sets an image removes the clip. A clip that now names another file loses the trims
+ * carried over from the old file (they described that file, not this one); trims the patch sets
+ * itself are kept. Keys set to undefined are left out (the JSON never has them).
+ */
+export const withBackground = (scene: Scene, patch: Partial<Scene>): Scene => {
+  const next: Scene = { ...scene, ...patch };
+  if ("video" in patch && patch.video) {
+    next.image = null;
+    next.video = withoutCarriedTrims(scene.video, patch.video);
+  } else if ("image" in patch && patch.image) {
+    delete next.video;
+  }
+  if ("video" in next && next.video === undefined) delete next.video;
+  return next;
+};
+
+/** `clip` with the trims dropped that are only there because they were copied from `old` (another file). */
+export const withoutCarriedTrims = <C extends VideoClip>(old: VideoClip | null | undefined, clip: C): C => {
+  if (!old || old.src === clip.src) return clip;
+  const out = { ...clip };
+  if (out.trim_start_ms !== undefined && out.trim_start_ms === old.trim_start_ms) delete out.trim_start_ms;
+  if (out.trim_end_ms !== undefined && out.trim_end_ms === old.trim_end_ms) delete out.trim_end_ms;
+  return out;
+};
+
+/**
+ * The clip a scene gets when its background becomes the file `src`: the old clip's settings (fit,
+ * fit_time, speed, volume) are kept, its trims are not (they were for the old file).
+ */
+export const sceneClip = (old: VideoClip | null | undefined, src: string): VideoClip => {
+  const { trim_start_ms: _s, trim_end_ms: _e, ...rest } = old ?? { src };
+  return { ...rest, src };
+};
+
+/** How long `clip` plays, in ms, after trim and speed (stretch: at speed 1); null when unknown. */
+export const clipPlayMs = (clip: VideoClip, fileMs: number | null | undefined): number | null => {
+  const source = clipSourceMs(clip, fileMs ?? null);
+  if (source == null || !(source > 0)) return null;
+  const speed = clip.fit_time === "stretch" ? 1 : clip.speed ?? 1;
+  return Math.round(source / (speed > 0 ? speed : 1));
+};
+
+/** A scene whose length follows its speech (narration or its own audio): assigning a clip keeps it. */
+export const speechDriven = (scene: Scene): boolean => Boolean(scene.narration) || Boolean(scene.audio);
+
+/**
+ * Whether a newly assigned clip is heard. A clip with a sound track in a scene without speech
+ * plays its own sound at full volume (what a viewer of a plain video clip expects); under narration
+ * or scene audio it stays muted, and the note says so. A volume the clip already carries (the old
+ * clip's setting) is kept. `hasAudio` unknown: nothing changes.
+ */
+export const withClipSound = (scene: Scene, fit: ClipFit, hasAudio: boolean | null | undefined): ClipFit => {
+  const clip = fit.patch.video;
+  if (!clip || hasAudio !== true || clip.volume !== undefined) return fit;
+  const join = (extra: string) => (fit.note ? `${fit.note}；${extra}` : extra);
+  if (speechDriven(scene)) return { ...fit, note: join("场景有旁白或音频，片段原声保持静音（可在 Volume 调整）") };
+  return { patch: { ...fit.patch, video: { ...clip, volume: 1 } }, note: join("已开启片段原声") };
+};
+
+export type ClipFit = {
+  /** The patch for `patchScene`: the clip, and the new length when it changes. One undo step. */
+  patch: Partial<Scene>;
+  /** A short note of what was done to the scene beyond setting the clip, or null. */
+  note: string | null;
+};
+
+const seconds = (ms: number): string => `${(Math.round(ms / 100) / 10).toFixed(1)} 秒`;
+
+/**
+ * Makes `clip` the background of scene `index` and fits the scene to it:
+ * - the scene's length is not driven by speech: the scene becomes as long as the clip plays (after
+ *   trim and speed), shortened when the timeline would pass `maxTotalMs`;
+ * - it is driven by speech (narration or audio): the length stays; a clip shorter than the scene
+ *   that would freeze on its last frame loops instead.
+ * The clip's length is `fileMs` (the file's length; trims cut it); unknown: only the clip is set.
+ */
+export const fitSceneClip = (
+  timeline: VideoTimeline,
+  index: number,
+  clip: VideoClip,
+  fileMs: number | null | undefined,
+  maxTotalMs: number,
+): ClipFit => {
+  const scene = timeline.scenes[index];
+  const play = clipPlayMs(clip, fileMs);
+  if (!scene || play == null) return { patch: { video: clip }, note: null };
+  if (speechDriven(scene)) {
+    const fit: FitTime = clip.fit_time ?? "freeze";
+    if (play < scene.duration_ms && fit === "freeze") {
+      return { patch: { video: { ...clip, fit_time: "loop" } }, note: "片段比场景短，已设为循环" };
+    }
+    return { patch: { video: clip }, note: null };
+  }
+  const others = timeline.scenes.reduce((sum, s, i) => (i === index ? sum : sum + s.duration_ms), 0);
+  const room = Math.max(1, maxTotalMs - others);
+  const ms = Math.max(1, Math.min(play, room));
+  if (ms === scene.duration_ms) return { patch: { video: clip }, note: null };
+  const note =
+    ms < play
+      ? `片段长 ${seconds(play)}，时间线最长 ${seconds(maxTotalMs)}，场景时长已设为 ${seconds(ms)}`
+      : `场景时长已设为片段长度 ${seconds(ms)}`;
+  return { patch: { video: clip, duration_ms: ms }, note };
+};

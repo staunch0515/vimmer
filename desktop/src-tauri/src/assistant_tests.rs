@@ -57,6 +57,7 @@ impl Fixture {
             public_dir: Some(self.dir.join("public")),
             work_dir: self.dir.join("work"),
             limits: Limits::none(),
+            project: &|_, _| Err("no project in this test".into()),
             key,
             helper,
         }
@@ -87,6 +88,7 @@ fn args(instruction: &str) -> ProposeArgs {
         scene_id: Some("scene-01".into()),
         model: "claude-sonnet-5-5".into(),
         conversation: None,
+        project_dir: None,
     }
 }
 
@@ -282,12 +284,14 @@ fn real_edit_through_the_desktop_path() {
         scene_id: None,
         model: "claude-sonnet-5-5".into(),
         conversation: None,
+        project_dir: None,
     };
     let work = std::env::temp_dir().join(format!("vimmer-desktop-real-edit-{}", std::process::id()));
     let env = AssistantEnv {
         public_dir: Some(crate::assets::public_dir()),
         work_dir: work,
         limits: Limits::none(),
+        project: &|_, _| Err("no project".into()),
         key: &crate::api_key::helper_key,
         helper: &|| LlmHelper::locate(None),
     };
@@ -360,4 +364,74 @@ fn a_chat_that_is_too_long_is_an_input_error_before_the_key_is_read() {
     let bad = json!({"timelineJson": TIMELINE, "instruction": "x", "sceneId": null,
                      "model": "claude-sonnet-5-5", "conversation": {"turns": [{"user": "a"}]}});
     assert!(serde_json::from_value::<ProposeArgs>(bad).is_err());
+}
+
+fn project_info(path: &str, kind: &'static str, w: Option<u32>, h: Option<u32>, ms: Option<u64>) -> crate::project_assets::AssetInfo {
+    crate::project_assets::AssetInfo {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap().into(),
+        kind,
+        bytes: 1,
+        modified_ms: 0,
+        width: w,
+        height: h,
+        duration_ms: ms,
+        has_audio: None,
+        used_by: vec![],
+        file: format!("/p/{path}"),
+    }
+}
+
+#[test]
+fn the_project_media_is_listed_first_with_kind_length_and_size() {
+    let fx = Fixture::new("project", Some(slower()));
+    fs::write(fx.dir.join("public/lib.png"), b"x").unwrap();
+    let a = from_editor(json!({"projectDir": "/projects/p1"}));
+    assert_eq!(a.project_dir.as_deref(), Some("/projects/p1"));
+    let seen = std::cell::RefCell::new(None);
+    let project = |dir: &str, timeline: &str| {
+        *seen.borrow_mut() = Some((dir.to_string(), timeline.len()));
+        let infos = [
+            project_info("assets/clip1.mp4", "video", Some(1080), Some(1920), Some(12_400)),
+            project_info("assets/voice.wav", "audio", None, None, Some(3000)),
+            project_info("assets/star.svg", "icon", Some(24), Some(24), None),
+        ];
+        Ok(ProjectMedia { dir: fx.dir.join("project"), assets: infos.iter().map(asset_entry).collect() })
+    };
+    let helper = || Ok(fx.helper());
+    let key = || Some(HelperKey::FromShell(FAKE_KEY.into()));
+    let mut env = fx.env(&key, &helper);
+    env.project = &project;
+    let got = propose(&env, &a);
+    assert_eq!(got["ok"], true, "{got}");
+    let (dir, len) = seen.borrow().clone().unwrap();
+    assert_eq!((dir.as_str(), len), ("/projects/p1", TIMELINE.len()), "the editor's current timeline is passed");
+    assert_eq!(
+        last_request(&fx)["assets"],
+        json!([
+            {"path": "assets/clip1.mp4", "kind": "video", "origin": "project", "duration_ms": 12400, "width": 1080, "height": 1920},
+            {"path": "assets/voice.wav", "kind": "audio", "origin": "project", "duration_ms": 3000},
+            {"path": "assets/star.svg", "kind": "icon", "origin": "project"},
+            {"path": "lib.png", "kind": "image", "origin": "library"}
+        ])
+    );
+}
+
+#[test]
+fn without_a_project_the_library_is_listed_as_before_and_a_bad_project_is_an_input_error() {
+    let fx = Fixture::new("noproject", Some(slower()));
+    fs::write(fx.dir.join("public/lib.png"), b"x").unwrap();
+    assert_eq!(fx.propose(&args("slower"))["ok"], true);
+    assert_eq!(
+        last_request(&fx)["assets"],
+        json!([{"path": "lib.png", "kind": "image", "origin": "library"}])
+    );
+    // A project folder that is not a project of the studio: refused, nothing is asked of Claude.
+    let runs = fx.runs();
+    let mut a = args("slower");
+    a.project_dir = Some("/elsewhere".into());
+    let got = fx.propose(&a);
+    assert_eq!(kind(&got), "input");
+    assert!(message(&got).contains("no project"), "{}", message(&got));
+    assert_eq!(fx.runs(), runs);
 }

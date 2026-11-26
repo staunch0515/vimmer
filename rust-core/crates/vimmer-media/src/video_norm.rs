@@ -1,102 +1,25 @@
-//! Video clips: probing a file and the ffmpeg arguments that normalize a clip once before render.
+//! Video clips: the ffmpeg arguments that normalize a clip once before render (probing is in
+//! `video_probe`).
 //!
 //! A clip is normalized to exactly the frames the renderer will show: trimmed, at its speed, at
-//! the timeline fps (constant), no larger than the timeline frame, H.264 yuv420p with a short GOP
-//! and no B-frames so any frame can be decoded quickly and exactly. Its sound, when it is heard,
-//! goes to a separate WAV fitted to the time it plays (looped with the picture when the clip
-//! loops). The scheduler runs the commands (cancellable) and caches the outputs by
+//! the timeline fps (constant), upright (ffmpeg applies the stored rotation), sized for its `fit`
+//! in its box (see [`fit_size`]), BT.709 SDR (HDR is tone-mapped when ffmpeg can), H.264 yuv420p
+//! with a short GOP and no B-frames so any frame can be decoded quickly and exactly. Its sound,
+//! when it is heard, goes to a separate WAV fitted to the time it plays (looped with the picture
+//! when the clip loops). The scheduler runs the commands (cancellable) and caches the outputs by
 //! [`fingerprint`] of the source bytes plus [`ClipJob::key`].
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use vimmer_dsl::Resolution;
+use vimmer_dsl::{ImageFit, Resolution};
 
-use crate::audio::parse_ffmpeg_duration_ms;
-use crate::MediaError;
+use crate::video_probe::ToneMapper;
 
 /// Frames between keyframes of a normalized clip (half a second at 30 fps).
 pub const CLIP_GOP: u32 = 15;
 /// Sample rate of a clip's sound (the soundtrack's rate).
 pub const CLIP_SAMPLE_RATE: u64 = 48_000;
-
-/// What `ffmpeg -i` says about a video file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VideoInfo {
-    pub duration_ms: u64,
-    pub width: u32,
-    pub height: u32,
-    /// Frame rate from the stream line (`30 fps`, `29.97 fps`), when there is one.
-    pub fps: Option<f64>,
-    pub has_audio: bool,
-}
-
-/// Reads the first video stream of ffmpeg's banner: `Duration:`, `WxH` and `fps` of the first
-/// `Video:` stream line, and whether any `Audio:` stream exists. `None` without a duration or a
-/// video stream (an audio file, an image, a broken file).
-pub fn parse_video_info(banner: &str) -> Option<VideoInfo> {
-    let duration_ms = parse_ffmpeg_duration_ms(banner)?;
-    let video = banner
-        .lines()
-        .find(|l| l.contains("Stream #") && l.contains("Video:"))?;
-    // Attached pictures (cover art in an audio file) are not a video.
-    if video.contains("(attached pic)") {
-        return None;
-    }
-    let after = video.split("Video:").nth(1)?;
-    let (width, height) = after
-        .split([',', ' '])
-        .filter_map(|tok| {
-            let (w, h) = tok.split_once('x')?;
-            Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
-        })
-        .find(|&(w, h)| w > 0 && h > 0)?;
-    let fps = after.split(',').find_map(|part| {
-        let part = part.trim();
-        part.strip_suffix(" fps")?.trim().parse::<f64>().ok()
-    });
-    let has_audio = banner
-        .lines()
-        .any(|l| l.contains("Stream #") && l.contains("Audio:"));
-    Some(VideoInfo {
-        duration_ms,
-        width,
-        height,
-        fps,
-        has_audio,
-    })
-}
-
-/// Probes `path` with `ffmpeg -i`. A missing file, a file ffmpeg cannot open and a file without
-/// a video stream are each a [`MediaError::Video`] with the reason.
-pub fn probe_video(ffmpeg: &Path, path: &Path) -> Result<VideoInfo, MediaError> {
-    let err = |reason: String| MediaError::Video {
-        path: path.display().to_string(),
-        reason,
-    };
-    if !path.is_file() {
-        return Err(err("file not found".into()));
-    }
-    let output = std::process::Command::new(ffmpeg)
-        .args(["-hide_banner", "-nostdin", "-i"])
-        .arg(path)
-        .output()?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    parse_video_info(&stderr).ok_or_else(|| {
-        let reason = if !stderr.contains("Duration:") {
-            let last = stderr
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty() && !l.contains("output file"))
-                .unwrap_or("")
-                .trim();
-            format!("not a video ffmpeg can open ({last})")
-        } else {
-            "not a video: no video stream with a duration (an image or an audio file?)".into()
-        };
-        err(reason)
-    })
-}
 
 /// A 128-bit FNV-1a fingerprint of the file's bytes, as 32 hex digits. Not cryptographic: it only
 /// tells a changed source from an unchanged one for the cache.
@@ -116,8 +39,13 @@ pub fn fingerprint(path: &Path) -> std::io::Result<String> {
 
 /// The fingerprint of a string (for combining a source fingerprint with parameters).
 pub fn fingerprint_str(s: &str) -> String {
+    fingerprint_bytes(s.as_bytes())
+}
+
+/// The fingerprint of some bytes.
+pub fn fingerprint_bytes(bytes: &[u8]) -> String {
     let mut hasher = Fnv128::default();
-    hasher.write(s.as_bytes());
+    hasher.write(bytes);
     hasher.hex()
 }
 
@@ -144,7 +72,108 @@ impl Fnv128 {
     }
 }
 
-/// One normalization of a clip: which part of the file, how fast, and how many output frames.
+/// The picture size of a normalized clip: scale the source (display size) to `scale`, then cut
+/// the centre `crop` when there is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FitSize {
+    pub scale: (u32, u32),
+    pub crop: Option<(u32, u32)>,
+}
+
+impl FitSize {
+    /// The size of the written picture.
+    pub fn output(&self) -> (u32, u32) {
+        self.crop.unwrap_or(self.scale)
+    }
+}
+
+/// Largest even number at most `x` (at least 2).
+fn floor_even(x: f64) -> u32 {
+    (((x + 1e-6).floor() as u32) / 2 * 2).max(2)
+}
+
+/// How big a clip of display size `source` is written for a `fit` in a `target` box, in pixels:
+///
+/// * `cover`: scaled so it covers the box, never above its own size, then cut to the box's aspect
+///   around the centre. The renderer shows it with `object-fit: cover` (centred) in an element the
+///   size of the box, and scene motion / keyframes transform that element, so the cut-off part
+///   could never show. A source smaller than the box keeps its pixels (the renderer enlarges it).
+/// * `contain`: scaled to fit inside the box, never above its own size.
+///
+/// Sizes are even (yuv420p). A zero-sized box or source keeps the source size.
+pub fn fit_size(source: Resolution, target: Resolution, fit: ImageFit) -> FitSize {
+    let (sw, sh) = (f64::from(source.width), f64::from(source.height));
+    let (bw, bh) = (f64::from(target.width), f64::from(target.height));
+    if sw <= 0.0 || sh <= 0.0 || bw <= 0.0 || bh <= 0.0 {
+        return FitSize {
+            scale: (floor_even(sw.max(2.0)), floor_even(sh.max(2.0))),
+            crop: None,
+        };
+    }
+    let s = match fit {
+        ImageFit::Cover => (bw / sw).max(bh / sh),
+        ImageFit::Contain => (bw / sw).min(bh / sh),
+    }
+    .min(1.0);
+    let scale = (floor_even(sw * s), floor_even(sh * s));
+    let crop = match fit {
+        ImageFit::Contain => None,
+        ImageFit::Cover => {
+            let (w, h) = (f64::from(scale.0), f64::from(scale.1));
+            let cw = scale.0.min(floor_even(h * bw / bh));
+            let ch = scale.1.min(floor_even(w * bh / bw));
+            ((cw, ch) != scale).then_some((cw, ch))
+        }
+    };
+    FitSize { scale, crop }
+}
+
+/// Turning an HDR source into BT.709 SDR: the mapper and what the source is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToneMap {
+    pub mapper: ToneMapper,
+    /// The source's transfer (`arib-std-b67`, `smpte2084`), primaries and matrix, as ffprobe
+    /// names them.
+    pub transfer: String,
+    pub primaries: Option<String>,
+    pub matrix: Option<String>,
+}
+
+impl ToneMap {
+    /// The filters (after scaling) that map the picture to BT.709 SDR, ending in yuv420p.
+    pub fn filter(&self) -> String {
+        match self.mapper {
+            ToneMapper::Zscale => {
+                // zimg's names: primaries `2020`, matrix `2020_ncl` (BT.2020 is what HLG and PQ
+                // use when untagged). `mobius` keeps the shadows and mid-tones as they are and
+                // only rolls the highlights off: measured on HLG made from SDR bars it comes back
+                // within 10% of the original brightness, where the common `hable` recipe loses
+                // a third of it.
+                let pin = match self.primaries.as_deref() {
+                    Some("bt709") => "709",
+                    _ => "2020",
+                };
+                let min = match self.matrix.as_deref() {
+                    Some("bt2020c") => "2020_cl",
+                    Some("bt709") => "709",
+                    _ => "2020_ncl",
+                };
+                format!(
+                    "zscale=tin={tin}:pin={pin}:min={min}:t=linear:npl=100,format=gbrpf32le,\
+                     zscale=p=709,tonemap=tonemap=mobius:desat=0,\
+                     zscale=t=709:m=709:r=tv,format=yuv420p",
+                    tin = self.transfer,
+                )
+            }
+            ToneMapper::Libplacebo => "libplacebo=colorspace=bt709:color_primaries=bt709:\
+                 color_trc=bt709:range=tv:tonemapping=auto:format=yuv420p"
+                .to_string(),
+        }
+    }
+}
+
+/// One normalization of a clip: which part of the file, how fast, how many output frames and how
+/// big.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipJob {
     pub src: PathBuf,
@@ -156,27 +185,50 @@ pub struct ClipJob {
     pub fps: u32,
     /// Exactly this many frames are written (the last frame is repeated if the file runs short).
     pub frames: u64,
-    /// The picture is scaled down to fit inside this box, never up.
-    pub max: Resolution,
+    /// Display size of the source (after its rotation), from the probe.
+    pub source_size: Resolution,
+    /// The box the clip is shown in, px: the frame for a scene background, the layer's box for a
+    /// `video` layer.
+    pub target: Resolution,
+    /// How the clip fills `target` (the clip's `fit`), see [`fit_size`].
+    pub fit: ImageFit,
+    /// Set for an HDR source when ffmpeg can tone-map; an HDR source without one is converted
+    /// as if it were SDR (washed out), and the scheduler warns.
+    pub tone_map: Option<ToneMap>,
 }
 
 impl ClipJob {
     /// Everything but the source bytes that changes the output, for the cache key.
     pub fn key(&self) -> String {
+        let size = self.size();
+        let (w, h) = size.scale;
+        let crop = size
+            .crop
+            .map_or(String::new(), |(cw, ch)| format!("c{cw}x{ch}"));
+        let tone = self.tone_map.as_ref().map_or(String::from("sdr"), |t| {
+            format!(
+                "{}:{}:{}:{}",
+                t.mapper.as_str(),
+                t.transfer,
+                t.primaries.as_deref().unwrap_or("-"),
+                t.matrix.as_deref().unwrap_or("-")
+            )
+        });
         format!(
-            "v1|{}|{}|{:.6}|{}|{}|{}x{}",
-            self.trim_start_ms,
-            self.source_ms,
-            self.speed,
-            self.fps,
-            self.frames,
-            self.max.width,
-            self.max.height
+            "v2|{}|{}|{:.6}|{}|{}|{w}x{h}{crop}|{tone}|bt709",
+            self.trim_start_ms, self.source_ms, self.speed, self.fps, self.frames,
         )
     }
 
+    /// The written picture size (see [`fit_size`]).
+    pub fn size(&self) -> FitSize {
+        fit_size(self.source_size, self.target, self.fit)
+    }
+
     /// Input options: accurate seek to the trim start and read only the trimmed part. A file that
-    /// runs short is padded by the filter (`tpad`), so frames past the trim end never show.
+    /// runs short is padded by the filter (`tpad`), so frames past the trim end never show. ffmpeg
+    /// applies the stored rotation while decoding (`-autorotate` is on by default), so the
+    /// filters see the upright picture at its display size.
     fn input_args(&self) -> Vec<String> {
         vec![
             "-ss".into(),
@@ -188,19 +240,34 @@ impl ClipJob {
         ]
     }
 
-    /// The video filter: restart time at 0, apply the speed, resample to a constant `fps`,
-    /// scale down to fit `max` (even sizes), and repeat the last frame if the file is short.
+    /// The video filter: restart time at 0, apply the speed, resample to a constant `fps`, scale
+    /// (and cut) for the fit, tone-map HDR to BT.709, square pixels, yuv420p, and repeat the last
+    /// frame if the file is short.
     pub fn video_filter(&self) -> String {
-        format!(
-            "setpts=(PTS-STARTPTS)/{speed:.6},fps={fps},\
-             scale=w='min(iw,{w})':h='min(ih,{h})':force_original_aspect_ratio=decrease:force_divisible_by=2,\
-             setsar=1,format=yuv420p,tpad=stop_mode=clone:stop={frames}",
+        let size = self.size();
+        let mut f = format!(
+            "setpts=(PTS-STARTPTS)/{speed:.6},fps={fps},scale={w}:{h}",
             speed = self.speed,
             fps = self.fps,
-            w = self.max.width,
-            h = self.max.height,
-            frames = self.frames,
-        )
+            w = size.scale.0,
+            h = size.scale.1,
+        );
+        if let Some((cw, ch)) = size.crop {
+            f.push_str(&format!(",crop={cw}:{ch}"));
+        }
+        if let Some(tone) = &self.tone_map {
+            f.push(',');
+            f.push_str(&tone.filter());
+        }
+        // ffmpeg 7+ takes the stream's colour tags from the frames, so they are set here (the
+        // `-color_*` output options alone leave an untagged source untagged).
+        f.push_str(&format!(
+            ",setsar=1,format=yuv420p,\
+             setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,\
+             tpad=stop_mode=clone:stop={}",
+            self.frames
+        ));
+        f
     }
 
     /// Full ffmpeg arguments that write the normalized clip to `dst` (an `.mp4`).
@@ -234,6 +301,16 @@ impl ClipJob {
             "0".into(),
             "-pix_fmt".into(),
             "yuv420p".into(),
+            // Always tagged BT.709 SDR, which is what the frames are after tone mapping (and
+            // what an SDR source almost always is).
+            "-color_primaries".into(),
+            "bt709".into(),
+            "-color_trc".into(),
+            "bt709".into(),
+            "-colorspace".into(),
+            "bt709".into(),
+            "-color_range".into(),
+            "tv".into(),
             "-an".into(),
             "-movflags".into(),
             "+faststart".into(),
@@ -317,55 +394,6 @@ fn secs(ms: u64) -> String {
 mod tests {
     use super::*;
 
-    const BANNER: &str = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':
-  Metadata:
-    major_brand     : isom
-  Duration: 00:00:04.00, start: 0.000000, bitrate: 412 kb/s
-  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], 403 kb/s, 30 fps, 30 tbr, 15360 tbn (default)
-  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 2 kb/s (default)
-At least one output file must be specified";
-
-    #[test]
-    fn parses_size_rate_and_audio() {
-        let info = parse_video_info(BANNER).unwrap();
-        assert_eq!(
-            info,
-            VideoInfo {
-                duration_ms: 4_000,
-                width: 640,
-                height: 360,
-                fps: Some(30.0),
-                has_audio: true,
-            }
-        );
-        let webm = "  Duration: 00:00:02.50, start: 0.000000, bitrate: 1 kb/s
-  Stream #0:0: Video: vp9 (Profile 0), yuv420p(tv, progressive), 1280x720, SAR 1:1 DAR 16:9, 29.97 fps, 29.97 tbr, 1k tbn (default)";
-        let info = parse_video_info(webm).unwrap();
-        assert_eq!(
-            (info.width, info.height, info.fps),
-            (1280, 720, Some(29.97))
-        );
-        assert!(!info.has_audio);
-    }
-
-    #[test]
-    fn audio_only_and_cover_art_and_garbage_are_not_video() {
-        let audio = "  Duration: 00:00:02.00, start: 0.0, bitrate: 1 kb/s
-  Stream #0:0: Audio: mp3, 44100 Hz, stereo, fltp, 128 kb/s";
-        assert_eq!(parse_video_info(audio), None);
-        let art = "  Duration: 00:00:02.00, start: 0.0, bitrate: 1 kb/s
-  Stream #0:0: Audio: mp3, 44100 Hz, stereo, fltp, 128 kb/s
-  Stream #0:1: Video: mjpeg (Baseline), yuvj420p(pc), 500x500, 90k tbr, 90k tbn (attached pic)";
-        assert_eq!(parse_video_info(art), None);
-        assert_eq!(parse_video_info("moov atom not found"), None);
-    }
-
-    #[test]
-    fn missing_file_is_a_clear_error() {
-        let err = probe_video(Path::new("ffmpeg"), Path::new("/no/such/clip.mp4")).unwrap_err();
-        assert_eq!(err.to_string(), "video /no/such/clip.mp4: file not found");
-    }
-
     #[test]
     fn atempo_chain_multiplies_to_the_speed() {
         assert!(atempo_chain(1.0).is_empty());
@@ -388,11 +416,71 @@ At least one output file must be specified";
             speed: 2.0,
             fps: 30,
             frames: 45,
-            max: Resolution {
-                width: 1920,
-                height: 1080,
-            },
+            source_size: res(1280, 720),
+            target: res(1920, 1080),
+            fit: ImageFit::Cover,
+            tone_map: None,
         }
+    }
+
+    fn res(width: u32, height: u32) -> Resolution {
+        Resolution { width, height }
+    }
+
+    fn fit(sw: u32, sh: u32, bw: u32, bh: u32, f: ImageFit) -> FitSize {
+        fit_size(res(sw, sh), res(bw, bh), f)
+    }
+
+    #[test]
+    fn cover_covers_the_box_and_cuts_to_its_aspect() {
+        // A 4K portrait phone clip in a landscape frame: scaled to the frame's width (not down to
+        // 608x1080), then the centre band.
+        let p = fit(2160, 3840, 1920, 1080, ImageFit::Cover);
+        assert_eq!(p.scale, (1920, 3412));
+        assert_eq!(p.crop, Some((1920, 1080)));
+        // A 4K landscape clip in a portrait frame: scaled to the frame's height.
+        let l = fit(3840, 2160, 1080, 1920, ImageFit::Cover);
+        assert_eq!(l.scale, (3412, 1920));
+        assert_eq!(l.output(), (1080, 1920));
+        // Same aspect: just scaled, nothing to cut.
+        assert_eq!(fit(3840, 2160, 1920, 1080, ImageFit::Cover).crop, None);
+        assert_eq!(
+            fit(3840, 2160, 1920, 1080, ImageFit::Cover).scale,
+            (1920, 1080)
+        );
+        // Smaller than the box: never enlarged, cut to the box's aspect at its own size.
+        let small = fit(1080, 1920, 1920, 1080, ImageFit::Cover);
+        assert_eq!(small.scale, (1080, 1920));
+        assert_eq!(small.crop, Some((1080, 606)));
+        // A PiP layer box (576x324 of a 1080p frame) from a portrait clip.
+        let pip = fit(1080, 1920, 576, 324, ImageFit::Cover);
+        assert_eq!((pip.scale, pip.crop), ((576, 1024), Some((576, 324))));
+    }
+
+    #[test]
+    fn contain_fits_inside_and_never_enlarges() {
+        assert_eq!(
+            fit(2160, 3840, 1920, 1080, ImageFit::Contain),
+            FitSize {
+                scale: (606, 1080),
+                crop: None
+            }
+        );
+        assert_eq!(
+            fit(3840, 2160, 1080, 1920, ImageFit::Contain).scale,
+            (1080, 606)
+        );
+        assert_eq!(
+            fit(640, 360, 1920, 1080, ImageFit::Contain).scale,
+            (640, 360)
+        );
+        // Odd sizes become even, without exceeding the source.
+        assert_eq!(
+            fit(641, 361, 1920, 1080, ImageFit::Contain).scale,
+            (640, 360)
+        );
+        // No box: the source size.
+        assert_eq!(fit(1280, 720, 0, 0, ImageFit::Cover).scale, (1280, 720));
     }
 
     #[test]
@@ -409,7 +497,38 @@ At least one output file must be specified";
             s.contains("-g 15 -keyint_min 15 -sc_threshold 0 -bf 0"),
             "{s}"
         );
+        assert!(s.contains("scale=1280:720,setsar=1,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,tpad"), "{s}");
+        assert!(
+            s.contains("-color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv"),
+            "{s}"
+        );
         assert!(s.ends_with("-an -movflags +faststart /g/x.mp4"));
+    }
+
+    #[test]
+    fn video_filter_cuts_for_cover_and_tone_maps_hdr() {
+        let mut j = job();
+        j.source_size = res(2160, 3840);
+        assert!(j
+            .video_filter()
+            .contains(",scale=1920:3412,crop=1920:1080,setsar=1,"));
+        j.fit = ImageFit::Contain;
+        assert!(j.video_filter().contains(",scale=606:1080,setsar=1,"));
+        j.tone_map = Some(ToneMap {
+            mapper: ToneMapper::Zscale,
+            transfer: "arib-std-b67".into(),
+            primaries: Some("bt2020".into()),
+            matrix: Some("bt2020nc".into()),
+        });
+        let f = j.video_filter();
+        assert!(
+            f.contains(",scale=606:1080,zscale=tin=arib-std-b67:pin=2020:min=2020_ncl:t=linear:npl=100,format=gbrpf32le,zscale=p=709,tonemap=tonemap=mobius:desat=0,zscale=t=709:m=709:r=tv,format=yuv420p,setsar=1,"),
+            "{f}"
+        );
+        let mut gpu = j.clone();
+        gpu.tone_map.as_mut().unwrap().mapper = ToneMapper::Libplacebo;
+        assert!(gpu.video_filter().contains(",libplacebo=colorspace=bt709:"));
+        assert_ne!(gpu.key(), j.key(), "the mapper is part of the key");
     }
 
     #[test]
@@ -432,6 +551,20 @@ At least one output file must be specified";
         let mut b = job();
         b.speed = 1.0;
         assert_ne!(a.key(), b.key());
+        assert!(
+            a.key().starts_with("v2|"),
+            "normalized clips from v1 are not reused"
+        );
+        let mut c = job();
+        c.source_size = res(2160, 3840);
+        let mut cover = c.clone();
+        cover.fit = ImageFit::Cover;
+        c.fit = ImageFit::Contain;
+        assert_ne!(cover.key(), c.key(), "a different fit is a different size");
+        c.fit = ImageFit::Contain;
+        let mut d = job();
+        d.target = res(1080, 1920);
+        assert_ne!(a.key(), d.key());
         assert_eq!(fingerprint_str("abc"), fingerprint_str("abc"));
         assert_ne!(fingerprint_str("abc"), fingerprint_str("abd"));
         assert_eq!(fingerprint_str("").len(), 32);

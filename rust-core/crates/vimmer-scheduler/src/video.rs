@@ -1,8 +1,10 @@
 //! Video clips (`scene.video` and `video` layers), prepared once before render.
 //!
-//! Each clip is probed and normalized by ffmpeg into `public/generated/videos/<key>.mp4`: exactly
-//! the frames it shows (trimmed, at its speed, fitted to its scene or layer, constant fps, no
-//! larger than the frame). The render copy of the timeline then points at that file with a trivial
+//! Each clip is probed (ffprobe) and normalized by ffmpeg into
+//! `public/generated/videos/<key>.mp4`: exactly the frames it shows (trimmed, at its speed, fitted
+//! to its scene or layer, constant fps), upright, sized for its `fit` in its box (the frame for a
+//! background, the layer box for a layer; `cover` is cut to the box, never enlarged) and BT.709 SDR
+//! (HDR sources tone-mapped when ffmpeg has `zscale`+`tonemap` or `libplacebo`). The render copy of the timeline then points at that file with a trivial
 //! clip (`trim 0..its length`, speed 1), so the renderer only maps a scene or layer frame to a clip
 //! frame (freeze or loop, `motion/video.ts`), never seeks a long file at a speed. A clip that is
 //! heard (`volume > 0`) also gets a WAV of its sound fitted to the same time, which `audio.rs`
@@ -13,8 +15,10 @@
 
 use std::path::Path;
 
-use vimmer_dsl::{clip_frames, FitTime, LayerContent, VideoClip, VideoTimeline};
-use vimmer_media::{fingerprint, fingerprint_str, probe_video, ClipJob, VideoInfo};
+use vimmer_dsl::{clip_frames, FitTime, LayerContent, Resolution, VideoClip, VideoTimeline};
+use vimmer_media::{
+    fingerprint, fingerprint_str, probe_video, tone_mapper, ClipJob, ToneMap, ToneMapper, VideoInfo,
+};
 
 use crate::audio::ClipSound;
 use crate::control::{Progress, RenderContext};
@@ -31,6 +35,8 @@ struct Occurrence {
     /// First and end (exclusive) frame of the clip's time in its scene.
     from: u64,
     to: u64,
+    /// The box the clip is shown in, px.
+    target: Resolution,
 }
 
 fn ms_to_frames(ms: u64, fps: u32) -> u64 {
@@ -43,6 +49,8 @@ fn frames_to_ms(frames: u64, fps: u32) -> u64 {
 
 fn occurrences(timeline: &VideoTimeline) -> Vec<Occurrence> {
     let fps = timeline.fps;
+    let frame = timeline.resolution;
+    let px = |fraction: f32, of: u32| ((f64::from(fraction) * f64::from(of)).round() as u32).max(1);
     let mut out = Vec::new();
     for (si, scene) in timeline.scenes.iter().enumerate() {
         let scene_frames = u64::from(scene.duration_frames(fps));
@@ -52,6 +60,7 @@ fn occurrences(timeline: &VideoTimeline) -> Vec<Occurrence> {
                 layer: None,
                 from: 0,
                 to: scene_frames,
+                target: frame,
             });
         }
         for (li, layer) in scene.layers.iter().enumerate() {
@@ -61,11 +70,18 @@ fn occurrences(timeline: &VideoTimeline) -> Vec<Occurrence> {
                 let to = layer
                     .end_ms
                     .map_or(scene_frames, |e| ms_to_frames(e, fps).min(scene_frames));
+                // The layer's box; a video layer always has a height (validation), the frame's
+                // height stands in otherwise.
+                let target = Resolution {
+                    width: px(layer.width, frame.width),
+                    height: layer.height.map_or(frame.height, |h| px(h, frame.height)),
+                };
                 out.push(Occurrence {
                     scene: si,
                     layer: Some(li),
                     from,
                     to,
+                    target,
                 });
             }
         }
@@ -122,17 +138,31 @@ pub struct ClipPlan {
     pub span: u64,
 }
 
-/// Plans one clip from its probe: resolves the trim against the file length, fits `stretch`, and
-/// cuts a clip longer than its time (it would never be shown). `Err` is a message for the user.
+/// Where and how one clip is shown, for [`plan_clip`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipPlace {
+    /// Frames of the clip's scene or layer time.
+    pub span: u64,
+    /// The box the clip is shown in, px (the frame for a background, the layer box for a layer).
+    pub target: Resolution,
+    /// How this ffmpeg tone-maps HDR, if it can.
+    pub tone_mapper: Option<ToneMapper>,
+}
+
+/// Plans one clip from its probe: resolves the trim against the file length, fits `stretch`, cuts
+/// a clip longer than its time (it would never be shown), sizes it for its `fit` in its box (the
+/// probe's display size, so a rotated phone clip counts as portrait) and tone-maps HDR. `Err` is a
+/// message for the user.
 pub fn plan_clip(
     clip: &VideoClip,
     info: &VideoInfo,
     src: &Path,
-    span: u64,
+    place: ClipPlace,
     timeline: &VideoTimeline,
     warnings: &mut Vec<String>,
     what: &str,
 ) -> Result<ClipPlan, String> {
+    let span = place.span;
     let fps = timeline.fps;
     let span = span.max(1);
     let file_ms = info.duration_ms;
@@ -162,6 +192,24 @@ pub fn plan_clip(
             (speed, clip_frames(source_ms, speed, fps).min(span))
         }
     };
+    let tone_map = match (info.is_hdr, place.tone_mapper) {
+        (false, _) => None,
+        (true, Some(mapper)) => Some(ToneMap {
+            mapper,
+            transfer: info.color_transfer.clone().unwrap_or_default(),
+            primaries: info.color_primaries.clone(),
+            matrix: info.color_space.clone(),
+        }),
+        (true, None) => {
+            warnings.push(format!(
+                "{what}: `{}` is HDR ({}), but this ffmpeg has neither zscale+tonemap nor libplacebo, \
+                 so it is converted without tone mapping and will look washed out",
+                clip.src,
+                info.color_transfer.as_deref().unwrap_or("?")
+            ));
+            None
+        }
+    };
     let job = ClipJob {
         src: src.to_path_buf(),
         trim_start_ms: clip.trim_start_ms,
@@ -169,7 +217,13 @@ pub fn plan_clip(
         speed,
         fps,
         frames,
-        max: timeline.resolution,
+        source_size: Resolution {
+            width: info.width,
+            height: info.height,
+        },
+        target: place.target,
+        fit: clip.fit,
+        tone_map,
     };
     let normalized = VideoClip {
         src: String::new(), // set once the key is known
@@ -244,6 +298,7 @@ pub(crate) async fn preprocess_videos(
     });
     let out_dir = cfg.public_dir.join(VIDEO_DIR);
     tokio::fs::create_dir_all(&out_dir).await?;
+    let mut mapper: Option<Option<ToneMapper>> = None;
 
     let mut probes: Vec<(String, VideoInfo, String)> = Vec::new();
     let mut encoded = 0;
@@ -273,10 +328,33 @@ pub(crate) async fn preprocess_videos(
                 (info, fp)
             }
         };
-        let mut plan = plan_clip(&clip, &info, &src, o.to - o.from, timeline, warnings, &what)
-            .map_err(|message| SchedulerError::Video {
-                what: what.clone(),
-                message,
+        // Asked once, and only when a clip is HDR (it runs `ffmpeg -filters`).
+        let tone_mapper = if info.is_hdr {
+            match mapper {
+                Some(m) => m,
+                None => {
+                    let ffmpeg = cfg.ffmpeg.clone();
+                    let m = tokio::task::spawn_blocking(move || tone_mapper(&ffmpeg))
+                        .await
+                        .map_err(|e| SchedulerError::Join(e.to_string()))?;
+                    mapper = Some(m);
+                    m
+                }
+            }
+        } else {
+            None
+        };
+        let place = ClipPlace {
+            span: o.to - o.from,
+            target: o.target,
+            tone_mapper,
+        };
+        let mut plan =
+            plan_clip(&clip, &info, &src, place, timeline, warnings, &what).map_err(|message| {
+                SchedulerError::Video {
+                    what: what.clone(),
+                    message,
+                }
             })?;
         let key = fingerprint_str(&format!("{src_fp}|{}", plan.job.key()));
         let file = format!("{key}.mp4");
@@ -346,8 +424,23 @@ mod tests {
             duration_ms: ms,
             width: 640,
             height: 360,
+            coded_width: 640,
+            coded_height: 360,
             fps: Some(30.0),
-            has_audio: false,
+            ..Default::default()
+        }
+    }
+
+    const FRAME: Resolution = Resolution {
+        width: 1920,
+        height: 1080,
+    };
+
+    fn place(span: u64) -> ClipPlace {
+        ClipPlace {
+            span,
+            target: FRAME,
+            tone_mapper: Some(ToneMapper::Zscale),
         }
     }
 
@@ -360,9 +453,18 @@ mod tests {
             (occ[0].scene, occ[0].layer, occ[0].from, occ[0].to),
             (0, None, 0, 90)
         );
+        assert_eq!(occ[0].target, FRAME, "a background fills the frame");
         assert_eq!(
             (occ[1].scene, occ[1].layer, occ[1].from, occ[1].to),
             (1, Some(0), 15, 51)
+        );
+        assert_eq!(
+            occ[1].target,
+            Resolution {
+                width: 576,
+                height: 324
+            },
+            "a layer's box"
         );
     }
 
@@ -376,7 +478,7 @@ mod tests {
             &clip,
             &info(6_000),
             Path::new("/p/a.mp4"),
-            90,
+            place(90),
             &t,
             &mut w,
             "x",
@@ -396,7 +498,7 @@ mod tests {
             &clip,
             &info(20_000),
             Path::new("/p/a.mp4"),
-            90,
+            place(90),
             &t,
             &mut w,
             "x",
@@ -413,13 +515,105 @@ mod tests {
         clip.fit_time = FitTime::Stretch;
         clip.trim_end_ms = Some(9_000);
         let mut w = Vec::new();
-        let p = plan_clip(&clip, &info(4_000), Path::new("/p"), 60, &t, &mut w, "s").unwrap();
+        let p = plan_clip(
+            &clip,
+            &info(4_000),
+            Path::new("/p"),
+            place(60),
+            &t,
+            &mut w,
+            "s",
+        )
+        .unwrap();
         assert_eq!(p.job.frames, 60);
         assert!((p.job.speed - 2.0).abs() < 1e-9, "4 s into 2 s");
         assert_eq!(p.normalized.fit_time, FitTime::Freeze);
         assert_eq!(w.len(), 1, "trim_end past the file warns: {w:?}");
         clip.trim_start_ms = 4_000;
-        let err = plan_clip(&clip, &info(4_000), Path::new("/p"), 60, &t, &mut w, "s");
+        let err = plan_clip(
+            &clip,
+            &info(4_000),
+            Path::new("/p"),
+            place(60),
+            &t,
+            &mut w,
+            "s",
+        );
         assert!(err.unwrap_err().contains("at or after the end"));
+    }
+
+    /// An iPhone portrait clip: coded 3840x2160 with a 90° display matrix, HLG.
+    fn iphone() -> VideoInfo {
+        VideoInfo {
+            duration_ms: 6_000,
+            width: 2160,
+            height: 3840,
+            coded_width: 3840,
+            coded_height: 2160,
+            rotation: 90,
+            color_transfer: Some("arib-std-b67".into()),
+            color_primaries: Some("bt2020".into()),
+            color_space: Some("bt2020nc".into()),
+            is_hdr: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_rotated_hdr_clip_is_sized_by_its_display_shape_and_tone_mapped() {
+        let t = timeline();
+        let clip = VideoClip::new("c/phone.mov");
+        let mut w = Vec::new();
+        let p = plan_clip(
+            &clip,
+            &iphone(),
+            Path::new("/p"),
+            place(90),
+            &t,
+            &mut w,
+            "x",
+        )
+        .unwrap();
+        assert_eq!(
+            p.job.source_size,
+            Resolution {
+                width: 2160,
+                height: 3840
+            }
+        );
+        // Cover in a landscape frame: scaled to the frame width, cut to the frame.
+        let size = p.job.size();
+        assert_eq!((size.scale, size.output()), ((1920, 3412), (1920, 1080)));
+        let tone = p.job.tone_map.clone().unwrap();
+        assert_eq!(
+            (tone.mapper, tone.transfer.as_str()),
+            (ToneMapper::Zscale, "arib-std-b67")
+        );
+        assert!(w.is_empty(), "{w:?}");
+
+        // Contain, and an ffmpeg without a tone mapper: converted anyway, with a warning.
+        let mut contain = clip.clone();
+        contain.fit = vimmer_dsl::ImageFit::Contain;
+        let no_mapper = ClipPlace {
+            tone_mapper: None,
+            ..place(90)
+        };
+        let p = plan_clip(
+            &contain,
+            &iphone(),
+            Path::new("/p"),
+            no_mapper,
+            &t,
+            &mut w,
+            "x",
+        )
+        .unwrap();
+        assert_eq!(p.job.size().output(), (606, 1080));
+        assert_eq!(p.job.tone_map, None);
+        assert_eq!(w.len(), 1);
+        assert!(
+            w[0].contains("c/phone.mov") && w[0].contains("HDR"),
+            "{w:?}"
+        );
     }
 }

@@ -13,6 +13,13 @@
 // Decoding runs in the page; nothing goes through AVFoundation's player. The composition draws
 // no <Audio> in the preview (PreviewAudioContext in src/audioPlan.ts), so the sounds and gains are
 // exactly the plan's.
+//
+// Video clips with a volume sound here too (the plan's `video` items): the audio track of the video
+// file is fetched and decoded like any other file, then played at the clip's speed. A source's
+// playbackRate changes the pitch with the speed (the render keeps the pitch, atempo); accepted in
+// the preview. A video file is mostly picture, so one larger than MAX_VIDEO_AUDIO_BYTES is not
+// fetched at all: its sound is left out of the preview with a notice (`onProblems`) instead of
+// holding hundreds of MB in the page.
 
 import type { AudioItem } from "../../src/audioPlan";
 
@@ -23,8 +30,11 @@ export type VoicePlan = {
   when: number;
   offset: number;
   stopAt: number | null;
-  /** Looping: loop the buffer's first `loopEnd` seconds. */
+  /** Looping: loop the buffer from `loopStart` to `loopEnd` seconds. */
+  loopStart: number | null;
   loopEnd: number | null;
+  /** File seconds per second of timeline (the item's rate; the Player's rate comes on top). */
+  rate: number;
   /** First timeline frame it sounds on. */
   startFrame: number;
 };
@@ -42,12 +52,17 @@ export type Clock = {
 /** Remotion loops `<Audio loop>` every floor(file length × fps) frames. */
 export const loopFrames = (bufferSec: number, fps: number): number => Math.max(1, Math.floor(bufferSec * fps));
 
+/** The loop's length in timeline frames: the item's own, else the file's (Remotion's). */
+const periodOf = (item: AudioItem, bufferSec: number, fps: number): number =>
+  item.loopFrames != null ? Math.max(1, item.loopFrames) : loopFrames(bufferSec, fps);
+
 /** Where `item` must be in its file at a timeline frame, in frames (looping wraps it). */
 export const fileFrameAt = (item: AudioItem, frame: number, bufferSec: number, fps: number): number => {
-  const rel = frame - item.from + item.fileStart;
-  if (!item.loop) return rel;
-  const period = loopFrames(bufferSec, fps);
-  return ((rel % period) + period) % period;
+  const rate = item.rate ?? 1;
+  const rel = frame - item.from;
+  if (!item.loop) return item.fileStart + rel * rate;
+  const period = periodOf(item, bufferSec, fps);
+  return item.fileStart + (((rel % period) + period) % period) * rate;
 };
 
 /**
@@ -63,21 +78,28 @@ export const planVoice = (item: AudioItem, clock: Clock, bufferSec: number): Voi
   const fileFrame = fileFrameAt(item, start, bufferSec, clock.fps);
   const offset = fileFrame / clock.fps;
   if (!item.loop && offset >= bufferSec) return null;
+  const rate = item.rate ?? 1;
   return {
     when: (start - clock.frame) / speed,
     offset,
     stopAt: Number.isFinite(end) ? (end - clock.frame) / speed : null,
-    loopEnd: item.loop ? loopFrames(bufferSec, clock.fps) / clock.fps : null,
+    loopStart: item.loop ? item.fileStart / clock.fps : null,
+    loopEnd: item.loop ? (item.fileStart + periodOf(item, bufferSec, clock.fps) * rate) / clock.fps : null,
+    rate,
     startFrame: start,
   };
 };
 
 /** The item's gain at a timeline frame (before the Player's volume), as Remotion evaluates it. */
 export const gainAt = (item: AudioItem, frame: number, bufferSec: number, fps: number): number => {
-  if (typeof item.gain === "number") return Math.max(0, item.gain);
+  const duck = item.duck ? item.duck(frame) : 1;
+  if (typeof item.gain === "number") return Math.max(0, item.gain * duck);
   const f = item.loop ? fileFrameAt(item, frame, bufferSec, fps) : frame - item.from + item.fileStart;
-  return Math.max(0, item.gain(f));
+  return Math.max(0, item.gain(f) * duck);
 };
+
+/** Its gain changes over time (a fade, ducking): stepped per frame. */
+const varies = (item: AudioItem): boolean => typeof item.gain !== "number" || item.duck != null;
 
 /** Does the item sound anywhere in [from, to) (frames)? Unknown file lengths count as sounding. */
 export const overlaps = (item: AudioItem, from: number, to: number): boolean =>
@@ -95,6 +117,23 @@ export const DEFAULT_CACHE_BYTES = 128 * 1024 * 1024;
 
 /** A failed load is not retried for this long (a missing file would otherwise be fetched every tick). */
 const RETRY_MS = 5000;
+
+/** A video file larger than this is not fetched for its sound (the preview stays silent for it). */
+export const MAX_VIDEO_AUDIO_BYTES = 200 * 1024 * 1024;
+
+/** A load that will fail the same way again: not retried (a file too large, a video without sound). */
+export class LoadError extends Error {
+  readonly permanent: boolean;
+  constructor(message: string, permanent: boolean) {
+    super(message);
+    this.permanent = permanent;
+  }
+}
+
+const mb = (bytes: number): string => {
+  const n = bytes / (1024 * 1024);
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} MB`;
+};
 
 /** Decoded buffers by URL: loaded once (concurrent asks share the load), evicted least recently used. */
 export class BufferCache<B extends BufferLike> {
@@ -138,9 +177,9 @@ export class BufferCache<B extends BufferLike> {
         this.evict(new Set([...keep, url]));
         return buf;
       },
-      () => {
+      (e: unknown) => {
         this.loading.delete(url);
-        this.failed.set(url, this.now());
+        this.failed.set(url, e instanceof LoadError && e.permanent ? Infinity : this.now());
         return null;
       },
     );
@@ -213,8 +252,8 @@ type Voice = { item: AudioItem; src: SourceLike; gain: GainLike; gainUntil: numb
 
 export type MixerDeps<B extends BufferLike> = {
   createContext: () => ContextLike;
-  /** Fetches and decodes a file in the given context. */
-  decode: (ctx: ContextLike, url: string) => Promise<B>;
+  /** Fetches and decodes a file in the given context; `maxBytes` caps the file's size (LoadError). */
+  decode: (ctx: ContextLike, url: string, maxBytes?: number) => Promise<B>;
   maxBytes?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
@@ -238,6 +277,9 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
   private voices = new Map<string, Voice>();
   private timer: unknown = null;
   private generation = 0;
+  /** Why a video's sound is left out of the preview, by URL (shown by the Preview). */
+  private problems = new Map<string, string>();
+  private listeners = new Set<() => void>();
 
   private deps: MixerDeps<B>;
 
@@ -248,7 +290,35 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
 
   private decodeIn(url: string): Promise<B> {
     const ctx = this.context();
-    return this.deps.decode(ctx, url);
+    if (!this.items.some((i) => i.url === url && i.video)) return this.deps.decode(ctx, url);
+    // A video's sound: size-capped, and not fetched again after it failed (it is large, and a
+    // video without a sound track fails the same way every time).
+    return this.deps.decode(ctx, url, MAX_VIDEO_AUDIO_BYTES).catch((e: unknown) => {
+      // Not fetched (missing file, network): retried later like any other file, no note.
+      if (e instanceof TypeError || (e instanceof Error && /^\d{3} /.test(e.message) && !(e instanceof LoadError))) throw e;
+      // The desktop app's asset URLs carry the whole path percent-encoded: decode, then take the name.
+      const name = decodeURIComponent(url.split("?")[0]).split("/").pop() ?? url;
+      const why = e instanceof LoadError ? e.message : `预览无法解码 {name} 的声音（可能没有音轨），预览里不播放它的声音；成片里照常混音。`;
+      this.setProblem(url, why.replace("{name}", name));
+      throw e instanceof LoadError ? e : new LoadError(String(e), true);
+    });
+  }
+
+  private setProblem(url: string, why: string): void {
+    this.problems.set(url, why);
+    for (const fn of this.listeners) fn();
+  }
+
+  /** Notes on video sounds the preview leaves out, for the URLs in the current plan. */
+  currentProblems(): string[] {
+    const urls = new Set(this.items.filter((i) => i.video).map((i) => i.url));
+    return [...this.problems].filter(([url]) => urls.has(url)).map(([, why]) => why);
+  }
+
+  /** Called when a note is added; returns the unsubscribe. */
+  onProblems(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
   }
 
   /** The audio context, made on first use. It is resumed once (unlock) and then left running. */
@@ -274,9 +344,11 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
   /** The plan to play (from audioPlan), the frame rate and the composition length. */
   setPlan(items: AudioItem[], fps: number, endFrame: number): void {
     const same = fps === this.fps && endFrame === this.endFrame && planKey(items) === planKey(this.items);
+    const notes = this.currentProblems().length;
     this.items = items;
     this.fps = fps;
     this.endFrame = endFrame;
+    if (notes !== this.currentProblems().length) for (const fn of this.listeners) fn();
     if (same) {
       // Gain functions may be new closures with the same values: keep the playing voices.
       for (const v of this.voices.values()) v.item = items.find((i) => i.key === v.item.key) ?? v.item;
@@ -382,6 +454,7 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
     this.stopAll();
     this.stopTimer();
     this.cache.clear();
+    this.problems.clear();
     void this.ctx?.close?.().catch(() => undefined);
     this.ctx = null;
     this.master = null;
@@ -474,10 +547,11 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
       const at = ctx.currentTime;
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = this.rate;
+      // A clip's speed rides on the Player's rate (and changes the pitch, see the top).
+      src.playbackRate.value = this.rate * p.rate;
       if (p.loopEnd != null) {
         src.loop = true;
-        src.loopStart = 0;
+        src.loopStart = p.loopStart ?? 0;
         src.loopEnd = p.loopEnd;
       }
       const gain = ctx.createGain();
@@ -495,9 +569,9 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
       if (p.stopAt != null) src.stop(at + p.stopAt);
       this.voices.set(item.key, voice);
     }
-    // Gain functions (music fades) step once per frame, as the Player sets the volume per frame.
+    // Gain functions (music fades, ducking) step once per frame, as the Player sets the volume per frame.
     for (const v of this.voices.values()) {
-      if (typeof v.item.gain === "number") continue;
+      if (!varies(v.item)) continue;
       const last = Math.min(Math.floor(horizon), this.endFrame);
       for (let f = Math.max(Math.ceil(v.gainUntil), Math.ceil(now)); f <= last; f++) {
         const t = ctx.currentTime + Math.max(0, (f - now) / speed);
@@ -523,18 +597,56 @@ const stopVoice = (v: Voice) => {
 };
 
 /** What makes two plans sound the same (gain functions compared by a few samples). */
+const SAMPLE_FRAMES = [0, 1, 10, 100, 1000, 10000];
 export const planKey = (items: AudioItem[]): string =>
   JSON.stringify(
-    items.map((i) => [i.key, i.url, i.from, i.until, i.fileStart, i.loop, typeof i.gain === "number" ? i.gain : [0, 1, 10, 100, 1000, 10000].map((f) => (i.gain as (f: number) => number)(f))]),
+    items.map((i) => [
+      i.key, i.url, i.from, i.until, i.fileStart, i.loop, i.rate ?? 1, i.loopFrames ?? null, !!i.video,
+      typeof i.gain === "number" ? i.gain : SAMPLE_FRAMES.map((f) => (i.gain as (f: number) => number)(f)),
+      i.duck ? SAMPLE_FRAMES.map((f) => i.duck!(f)) : null,
+    ]),
   );
 
 // ---------------------------------------------------------------- the browser's Web Audio
 
+const tooLarge = (bytes: number, max: number): LoadError =>
+  new LoadError(`{name} 有 ${mb(bytes)}，超过预览的声音上限 ${mb(max)}，预览里不播放它的声音；成片里照常混音。`, true);
+
+/** The response body, failing (and cancelling the download) once it passes `max` bytes. */
+const readCapped = async (res: Response, max: number): Promise<ArrayBuffer> => {
+  const declared = Number(res.headers.get("content-length"));
+  if (declared > max) {
+    void res.body?.cancel().catch(() => undefined);
+    throw tooLarge(declared, max);
+  }
+  if (!res.body) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      void reader.cancel().catch(() => undefined);
+      throw tooLarge(total, max);
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out.buffer;
+};
+
 /** Fetches a file and decodes it in the context (no media element, no AVPlayer). */
-export const fetchAndDecode = async (ctx: ContextLike, url: string): Promise<AudioBuffer> => {
+export const fetchAndDecode = async (ctx: ContextLike, url: string, maxBytes?: number): Promise<AudioBuffer> => {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} ${url}`);
-  const bytes = await res.arrayBuffer();
+  const bytes = maxBytes === undefined ? await res.arrayBuffer() : await readCapped(res, maxBytes);
   return (ctx as unknown as AudioContext).decodeAudioData(bytes);
 };
 
@@ -544,7 +656,7 @@ let shared: PreviewMixer<AudioBuffer> | null = null;
 export const previewMixer = (): PreviewMixer<AudioBuffer> => {
   shared ??= new PreviewMixer<AudioBuffer>({
     createContext: () => new AudioContext() as unknown as ContextLike,
-    decode: (ctx, url) => fetchAndDecode(ctx, url),
+    decode: (ctx, url, maxBytes) => fetchAndDecode(ctx, url, maxBytes),
   });
   return shared;
 };

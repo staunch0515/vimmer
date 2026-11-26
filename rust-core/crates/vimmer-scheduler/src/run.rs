@@ -730,6 +730,17 @@ async fn run_remotion(
         // The soundtrack is mixed once for the whole timeline (audio.rs), never per chunk.
         .arg("--muted")
         .arg("--log=error");
+    // Remotion's own Chrome cannot start from an exFAT volume ("Target closed"); it is then run
+    // from a copy on the startup disk (vimmer-media chrome_local.rs). Otherwise Remotion picks its
+    // browser itself, as before.
+    let remotion_dir = cfg.remotion_dir.clone();
+    let chrome = tokio::task::spawn_blocking(move || vimmer_media::find_chrome(&remotion_dir))
+        .await
+        .ok()
+        .flatten();
+    if let Some(chrome) = chrome.filter(|c| !c.starts_with(&cfg.remotion_dir)) {
+        cmd.arg(format!("--browser-executable={}", chrome.display()));
+    }
     let output = run_process(cmd, cfg, ctx)
         .await
         .map_err(|e| e.to_string())?;

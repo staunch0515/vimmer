@@ -768,7 +768,8 @@ pub fn sanitize_svg(input: &str, width: u32, height: u32) -> Result<SanitizedSvg
 // Rasterizing
 
 /// The headless Chrome to rasterize with: `$VIMMER_CHROME`, else the `chrome-headless-shell`
-/// that Remotion downloads into `<remotion_dir>/node_modules/.remotion/`.
+/// that Remotion downloads into `<remotion_dir>/node_modules/.remotion/` (its copy on the startup
+/// disk when that folder is on a volume Chrome cannot run from, see `chrome_local.rs`).
 pub fn find_chrome(remotion_dir: &Path) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(ENV_CHROME).filter(|p| !p.is_empty()) {
         let p = PathBuf::from(p);
@@ -786,7 +787,9 @@ pub fn find_chrome(remotion_dir: &Path) -> Option<PathBuf> {
             for exe in ["chrome-headless-shell", "chrome-headless-shell.exe"] {
                 let candidate = dir.path().join(exe);
                 if candidate.is_file() {
-                    return Some(candidate);
+                    // From a copy on the startup disk when the project is on a volume Chrome
+                    // cannot run from (chrome_local.rs).
+                    return Some(crate::chrome_local::local_chrome(&candidate));
                 }
             }
         }

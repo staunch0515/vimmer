@@ -639,6 +639,7 @@ fn public_dir_existence_and_symlink_escape() {
     let dir = public_dir();
     let check = EditCheck {
         public_dir: Some(dir.clone()),
+        ..EditCheck::default()
     };
     let out = apply_edit(
         &small(),
@@ -934,6 +935,7 @@ fn ok_in_repo(doc: &Value, patch: Value) -> Result<EditOutcome, Rejection> {
         &patch,
         &EditCheck {
             public_dir: Some(repo_public_dir()),
+            ..EditCheck::default()
         },
     )
 }
@@ -1234,6 +1236,7 @@ fn layer_asset_files_are_checked_in_the_public_dir() {
     let dir = public_dir();
     let check = EditCheck {
         public_dir: Some(dir.clone()),
+        ..EditCheck::default()
     };
     let out = apply_edit(
         &small(),

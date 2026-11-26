@@ -206,6 +206,9 @@ pub struct EditCheck {
     /// The renderer's public dir. When set, new asset paths must not resolve outside it, and a
     /// missing file is a warning.
     pub public_dir: Option<std::path::PathBuf>,
+    /// The open project's folder. A new asset path that is a file here (not outside it) is not
+    /// reported as missing from the public dir.
+    pub project_dir: Option<std::path::PathBuf>,
 }
 
 /// An accepted edit.
@@ -1394,6 +1397,15 @@ pub fn check_asset_path(raw: &str, public_dir: Option<&Path>) -> Result<Option<S
     Ok(None)
 }
 
+/// True when `rel` (already checked as a plain relative path) is a file inside the project folder.
+fn in_project(rel: &str, project_dir: Option<&Path>) -> bool {
+    let Some(dir) = project_dir else { return false };
+    let (Ok(root), Ok(real)) = (dir.canonicalize(), dir.join(rel).canonicalize()) else {
+        return false;
+    };
+    real.starts_with(&root) && real.is_file()
+}
+
 /// `http:`, `file:`, `data:`, `C:` ... anything that looks like `scheme:` before the first `/`.
 fn has_scheme(p: &str) -> bool {
     let head = p.split('/').next().unwrap_or("");
@@ -1717,6 +1729,7 @@ pub fn apply_ops(
             continue;
         }
         match check_asset_path(&value, check.public_dir.as_deref()) {
+            Ok(Some(_)) if in_project(&value, check.project_dir.as_deref()) => {}
             Ok(Some(w)) => warnings.push(format!("{place}: {w}")),
             Ok(None) => {}
             Err(e) => problems.push(problem(
