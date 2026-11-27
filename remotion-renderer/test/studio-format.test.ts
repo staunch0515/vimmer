@@ -117,7 +117,7 @@ test("an import lists each missing file as a problem, and says which files came 
   const lines = got.text.split("\n");
   assert.equal(lines[0], "Imported “v04timeline” with 2 files.");
   assert.match(lines[1], /copied from project “V04”: 1 file\./);
-  assert.match(lines[2], /缺少 2 个文件/);
+  assert.match(lines[2], /Missing 2 files/);
   assert.deepEqual(lines.slice(3, 5), ["  • assets/recordings/voiceover-1.wav", "  • assets/b.png"]);
   assert.match(lines[5], /\/p\/v04timeline/);
 });

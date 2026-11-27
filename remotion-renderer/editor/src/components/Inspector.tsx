@@ -96,11 +96,11 @@ export const Inspector = (props: Props) => {
         </button>
         {props.voice && (
           <button role="tab" aria-selected={tab === "voice"} className={tab === "voice" ? "tab active" : "tab"} onClick={() => setTab("voice")} data-tab="voice">
-            旁白 <span className="count">{props.timeline.voiceover?.length ?? 0}</span>
+            Voice-over <span className="count">{props.timeline.voiceover?.length ?? 0}</span>
           </button>
         )}
         <button role="tab" aria-selected={tab === "brand"} className={tab === "brand" ? "tab active" : "tab"} onClick={() => setTab("brand")} data-tab="brand">
-          样式 Style
+          Style
         </button>
         <button role="tab" aria-selected={tab === "assistant"} className={tab === "assistant" ? "tab active" : "tab"} onClick={() => setTab("assistant")}>
           Assistant
@@ -143,33 +143,33 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
       <button className="btn primary small full" onClick={onAddSubtitle}>+ Cue at playhead ({timecode(playheadMs)})</button>
       {derived && (derived.on || derivedCount > 0) && (
         <div className="derived-subtitles" data-derived-subtitles>
-          <div className="section-title">自动字幕</div>
+          <div className="section-title">Auto subtitles</div>
           <p className="hint dim">
-            {derivedCount > 0 ? `${derivedCount} 条由语音生成（标"自动"）。` : ""}
-            改动其中一条（文字、时间、断行）它就成为你的字幕，之后重新生成不会覆盖；删除一条后，该场景不再自动生成。
-            {offFor.length > 0 ? ` 已关闭自动字幕的场景：${offFor.join("、")}。` : ""}
+            {derivedCount > 0 ? `${derivedCount} generated from speech (marked as auto-generated). ` : ""}
+            If you edit one (text, timing, line breaks) it becomes your own subtitle and regenerating will not overwrite it; after you delete one, that scene is no longer auto-generated.
+            {offFor.length > 0 ? ` Scenes with auto subtitles turned off: ${offFor.join(", ")}.` : ""}
           </p>
           {derived.pending && (
             <p className="hint warn" data-subtitles-pending>
-              字幕待生成：{derived.waiting.waiting > 0 ? `${derived.waiting.waiting} 段语音尚未识别` : "旁白尚未合成"}
-              {derived.waiting.clips > 0 ? `（其中 ${derived.waiting.clips} 段是视频原声）` : ""}。渲染时会识别并按识别结果出字幕。
+              Subtitles pending: {derived.waiting.waiting > 0 ? `${derived.waiting.waiting} speech segments not yet recognized` : "narration not yet synthesized"}
+              {derived.waiting.clips > 0 ? ` (${derived.waiting.clips} of them are video audio)` : ""}. Speech is recognized in the background a moment after you stop editing (and in any case when rendering); subtitles follow the result.
             </p>
           )}
-          {derived.stale && <p className="hint dim">时间更新中，列表可能还会变。</p>}
+          {derived.stale && <p className="hint dim">Timing is updating; the list may still change.</p>}
           <div className="row">
             {derived.onRecognize && (
               <button className="btn small" data-recognize-speech disabled={derived.recognizing.busy} onClick={derived.onRecognize}>
-                {derived.recognizing.busy ? "识别中…" : "识别视频原声"}
+                {derived.recognizing.busy ? "Recognizing…" : "Recognize video audio"}
               </button>
             )}
             <button className="btn ghost small" data-regenerate-subtitles disabled={derivedCount === 0 && offFor.length === 0} onClick={() => derived.onRegenerate(false)}>
-              重新生成
+              Regenerate
             </button>
             {offFor.length > 0 && (
-              <button className="btn ghost small" onClick={() => derived.onRegenerate(true)}>重新生成（含已删除的场景）</button>
+              <button className="btn ghost small" onClick={() => derived.onRegenerate(true)}>Regenerate (including deleted scenes)</button>
             )}
           </div>
-          {derived.recognizing.error && <p className="hint error">识别失败：{derived.recognizing.error.slice(0, 200)}</p>}
+          {derived.recognizing.error && <p className="hint error">Recognition failed: {derived.recognizing.error.slice(0, 200)}</p>}
         </div>
       )}
       <div className="section-title">Cues</div>
@@ -180,7 +180,7 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
           const tag = derivedLabel(c);
           return (
             <li key={i}>
-              <button className={[i === selectedIndex ? "cue active" : "cue", tag ? "auto" : ""].join(" ").trim()} onClick={() => onSelect({ kind: "subtitle", index: i })} title={tag ? `${tag}：由语音生成，改动后成为你的字幕` : undefined}>
+              <button className={[i === selectedIndex ? "cue active" : "cue", tag ? "auto" : ""].join(" ").trim()} onClick={() => onSelect({ kind: "subtitle", index: i })} title={tag ? `${tag}: generated from speech; editing it makes it your own subtitle` : undefined}>
                 <span className="mono dim">{timecode(c.start_ms)}</span>
                 <span className="cue-text">{c.text}</span>
                 {tag && <span className="badge auto" data-derived-cue>{tag}</span>}
@@ -191,8 +191,8 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
       </ul>
       {cue && (
         <>
-          <div className="section-title">Selected cue{isDerived(cue) ? `（${derivedLabel(cue)}）` : ""}</div>
-          {isDerived(cue) && <p className="hint dim">这条由语音生成。改动后它成为你的字幕；删除后该场景不再自动生成字幕。</p>}
+          <div className="section-title">Selected cue{isDerived(cue) ? ` (${derivedLabel(cue)})` : ""}</div>
+          {isDerived(cue) && <p className="hint dim">Generated from speech. Editing it makes it your own subtitle; after deleting it, that scene no longer gets auto subtitles.</p>}
           <Field label="Text">
             <textarea rows={2} value={cue.text} onChange={(e) => patch({ text: e.target.value })} />
           </Field>

@@ -101,8 +101,8 @@ test("regenerating drops derived cues (and, when asked, the opt-outs) in one und
 });
 
 test("the Subtitles tab names where a derived cue comes from, and what waits", () => {
-  assert.equal(ds.derivedLabel(derived(0, 1, "x")), "自动·旁白");
-  assert.equal(ds.derivedLabel(derived(0, 1, "x", "a", "clip")), "自动·视频原声");
+  assert.equal(ds.derivedLabel(derived(0, 1, "x")), "Auto · narration");
+  assert.equal(ds.derivedLabel(derived(0, 1, "x", "a", "clip")), "Auto · video audio");
   assert.equal(ds.derivedLabel(mine), null);
   const clip = scene({ video: { src: "c.mp4", volume: 1 } as Scene["video"] });
   assert.equal(ds.hasHeardClips(timeline([], [clip])), true);

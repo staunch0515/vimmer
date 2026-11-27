@@ -852,3 +852,8 @@ input.ref-name.missing { color: var(--bad, #f87171); }
 .narration-bar { flex: none; flex-wrap: nowrap; height: 40px; overflow: hidden; white-space: nowrap; }
 .narration-bar > * { flex: none; }
 .narration-bar > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* The inspector's tabs are wider than a narrow panel: they take a second row instead of running
+   out of it (where the last ones could not be reached). */
+.tabs { flex-wrap: wrap; }
+.tab { white-space: nowrap; padding: 7px 10px; }

@@ -48,8 +48,8 @@ fn a_video_plan_follows_the_frame_rule_and_the_768_long_edge() {
 #[test]
 fn files_that_cannot_be_described_are_skipped_with_a_reason() {
     let audio = entry("m_1", "assets/a.m4a", "audio", Some(5000), (0, 0));
-    assert!(plan(&audio).unwrap_err().contains("还没有本机转写"));
-    assert!(plan(&with_transcript(audio.clone(), "")).unwrap_err().contains("没有语音"));
+    assert!(plan(&audio).unwrap_err().contains("No local transcript yet"));
+    assert!(plan(&with_transcript(audio.clone(), "")).unwrap_err().contains("No speech"));
     assert!(plan(&with_transcript(audio, "你好")).is_ok());
     assert!(plan(&entry("m_2", "assets/i.svg", "icon", None, (10, 10))).is_err());
     assert!(plan(&entry("m_3", "assets/f.ttf", "font", None, (0, 0))).is_err());

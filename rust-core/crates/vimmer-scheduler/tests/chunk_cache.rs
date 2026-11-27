@@ -307,7 +307,7 @@ async fn unchanged_chunks_are_never_rendered_again() {
     assert_eq!(calls, vec![0, 1, 2, 3]);
     assert_eq!((cold.chunks, cold.reused_chunks), (4, 0));
     assert_eq!(chunks_progress(&p), (4, 4, 0));
-    assert_eq!(cold.chunk_line(), "复用 0 块，渲染 4 块");
+    assert_eq!(cold.chunk_line(), "Reused 0 chunks, rendered 4");
     assert!(cold.warnings.is_empty(), "{:?}", cold.warnings);
 
     let (warm, p, calls) = b.render(&t, b.config("warm", 3_000)).await;
@@ -315,7 +315,7 @@ async fn unchanged_chunks_are_never_rendered_again() {
     assert_eq!(calls, Vec::<usize>::new(), "nothing is rendered twice");
     assert_eq!((warm.chunks, warm.reused_chunks), (4, 4));
     assert_eq!(chunks_progress(&p), (4, 4, 4));
-    assert_eq!(warm.chunk_line(), "复用 4 块，渲染 0 块");
+    assert_eq!(warm.chunk_line(), "Reused 4 chunks, rendered 0");
     assert_eq!(frame_md5(&cold.output), frame_md5(&warm.output));
     assert_eq!(audio_md5(&cold.output), audio_md5(&warm.output));
     assert_eq!(frame_md5(&cold.output).len(), 381);
@@ -326,7 +326,7 @@ async fn unchanged_chunks_are_never_rendered_again() {
     let (one, _, calls) = b.render(&edited, b.config("edited", 3_000)).await;
     let one = one.unwrap();
     assert_eq!(calls, vec![1]);
-    assert_eq!(one.chunk_line(), "复用 3 块，渲染 1 块");
+    assert_eq!(one.chunk_line(), "Reused 3 chunks, rendered 1");
     let mut uncached = b.config("edited-uncached", 3_000);
     uncached.chunk_cache = ChunkCacheConfig::disabled();
     let (fresh, _, calls) = b.render(&edited, uncached).await;
@@ -388,7 +388,7 @@ async fn a_failed_render_leaves_its_finished_chunks() {
     let (resumed, p, calls) = b.render(&t, b.config("resumed", 1)).await;
     let resumed = resumed.unwrap();
     assert_eq!(calls, vec![4, 5, 6], "only the missing chunks");
-    assert_eq!(resumed.chunk_line(), "复用 4 块，渲染 3 块");
+    assert_eq!(resumed.chunk_line(), "Reused 4 chunks, rendered 3");
     assert_eq!(chunks_progress(&p), (7, 7, 4));
 
     let mut uncached = b.config("uncached", 1);

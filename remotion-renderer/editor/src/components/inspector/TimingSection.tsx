@@ -23,16 +23,16 @@ export const TimingSection = ({
   return (
     <>
       <DurationFields scene={scene} span={span} shown={shown} patch={patch} />
-      <div className="section-title">编排 Arrange</div>
+      <div className="section-title">Arrange</div>
       <div className="button-row">
         <button className="btn ghost small" disabled={index === 0} onClick={() => dispatch({ type: "moveScene", index, delta: -1 })}>Move up</button>
         <button className="btn ghost small" disabled={isLast} onClick={() => dispatch({ type: "moveScene", index, delta: 1 })}>Move down</button>
         <button className="btn ghost small" onClick={() => dispatch({ type: "duplicateScene", index })}>Duplicate</button>
         <button className="btn danger small" onClick={() => dispatch({ type: "deleteScene", index })}>Delete</button>
       </div>
-      <button className="btn small full" onClick={() => dispatch({ type: "addScene", after: index })}>+ 在这一幕之后加场景 Add scene after</button>
-      <Advanced label="高级：场景 ID" hint={scene.id} data-advanced="timing">
-        <Field label="ID" hint="其他地方用它指这一幕（字幕、Logo 隐藏、助手）">
+      <button className="btn small full" onClick={() => dispatch({ type: "addScene", after: index })}>+ Add scene after</button>
+      <Advanced label="Advanced: scene ID" hint={scene.id} data-advanced="timing">
+        <Field label="ID" hint="Used elsewhere to refer to this scene (subtitles, hiding the logo, the assistant)">
           <input value={scene.id} onChange={(e) => patch({ id: e.target.value })} />
         </Field>
       </Advanced>
@@ -42,10 +42,10 @@ export const TimingSection = ({
 
 const MODES: (DurationMode | "auto")[] = ["auto", "speech", "clip", "fixed"];
 const MODE_HINT: Record<DurationMode | "auto", string> = {
-  auto: "有旁白时随旁白变长，否则就是下面的时长（旧工程的默认）",
-  speech: "持续到旁白或本幕音频说完再停 0.3 秒；文案改短，场景跟着变短",
-  clip: "持续到背景片段播完（按修剪和速度计）；修剪片段，场景跟着变",
-  fixed: "就是这么长；旁白或音频更长时在场景末被切掉",
+  auto: "Follows the narration when there is one, otherwise the duration below (the default for older projects)",
+  speech: "Lasts until the narration or scene audio finishes, plus 0.3 s; shorten the text and the scene gets shorter",
+  clip: "Lasts until the background clip finishes (counting trim and speed); trim the clip and the scene changes with it",
+  fixed: "Exactly this long; longer narration or audio is cut off at the end of the scene",
 };
 
 /**
@@ -65,9 +65,9 @@ const DurationFields = ({ scene, span, shown, patch }: {
   const number = (
     <CommitNumField
       // A scene that follows its speech or clip (or an auto narrated one) is at least this long.
-      label={flexible ? "最短时长" : span?.speech ? "Duration（最短时长）" : "Duration"}
+      label={flexible ? "Minimum duration" : span?.speech ? "Duration (minimum)" : "Duration"}
       suffix="ms"
-      hint={shown?.differs ? `${timecode(scene.duration_ms)} · 成片 ${shown.short}` : timecode(scene.duration_ms)}
+      hint={shown?.differs ? `${timecode(scene.duration_ms)} · in the video ${shown.short}` : timecode(scene.duration_ms)}
       value={scene.duration_ms}
       step={100}
       min={100}
@@ -76,11 +76,11 @@ const DurationFields = ({ scene, span, shown, patch }: {
       data-scene-duration
     />
   );
-  const driver = span?.driverKind === "clip" ? "素材" : "旁白";
+  const driver = span?.driverKind === "clip" ? "Footage" : "Narration";
   return (
     <div className="duration-mode" data-duration-mode={mode}>
-      <Field label="时长" hint={shown ? `成片 ${shown.short}` : undefined}>
-        <div className="segmented" role="radiogroup" aria-label="时长策略">
+      <Field label="Duration" hint={shown ? `In the video ${shown.short}` : undefined}>
+        <div className="segmented" role="radiogroup" aria-label="Duration mode">
           {MODES.map((m) => {
             const disabled = m === "clip" && !scene.video && mode !== "clip";
             return (
@@ -92,7 +92,7 @@ const DurationFields = ({ scene, span, shown, patch }: {
                 className={`seg${mode === m ? " active" : ""}`}
                 data-mode={m}
                 disabled={disabled}
-                title={disabled ? "随素材需要背景视频" : MODE_HINT[m]}
+                title={disabled ? "Following the footage needs a background video" : MODE_HINT[m]}
                 onClick={() => mode !== m && patch(modeChoicePatch(scene, span, m))}
               >
                 {MODE_LABEL[m]}
@@ -103,16 +103,16 @@ const DurationFields = ({ scene, span, shown, patch }: {
         <span className="mode-hint" data-mode-hint>{MODE_HINT[mode]}</span>
         {flexible && span && span.flexible && span.floorMs > 0 && (
           <span className="mode-why" data-mode-why>
-            {driver}{span.driverKind === "clip" ? "播放" : "需"} {span.floorEstimated ? "≈" : ""}{(span.floorMs / 1000).toFixed(1)} 秒
-            {span.floorMs > scene.duration_ms ? `，所以成片不短于它` : `，短于最短时长 ${(scene.duration_ms / 1000).toFixed(1)} 秒`}
-            ；拖动右边缘到它以下会改成固定
+            {driver} {span.driverKind === "clip" ? "plays" : "needs"} {span.floorEstimated ? "≈" : ""}{(span.floorMs / 1000).toFixed(1)} s
+            {span.floorMs > scene.duration_ms ? `, so the scene is no shorter than that` : `, shorter than the minimum duration of ${(scene.duration_ms / 1000).toFixed(1)} s`}
+            ; dragging the right edge below it switches to a fixed length
           </span>
         )}
-        {mode === "clip" && !scene.video && <span className="mode-why mode-cut">没有背景视频：随素材不起作用</span>}
+        {mode === "clip" && !scene.video && <span className="mode-why mode-cut">No background video: following the footage has no effect</span>}
       </Field>
       {flexible ? (
         <details data-duration-advanced>
-          <summary>高级：最短时长 {(scene.duration_ms / 1000).toFixed(1)} 秒</summary>
+          <summary>Advanced: minimum duration {(scene.duration_ms / 1000).toFixed(1)} s</summary>
           {number}
         </details>
       ) : (

@@ -64,13 +64,13 @@ export const PictureSection = ({
       </Field>
       <TransitionFields scene={scene} index={index} dispatch={dispatch} />
       <Advanced
-        label="高级：氛围、关键帧"
-        hint={[scene.look ? "本幕氛围" : null, scene.keyframes?.length ? `${scene.keyframes.length} 个关键帧` : null].filter(Boolean).join(" · ") || undefined}
+        label="Advanced: look, keyframes"
+        hint={[scene.look ? "Scene look" : null, scene.keyframes?.length ? `${scene.keyframes.length} keyframes` : null].filter(Boolean).join(" · ") || undefined}
         hasValues={Boolean(scene.look) || Boolean(scene.keyframes?.length)}
         forceOpen={keyframeSelected}
         data-advanced="picture"
       >
-        <div className="section-title">画面氛围 Look</div>
+        <div className="section-title">Look</div>
         <LookFields scope="scene" look={scene.look} inherited={timeline.look} autoAs={autoPreset(timeline)} onChange={(look) => patch({ look })} />
         <div className="section-title">Keyframes</div>
         <KeyframeEditor

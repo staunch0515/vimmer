@@ -802,7 +802,7 @@ export const planSegments = (doc: TalkDoc, state: TalkState, opts: CutOptions, f
   };
   const before = spans.length;
   spans = spans.filter((s) => s.end - s.start >= minMs || hasWord(s));
-  if (spans.length < before) notes.push(`去掉 ${before - spans.length} 段剩下的零碎停顿（不到 ${(minMs / 1000).toFixed(1)} 秒、没有字）`);
+  if (spans.length < before) notes.push(`Removed ${before - spans.length} leftover fragments of silence (under ${(minMs / 1000).toFixed(1)} s, no words)`);
   const points = new Set(state.splits.map(Math.round));
   if (opts.bySentence) for (const s of sentences(doc)) if (s.b + 1 < doc.words.length) points.add(doc.cuts[s.b + 1]);
   const out: Segment[] = [];
@@ -832,7 +832,7 @@ export const planSegments = (doc: TalkDoc, state: TalkState, opts: CutOptions, f
     }
     out.push(...pieces);
   }
-  if (merged) notes.push(`${merged} 处分幕点会产生太短的场景，已与相邻场景合并`);
+  if (merged) notes.push(`${merged} scene breaks would make scenes that are too short, so they were merged with the neighboring scenes`);
   // A span still too short: grow into quiet removed sound on both sides.
   let grown = 0;
   let held = 0;
@@ -851,8 +851,8 @@ export const planSegments = (doc: TalkDoc, state: TalkState, opts: CutOptions, f
     if (add0 + add1 < need) held += 1;
     out[k] = { ...g, start: g.start - add0, end: g.end + add1 };
   }
-  if (grown) notes.push(`${grown} 段太短，向两侧已删掉的停顿里延长（最多到 ${(minMs / 1000).toFixed(1)} 秒）`);
-  if (held) notes.push(`${held} 段不到 ${(minMs / 1000).toFixed(1)} 秒且两侧没有可用的停顿：这一幕会在末尾停住片刻（场景最短 ${(minMs / 1000).toFixed(1)} 秒）`);
+  if (grown) notes.push(`${grown} parts were too short and were extended into the removed pauses on either side (up to ${(minMs / 1000).toFixed(1)} s)`);
+  if (held) notes.push(`${held} parts are under ${(minMs / 1000).toFixed(1)} s with no usable pause on either side: the scene will hold for a moment at the end (minimum scene length ${(minMs / 1000).toFixed(1)} s)`);
   return { segments: out, notes };
 };
 
@@ -935,14 +935,14 @@ export const stateFromRun = (t: VideoTimeline, run: TalkRun, fileMs: number): Ta
 /** What a scene carries that the user put there (kept on re-cuts, never dropped silently). */
 export const contentOf = (s: Scene): string[] => {
   const out: string[] = [];
-  if (s.text?.trim()) out.push(`文字“${s.text.trim().slice(0, 12)}${s.text.trim().length > 12 ? "…" : ""}”`);
-  if (s.layers?.length) out.push(`${s.layers.length} 个图层`);
-  if (s.keyframes?.length) out.push(`${s.keyframes.length} 个关键帧`);
-  if (s.transition_in) out.push("转场");
-  if (s.sfx?.length) out.push(`${s.sfx.length} 个音效`);
-  if (s.template) out.push("模板");
-  if (s.narration) out.push("旁白");
-  if (s.audio) out.push("本幕音频");
+  if (s.text?.trim()) out.push(`text "${s.text.trim().slice(0, 12)}${s.text.trim().length > 12 ? "…" : ""}"`);
+  if (s.layers?.length) out.push(`${s.layers.length} layers`);
+  if (s.keyframes?.length) out.push(`${s.keyframes.length} keyframes`);
+  if (s.transition_in) out.push("transition");
+  if (s.sfx?.length) out.push(`${s.sfx.length} sound effects`);
+  if (s.template) out.push("template");
+  if (s.narration) out.push("narration");
+  if (s.audio) out.push("scene audio");
   return out;
 };
 
@@ -1033,7 +1033,7 @@ export const applyCut = (input: ApplyInput): ApplyResult => {
     if (placed.has(i)) continue;
     const content = contentOf(old[i]);
     if (!content.length) {
-      notes.push(`场景“${old[i].id}”的部分${best[i].seg < 0 ? "已全部删去" : "并入相邻场景"}，场景移除`);
+      notes.push(`The part of scene "${old[i].id}" was ${best[i].seg < 0 ? "deleted entirely" : "merged into a neighboring scene"}, so the scene was removed`);
       continue;
     }
     const mid = (oldSpans[i].start + oldSpans[i].end) / 2;
@@ -1042,12 +1042,12 @@ export const applyCut = (input: ApplyInput): ApplyResult => {
       .sort((a, b) => a.d - b.d);
     const free = order.find(({ k }) => owner[k] < 0 || !contentOf(old[owner[k]]).length);
     if (free) {
-      if (owner[free.k] >= 0) notes.push(`场景“${old[owner[free.k]].id}”让位给“${old[i].id}”（后者有${content.join("、")}）`);
+      if (owner[free.k] >= 0) notes.push(`Scene "${old[owner[free.k]].id}" gave way to "${old[i].id}" (which has ${content.join(", ")})`);
       owner[free.k] = i;
       placed.add(i);
-      warnings.push(`场景“${old[i].id}”的${content.join("、")}原来所在的部分${best[i].seg < 0 ? "被删去" : "并入了别的场景"}，已移到 ${(segments[free.k].start / 1000).toFixed(1)}–${(segments[free.k].end / 1000).toFixed(1)} 秒那一幕`);
+      warnings.push(`The ${content.join(", ")} of scene "${old[i].id}" were in a part that was ${best[i].seg < 0 ? "deleted" : "merged into another scene"}, and moved to the scene at ${(segments[free.k].start / 1000).toFixed(1)}–${(segments[free.k].end / 1000).toFixed(1)} s`);
     } else {
-      warnings.push(`场景“${old[i].id}”的${content.join("、")}已随它的部分一起删去（没有空的场景可以放；⌘Z 可恢复）`);
+      warnings.push(`The ${content.join(", ")} of scene "${old[i].id}" were deleted with their part (no empty scene to put them in; ⌘Z restores)`);
     }
   }
   const base: VideoClip = (old.find((s) => s.video)?.video ?? { src }) as VideoClip;
@@ -1079,14 +1079,14 @@ export const applyCut = (input: ApplyInput): ApplyResult => {
   // Content longer than its new piece: the scene holds its last frame.
   for (const s of made) {
     const floor = innerEndMs(s);
-    if (floor > s.duration_ms + 1) warnings.push(`场景“${s.id}”里的内容到 ${(floor / 1000).toFixed(1)} 秒，比这段 ${(s.duration_ms / 1000).toFixed(1)} 秒长：会停在最后一帧直到结束`);
+    if (floor > s.duration_ms + 1) warnings.push(`The content of scene "${s.id}" runs to ${(floor / 1000).toFixed(1)} s, longer than this ${(s.duration_ms / 1000).toFixed(1)} s part: it will hold on the last frame until the end`);
   }
   const at = run ? run.from : Math.max(-1, Math.min(t.scenes.length - 1, input.insertAfter ?? t.scenes.length - 1)) + 1;
   // The first scene of the video cannot have a transition (validation rejects it).
   if (at === 0 && made[0]?.transition_in) {
     const { transition_in: _t, ...rest } = made[0];
     made[0] = rest as Scene;
-    warnings.push(`“${made[0].id}” 成了第一个场景，第一个场景不能有转场，已去掉它的转场`);
+    warnings.push(`"${made[0].id}" became the first scene, and the first scene cannot have a transition, so its transition was removed`);
   }
   const scenes = [...t.scenes.slice(0, at), ...made, ...t.scenes.slice(run ? run.to + 1 : at)];
   let subtitles = t.subtitles;
@@ -1107,10 +1107,10 @@ export const applyCut = (input: ApplyInput): ApplyResult => {
     const delta = sceneRunMs(made, t.fps) - (run ? endMs - startMs : 0);
     subtitles = subtitles.map((c) => (!c.auto && c.start_ms >= (run ? endMs : startMs) && delta !== 0 ? shiftCue(c, delta) : c));
     subtitles = [...subtitles, ...placedCues].sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms);
-    notes.push(`写入 ${placedCues.length} 条字幕（按校正后的文字）${replaced ? `，替换了这段原有的 ${replaced} 条` : ""}`);
+    notes.push(`Wrote ${placedCues.length} subtitles (using the corrected text)${replaced ? `, replacing ${replaced} existing ones in this range` : ""}`);
   }
   const removed = old.filter((s) => !made.some((m) => m.id === s.id)).length;
-  notes.unshift(`${made.length} 个场景，共 ${(spanTotal(segments) / 1000).toFixed(2)} 秒${run ? `（原来 ${old.length} 个${removed ? `，移除 ${removed} 个` : ""}）` : ""}`);
+  notes.unshift(`${made.length} scenes, ${(spanTotal(segments) / 1000).toFixed(2)} s in total${run ? ` (was ${old.length}${removed ? `, ${removed} removed` : ""})` : ""}`);
   return { timeline: { ...t, scenes, subtitles }, first: at, count: made.length, notes, warnings };
 };
 

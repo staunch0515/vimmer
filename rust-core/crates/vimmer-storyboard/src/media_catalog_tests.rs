@@ -115,7 +115,7 @@ fn stale_and_unanalyzed_files_are_marked_and_keep_their_transcript() {
     assert_eq!(f.lines[2], ["NOT ANALYZED: what it shows is unknown (analysing it in the asset panel would tell you)"]);
     let note = f.note().unwrap();
     assert!(note.contains("3 files are marked NOT ANALYZED"), "{note}");
-    assert!(note.contains("分析素材"));
+    assert!(note.contains("in the asset panel"));
 }
 
 #[test]

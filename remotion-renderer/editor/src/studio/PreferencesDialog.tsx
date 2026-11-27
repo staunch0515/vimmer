@@ -75,7 +75,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
 
   if (!view || !draft) {
     return (
-      <Modal title="偏好设置 Preferences" onClose={onClose} wide>
+      <Modal title="Preferences" onClose={onClose} wide>
         <div className="st-form">{error ? <span className="field-error">{error}</span> : <span className="dim">Loading…</span>}</div>
       </Modal>
     );
@@ -125,14 +125,14 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
   const r = view.render;
 
   return (
-    <Modal title="偏好设置 Preferences" onClose={onClose} wide dismissible={!saving}>
+    <Modal title="Preferences" onClose={onClose} wide dismissible={!saving}>
       <div className="st-form prefs" data-preferences>
         <p className="dim">
-          这台电脑上的设置，保存在应用自己的设置文件里，不进工程。这里填了路径就用它；留空时用环境变量（如 $VIMMER_KOKORO_PYTHON），再没有就用默认位置。改动保存后立即生效。
+          Settings for this computer, stored in the app's own settings file and not in the project. A path entered here is used; if left empty, the environment variable (such as $VIMMER_KOKORO_PYTHON) is used, and then the default location. Changes take effect as soon as they are saved.
         </p>
 
         <section className="prefs-group" data-prefs-group="tools">
-          <div className="prefs-title">工具路径</div>
+          <div className="prefs-title">Tool paths</div>
           {TOOL_FIELDS.map((f) => {
             const eff = view.effective.find((e) => e.key === f.key);
             const value = (draft[f.key] as string | null | undefined) ?? "";
@@ -154,9 +154,9 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
                       placeholder={eff && eff.origin !== "preference" ? eff.value ?? "" : ""}
                       onChange={(e) => set({ [f.key]: e.target.value || null })}
                     />
-                    <button type="button" className="btn small" onClick={() => void pick(f.key, f.kind)}>选择…</button>
-                    <button type="button" className="btn small ghost" disabled={!value} onClick={() => set({ [f.key]: null })} title="清除：改用环境变量或默认">
-                      清除
+                    <button type="button" className="btn small" onClick={() => void pick(f.key, f.kind)}>Choose…</button>
+                    <button type="button" className="btn small ghost" disabled={!value} onClick={() => set({ [f.key]: null })} title="Clear: use the environment variable or default instead">
+                      Clear
                     </button>
                   </div>
                 </label>
@@ -166,12 +166,12 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
         </section>
 
         <section className="prefs-group" data-prefs-group="new">
-          <div className="prefs-title">新工程</div>
+          <div className="prefs-title">New projects</div>
           <label className="field">
             <span className="field-label">
-              默认旁白引擎
+              Default narration engine
               <span className={`prefs-origin ${view.newProjectEngineOrigin}`} data-origin={view.newProjectEngineOrigin}>
-                {originText(view.newProjectEngineOrigin, "VIMMER_TTS")}：{view.newProjectEngine}
+                {originText(view.newProjectEngineOrigin, "VIMMER_TTS")}: {view.newProjectEngine}
               </span>
             </span>
             <select
@@ -179,12 +179,12 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               data-pref="newProjectEngine"
               onChange={(e) => set({ newProjectEngine: (e.target.value || null) as Engine | null })}
             >
-              <option value="">不指定（新工程跟随 $VIMMER_TTS，否则 Kokoro）</option>
+              <option value="">Not set (new projects follow $VIMMER_TTS, otherwise Kokoro)</option>
               <option value="kokoro">Kokoro</option>
-              <option value="say">say（macOS 系统语音）</option>
+              <option value="say">say (macOS system voices)</option>
             </select>
             <span className="dim small-text">
-              选定后写进新建或生成的工程（时间线的 settings.tts.engine），之后在渲染面板里按工程改。已有工程不受影响。
+              Once chosen, it is written into newly created or generated projects (the timeline's settings.tts.engine) and can then be changed per project in the Render panel. Existing projects are not affected.
             </span>
           </label>
           <label className="check">
@@ -194,14 +194,14 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               data-pref="backgroundNarration"
               onChange={(e) => set({ backgroundNarration: e.target.checked })}
             />
-            <span>后台合成旁白（编辑停下后提前合成，预览和渲染用同一份）</span>
+            <span>Synthesize narration in the background (starts after you stop editing; the preview and render use the same audio)</span>
           </label>
         </section>
 
         <section className="prefs-group" data-prefs-group="understanding">
-          <div className="prefs-title">素材分析</div>
+          <div className="prefs-title">Media analysis</div>
           <label className="field">
-            <span className="field-label">描述素材用的模型</span>
+            <span className="field-label">Model used to describe media</span>
             <select
               value={draft.understandingModel ?? DEFAULT_UNDERSTANDING_MODEL}
               data-pref="understandingModel"
@@ -214,14 +214,14 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               ))}
             </select>
             <span className="dim small-text">
-              素材面板的「分析素材…」只在你确认后才把画面截图和本机转写发送到下面「接口地址」所选的接口；费用估算按这里选的模型计算。本机转写始终只在本机进行。
+              "Analyze media…" in the Media panel only sends frame screenshots and on-device transcripts to the endpoint chosen under API endpoint below after you confirm; the cost estimate uses the model chosen here. On-device transcription always stays on this machine.
             </span>
           </label>
         </section>
 
         <section className="prefs-group" data-prefs-group="endpoint">
-          <div className="prefs-title">接口地址 API endpoint</div>
-          <p className="dim small-text">文案生成、配图、编辑助手、素材分析和按素材出片的请求发到哪里。命令行 vimmer 不受这里影响，仍按环境变量。</p>
+          <div className="prefs-title">API endpoint</div>
+          <p className="dim small-text">Where requests for script generation, images, the editing assistant, media analysis and cut-from-media are sent. The vimmer command line is not affected by this and still follows the environment variables.</p>
           {ENDPOINT_MODES.map((m) => (
             <label key={m.value} className="check" data-endpoint-mode={m.value}>
               <input
@@ -238,7 +238,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
             </label>
           ))}
           {(draft.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) !== (view.stored.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) ? (
-            <span className="dim small-text">保存后生效。</span>
+            <span className="dim small-text">Takes effect after saving.</span>
           ) : endpoint ? (
             <>
               <span className="dim small-text" data-endpoint-status>
@@ -250,26 +250,26 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
         </section>
 
         <section className="prefs-group" data-prefs-group="render">
-          <div className="prefs-title">渲染默认值</div>
-          <p className="dim small-text">渲染面板里留在「默认」的项用这里的值；面板里为某个文件改过的值仍优先。</p>
+          <div className="prefs-title">Render defaults</div>
+          <p className="dim small-text">Items left on Default in the Render panel use the values here; values changed in the panel for a specific file still take priority.</p>
           <div className="prefs-3">
             <label className="field">
-              <span className="field-label">分块长度 <span className="suffix">秒</span></span>
-              <input type="number" min={1} step={1} data-pref="chunkMs" value={numText(draft.chunkMs, 1000)} placeholder={`${r.builtinChunkMs / 1000}（默认）`} onChange={(e) => num("chunkMs", e.target.value, 1000)} />
+              <span className="field-label">Chunk length <span className="suffix">s</span></span>
+              <input type="number" min={1} step={1} data-pref="chunkMs" value={numText(draft.chunkMs, 1000)} placeholder={`${r.builtinChunkMs / 1000}(default)`} onChange={(e) => num("chunkMs", e.target.value, 1000)} />
             </label>
             <label className="field">
-              <span className="field-label">图片并行数</span>
-              <input type="number" min={1} max={32} step={1} data-pref="imageJobs" value={numText(draft.imageJobs)} placeholder={`${r.builtinImageJobs}（默认）`} onChange={(e) => num("imageJobs", e.target.value)} />
+              <span className="field-label">Image jobs in parallel</span>
+              <input type="number" min={1} max={32} step={1} data-pref="imageJobs" value={numText(draft.imageJobs)} placeholder={`${r.builtinImageJobs}(default)`} onChange={(e) => num("imageJobs", e.target.value)} />
             </label>
             <label className="field">
-              <span className="field-label">渲染并行数</span>
-              <input type="number" min={1} max={32} step={1} data-pref="renderJobs" value={numText(draft.renderJobs)} placeholder={`${r.builtinRenderJobs}（默认）`} onChange={(e) => num("renderJobs", e.target.value)} />
+              <span className="field-label">Render jobs in parallel</span>
+              <input type="number" min={1} max={32} step={1} data-pref="renderJobs" value={numText(draft.renderJobs)} placeholder={`${r.builtinRenderJobs}(default)`} onChange={(e) => num("renderJobs", e.target.value)} />
             </label>
           </div>
         </section>
 
         <section className="prefs-group" data-prefs-group="root">
-          <div className="prefs-title">工程文件夹</div>
+          <div className="prefs-title">Projects folder</div>
           {root ? (
             <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
               <span className="mono small-text st-root" title={root.root}>{root.root}</span>
@@ -282,18 +282,18 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
           ) : (
             <span className="dim">…</span>
           )}
-          <span className="dim small-text">立即生效；已有工程不会被移动。</span>
+          <span className="dim small-text">Takes effect immediately; existing projects are not moved.</span>
         </section>
 
         <section className="prefs-group" data-prefs-group="status">
           <div className="prefs-title">
-            状态 <span className="dim small-text">只读：现在实际用的是哪个</span>
+            Status <span className="dim small-text">Read-only: what is actually in use now</span>
             <button className="btn ghost small" disabled={checking} onClick={() => void check()} style={{ marginLeft: "auto" }}>
-              {checking ? "检测中…" : "重新检测"}
+              {checking ? "Checking…" : "Check again"}
             </button>
           </div>
           {status === null ? (
-            <span className="dim">检测中…</span>
+            <span className="dim">Checking…</span>
           ) : (
             <ul className="prefs-status" data-prefs-status>
               {status.map((s) => (
@@ -303,7 +303,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
                   <span className="dim small-text">{s.id === "apiKey"
                       ? endpoint
                         ? endpointStatusText(endpoint, originText(s.origin, s.label))
-                        : s.found ? `已找到（${originText(s.origin, "ANTHROPIC_API_KEY")}；不保存在这里）` : "未找到"
+                        : s.found ? `Found (${originText(s.origin, "ANTHROPIC_API_KEY")}; not stored here)` : "Not found"
                       : originText(s.origin, null)}</span>
                   {s.path && <span className="mono small-text prefs-path" title={s.path}>{s.path}</span>}
                   {s.version && <span className="dim small-text prefs-path" title={s.version}>{s.version}</span>}
@@ -312,10 +312,10 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
                   {s.id === "apiKey" && endpoint && (
                     <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                       <button className="btn ghost small" disabled={probe.busy} onClick={() => void testConnection()} data-endpoint-test>
-                        {probe.busy ? "测试中…" : "测试连接"}
+                        {probe.busy ? "Testing…" : "Test connection"}
                       </button>
                       <span className="dim small-text">
-                        {endpoint.custom ? "只尝试连接上面的地址" : "只尝试连接 api.anthropic.com:443"}，不发送任何内容，也不带密钥。
+                        {endpoint.custom ? "Only tries to connect to the address above" : "Only tries to connect to api.anthropic.com:443"}; nothing is sent and no key is included.
                       </span>
                       {probe.text && <span className={`small-text${probe.ok ? "" : " prefs-hint"}`} role="status" data-endpoint-result>{probe.text}</span>}
                     </span>
@@ -327,13 +327,13 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
         </section>
 
         {error && <span className="field-error" role="alert">{error}</span>}
-        {view.file && <span className="dim small-text mono" title="设置文件">{view.file}</span>}
+        {view.file && <span className="dim small-text mono" title="Settings file">{view.file}</span>}
         <div className="st-modal-foot">
-          {saved && !dirty && <span className="dim">已保存，已生效。</span>}
+          {saved && !dirty && <span className="dim">Saved and in effect.</span>}
           <span className="spacer" />
           <button className="btn ghost" disabled={saving} onClick={onClose}>{dirty ? "Cancel" : "Close"}</button>
           <button className="btn primary" disabled={saving || !dirty} onClick={() => void save()} data-prefs-save>
-            {saving ? "Saving…" : "保存"}
+            {saving ? "Saving…" : "Save"}
           </button>
         </div>
       </div>
@@ -346,8 +346,8 @@ export const PreferencesButton = ({ className = "btn ghost", onClosed }: { class
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={className} onClick={() => setOpen(true)} title="偏好设置 Preferences" data-open-preferences>
-        偏好设置
+      <button className={className} onClick={() => setOpen(true)} title="Preferences" data-open-preferences>
+        Preferences
       </button>
       {/* On the body: a toolbar with backdrop-filter would otherwise contain the fixed backdrop. */}
       {open &&

@@ -12,13 +12,13 @@ export const DEFAULT_ENDPOINT_MODE: EndpointMode = "anthropic";
 export const ENDPOINT_MODES: { value: EndpointMode; label: string; hint: string }[] = [
   {
     value: "anthropic",
-    label: "Anthropic 官方接口（默认）",
-    hint: "始终发送到 api.anthropic.com，使用 ANTHROPIC_API_KEY；环境里的 ANTHROPIC_BASE_URL 和 ANTHROPIC_AUTH_TOKEN 不会传给 Claude 助手。",
+    label: "Anthropic official endpoint (default)",
+    hint: "Always sends to api.anthropic.com using ANTHROPIC_API_KEY; ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN from the environment are not passed to the Claude assistant.",
   },
   {
     value: "environment",
-    label: "跟随环境变量",
-    hint: "按应用启动时的环境决定：设置了 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN 就用它们（从终端和从访达启动可能不同）。",
+    label: "Follow environment variables",
+    hint: "Decided by the environment when the app starts: if ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN are set, they are used (launching from a terminal and from Finder may differ).",
   },
 ];
 
@@ -48,7 +48,7 @@ export type EndpointReport = {
 
 /** "ANTHROPIC_API_KEY 看起来不是 Anthropic 的密钥 …" — never any part of the key. */
 export const keyFormatHint = (r: Pick<EndpointReport, "credentialVar">): string =>
-  `${r.credentialVar} 看起来不是 Anthropic 的密钥（Anthropic 的密钥以 sk-ant- 开头），可能是其他服务的密钥。`;
+  `${r.credentialVar} does not look like an Anthropic key (Anthropic keys start with sk-ant-); it may be a key for another service.`;
 
 export type Reachability = {
   state: "reachable" | "refused" | "timedOut" | "unresolved" | "unusable" | "error";
@@ -56,29 +56,29 @@ export type Reachability = {
   detail: string;
 };
 
-/** "ANTHROPIC_BASE_URL", or "登录 shell 的 ANTHROPIC_BASE_URL" when only the login shell has it. */
+/** "ANTHROPIC_BASE_URL", or "ANTHROPIC_BASE_URL from the login shell" when only the login shell has it. */
 const baseUrlSource = (r: EndpointReport): string =>
-  r.baseUrlOrigin === "loginShell" ? "登录 shell 的 ANTHROPIC_BASE_URL" : "ANTHROPIC_BASE_URL";
+  r.baseUrlOrigin === "loginShell" ? "ANTHROPIC_BASE_URL from the login shell" : "ANTHROPIC_BASE_URL";
 
 /** The address as a phrase: "自定义地址 localhost:11434（来自 ANTHROPIC_BASE_URL）". */
 export const customAddressText = (r: EndpointReport): string =>
-  `自定义地址 ${r.endpoint ?? "（无法解析）"}（来自 ${baseUrlSource(r)}）`;
+  `Custom address ${r.endpoint ?? "(cannot be parsed)"} (from ${baseUrlSource(r)})`;
 
 /** The preferences status line for the credential row. The default endpoint keeps the old wording. */
 export const endpointStatusText = (r: EndpointReport, originLabel: string): string => {
-  const credential = r.credentialPresent ? `已找到（${r.credentialVar}）` : "未找到";
+  const credential = r.credentialPresent ? `Found (${r.credentialVar})` : "Not found";
   if (r.mode === "anthropic") {
-    const key = r.credentialPresent ? `已找到（${originLabel}；不保存在这里）` : "未找到 ANTHROPIC_API_KEY";
-    return `接口：Anthropic 官方（api.anthropic.com） · 凭据：${key}${r.keyLooksWrong ? " · 不像 Anthropic 的密钥" : ""}`;
+    const key = r.credentialPresent ? `Found (${originLabel}; not stored here)` : "ANTHROPIC_API_KEY not found";
+    return `Endpoint: Anthropic official (api.anthropic.com) · Credential: ${key}${r.keyLooksWrong ? " · does not look like an Anthropic key" : ""}`;
   }
   if (!r.custom) {
     if (r.mode === "environment") {
-      const key = r.credentialPresent ? `已找到（${r.credentialVar}，${originLabel}）` : "未找到";
-      return `接口：Anthropic 官方（环境未设置其他地址） · 凭据：${key}${r.keyLooksWrong ? " · 不像 Anthropic 的密钥" : ""}`;
+      const key = r.credentialPresent ? `Found (${r.credentialVar}, ${originLabel})` : "Not found";
+      return `Endpoint: Anthropic official (no other address set in the environment) · Credential: ${key}${r.keyLooksWrong ? " · does not look like an Anthropic key" : ""}`;
     }
-    return r.credentialPresent ? `已找到（${originLabel}；不保存在这里）` : "未找到";
+    return r.credentialPresent ? `Found (${originLabel}; not stored here)` : "Not found";
   }
-  return `接口：${customAddressText(r)} · 凭据：${credential}`;
+  return `Endpoint: ${customAddressText(r)} · Credential: ${credential}`;
 };
 
 /** Extra lines under the status: what would surprise someone reading only the first line. */
@@ -86,25 +86,25 @@ export const endpointNotes = (r: EndpointReport): string[] => {
   const notes: string[] = [];
   if (r.note) notes.push(r.note);
   if (r.keyLooksWrong) notes.push(keyFormatHint(r));
-  if (r.malformed) notes.push("ANTHROPIC_BASE_URL 不是有效的 http(s) 地址，请求会失败。");
+  if (r.malformed) notes.push("ANTHROPIC_BASE_URL is not a valid http(s) address; requests will fail.");
   if (r.shellOnly.length) {
-    notes.push(`${r.shellOnly.join("、")} 只在登录 shell 里设置；Claude 助手进程只继承应用自己的环境，不会用到它。`);
+    notes.push(`${r.shellOnly.join(", ")} is only set in the login shell; the Claude assistant process inherits only the app's own environment and will not use it.`);
   }
   if (r.credentialPresent && r.credentialVar === "ANTHROPIC_AUTH_TOKEN" && !r.apiKeyPresent) {
-    notes.push("助手脚本仍要求 ANTHROPIC_API_KEY 非空（可填任意占位值），目前没有，生成和分析会提示未找到密钥。");
+    notes.push("The assistant script still requires a non-empty ANTHROPIC_API_KEY (any placeholder value works). There is none now, so generation and analysis will report a missing key.");
   }
   return notes;
 };
 
 /** "测试连接" result. */
 export const reachabilityText = (x: Reachability): string => {
-  const at = x.endpoint ? `${x.endpoint}：` : "";
+  const at = x.endpoint ? `${x.endpoint}: ` : "";
   switch (x.state) {
-    case "reachable": return `${at}可以连上（只测了 TCP 连接，未发送任何内容）`;
-    case "refused": return `${at}被拒绝，该端口没有服务在监听`;
-    case "timedOut": return `${at}连接超时`;
-    case "unresolved": return `${at}找不到这个主机名`;
+    case "reachable": return `${at}reachable (only a TCP connection was tested; nothing was sent)`;
+    case "refused": return `${at}refused; nothing is listening on that port`;
+    case "timedOut": return `${at}connection timed out`;
+    case "unresolved": return `${at}host name not found`;
     case "unusable": return x.detail;
-    default: return `${at}无法连接`;
+    default: return `${at}cannot connect`;
   }
 };

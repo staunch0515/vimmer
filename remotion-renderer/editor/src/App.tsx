@@ -78,7 +78,7 @@ import { resolveAutoGrades } from "../../src/motion/look";
 import { loadMusicLibrary, musicForBeats, pickKey, pickMusic, resolvedMusic, type MusicLibrary, type PickedTrack } from "./music";
 import type { BeatStatus } from "./components/SoundPanel";
 import { listenKey, rememberClips, type HeardClips, type ListenClip, type TtsChoice } from "./narration";
-import { sendRecognize, speechCounts, speechWaiting, useResolved } from "./resolve";
+import { recognizeKey, sendRecognize, speechCounts, speechWaiting, useBackgroundNarration, useResolved } from "./resolve";
 import { hasHeardClips } from "./derivedSubtitles";
 import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneIndexAt } from "./timeMap";
 import { blocksRender, isNote, mergeProblems } from "./problems";
@@ -322,7 +322,7 @@ export const App = () => {
     if (offeredSettings) {
       dropLegacySettings(storage(), optionsKey);
       setLegacyVersion((n) => n + 1);
-      setSaveNote("已把本机记住的渲染设置（引擎、字幕）写入时间线；保存后在其他电脑上渲染结果相同。");
+      setSaveNote("The render settings remembered on this machine (engine, subtitles) were written into the timeline; after saving, it renders the same on other computers.");
     }
   };
 
@@ -420,6 +420,21 @@ export const App = () => {
     setResolveRefresh((n) => n + 1);
   };
   const autoOn = (timeline.settings?.subtitles?.auto ?? "off") !== "off";
+  // Speech that automatic subtitles wait for is recognized in the background once edits settle,
+  // so the cues are there before a render (the button stays for doing it at once). Each set of
+  // waiting speech is tried once; off with the background preference ("Auto-synthesize").
+  const background = useBackgroundNarration();
+  const waitingKey = recognizeKey(resolved.current && good ? good.json : null, autoOn);
+  const rendering = render.status === "running"; // the render recognizes for itself
+  const recognizeTried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!waitingKey || recognizing.busy || rendering || background.enabled === false || recognizeTried.current.has(waitingKey)) return;
+    const timer = window.setTimeout(() => {
+      recognizeTried.current.add(waitingKey);
+      void doRecognize();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [waitingKey, recognizing.busy, rendering, background.enabled]);
   const derived = {
     on: autoOn,
     pending: Boolean(good?.json.resolved.subtitles_pending),
@@ -929,7 +944,7 @@ export const App = () => {
     const handle = window.setTimeout(() => setEditNote(null), 8000);
     return () => window.clearTimeout(handle);
   }, [editNote]);
-  const say = (notes: string[], warn = false) => setEditNote(notes.length ? { text: notes.join("；"), warn } : null);
+  const say = (notes: string[], warn = false) => setEditNote(notes.length ? { text: notes.join("; "), warn } : null);
   const applyOp = (r: OpResult | null, done?: string): boolean => {
     if (!r) return false;
     if (!r.ok) {
@@ -973,7 +988,7 @@ export const App = () => {
    * One undo step; the note says how far the file went.
    */
   const doSpread = async (indices: number[], src: string, facts?: { ms?: number | null; hasAudio?: boolean | null }) => {
-    if (!consecutive(indices)) return say(["铺开片段需要选中至少两个相邻的场景"], true);
+    if (!consecutive(indices)) return say(["Spreading a clip needs at least two adjacent scenes selected"], true);
     let fileMs = facts?.ms ?? timelineMedia.fileMs(src);
     let hasAudio = facts?.hasAudio ?? timelineMedia.hasAudio(src);
     if (fileMs == null || hasAudio == null) {
@@ -989,7 +1004,7 @@ export const App = () => {
     if ("error" in r) return say([r.error], true);
     dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(indices, state.selection.kind === "scene" && indices.includes(state.selection.index) ? state.selection.index : indices[0]) });
     if (tab !== "assistant") setTab("scene");
-    say([r.note, ...(fileMs == null ? ["文件长度未知，没有检查素材是否够长"] : [])], r.partial !== null || r.untouched.length > 0);
+    say([r.note, ...(fileMs == null ? ["The file length is unknown, so the media was not checked for being long enough"] : [])], r.partial !== null || r.untouched.length > 0);
   };
   /** An asset dropped on a scene block: a video on a selected scene of a multi-selection spreads over it. */
   const onDropAsset = (index: number, asset: AssetDrag) => {
@@ -1038,7 +1053,7 @@ export const App = () => {
       audioEndMs: heard !== undefined ? (scene.audio?.offset_ms ?? 0) + heard : null,
       fileMs: (_clip, layer) => lengths.get(layer ?? "") ?? null,
     });
-    applyOp(r, r.ok ? `已在 ${timecode(frameToMs(frame, fps))} 把“${scene.id}”分成两段` : undefined);
+    applyOp(r, r.ok ? `Split "${scene.id}" in two at ${timecode(frameToMs(frame, fps))}` : undefined);
   };
 
   // Copy / cut / paste of scenes through the system clipboard (JSON text marked "vimmer/scenes").
@@ -1049,13 +1064,13 @@ export const App = () => {
     if (pickedScenes.length === 0) return null;
     const c = copyScenes(timeline, pickedScenes, refContext());
     lastCopied.current = c.text;
-    say([`已复制 ${c.count} 个场景`, ...(c.missing.length ? [`其中 ${c.missing.length} 个文件在本工程里已缺失`] : [])]);
+    say([`Copied ${c.count} scenes`, ...(c.missing.length ? [`${c.missing.length} of the files are already missing in this project`] : [])]);
     return c.text;
   };
   const pasteText = async (text: string | null) => {
     const clip = text ? parseScenesClip(text) : null;
     if (!clip) {
-      say(["剪贴板里没有场景（先选中场景按 ⌘C）"], true);
+      say(["The clipboard has no scenes (select scenes and press ⌘C first)"], true);
       return;
     }
     const after = () => insertAfter(stateRef.current.selection, stateRef.current.timeline.scenes.length, playheadScene());
@@ -1072,7 +1087,7 @@ export const App = () => {
           /* listed as missing below */
         }
       }
-      if (Object.keys(imported).length) extra.push(`已把 ${Object.keys(imported).length} 个文件从原工程复制进本工程`);
+      if (Object.keys(imported).length) extra.push(`Copied ${Object.keys(imported).length} files from the original project into this one`);
       r = pasteScenes(stateRef.current.timeline, clip, after(), refContext(), imported);
     }
     if (!r.ok) {
@@ -1081,11 +1096,11 @@ export const App = () => {
     }
     dispatch({ type: "commitTimeline", timeline: r.timeline, selection: r.selection });
     if (tab !== "assistant") setTab("scene");
-    say([`已粘贴 ${clip.scenes.length} 个场景`, ...extra, ...r.notes]);
+    say([`Pasted ${clip.scenes.length} scenes`, ...extra, ...r.notes]);
   };
   const cutSelected = () => {
     if (pickedScenes.length === 0) return;
-    applyOp(deleteScenes(timeline, pickedScenes), `已剪切 ${pickedScenes.length} 个场景`);
+    applyOp(deleteScenes(timeline, pickedScenes), `Cut ${pickedScenes.length} scenes`);
   };
 
   // J / K / L. The Player cannot play backwards, so J steps back a second (or, while playing
@@ -1319,15 +1334,15 @@ export const App = () => {
         <div className="problems" role="status" data-problems>
           <strong>{listed.length} issue{listed.length > 1 ? "s" : ""}</strong>
           <span>
-            {listed.slice(0, 2).map((p) => `${p.estimated ? "（估算）" : ""}${p.message}`).join("  ·  ")}
+            {listed.slice(0, 2).map((p) => `${p.estimated ? "(estimated) " : ""}${p.message}`).join("  ·  ")}
             {problems.length > Math.min(2, listed.length) && (
               <details>
-                <summary> …全部 {problems.length} 条</summary>
+                <summary> …all {problems.length}</summary>
                 <ul className="problem-list">
                   {problems.map((p, i) => (
                     <li key={i} data-problem={p.code ?? p.from}>
-                      {p.severity === "info" ? "提示：" : p.severity === "warning" ? "警告：" : ""}
-                      {p.estimated ? "（估算）" : ""}
+                      {p.severity === "info" ? "Note: " : p.severity === "warning" ? "Warning: " : ""}
+                      {p.estimated ? "(estimated) " : ""}
                       {p.message}
                     </li>
                   ))}
@@ -1361,17 +1376,17 @@ export const App = () => {
             <span className="dim mono" data-preview-total>/ <span className="approx" style={{ visibility: timeMap.estimated ? "visible" : "hidden" }}>≈</span>{timecode(timeMap.totalMs)}</span>
             <span className="dim">frame {frame} of {timeMap.totalFrames}</span>
             {resolved.unavailable ? (
-              <span className="dim resolve-note" data-resolve-note="unavailable" title={resolved.unavailable}>按保存的时长预览（无时间解析）</span>
+              <span className="dim resolve-note" data-resolve-note="unavailable" title={resolved.unavailable}>Previewing at the saved lengths (no timing resolution)</span>
             ) : resolved.error ? (
               <span className="warn resolve-note" data-resolve-note="error" title={resolved.error}>
-                时间解析失败{good ? "，显示上一次的结果" : "，按保存的时长预览"}：{resolved.error.slice(0, 120)}
+                Timing resolution failed{good ? "; showing the last result" : "; previewing at the saved lengths"}: {resolved.error.slice(0, 120)}
               </span>
             ) : resolved.pending !== null && good ? (
-              <span className="dim resolve-note" data-resolve-note="pending">更新时间…</span>
+              <span className="dim resolve-note" data-resolve-note="pending">Updating timing…</span>
             ) : null}
             <span className="spacer" />
             <ProxyToggle />
-            <span className="dim">Space play · S 分割 · ⌘S save · ⌘Z undo · <button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? 快捷键</button></span>
+            <span className="dim">Space play · S split · ⌘S save · ⌘Z undo · <button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
           </div>
           <NarrationBar
             counts={good ? speechCounts(good.json) : null}
@@ -1473,7 +1488,7 @@ export const App = () => {
         timeline={timeline}
         onApply={(r) => {
           dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(Array.from({ length: r.count }, (_, k) => r.first + k), r.first) });
-          say(["已按素材出片，⌘Z 撤销", ...r.notes]);
+          say(["Cut from media done; ⌘Z to undo", ...r.notes]);
           closeCutFromMedia();
         }}
         onClose={closeCutFromMedia}

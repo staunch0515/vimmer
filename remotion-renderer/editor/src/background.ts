@@ -68,9 +68,9 @@ export const speechDriven = (scene: Scene): boolean =>
 export const withClipSound = (scene: Scene, fit: ClipFit, hasAudio: boolean | null | undefined): ClipFit => {
   const clip = fit.patch.video;
   if (!clip || hasAudio !== true || clip.volume !== undefined) return fit;
-  const join = (extra: string) => (fit.note ? `${fit.note}；${extra}` : extra);
-  if (speechDriven(scene)) return { ...fit, note: join("场景有旁白或音频，片段原声保持静音（可在 Volume 调整）") };
-  return { patch: { ...fit.patch, video: { ...clip, volume: 1 } }, note: join("已开启片段原声") };
+  const join = (extra: string) => (fit.note ? `${fit.note}; ${extra}` : extra);
+  if (speechDriven(scene)) return { ...fit, note: join("The scene has narration or audio, so the clip's own audio stays muted (adjust it in Volume)") };
+  return { patch: { ...fit.patch, video: { ...clip, volume: 1 } }, note: join("Clip audio turned on") };
 };
 
 export type ClipFit = {
@@ -80,7 +80,7 @@ export type ClipFit = {
   note: string | null;
 };
 
-const seconds = (ms: number): string => `${(Math.round(ms / 100) / 10).toFixed(1)} 秒`;
+const seconds = (ms: number): string => `${(Math.round(ms / 100) / 10).toFixed(1)} s`;
 
 /**
  * Makes `clip` the background of scene `index` and fits the scene to it:
@@ -109,11 +109,11 @@ export const fitSceneClip = (
     const min = Math.max(MIN_FLEXIBLE_MS, sceneFloorMs(scene));
     return { patch: { video: clip, duration_mode: "clip", ...(min !== scene.duration_ms ? { duration_ms: min } : {}) }, note };
   };
-  if (play == null) return speechDriven(scene) ? { patch: { video: clip }, note: null } : follow("场景时长随片段");
+  if (play == null) return speechDriven(scene) ? { patch: { video: clip }, note: null } : follow("Scene length follows the clip");
   if (speechDriven(scene)) {
     const fit: FitTime = clip.fit_time ?? "freeze";
     if (play < scene.duration_ms && fit === "freeze") {
-      return { patch: { video: { ...clip, fit_time: "loop" } }, note: "片段比场景短，已设为循环" };
+      return { patch: { video: { ...clip, fit_time: "loop" } }, note: "The clip is shorter than the scene; set to loop" };
     }
     return { patch: { video: clip }, note: null };
   }
@@ -123,8 +123,8 @@ export const fitSceneClip = (
   if (play > room) {
     return {
       patch: { video: clip, duration_mode: "fixed", duration_ms: room },
-      note: `片段长 ${seconds(play)}，时间线最长 ${seconds(maxTotalMs)}，场景已固定为 ${seconds(room)}`,
+      note: `The clip is ${seconds(play)} long, the timeline allows at most ${seconds(maxTotalMs)}, so the scene is fixed at ${seconds(room)}`,
     };
   }
-  return follow(`场景时长随片段（${seconds(play)}），修剪片段时跟着变`);
+  return follow(`Scene length follows the clip (${seconds(play)}) and changes when you trim the clip`);
 };

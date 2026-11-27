@@ -67,13 +67,13 @@ test("the confirmation says only text is sent, where, the cost and the un-analyz
   assert.equal(e.skipped.length, 1);
   assert.equal(e.sendsImages, false);
   const text = cf.confirmStatement(e);
-  assert.match(text, /^将把 2 个文件的文件名、时长、尺寸、已保存的文字描述和本机转写发送到 Anthropic 接口（Claude Sonnet 5\.5），预计费用 \$/);
-  assert.match(text, /只发送文字，不发送任何画面或图片，也不发送文件路径和工程名。$/);
+  assert.match(text, /^This will send the file names, durations, sizes, saved text descriptions and on-device transcripts of 2 files to the Anthropic endpoint \(Claude Sonnet 5\.5\)\. Estimated cost \$/);
+  assert.match(text, /Only text is sent: no frames or images, and no file paths or project name\.$/);
   const custom = cf.confirmStatement({ ...e, endpoint: { custom: true, endpoint: "localhost:11434", malformed: false, baseUrlOrigin: "loginShell", credentialVar: "ANTHROPIC_API_KEY", credentialPresent: true, credentialOrigin: "loginShell", apiKeyPresent: true, shellOnly: [] } });
-  assert.match(custom, /你配置的接口 localhost:11434/);
+  assert.match(custom, /the endpoint you configured, localhost:11434/);
   assert.equal(cf.unanalyzedNote(0), null);
-  assert.match(cf.unanalyzedNote(1)!, /^其中 1 个文件还没分析/);
-  assert.match(fakeCutEstimate([raw], { ...args, ids: null }).problem!, /还没有分析过的视频或图片/);
+  assert.match(cf.unanalyzedNote(1)!, /^1 of the files have not been analyzed/);
+  assert.match(fakeCutEstimate([raw], { ...args, ids: null }).problem!, /no analyzed videos or images/);
 });
 
 const proposal = () => fakeCutProposal(all, { intent: "旅行回顾，配上旁白", ids: ["m_seamp4", "m_townjpg"], targetSeconds: 30, orientation: null, model: "claude-opus-5-5" });
@@ -83,13 +83,13 @@ test("the proposal list shows each piece, its length, its sound and the reason",
   assert.equal(p.status, "ok");
   const rows = cf.sceneRows(p);
   assert.deepEqual(rows.map((r) => [r.index, r.name, r.piece, r.length]), [
-    [1, "sea.mp4", "1.0–4.0 秒", "3.0 秒"],
-    [2, "town.jpg", "显示 2.5 秒", "3.0 秒"],
+    [1, "sea.mp4", "1.0–4.0 s", "3.0 s"],
+    [2, "town.jpg", "Show 2.5 s", "3.0 s"],
   ]);
-  assert.equal(rows[0].sound, "静音，配旁白");
+  assert.equal(rows[0].sound, "Muted, with narration");
   assert.equal(rows[0].thumbAtMs, 1100);
   assert.match(rows[0].reason, /海浪/);
-  assert.equal(cf.totalLine(p), "共 2 幕，6.0 秒（目标 30 秒 ±4.5 秒）");
+  assert.equal(cf.totalLine(p), "2 scenes, 6.0 s (target 30 s ±4.5 s)");
   assert.equal(p.warnings.length, 1, "far from the target: the warning after one repair");
 });
 
@@ -123,7 +123,7 @@ test("append: after the current scenes with fresh ids, the frame stays", () => {
   assert.deepEqual(r.timeline.resolution, current.resolution);
   assert.equal(r.timeline.subtitles.length, 1);
   assert.deepEqual([r.first, r.count], [1, 2]);
-  assert.match(r.notes[0], /沿用当前画幅/);
+  assert.match(r.notes[0], /keep the current aspect ratio/);
 });
 
 test("no match applies nothing; failures get a next step", () => {

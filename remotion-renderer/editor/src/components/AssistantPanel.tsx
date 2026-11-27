@@ -36,12 +36,12 @@ type Props = {
   docKey: number;
 };
 
-const STATUS_LABEL = { edited: "Proposed edit 修改建议", clarify: "Question 需要确认", refused: "Not possible 无法完成" } as const;
+const STATUS_LABEL = { edited: "Proposed edit", clarify: "Question", refused: "Not possible" } as const;
 
 const DECISION_LABEL = {
-  accepted: "✓ Accepted 已接受",
-  rejected: "Rejected 已拒绝",
-  superseded: "Not applied 未采用 (you moved on)",
+  accepted: "✓ Accepted",
+  rejected: "Rejected",
+  superseded: "Not applied (you moved on)",
 } as const;
 
 /** "Claude Opus 5.5" -> "Opus 5.5", for the answer cards. */
@@ -60,7 +60,7 @@ const placeholderTarget = (mode: ScopeMode, current: SceneRef | null, chosen: Sc
 
 /** How a message was scoped (kept beside the chat, by exchange id). */
 type SentScope = {
-  /** The text before the scope was applied ({场景} kept), for ☆ 收藏. */
+  /** The text before the scope was applied ({scene} kept), for ☆ 收藏. */
   raw: string;
   mode: ScopeMode;
   /** The 选几幕 line put before the text, shown dimmed. */
@@ -165,7 +165,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
     if (!raw || busy) return;
     const mode = saved?.scope ?? scopeMode;
     const picked = saved?.scope ? takeScope(saved.scope) : chosenRefs;
-    // The scope decides the scene id and, for 选几幕, a line before the text; {场景} is filled in.
+    // The scope decides the scene id and, for 选几幕, a line before the text; {scene} is filled in.
     const r = resolveScope({ mode, text: raw, current: scene, chosen: picked });
     if (!r.ok) {
       setScopeError(r.error);
@@ -196,7 +196,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
     chatDispatch({ type: "answer", id, generation, result });
   };
 
-  /** Puts a saved prompt in the box ({场景} kept; filled in on Send) and sets its scope, for editing before Send. */
+  /** Puts a saved prompt in the box ({scene} kept; filled in on Send) and sets its scope, for editing before Send. */
   const applyPrompt = (c: SavedPrompt) => {
     setInstruction(c.text);
     setScopeError(null);
@@ -216,20 +216,20 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
   return (
     <div className="form assistant">
       <div className="assistant-row">
-        <div className="section-title assistant-title">Chat with Claude 助手</div>
+        <div className="section-title assistant-title">Chat with Claude</div>
         <button
           className="btn"
           onClick={() => chatDispatch({ type: "clear" })}
           disabled={busy || chat.exchanges.length === 0}
           title="Forget this conversation and start over"
         >
-          新对话 New chat
+          New chat
         </button>
       </div>
       <div className="assistant-row chat-header">
         <label className="chat-model" title="Used for your next message. Each answer shows the model that wrote it.">
-          <span className="dim small">模型 Model</span>
-          <select value={model} onChange={(e) => chatDispatch({ type: "setModel", model: e.target.value as AssistantModel })} disabled={busy} aria-label="Model 模型">
+          <span className="dim small">Model</span>
+          <select value={model} onChange={(e) => chatDispatch({ type: "setModel", model: e.target.value as AssistantModel })} disabled={busy} aria-label="Model">
             {ASSISTANT_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
@@ -238,14 +238,14 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
       <div className="chat-log" aria-live="polite">
         {chat.exchanges.length === 0 && (
           <div className="dim small">
-            Ask for a change, then follow up: “再快一点”, “第 3 幕也这样”, “刚才那个不要了”. Claude remembers this chat
+            Ask for a change, then follow up: “a bit faster”, “do the same for scene 3”, “undo that last one”. Claude remembers this chat
             (not saved; cleared when you open another file).
           </div>
         )}
         {conversation.dropped > 0 && (
           <div className="dim small chat-note">
             {conversation.dropped} older message{conversation.dropped > 1 ? "s are" : " is"} no longer sent to Claude ·
-            较早的 {conversation.dropped} 条对话不再发送
+            {conversation.dropped} earlier messages are no longer sent
           </div>
         )}
         {chat.exchanges.map((e) => (
@@ -270,8 +270,8 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
       {hint && (
         <div className="assistant-hint" data-analysis-hint>
           <span>{hint.text}</span>
-          <button className="btn small" onClick={requestAnalysis} title="打开素材面板的“分析素材”确认框（先显示将发送的内容和费用）" data-analysis-open>
-            分析素材…
+          <button className="btn small" onClick={requestAnalysis} title="Open the media panel’s “Analyze media” confirmation (shows what will be sent and the cost first)" data-analysis-open>
+            Analyze media…
           </button>
         </div>
       )}
@@ -308,7 +308,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
         ref={input}
         rows={3}
         value={instruction}
-        placeholder={asked ? "Answer the question above · 回答上面的问题" : "e.g. 第二段节奏快一点，加一个淡入转场 · make scene 3 slower · switch to vertical"}
+        placeholder={asked ? "Answer the question above" : "e.g. speed up the second part and add a fade-in transition · make scene 3 slower · switch to vertical"}
         onChange={(e) => {
           setInstruction(e.target.value);
           setScopeError(null);
@@ -322,7 +322,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
         aria-label="Message to the assistant"
       />
       {preview?.ok && !scopeError && (
-        <div className="dim small scope-preview-line">{"{场景}"} → {placeholderTarget(preview.value.mode, scene, chosenRefs)}</div>
+        <div className="dim small scope-preview-line">{"{scene}"} → {placeholderTarget(preview.value.mode, scene, chosenRefs)}</div>
       )}
       {scopeError && <div className="assistant-warning" role="alert">{SCOPE_ERROR[scopeError]}</div>}
       <div className="assistant-row chat-send">
@@ -332,10 +332,10 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
           disabled={!instruction.trim()}
           title="Save the text in the box as a reusable prompt"
         >
-          ☆ 保存为提示词
+          ☆ Save as prompt
         </button>
         <button className="btn primary" onClick={() => void send()} disabled={!instruction.trim() || busy}>
-          {busy ? "Thinking… 思考中" : "Send 发送"}
+          {busy ? "Thinking…" : "Send"}
         </button>
       </div>
       <div className="dim small">Each message is a paid API call. Nothing changes until you accept. ⌘↵ sends.</div>
@@ -376,13 +376,13 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope,
         <div>{words}</div>
         <div className="chat-user-foot">
           {e.sceneId ? <span className="dim small mono">{e.sceneId}</span> : <span />}
-          <button className="link small" onClick={() => onSave(e)} title="Save this message as a reusable prompt">☆ 收藏 Save</button>
+          <button className="link small" onClick={() => onSave(e)} title="Save this message as a reusable prompt">☆ Save</button>
         </div>
       </div>
-      {e.result === null && <div className="assistant-card chat-wait dim">Thinking… 思考中</div>}
+      {e.result === null && <div className="assistant-card chat-wait dim">Thinking…</div>}
       {failure && (
         <div className="assistant-card bad" role="alert">
-          <div className="assistant-status">Assistant unavailable 助手不可用</div>
+          <div className="assistant-status">Assistant unavailable</div>
           <div>{failure.error.message}</div>
           {failureHint(failure, endpoint) && <div className="dim">{failureHint(failure, endpoint)}</div>}
           <div className="dim mono small">
@@ -402,7 +402,7 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope,
                   <MediaThumb asset={r.asset} url={r.asset ? fileUrl(r.asset) : null} atMs={r.thumbAtMs} />
                   <div className="mc-choice-body">
                     <span>
-                      <span className="dim">{r.scene} · {r.place}：</span>
+                      <span className="dim">{r.scene} · {r.place}:</span>
                       <span className="mc-choice-name">{r.name}</span>
                       {r.trim && <span className="dim"> · {r.trim}</span>}
                     </span>
@@ -425,11 +425,11 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope,
           {outside.length > 0 && e.decision === "pending" && (
             <div className="assistant-warning scope-outside" role="alert">⚠ {outOfScopeWarning(outside)}</div>
           )}
-          {stale && <div className="assistant-warning">The timeline changed since this was proposed. Ask again. 时间线已变，请重新提问。</div>}
+          {stale && <div className="assistant-warning">The timeline changed since this was proposed. Ask again.</div>}
           {open && (
             <div className="assistant-row">
-              <button className="btn primary" onClick={() => onAccept(e, open)} disabled={stale}>Accept 接受</button>
-              <button className="btn" onClick={() => onReject(e.id)}>Reject 拒绝</button>
+              <button className="btn primary" onClick={() => onAccept(e, open)} disabled={stale}>Accept</button>
+              <button className="btn" onClick={() => onReject(e.id)}>Reject</button>
             </div>
           )}
           {e.result.status === "edited" && e.decision !== "pending" && (

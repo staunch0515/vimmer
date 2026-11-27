@@ -297,7 +297,7 @@ export const EditorTimeline = ({
     const start = trimStartOf(scene, media?.fileMs(scene.video.src) ?? null, sp.frames, fps);
     const outcome = start ? trimGesture(start, edge, 0) : null;
     if (!start || !outcome) {
-      setTrimNote("还不知道这个文件有多长，暂时不能拖动裁剪（可在检查器的片段设置里填数字）");
+      setTrimNote("This file’s length is not known yet, so trimming by dragging is unavailable (enter numbers in the inspector’s Clip settings)");
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -463,12 +463,12 @@ export const EditorTimeline = ({
   const clipRow = () => {
     const hint = (text: string) => <span className="track-hint dim">{text}</span>;
     const i = anchorIndex;
-    if (i === null) return hint(trimNote ?? "选中有视频背景的场景，在这里拖入点 / 出点（场景块上 ⌥ 拖动 = 滑移）");
+    if (i === null) return hint(trimNote ?? "Select a scene with a video background, then drag its in / out points here (⌥-drag on the scene block = slip)");
     const scene = timeline.scenes[i];
     const sp = shown.spans[i];
     const sp0 = map.spans[i];
     if (!scene || !sp || !sp0) return null;
-    if (!scene.video) return hint(trimNote ?? `“${scene.id}”没有视频背景`);
+    if (!scene.video) return hint(trimNote ?? `“${scene.id}” has no video background`);
     const trimming = drag?.kind === "trim" && drag.index === i ? drag : null;
     const orig = trimming ? trimming.start.clip : scene.video;
     const fileMs = media?.fileMs(orig.src) ?? null;
@@ -476,7 +476,7 @@ export const EditorTimeline = ({
     if (!start0) return null;
     const { ts0, s0 } = trimAnchor(start0, fps);
     const now = trimming ? trimming.outcome : trimGesture(start0, "in", 0);
-    if (!now) return hint(trimNote ?? `${refShortName(orig.src)}：还不知道文件有多长，暂时不能拖动裁剪`);
+    if (!now) return hint(trimNote ?? `${refShortName(orig.src)}: the file length is not known yet, so trimming by dragging is unavailable`);
     const x = (src: number) => ((sp0.startMs + (src - ts0) / s0) / 1000) * pps;
     const inX = x(now.trimStart);
     const outX = x(now.trimEnd);
@@ -495,10 +495,10 @@ export const EditorTimeline = ({
         // Inside the used part (an IN at the timeline's start would sit under the label column).
         style={{ left: edge === "in" ? inX : outX - 10 }}
         role="slider"
-        aria-label={edge === "in" ? `入点 ${(now.trimStart / 1000).toFixed(2)} 秒` : `出点 ${(now.trimEnd / 1000).toFixed(2)} 秒`}
+        aria-label={edge === "in" ? `In point ${(now.trimStart / 1000).toFixed(2)} s` : `Out point ${(now.trimEnd / 1000).toFixed(2)} s`}
         aria-valuenow={edge === "in" ? now.trimStart : now.trimEnd}
         data-clip-handle={edge}
-        title={edge === "in" ? "拖动改入点（吸附播放头、整帧）" : start0.follow ? "拖动改出点：场景随素材，长度跟着变" : "拖动改出点：场景长度不变，多出的定格或循环，超出的不播放"}
+        title={edge === "in" ? "Drag to change the in point (snaps to the playhead and whole frames)" : start0.follow ? "Drag to change the out point: the scene follows the footage, so its length changes with it" : "Drag to change the out point: the scene length stays the same; extra time freezes or loops, anything beyond the scene is not played"}
         onPointerDown={(e) => startTrim(e, i, edge)}
       />
     );
@@ -509,19 +509,19 @@ export const EditorTimeline = ({
         </div>
         <div className="clip-dim" style={{ left: fileX0, width: Math.max(0, inX - fileX0) }} aria-hidden />
         <div className="clip-dim" style={{ left: outX, width: Math.max(0, fileX1 - outX) }} aria-hidden />
-        {beyond && <div className="clip-beyond" style={{ left: endX, width: outX - endX }} title="超出场景长度：这部分不会播放" aria-hidden />}
+        {beyond && <div className="clip-beyond" style={{ left: endX, width: outX - endX }} title="Beyond the scene length: this part will not play" aria-hidden />}
         <div
           className={`clip-used${trimming ? " dragging" : ""}`}
           style={{ left: inX, width: Math.max(2, outX - inX) }}
           data-clip-used={`${now.trimStart}-${now.trimEnd}`}
-          title="拖动滑移：入点和出点一起移动，场景长度不变"
+          title="Drag to slip: the in and out points move together; the scene length stays the same"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             startTrim(e, i, "slip");
           }}
         />
         <div className="clip-scene-mark" style={{ left: startX }} aria-hidden />
-        <div className="clip-scene-mark end" style={{ left: endX }} title="场景结束" aria-hidden />
+        <div className="clip-scene-mark end" style={{ left: endX }} title="Scene end" aria-hidden />
         {handle("in")}
         {handle("out")}
         <span className={`clip-readout${trimming ? " live" : ""}`} style={{ left: Math.max(4, Math.min(inX, endX) + 8) }} data-clip-readout>
@@ -529,7 +529,7 @@ export const EditorTimeline = ({
         </span>
         {run && run.broken.length > 0 && (
           <button className="btn ghost small clip-respread" style={{ left: Math.max(outX, endX, fileX1) + 8 }} onPointerDown={(e) => e.stopPropagation()} onClick={() => onSpread?.(run.indices, run.src)} data-clip-respread>
-            ⟲ 重新铺开
+            ⟲ Re-spread
           </button>
         )}
       </>
@@ -556,51 +556,51 @@ export const EditorTimeline = ({
     <section className="timeline panel" aria-label="Timeline">
       <div className="timeline-head">
         <span className="section-label">Timeline</span>
-        <span className="dim mono" data-timeline-total title={map.estimated ? "≈：含估算的长度（未合成的旁白、待检测的节拍或正在更新的解析），渲染时可能变" : "成片时长"}>
+        <span className="dim mono" data-timeline-total title={map.estimated ? "≈: includes estimated lengths (narration not yet synthesized, beats not yet detected, or analysis still updating); may change when rendered" : "Final video length"}>
           <span style={{ visibility: map.estimated ? "visible" : "hidden" }}>≈</span>{timecode(totalMs)} total
         </span>
-        {Math.abs(map.savedTotalMs - map.totalMs) > ROUNDING_MS && <span className="dim mono" data-saved-total>（已保存 {timecode(map.savedTotalMs)}）</span>}
-        {map.beatsPending && <span className="warn" data-beats-pending title="节拍还没检测：切点还没踩拍，渲染时可能会移动">节拍待检测</span>}
+        {Math.abs(map.savedTotalMs - map.totalMs) > ROUNDING_MS && <span className="dim mono" data-saved-total>(saved {timecode(map.savedTotalMs)})</span>}
+        {map.beatsPending && <span className="warn" data-beats-pending title="Beats not detected yet: cuts are not snapped to the beat and may move when rendered">Beats pending</span>}
         <span className="spacer" />
         {onSplit && (
-          <button className="btn ghost small" onClick={onSplit} title="在播放头处分割场景（S 或 ⌘B）" data-split>
-            ✂ 分割
+          <button className="btn ghost small" onClick={onSplit} title="Split the scene at the playhead (S or ⌘B)" data-split>
+            ✂ Split
           </button>
         )}
         {onSpread && spreadSrc && (
           <button
             className="btn ghost small"
             onClick={() => onSpread(picked, spreadSrc)}
-            title={`把 ${refShortName(spreadSrc)} 连续铺到所选的 ${picked.length} 个场景：一段长镜头接着放（每个场景按自己的长度和速度取下一段）`}
+            title={`Spread ${refShortName(spreadSrc)} across the ${picked.length} selected scenes: one long shot played continuously (each scene takes the next part, at its own length and speed)`}
             data-spread
           >
-            ⇶ 铺到所选 {picked.length} 个场景
+            ⇶ Spread across {picked.length} selected scenes
           </button>
         )}
         {onTalkEdit && anchorIndex !== null && timeline.scenes[anchorIndex]?.video?.src && (
           <button
             className="btn ghost small"
             onClick={() => onTalkEdit(anchorIndex, timeline.scenes[anchorIndex].video!.src)}
-            title={`口播剪辑：把 ${refShortName(timeline.scenes[anchorIndex].video!.src)} 识别成文字，删字就是剪视频（去停顿、去口头禅、挑重复的句子）`}
+            title={`Talk edit: transcribe ${refShortName(timeline.scenes[anchorIndex].video!.src)}, then delete words to cut the video (remove pauses, filler words, repeated takes)`}
             data-talk-edit
           >
-            ✎ 口播剪辑
+            ✎ Talk edit
           </button>
         )}
         {onAddScene && (
-          <button className="btn ghost small" onClick={onAddScene} title="在选中的场景（或播放头所在场景）之后加一个场景" data-add-scene>
-            + 场景
+          <button className="btn ghost small" onClick={onAddScene} title="Add a scene after the selected scene (or the scene at the playhead)" data-add-scene>
+            + Scene
           </button>
         )}
-        <label className="zoom" title="缩放：⌘+ / ⌘−，⇧Z 适应窗口">
+        <label className="zoom" title="Zoom: ⌘+ / ⌘−, ⇧Z to fit the window">
           <span className="dim">Zoom</span>
           <input type="range" min={PPS_MIN} max={PPS_MAX} step={1} value={pps} onChange={(e) => setPps(Number(e.target.value))} data-zoom />
         </label>
-        <button className="btn ghost small" onClick={() => api?.current?.fit()} title="缩放到适应窗口（⇧Z）" data-zoom-fit>
-          适应
+        <button className="btn ghost small" onClick={() => api?.current?.fit()} title="Zoom to fit the window (⇧Z)" data-zoom-fit>
+          Fit
         </button>
         {onHelp && (
-          <button className="btn ghost small" onClick={onHelp} title="快捷键（?）" aria-label="快捷键" data-shortcuts-button>
+          <button className="btn ghost small" onClick={onHelp} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" data-shortcuts-button>
             ?
           </button>
         )}
@@ -711,46 +711,46 @@ export const EditorTimeline = ({
                     />
                   )}
                   {dropping && picked.length > 1 && picked.includes(i) && i === picked[0] && (
-                    <span className="drop-note">松开：铺到所选 {picked.length} 个场景</span>
+                    <span className="drop-note">Release to spread across {picked.length} selected scenes</span>
                   )}
                   {broken && (
                     <button
                       className="respread-badge"
                       data-respread={scene.id}
-                      title={`这段素材接着下一个场景放，但“${scene.id}”的长度变了：画面在切点处会跳或定格。点击按现在的长度把 ${refShortName(broken.src)} 重新铺开（${broken.indices.length} 个场景）`}
+                      title={`This footage continues into the next scene, but the length of “${scene.id}” has changed, so the picture will jump or freeze at the cut. Click to re-spread ${refShortName(broken.src)} at the current lengths (${broken.indices.length} scenes)`}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         onSpread?.(broken.indices, broken.src);
                       }}
                     >
-                      ⟲ 重新铺开
+                      ⟲ Re-spread
                     </button>
                   )}
                   <span className="block-title">{scene.id}</span>
                   <span className="block-sub mono">{label.short}</span>
                   {marker !== null && <div className="saved-end" style={{ left: marker }} data-saved-end aria-hidden />}
                   {sp.snap && (
-                    <span className="snap-badge" data-snapped={sp.snap.deltaMs} aria-label={`切点踩拍 ${sp.snap.deltaMs} ms`}>
+                    <span className="snap-badge" data-snapped={sp.snap.deltaMs} aria-label={`Cut snapped to beat ${sp.snap.deltaMs} ms`}>
                       ♪
                     </span>
                   )}
                   {resizing && dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && (
                     <span className="resize-note fixes" data-resize-note="fixed">
-                      松开后改为固定 {(drag.duration / 1000).toFixed(1)} 秒 · {sp.driverKind === "clip" ? "素材播放" : "旁白需"} {(sp.floorMs / 1000).toFixed(1)} 秒，{sp.driverKind === "clip" ? "之后不再播放" : "会被切掉"}
+                      Fixed at {(drag.duration / 1000).toFixed(1)} s on release · {sp.driverKind === "clip" ? "footage plays" : "narration needs"} {(sp.floorMs / 1000).toFixed(1)} s, {sp.driverKind === "clip" ? "the rest will not play" : "the rest will be cut off"}
                     </span>
                   )}
                   {resizing && !dragOutcome(map.spans[i] ?? sp, drag.duration).fixed && sp.flexible && (
                     <span className="resize-note" data-resize-note="minimum">
-                      最短 {(drag.duration / 1000).toFixed(1)} 秒 · 仍{sp.driverKind === "clip" ? "随素材" : "随旁白"}
+                      Minimum {(drag.duration / 1000).toFixed(1)} s · still follows {sp.driverKind === "clip" ? "the footage" : "the narration"}
                     </span>
                   )}
                   <div
                     className="resize-handle"
                     title={
                       sp.flexible && sp.floorMs > 0
-                        ? `拖动改最短时长（仍${sp.driverKind === "clip" ? "随素材" : "随旁白"}）；拖到 ${(sp.floorMs / 1000).toFixed(1)} 秒以下会改成固定时长（${sp.driverKind === "clip" ? "素材之后不再播放" : "旁白被切掉"}）`
-                        : "拖动改场景时长"
+                        ? `Drag to change the minimum length (still follows ${sp.driverKind === "clip" ? "the footage" : "the narration"}); dragging below ${(sp.floorMs / 1000).toFixed(1)} s switches to a fixed length (${sp.driverKind === "clip" ? "the rest of the footage will not play" : "the narration will be cut off"})`
+                        : "Drag to change the scene length"
                     }
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -764,7 +764,7 @@ export const EditorTimeline = ({
             })}
           </Track>
 
-          <Track label="片段 Clip" height={44} title="选中有视频背景的场景：拖两端改入点 / 出点，拖中间（或在场景块上 ⌥ 拖）滑移">
+          <Track label="Clip" height={44} title="Select a scene with a video background: drag the ends to change the in / out points, drag the middle (or ⌥-drag on the scene block) to slip">
             {clipRow()}
           </Track>
 
@@ -838,7 +838,7 @@ export const EditorTimeline = ({
                   className={["block cue", c.auto ? "auto" : "", active ? "active" : "", dragging ? "dragging" : ""].filter(Boolean).join(" ")}
                   style={{ left: (at.start / 1000) * pps, width: Math.max(4, ((at.end - at.start) / 1000) * pps) }}
                   onPointerDown={begin("move")}
-                  title={`${c.auto ? `自动生成（${c.auto.from === "clip" ? "视频原声" : c.auto.from === "voiceover" ? "旁白音轨" : "旁白"}）：${c.text}` : c.text} · 拖动移动，拖两端改起止${c.auto ? "（移动后成为你的字幕，不再自动更新）" : ""}`}
+                  title={`${c.auto ? `Auto-generated (${c.auto.from === "clip" ? "video audio" : c.auto.from === "voiceover" ? "voice-over" : "narration"}): ${c.text}` : c.text} · Drag to move, drag the ends to change start / end${c.auto ? " (once moved, it becomes your subtitle and stops updating automatically)" : ""}`}
                   data-derived-cue={c.auto ? c.auto.from : undefined}
                   data-cue={i}
                   data-cue-ms={`${at.start}-${at.end}`}
@@ -865,7 +865,7 @@ export const EditorTimeline = ({
             )}
           </Track>
 
-          <Track label="旁白 Voice-over" height={TRACK_H} title="旁白音轨: recorded speech on the video's clock, not cut at scene ends">
+          <Track label="Voice-over" height={TRACK_H} title="Voice-over track: recorded speech on the video's clock, not cut at scene ends">
             <div
               className="vo-drop"
               data-voiceover-lane
@@ -953,7 +953,7 @@ export const EditorTimeline = ({
             })}
           </Track>
 
-          <Track label="本幕音频 Scene audio" height={TRACK_H} title="Audio that follows its scene and stops at the scene's end">
+          <Track label="Scene audio" height={TRACK_H} title="Audio that follows its scene and stops at the scene's end">
             {timeline.scenes.map((scene, i) => {
               if (!scene.audio) return null;
               const dragging = drag?.kind === "audio" && drag.index === i ? drag : null;
@@ -973,13 +973,13 @@ export const EditorTimeline = ({
                     onSelect({ kind: "scene", index: i });
                     setDrag({ kind: "audio", index: i, startX: e.clientX, offset0: scene.audio!.offset_ms, offset: scene.audio!.offset_ms });
                   }}
-                  title={`${refTitle(scene.audio.source)} · 偏移 ${(offset / 1000).toFixed(2)} 秒 · 拖动改偏移（在场景内）`}
+                  title={`${refTitle(scene.audio.source)} · Offset ${(offset / 1000).toFixed(2)} s · Drag to change the offset (within the scene)`}
                   data-scene-audio={scene.id}
                   data-offset-ms={offset}
                 >
                   {w && w !== "pending" && <FileWave wave={w} fromMs={0} toMs={len} widthPx={(len / 1000) * pps} data="scene-audio" />}
                   <span className="block-title">{(scene.audio.source && refName(scene.audio.source)) || "audio"}</span>
-                  {dragging && <span className="drag-readout mono">偏移 {(offset / 1000).toFixed(2)} s</span>}
+                  {dragging && <span className="drag-readout mono">Offset {(offset / 1000).toFixed(2)} s</span>}
                 </div>
               );
             })}

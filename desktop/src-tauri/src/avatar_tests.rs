@@ -197,7 +197,7 @@ fn no_avatar_has_nothing_to_generate() {
 fn env_messages_say_where_to_generate() {
     let v = env_value(&AvatarCapability::Unsupported { reason: "Intel".into() });
     assert_eq!(v["state"], json!("unsupported"));
-    assert!(v["zh"].as_str().unwrap().contains("请在 iMac 上生成"));
+    assert!(v["zh"].as_str().unwrap().contains("generate on the iMac"));
     let v = env_value(&AvatarCapability::NotInstalled { home: PathBuf::from("/x") });
     assert_eq!(v["state"], json!("not_installed"));
     let v = env_value(&AvatarCapability::Ready { home: PathBuf::from("/x"), python: PathBuf::from("/p") });
@@ -214,7 +214,7 @@ fn probe_reports_each_case() {
     assert_eq!(found["state"], json!("found"));
     let none = probe_with(Ok(engine), Some(dir.join("noface.png")));
     assert_eq!(none["state"], json!("no_face"));
-    assert_eq!(none["zh"], json!("没找到清晰的正脸"));
+    assert_eq!(none["zh"], json!("No clear, front-facing face found"));
     assert_eq!(probe_with(Err("Intel".into()), Some(dir.join("me.png")))["state"], json!("unavailable"));
     assert_eq!(probe_with(Err("x".into()), None)["state"], json!("missing"));
     // The project's copy wins; unsafe paths are refused.

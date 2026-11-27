@@ -139,8 +139,8 @@ const NewProjectDialog = ({ onClose, onCreate }: { onClose: () => void; onCreate
             <span className="field-label">Language</span>
             <select value={lang} onChange={(e) => setLang(e.target.value as Lang | "")}>
               <option value="">Not set</option>
-              <option value="zh">中文</option>
-              <option value="ja">日本語</option>
+              <option value="zh">Chinese</option>
+              <option value="ja">Japanese</option>
               <option value="en">English</option>
             </select>
           </label>
@@ -276,8 +276,8 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
         <button className="btn" onClick={() => setDialog("new")}>
           New project
         </button>
-        <button className="btn" onClick={() => setDialog("cut")} title="按素材出片：用一个项目里已导入的素材和一句话要求剪出视频" data-home-cut>
-          按素材出片…
+        <button className="btn" onClick={() => setDialog("cut")} title="Cut from media: build a video from the media imported into a project, guided by a one-line request" data-home-cut>
+          Cut from media…
         </button>
         <button className="btn primary" onClick={() => setDialog("generate")}>
           Generate from text
@@ -440,11 +440,11 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
 
       {dialog === "new" && <NewProjectDialog onClose={() => setDialog(null)} onCreate={create} />}
       {dialog === "cut" && (
-        <Modal title="按素材出片：选择项目" onClose={() => setDialog(null)}>
+        <Modal title="Cut from media: choose a project" onClose={() => setDialog(null)}>
           <div className="st-form" data-home-cut-projects>
-            <p className="dim">用这个项目里已导入（最好已分析）的视频和图片剪出一条视频。打开项目后选素材、写一句要求，确认费用后才发送。</p>
+            <p className="dim">Build a video from the videos and images imported into this project (ideally already analyzed). After opening the project, pick the media and write a one-line request; nothing is sent until you confirm the cost.</p>
             {(projects ?? []).length === 0 ? (
-              <p className="dim">还没有项目。先新建项目并导入素材。</p>
+              <p className="dim">No projects yet. Create a project and import media first.</p>
             ) : (
               <div className="st-row top" style={{ flexDirection: "column", alignItems: "stretch" }}>
                 {(projects ?? []).map((p) => (

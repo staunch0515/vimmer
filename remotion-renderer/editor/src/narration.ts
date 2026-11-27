@@ -104,8 +104,8 @@ export const lengthHint = (sceneMs: number, speechMs: number): { text: string; s
   const to = renderLength(sceneMs, speechMs);
   const [scene, longer] = secondsPair(sceneMs, to);
   return to > sceneMs
-    ? { text: `念完需 ${secs(speechMs)} 秒，本场景 ${scene} 秒，渲染时会自动拉长到 ${longer} 秒`, stretched: true }
-    : { text: `念完需 ${secs(speechMs)} 秒，本场景 ${secs(sceneMs)} 秒，时长够用`, stretched: false };
+    ? { text: `Speech needs ${secs(speechMs)} s, this scene is ${scene} s; it will be stretched to ${longer} s when rendered`, stretched: true }
+    : { text: `Speech needs ${secs(speechMs)} s, this scene is ${secs(sceneMs)} s; long enough`, stretched: false };
 };
 
 // The preview no longer stretches heard scenes itself: the resolved timeline (resolve.ts,

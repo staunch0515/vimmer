@@ -45,7 +45,7 @@ export type RenderFinished = {
 export type ChunkCounts = { reused: number; rendered: number };
 
 /** 「复用 9 块，渲染 3 块」. */
-export const chunkLine = (c: ChunkCounts): string => `复用 ${c.reused} 块，渲染 ${c.rendered} 块`;
+export const chunkLine = (c: ChunkCounts): string => `${c.reused} chunks reused, ${c.rendered} rendered`;
 
 /** What the last render did with its chunks: progress while it runs, the counts once finished. */
 export type LastChunks = { done: number; total: number; reused: number; finished: ChunkCounts | null };
@@ -66,8 +66,8 @@ export const resumeNote = (last: LastChunks | null): string | null => {
   if (!last || last.finished || last.done === 0) return null;
   const rendered = last.done - last.reused;
   return rendered > 0
-    ? `已完成的 ${last.done} 块（其中新渲染 ${rendered} 块）已存入渲染缓存，再次渲染会接着来，只渲染剩下的 ${last.total - last.done} 块。`
-    : `已完成的 ${last.done} 块来自渲染缓存，再次渲染仍会复用。`;
+    ? `The ${last.done} finished chunks (${rendered} newly rendered) are saved in the render cache; rendering again will resume and render only the remaining ${last.total - last.done} chunks.`
+    : `The ${last.done} finished chunks came from the render cache and will be reused when you render again.`;
 };
 
 let lastChunks: LastChunks | null = null;
@@ -96,10 +96,10 @@ export type RenderCacheInfo = { dir: string; entries: number; bytes: number; max
 const GB = 1024 ** 3;
 /** The bounds the panel offers (bytes; 0: off). The default is 4 GB. */
 export const CACHE_BOUNDS: { value: number; label: string }[] = [
-  { value: 0, label: "关闭 Off" },
+  { value: 0, label: "Off" },
   { value: 1 * GB, label: "1 GB" },
   { value: 2 * GB, label: "2 GB" },
-  { value: 4 * GB, label: "4 GB（默认）" },
+  { value: 4 * GB, label: "4 GB (default)" },
   { value: 8 * GB, label: "8 GB" },
   { value: 16 * GB, label: "16 GB" },
   { value: 32 * GB, label: "32 GB" },
@@ -114,8 +114,8 @@ export const sizeText = (bytes: number): string => {
 /** 「渲染缓存：12 块，350 MB / 4.0 GB」. */
 export const cacheText = (i: RenderCacheInfo): string =>
   i.maxBytes === 0
-    ? `渲染缓存已关闭（每次都渲染全部分块）${i.entries > 0 ? `；仍有 ${i.entries} 块，${sizeText(i.bytes)}` : ""}`
-    : `渲染缓存：${i.entries} 块，${sizeText(i.bytes)} / ${sizeText(i.maxBytes)}`;
+    ? `Render cache is off (every chunk is rendered each time)${i.entries > 0 ? `; ${i.entries} chunks still stored, ${sizeText(i.bytes)}` : ""}`
+    : `Render cache: ${i.entries} chunks, ${sizeText(i.bytes)} / ${sizeText(i.maxBytes)}`;
 
 export const loadRenderCacheInfo = (): Promise<RenderCacheInfo> => invoke<RenderCacheInfo>("render_cache_info");
 /** 「清除渲染缓存」 (refused while a render runs). */
@@ -127,29 +127,29 @@ export const setRenderCacheMax = (maxBytes: number | null): Promise<RenderCacheI
 // ---- What the editor showed vs what the render measured (step 8) ---------------------------------
 
 const num = (ms: number) => String(Number((ms / 1000).toFixed(2)));
-const seconds = (ms: number) => `${num(ms)} 秒`;
-const signed = (ms: number) => `${ms >= 0 ? "+" : "−"}${num(Math.abs(ms))} 秒`;
+const seconds = (ms: number) => `${num(ms)} s`;
+const signed = (ms: number) => `${ms >= 0 ? "+" : "−"}${num(Math.abs(ms))} s`;
 
 /** After a render that went on: "3 个场景的时长与预览不同：…" (null when nothing differed). */
 export const changesNote = (c: TimeChanges | undefined): string | null => {
   if (!c || c.scenes.length === 0) return null;
-  const list = c.scenes.map((s) => `${s.id} ${seconds(s.seen_ms)} → ${seconds(s.ms)}`).join("，");
-  return `${c.scenes.length} 个场景的时长与预览不同（按实测旁白）：${list}；总长 ${signed(c.total_ms - c.seen_total_ms)}`;
+  const list = c.scenes.map((s) => `${s.id} ${seconds(s.seen_ms)} → ${seconds(s.ms)}`).join(", ");
+  return `${c.scenes.length} scenes differ in length from the preview (measured narration): ${list}; total ${signed(c.total_ms - c.seen_total_ms)}`;
 };
 
 /** Why the render stopped, one line each. */
 export const reasonText = (r: ReviewReason, fps: number): string => {
   switch (r.kind) {
     case "measured_changed":
-      return `场景 ${r.scene} 预览时已是实测长度，渲染时测得的长度变了（旁白缓存、音色或文件变了）`;
+      return `Scene ${r.scene} already had its measured length in the preview, but the length measured at render time changed (narration cache, voice or file changed)`;
     case "beyond_tolerance":
-      return `场景 ${r.scene} 与预览的估算相差超过容差（${seconds((r.tolerance_frames * 1000) / fps)}）`;
+      return `Scene ${r.scene} differs from the preview estimate by more than the tolerance (${seconds((r.tolerance_frames * 1000) / fps)})`;
     case "total_beyond_tolerance":
-      return `总长与预览相差 ${signed((r.delta_frames * 1000) / fps)}，超过 1 秒`;
+      return `The total length differs from the preview by ${signed((r.delta_frames * 1000) / fps)}, more than 1 s`;
     case "errors":
-      return `按实测时长，时间线有错误：${r.messages.join("；")}`;
+      return `With the measured lengths, the timeline has errors: ${r.messages.join("; ")}`;
     case "scenes_differ":
-      return `预览与要渲染的时间线不一致：${r.detail}`;
+      return `The preview does not match the timeline being rendered: ${r.detail}`;
   }
 };
 

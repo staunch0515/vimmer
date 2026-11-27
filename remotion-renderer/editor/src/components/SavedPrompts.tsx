@@ -60,7 +60,7 @@ type Props = {
 /** `scope` "" = no default scope (using the prompt leaves the scope as it is). */
 type Fields = { name: string; text: string; scope: ScopeMode | ""; category: string };
 
-const SCOPE_TAG: Record<ScopeMode, string> = { all: "全部", selected: "几幕", one: "本幕" };
+const SCOPE_TAG: Record<ScopeMode, string> = { all: "All", selected: "Selected", one: "Current" };
 /** Returns an error message, or null when saved. */
 type Saver = (input: Fields) => string | null;
 
@@ -94,7 +94,7 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
       {draft && (
         <PromptForm
           key={draft.text}
-          title="☆ 保存为提示词 Save as prompt"
+          title="☆ Save as prompt"
           initial={{ name: "", text: draft.text, scope: draft.scope ?? "", category: "" }}
           categories={categories}
           full={prompts.length >= MAX_PROMPTS}
@@ -105,7 +105,7 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
             if (!r.ok) return r.error;
             setPrompts(r.list);
             setOpen(true);
-            setNotice(`已保存「${r.list[r.list.length - 1].name}」 · Saved`);
+            setNotice(`Saved “${r.list[r.list.length - 1].name}”`);
             onDraftDone();
             return null;
           }}
@@ -113,10 +113,10 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
       )}
       <div className="assistant-row saved-head">
         <button className="btn ghost small" onClick={() => { setOpen(!open); setManage(false); }} aria-expanded={open && !manage} title="Saved prompts you can reuse">
-          提示词 {open && !manage ? "▴" : "▾"} <span className="dim">{prompts.length}</span>
+          Prompts {open && !manage ? "▴" : "▾"} <span className="dim">{prompts.length}</span>
         </button>
         <button className={`btn ghost small ${manage ? "active" : ""}`} onClick={() => setManage(!manage)} aria-pressed={manage}>
-          {manage ? "完成 Done" : "提示词管理"}
+          {manage ? "Done" : "Manage prompts"}
         </button>
       </div>
 
@@ -124,11 +124,11 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
         <PromptManager prompts={prompts} setPrompts={setPrompts} categories={categories} onRemove={remove} setNotice={setNotice} onClose={() => setManage(false)} />
       ) : (
         open && (
-          <div className="saved-list" role="list" aria-label="提示词 Prompts">
+          <div className="saved-list" role="list" aria-label="Prompts">
             {prompts.length === 0 && (
               <div className="dim small">
-                还没有提示词。在对话里点「☆ 收藏」或输入框下的「保存为提示词」。
-                <button className="link" onClick={() => setPrompts(starterPrompts())}>恢复示例 Restore examples</button>
+                No saved prompts yet. Click “☆ Save” in the chat, or “Save as prompt” under the message box.
+                <button className="link" onClick={() => setPrompts(starterPrompts())}>Restore examples</button>
               </div>
             )}
             {prompts.map((p) => (
@@ -136,14 +136,14 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
                 <button
                   className="saved-use"
                   onClick={(e) => (e.shiftKey && !busy ? onSend(p) : onUse(p))}
-                  title={`${p.text}${p.scope ? `\n范围 Scope: ${SCOPE_LABEL[p.scope]}` : ""}\n\nClick: put in the box · Shift+click: send now`}
+                  title={`${p.text}${p.scope ? `\nScope: ${SCOPE_LABEL[p.scope]}` : ""}\n\nClick: put in the box · Shift+click: send now`}
                 >
                   <span className="saved-name">{p.name}</span>
                   {p.category && <span className="saved-cat">{p.category}</span>}
-                  {p.scope && <span className="saved-tag" title={`范围 ${SCOPE_LABEL[p.scope]}`}>{SCOPE_TAG[p.scope]}</span>}
-                  {needsScene(p.text) && <span className="saved-tag">{"{场景}"}</span>}
+                  {p.scope && <span className="saved-tag" title={`Scope: ${SCOPE_LABEL[p.scope]}`}>{SCOPE_TAG[p.scope]}</span>}
+                  {needsScene(p.text) && <span className="saved-tag">{"{scene}"}</span>}
                 </button>
-                <button className="btn ghost small" onClick={() => onSend(p)} disabled={busy} aria-label={`Send ${p.name} now`} title="直接发送 Send now (a paid API call)">▶</button>
+                <button className="btn ghost small" onClick={() => onSend(p)} disabled={busy} aria-label={`Send ${p.name} now`} title="Send now (a paid API call)">▶</button>
               </div>
             ))}
           </div>
@@ -152,8 +152,8 @@ export const SavedPrompts = ({ prompts, setPrompts, onUse, onSend, busy, draft, 
 
       {undo && (
         <div className="saved-toast" role="status">
-          已删除「{undo.prompt.name}」
-          <button className="link" onClick={() => { setPrompts((l) => restorePrompt(l, undo)); setUndo(null); }}>撤销 Undo</button>
+          Deleted “{undo.prompt.name}”
+          <button className="link" onClick={() => { setPrompts((l) => restorePrompt(l, undo)); setUndo(null); }}>Undo</button>
         </div>
       )}
       {notice && (
@@ -197,25 +197,25 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setNotice(`已导出 ${prompts.length} 条 · Exported`);
+      setNotice(`Exported ${prompts.length}`);
     } catch {
-      setNotice("导出失败，可用「复制」Copy instead");
+      setNotice("Export failed; use Copy instead");
     }
   };
 
   const copyJson = async () => {
     try {
       await navigator.clipboard.writeText(exportJson(prompts));
-      setNotice("已复制到剪贴板 · Copied as JSON");
+      setNotice("Copied as JSON");
     } catch {
-      setNotice("无法复制 Could not copy");
+      setNotice("Could not copy");
     }
   };
 
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > MAX_IMPORT_CHARS * 4) {
-      setNotice("无法导入 Cannot import: file too large");
+      setNotice("Cannot import: file too large");
       return;
     }
     const parsed = parseImport(await file.text());
@@ -225,42 +225,42 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
     }
     const r = mergeImport(prompts, parsed.prompts);
     setPrompts(r.list);
-    setNotice(`导入 ${r.added} 条${r.skipped ? `，跳过 ${r.skipped} 条（重复或已满）` : ""} · Imported ${r.added}`);
+    setNotice(`Imported ${r.added}${r.skipped ? `, skipped ${r.skipped} (duplicate or list full)` : ""}`);
   };
 
   return (
-    <div className="prompt-manager" role="region" aria-label="提示词管理 Prompt manager">
+    <div className="prompt-manager" role="region" aria-label="Prompt manager">
       <div className="assistant-row">
-        <div className="saved-form-title prompt-manager-title">提示词管理</div>
-        <button className="btn ghost small" onClick={onClose} aria-label="Close 关闭">✕</button>
+        <div className="saved-form-title prompt-manager-title">Manage prompts</div>
+        <button className="btn ghost small" onClick={onClose} aria-label="Close">✕</button>
       </div>
       <div className="assistant-row prompt-filters">
-        <input type="search" value={query} placeholder="搜索 Search" onChange={(e) => setQuery(e.target.value)} aria-label="搜索提示词 Search prompts" />
+        <input type="search" value={query} placeholder="Search" onChange={(e) => setQuery(e.target.value)} aria-label="Search prompts" />
         <select
           value={activeCategory ?? ""}
           onChange={(e) => setCategory(e.target.value === "" ? null : e.target.value)}
-          aria-label="分类 Category"
+          aria-label="Category"
         >
-          <option value="">全部分类 All</option>
+          <option value="">All categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          <option value={NO_CATEGORY}>未分类 None</option>
+          <option value={NO_CATEGORY}>Uncategorized</option>
         </select>
       </div>
       {filtered && (
         <div className="dim small">
-          {shown.length} / {prompts.length} 条
-          <button className="link small" onClick={() => { setQuery(""); setCategory(null); }}>清除 Clear</button>
+          {shown.length} / {prompts.length}
+          <button className="link small" onClick={() => { setQuery(""); setCategory(null); }}>Clear</button>
         </div>
       )}
 
-      <div className="saved-list" role="list" aria-label="提示词 Prompts">
+      <div className="saved-list" role="list" aria-label="Prompts">
         {prompts.length === 0 && (
           <div className="dim small">
-            还没有提示词。
-            <button className="link" onClick={() => setPrompts(starterPrompts())}>恢复示例 Restore examples</button>
+            No saved prompts yet.
+            <button className="link" onClick={() => setPrompts(starterPrompts())}>Restore examples</button>
           </div>
         )}
-        {prompts.length > 0 && shown.length === 0 && <div className="dim small">没有匹配的提示词 · No match</div>}
+        {prompts.length > 0 && shown.length === 0 && <div className="dim small">No matching prompts</div>}
         {shown.map((p) => {
           const i = prompts.indexOf(p);
           return editing === p.id ? (
@@ -287,10 +287,10 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
                 <div className="dim small manager-preview">{p.text}</div>
               </div>
               <span className="saved-tools">
-                <button className="btn ghost small" onClick={() => setPrompts(movePrompt(prompts, p.id, -1))} disabled={filtered || i === 0} aria-label={`Move ${p.name} up`} title={filtered ? "清除搜索和分类后才能排序 Clear the filter to reorder" : "上移 Move up"}>↑</button>
-                <button className="btn ghost small" onClick={() => setPrompts(movePrompt(prompts, p.id, 1))} disabled={filtered || i === prompts.length - 1} aria-label={`Move ${p.name} down`} title={filtered ? "清除搜索和分类后才能排序 Clear the filter to reorder" : "下移 Move down"}>↓</button>
-                <button className="btn ghost small" onClick={() => { setEditing(p.id); setAdding(false); }} aria-label={`Edit ${p.name}`} title="改名 / 编辑 Rename / edit">✎</button>
-                <button className="btn ghost small danger" onClick={() => { onRemove(p.id); if (editing === p.id) setEditing(null); }} aria-label={`Delete ${p.name}`} title="删除 Delete">✕</button>
+                <button className="btn ghost small" onClick={() => setPrompts(movePrompt(prompts, p.id, -1))} disabled={filtered || i === 0} aria-label={`Move ${p.name} up`} title={filtered ? "Clear the filter to reorder" : "Move up"}>↑</button>
+                <button className="btn ghost small" onClick={() => setPrompts(movePrompt(prompts, p.id, 1))} disabled={filtered || i === prompts.length - 1} aria-label={`Move ${p.name} down`} title={filtered ? "Clear the filter to reorder" : "Move down"}>↓</button>
+                <button className="btn ghost small" onClick={() => { setEditing(p.id); setAdding(false); }} aria-label={`Edit ${p.name}`} title="Rename / edit">✎</button>
+                <button className="btn ghost small danger" onClick={() => { onRemove(p.id); if (editing === p.id) setEditing(null); }} aria-label={`Delete ${p.name}`} title="Delete">✕</button>
               </span>
             </div>
           );
@@ -299,7 +299,7 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
 
       {adding ? (
         <PromptForm
-          title="新建提示词 New prompt"
+          title="New prompt"
           initial={{ name: "", text: "", scope: "", category: activeCategory && activeCategory !== NO_CATEGORY ? activeCategory : "" }}
           categories={categories}
           full={prompts.length >= MAX_PROMPTS}
@@ -314,10 +314,10 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
         />
       ) : (
         <div className="assistant-row saved-io">
-          <button className="btn small" onClick={() => { setAdding(true); setEditing(null); }} disabled={prompts.length >= MAX_PROMPTS}>＋ 新建 New</button>
-          <button className="btn small" onClick={exportFile} disabled={prompts.length === 0} title="Download as a JSON file (backup, or copy to another Mac)">导出 Export</button>
-          <button className="btn small" onClick={() => void copyJson()} disabled={prompts.length === 0} title="Copy the same JSON to the clipboard">复制 Copy</button>
-          <button className="btn small" onClick={() => fileInput.current?.click()} title="Add prompts from an exported JSON file">导入 Import</button>
+          <button className="btn small" onClick={() => { setAdding(true); setEditing(null); }} disabled={prompts.length >= MAX_PROMPTS}>+ New</button>
+          <button className="btn small" onClick={exportFile} disabled={prompts.length === 0} title="Download as a JSON file (backup, or copy to another Mac)">Export</button>
+          <button className="btn small" onClick={() => void copyJson()} disabled={prompts.length === 0} title="Copy the same JSON to the clipboard">Copy</button>
+          <button className="btn small" onClick={() => fileInput.current?.click()} title="Add prompts from an exported JSON file">Import</button>
           <input
             ref={fileInput}
             type="file"
@@ -331,7 +331,7 @@ const PromptManager = ({ prompts, setPrompts, categories, onRemove, setNotice, o
           />
         </div>
       )}
-      <div className="dim small">最多 {MAX_PROMPTS} 条 · 可以写 {"{场景}"}，使用时换成所选的那一幕。</div>
+      <div className="dim small">Up to {MAX_PROMPTS} prompts · You can write {"{scene}"}; it is replaced with the selected scene when used.</div>
     </div>
   );
 };
@@ -341,7 +341,7 @@ type FormProps = {
   initial: Fields;
   categories: string[];
   full?: boolean;
-  /** Offer to turn 「第 3 幕 (scene-03)」 back into {场景} (saving a sent message). */
+  /** Offer to turn 「第 3 幕 (scene-03)」 back into {scene} (saving a sent message). */
   offerGeneralize?: boolean;
   onSave: Saver;
   onCancel: () => void;
@@ -359,35 +359,35 @@ const PromptForm = ({ title, initial, categories, full = false, offerGeneralize 
   return (
     <div className="saved-form" role="group" aria-label={title ?? `Edit ${initial.name}`}>
       {title && <div className="saved-form-title">{title}</div>}
-      <input value={name} maxLength={MAX_NAME} placeholder={`名字（可选）${defaultName(text)}`} onChange={(e) => setName(e.target.value)} aria-label="Name 名字" autoFocus />
-      <textarea rows={2} value={text} maxLength={MAX_TEXT} placeholder="提示词 e.g. 把{场景}节奏放慢一点" onChange={(e) => setText(e.target.value)} aria-label="Prompt 提示词" />
+      <input value={name} maxLength={MAX_NAME} placeholder={`Name (optional) ${defaultName(text)}`} onChange={(e) => setName(e.target.value)} aria-label="Name" autoFocus />
+      <textarea rows={2} value={text} maxLength={MAX_TEXT} placeholder="Prompt, e.g. Slow down the pace of {scene}" onChange={(e) => setText(e.target.value)} aria-label="Prompt" />
       {offerGeneralize && general !== text && (
         <button className="link small" onClick={() => setText(general)} title="So it works for whichever scene is selected">
-          把场景换成 {"{场景}"}（适用于任何一幕）
+          Replace the scene with {"{scene}"} (works for any scene)
         </button>
       )}
       <input
         value={category}
         maxLength={MAX_CATEGORY}
         list={listId}
-        placeholder="分类（可选）如 拆分 / 节奏 / 调色"
+        placeholder="Category (optional), e.g. split / pacing / color"
         onChange={(e) => setCategory(e.target.value)}
-        aria-label="Category 分类"
+        aria-label="Category"
       />
       <datalist id={listId}>
         {categories.map((c) => <option key={c} value={c} />)}
       </datalist>
       <label className="assistant-row prompt-scope">
-        <span className="dim small">默认范围</span>
-        <select value={scope} onChange={(e) => setScope(e.target.value as ScopeMode | "")} aria-label="Default scope 默认范围">
-          <option value="">不设置（沿用当前）</option>
+        <span className="dim small">Default scope</span>
+        <select value={scope} onChange={(e) => setScope(e.target.value as ScopeMode | "")} aria-label="Default scope">
+          <option value="">Not set (keep current)</option>
           {SCOPE_MODES.map((m) => <option key={m} value={m}>{SCOPE_LABEL[m]}</option>)}
         </select>
       </label>
-      {(error || full) && <div className="field-error">{error ?? `最多保存 ${MAX_PROMPTS} 条，请先删除一些`}</div>}
+      {(error || full) && <div className="field-error">{error ?? `You can save up to ${MAX_PROMPTS} prompts; delete some first`}</div>}
       <div className="assistant-row">
-        <button className="btn primary small" disabled={!text.trim() || full} onClick={() => setError(onSave({ name, text, scope, category }))}>保存 Save</button>
-        <button className="btn small" onClick={onCancel}>取消 Cancel</button>
+        <button className="btn primary small" disabled={!text.trim() || full} onClick={() => setError(onSave({ name, text, scope, category }))}>Save</button>
+        <button className="btn small" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   );

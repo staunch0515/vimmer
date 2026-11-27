@@ -539,7 +539,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
 /// `render-finished`'s `error` when the render stopped for a review (an editor without the review
 /// dialog shows this).
 pub const NEEDS_REVIEW_ERROR: &str =
-    "时长与预览不同，没有渲染：请确认新的时长后再渲染 (the measured time differs from the preview; nothing was rendered)";
+    "Durations differ from the preview, so nothing was rendered: confirm the new durations, then render again.";
 
 /// `start_render`'s `seen`, read as a digest.
 pub fn seen_digest(seen: Option<&serde_json::Value>) -> Result<Option<vimmer_scheduler::resolution::SeenDigest>, String> {
@@ -599,7 +599,7 @@ pub async fn render_cache_info() -> Result<RenderCacheInfo, String> {
 #[tauri::command]
 pub async fn clear_render_cache(state: State<'_, RenderState>) -> Result<RenderCacheInfo, String> {
     if state.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return Err("渲染进行中，结束后再清除渲染缓存 (a render is running).".into());
+        return Err("A render is running: clear the render cache after it finishes.".into());
     }
     tauri::async_runtime::spawn_blocking(|| clear_render_cache_in(&render_cache_dir(), crate::prefs::render_cache_max()))
         .await

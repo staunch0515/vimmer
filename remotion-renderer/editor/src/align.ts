@@ -29,9 +29,9 @@ export const alignScenes = async (timelineJson: string, clip: string | null): Pr
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ timelineJson, clip }),
     });
-    if (res.status === 404) return { ok: false, error: "对齐需要编辑器开发服务器（npm run editor）或桌面应用。" };
+    if (res.status === 404) return { ok: false, error: "Alignment needs the editor dev server (npm run editor) or the desktop app." };
     return (await res.json()) as AlignResult;
   } catch (e) {
-    return { ok: false, error: `对齐没有完成：${String(e)}` };
+    return { ok: false, error: `Alignment did not finish: ${String(e)}` };
   }
 };

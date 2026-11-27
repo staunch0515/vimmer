@@ -165,6 +165,17 @@ export const speechWaiting = (r: ResolveOk): { waiting: number; clips: number } 
   return { waiting: waiting.length, clips: waiting.filter((s) => s.kind === "clip").length };
 };
 
+/**
+ * What background recognition would work on: the speech still waiting, as one string (null when
+ * automatic subtitles are off or nothing waits). The editor recognizes each such set once, so
+ * speech that stays unrecognized (no recognizer installed, a failure) is not tried again and again.
+ */
+export const recognizeKey = (r: ResolveOk | null, autoOn: boolean): string | null => {
+  if (!r || !autoOn) return null;
+  const waiting = (r.speech ?? []).filter((s) => !s.recognized);
+  return waiting.length ? JSON.stringify(waiting) : null;
+};
+
 /** The resolution on screen: recorded by `useResolved` whenever it is the current timeline's. */
 export type Shown = { timelineJson: string; projectDir: string | null; json: ResolveOk };
 let shown: Shown | null = null;
@@ -253,25 +264,25 @@ export const useBackgroundNarration = (): Background => {
 /** The narration bar's line for a status (null: nothing worth a line). */
 export const backgroundText = (s: BackgroundStatus | null): { text: string; tone: "dim" | "warn" | "error" | "busy" } | null => {
   if (!s) return null;
-  const missing = s.unavailable > 0 ? `；${s.unavailable} 个场景缺少引擎，保持估算` : "";
+  const missing = s.unavailable > 0 ? `; ${s.unavailable} scenes have no engine and stay estimated` : "";
   switch (s.state) {
     case "running":
-      return { text: `旁白合成中 ${s.done}/${s.total}`, tone: "busy" };
+      return { text: `Synthesizing narration ${s.done}/${s.total}`, tone: "busy" };
     case "waiting":
-      return { text: `${s.total} 个场景待合成（停止编辑 2 秒后自动合成）${missing}`, tone: "dim" };
+      return { text: `${s.total} scenes waiting to synthesize (starts automatically 2 s after you stop editing)${missing}`, tone: "dim" };
     case "paused":
-      return { text: `渲染中，后台合成暂停（${s.total} 个待合成）`, tone: "dim" };
+      return { text: `Rendering; background synthesis paused (${s.total} waiting)`, tone: "dim" };
     case "failed":
-      return { text: `后台合成失败：${(s.message ?? "").slice(0, 160)}`, tone: "error" };
+      return { text: `Background synthesis failed: ${(s.message ?? "").slice(0, 160)}`, tone: "error" };
     case "unavailable":
       return {
         text: /kokoro/i.test(s.message ?? "")
-          ? `Kokoro 未安装：${s.unavailable} 个场景保持估算（安装：rust-core/crates/vimmer-media/scripts/install_kokoro.sh，或在渲染面板选 say）`
-          : `${s.unavailable} 个场景无法在本机合成，保持估算`,
+          ? `Kokoro is not installed: ${s.unavailable} scenes stay estimated (install: rust-core/crates/vimmer-media/scripts/install_kokoro.sh, or choose say in the Render panel)`
+          : `${s.unavailable} scenes cannot be synthesized on this machine and stay estimated`,
         tone: "warn",
       };
     case "off":
-      return s.total > 0 ? { text: "后台合成已关闭", tone: "dim" } : null;
+      return s.total > 0 ? { text: "Background synthesis is off", tone: "dim" } : null;
     default:
       return null;
   }
@@ -280,7 +291,7 @@ export const backgroundText = (s: BackgroundStatus | null): { text: string; tone
 // ---- Transport ----------------------------------------------------------------------------------
 
 const ROUTE = "/__vimmer/resolve";
-export const STATIC_NOTE = "这个版本没有时间解析服务（需要桌面应用或 npm run editor）：预览和时间线按保存的时长显示，不含旁白拉长、踩点和模板展开。";
+export const STATIC_NOTE = "This build has no timing service (it needs the desktop app or npm run editor): the preview and timeline show the saved durations, without narration stretching, beat snapping or template expansion.";
 
 /**
  * "识别视频原声" (step 11): a resolution that recognizes the speech derived subtitles and text pages

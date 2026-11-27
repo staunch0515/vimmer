@@ -68,7 +68,7 @@ export const Section = ({
  * nothing the scene uses is hidden; then the user decides.
  */
 export const Advanced = ({
-  label = "高级",
+  label = "Advanced",
   hint,
   hasValues,
   forceOpen,

@@ -50,12 +50,12 @@ export const LookFields = ({
   const inheritedGrade = inherited?.grade;
   return (
     <div className="look-fields" data-look={scope}>
-      <Field label="调色 Grade" hint={grade?.preset === "auto" || (!grade && inheritedGrade?.preset === "auto") ? autoHint : undefined}>
+      <Field label="Grade" hint={grade?.preset === "auto" || (!grade && inheritedGrade?.preset === "auto") ? autoHint : undefined}>
         <select data-look-grade value={grade?.preset ?? ""} onChange={(e) => onChange(withPreset(look, e.target.value))}>
           <option value="">
             {scope === "scene"
-              ? `继承默认 Inherit (${inheritedGrade ? gradeLabel(inheritedGrade.preset) : "none"})`
-              : "— 不调色 No grade —"}
+              ? `Inherit default (${inheritedGrade ? gradeLabel(inheritedGrade.preset) : "none"})`
+              : "— No grade —"}
           </option>
           {GRADE_CHOICES.map((c) => (
             <option key={c.value} value={c.value}>{c.label}</option>

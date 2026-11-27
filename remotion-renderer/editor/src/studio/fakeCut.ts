@@ -29,7 +29,7 @@ export const fakeCutEstimate = (assets: AssetInfo[], args: CutArgs, noApiKey = f
   const retry = ((input + output + 300) * pIn + output * pOut) / 1e6;
   const skipped = (args.ids ?? [])
     .filter((id) => !files.some((a) => a.id === id))
-    .map((id) => ({ id, reason: "音频、图标和字体不作为画面使用" }));
+    .map((id) => ({ id, reason: "Audio, icons and fonts are not used as pictures" }));
   return {
     model: args.model,
     files: files.length,
@@ -44,7 +44,7 @@ export const fakeCutEstimate = (assets: AssetInfo[], args: CutArgs, noApiKey = f
     problem: noApiKey
       ? "ANTHROPIC_API_KEY is not set (mocked shell: ?noApiKey)."
       : files.length === 0
-        ? "项目里还没有分析过的视频或图片：先在素材面板分析素材，或选中要用的文件。"
+        ? "The project has no analyzed videos or images yet: analyze media in the Media panel first, or select the files to use."
         : null,
     sendsImages: false,
     ...(endpoint ? { endpoint } : {}),
@@ -60,8 +60,8 @@ export const fakeCutProposal = (assets: AssetInfo[], args: CutArgs): CutProposal
     if (a.kind === "image") {
       return {
         sceneId: id, assetId: a.id!, name: a.name, kind: "image", startMs: 0, endMs: 2500, lengthMs: narrate ? 3000 : 2500,
-        text: i === 0 ? "开场" : null, narration: narrate ? `这是${a.name.replace(/\.\w+$/, "")}。` : null, sound: "none", speech: null,
-        reason: a.understanding?.summary ? `画面是“${a.understanding.summary.slice(0, 20)}”，适合这里（模拟）。` : "未分析的图片，按文件名挑选（模拟）。",
+        text: i === 0 ? "Opening" : null, narration: narrate ? `This is ${a.name.replace(/\.\w+$/, "")}.` : null, sound: "none", speech: null,
+        reason: a.understanding?.summary ? `The picture is "${a.understanding.summary.slice(0, 20)}", which fits here (mock).` : "Unanalyzed image, picked by file name (mock).",
         analyzed: analyzed(a),
       };
     }
@@ -72,9 +72,9 @@ export const fakeCutProposal = (assets: AssetInfo[], args: CutArgs): CutProposal
     const speech = a.transcript?.segments?.find((s) => s.endMs > start && s.startMs < end) ?? null;
     return {
       sceneId: id, assetId: a.id!, name: a.name, kind: "video", startMs: start, endMs: end, lengthMs: end - start,
-      text: null, narration: narrate && !speech ? "（模拟旁白）画面慢慢展开。" : null,
+      text: null, narration: narrate && !speech ? "(Mock narration) The scene slowly unfolds." : null,
       sound: speech ? "speech" : narrate ? "muted" : a.hasAudio ? "ambient" : "none", speech: speech?.text ?? null,
-      reason: shot ? `用第一个镜头“${shot.text.slice(0, 20)}”（${(start / 1000).toFixed(1)}–${(end / 1000).toFixed(1)} 秒，模拟）。` : "未分析的视频，取开头 3 秒（模拟）。",
+      reason: shot ? `Uses the first shot "${shot.text.slice(0, 20)}" (${(start / 1000).toFixed(1)}–${(end / 1000).toFixed(1)} s, mock).` : "Unanalyzed video; takes the first 3 s (mock).",
       analyzed: analyzed(a),
     };
   });
@@ -105,11 +105,11 @@ export const fakeCutProposal = (assets: AssetInfo[], args: CutArgs): CutProposal
   const targetMs = args.targetSeconds ? args.targetSeconds * 1000 : null;
   const toleranceMs = targetMs ? Math.max(3000, Math.floor(targetMs * 0.15)) : null;
   const warnings = targetMs && toleranceMs && Math.abs(totalMs - targetMs) > toleranceMs
-    ? [`总长 ${(totalMs / 1000).toFixed(1)} 秒，与目标 ${(targetMs / 1000).toFixed(1)} 秒相差超过 ${(toleranceMs / 1000).toFixed(1)} 秒（已请模型修正过一次）`]
+    ? [`Total ${(totalMs / 1000).toFixed(1)} s differs from the ${(targetMs / 1000).toFixed(1)} s target by more than ${(toleranceMs / 1000).toFixed(1)} s (the model was asked to correct it once)`]
     : [];
   if (scenes.length === 0) {
     return {
-      ok: true, status: "no_match", explanation: "所选素材里没有能用的视频或图片（模拟）。", title: "", timeline: null, scenes: [], totalMs: 0,
+      ok: true, status: "no_match", explanation: "The selected media has no usable videos or images (mock).", title: "", timeline: null, scenes: [], totalMs: 0,
       targetMs, toleranceMs, orientation: portrait ? "portrait" : "landscape", files: 0, unanalyzed: 0, skipped: [], warnings: [],
       usage: { cost_usd: 0.004, input_tokens: 2500, output_tokens: 300, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, retries: 0,
     };
@@ -117,8 +117,8 @@ export const fakeCutProposal = (assets: AssetInfo[], args: CutArgs): CutProposal
   return {
     ok: true,
     status: "ok",
-    explanation: `按“${args.intent.slice(0, 30)}”的顺序用了 ${scenes.length} 个文件（模拟结果）。`,
-    title: "模拟的按素材出片",
+    explanation: `Used ${scenes.length} files in the order of "${args.intent.slice(0, 30)}" (mock result).`,
+    title: "Mock cut from media",
     timeline: timeline as unknown as CutProposal["timeline"],
     scenes,
     totalMs,
@@ -181,7 +181,7 @@ export const fakeProposeEdit = (args: { timelineJson: string; instruction: strin
   const match =
     described.find((a) => words.some((w) => `${a.understanding?.summary} ${a.understanding?.tags.join(" ")}`.includes(w))) ?? described[0] ?? videos[0];
   if (!match) {
-    return { ok: true, status: "clarify", explanation: "项目里没有视频素材，没法换画面（模拟）。", patch: [], outcome: { timeline, summary: [], warnings: [], changed: false }, media: [], usage, retries: 0 };
+    return { ok: true, status: "clarify", explanation: "The project has no video media, so the picture cannot be swapped (mock).", patch: [], outcome: { timeline, summary: [], warnings: [], changed: false }, media: [], usage, retries: 0 };
   }
   const index = Math.max(0, timeline.scenes.findIndex((s: Json) => s.id === args.sceneId));
   const scene = timeline.scenes[index];
@@ -190,12 +190,12 @@ export const fakeProposeEdit = (args: { timelineJson: string; instruction: strin
   const video = { src: `asset:${match.id}`, trim_start_ms: shot?.startMs ?? 0, trim_end_ms: end };
   const next = { ...timeline, scenes: timeline.scenes.map((s: Json, i: number) => (i === index ? { ...s, image: null, video, duration_mode: "clip" } : s)) };
   const reason = analyzed(match)
-    ? `${match.name} 的第一个镜头是“${shot?.text ?? match.understanding?.summary}”，和这一幕的内容最接近（模拟）。`
+    ? `The first shot of ${match.name} is "${shot?.text ?? match.understanding?.summary}", the closest match for this scene (mock).`
     : null;
   return {
     ok: true,
     status: "edited",
-    explanation: `第 ${index + 1} 幕（${scene.id}）的背景换成 ${match.name}（模拟回答）。${analyzed(match) ? "" : "这个文件还没分析，是按文件名挑的。"}`,
+    explanation: `The background of scene ${index + 1} (${scene.id}) was changed to ${match.name} (mock answer). ${analyzed(match) ? "" : "This file has not been analyzed; it was picked by file name."}`,
     patch: [{ op: "add", path: `/scenes/${index}/video`, value: video }],
     outcome: { timeline: next, summary: [`scene ${scene.id}: video ${video.src} trim ${video.trim_start_ms}..${end} ms`], warnings: [], changed: true },
     media: [{ scene_id: scene.id, asset: video.src, field: "video", name: match.name, path: match.path, kind: "video", trim_start_ms: video.trim_start_ms, trim_end_ms: end, reason }],

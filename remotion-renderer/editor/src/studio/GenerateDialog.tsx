@@ -38,7 +38,7 @@ export const guessLang = (text: string): Lang => {
 };
 
 const REJECTED_KEY_HELP =
-  "接口拒绝了这个密钥。请确认 ~/.zshrc 里的 ANTHROPIC_API_KEY 是在 Anthropic Console 创建的密钥（以 sk-ant- 开头）且账户有额度；偏好设置里可以看到当前使用的接口和凭据状态。改好后直接重试，不用重启应用。";
+  "The endpoint rejected this key. Make sure ANTHROPIC_API_KEY in ~/.zshrc is a key created in the Anthropic Console (starts with sk-ant-) and that the account has credit; Preferences shows the endpoint and credential in use. After fixing it, just retry; no restart needed.";
 const NO_KEY_HELP = "Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when a generation starts and is never stored by the app.";
 
 export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
@@ -154,7 +154,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
   const optionsSummary = (
     <div className="st-summary">
       <span>{MODELS.find((m) => m.value === model)!.label}</span>
-      <span>{{ zh: "中文", ja: "日本語", en: "English" }[usedLang]}</span>
+      <span>{{ zh: "Chinese", ja: "Japanese", en: "English" }[usedLang]}</span>
       <span>{orientation === "portrait" ? "Portrait 9:16" : "Landscape 16:9"}</span>
       <span>{targetSeconds && !targetBad ? `about ${targetSeconds} s` : "length from the text"}</span>
       <span>{illustrate ? `with ${detail} illustrations` : "no illustrations"}</span>
@@ -190,9 +190,9 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
             <label className="field">
               <span className="field-label">Language</span>
               <select value={lang ?? ""} onChange={(e) => setLang((e.target.value || null) as Lang | null)}>
-                <option value="">Detect ({{ zh: "中文", ja: "日本語", en: "English" }[guessLang(text)]})</option>
-                <option value="zh">中文</option>
-                <option value="ja">日本語</option>
+                <option value="">Detect ({{ zh: "Chinese", ja: "Japanese", en: "English" }[guessLang(text)]})</option>
+                <option value="zh">Chinese</option>
+                <option value="ja">Japanese</option>
                 <option value="en">English</option>
               </select>
             </label>

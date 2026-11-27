@@ -236,11 +236,11 @@ test("scene spans, the playhead's scene and the totals come from the resolved fr
   assert.equal(tm.previewTimeline(beatsSaved, beatsSaved, { input: beatsSaved, json: beatsAnswer }, m), beatsAnswer.resolved.timeline);
   const label = tm.spanLabel(m.spans[1]);
   assert.ok(label.differs);
-  assert.match(label.title, /已保存 2\.8 秒 · 成片 2\.5 秒（踩点）/);
-  assert.match(label.title, /2\.37 秒移到 2\.50 秒踩拍（\+133 ms）/);
+  assert.match(label.title, /Saved 2\.8 s · Final 2\.5 s \(beat snap\)/);
+  assert.match(label.title, /2\.37 s to 2\.50 s to land on the beat \(\+133 ms\)/);
   // `intro` is longer only because the cut OUT of it moved: still "踩点" (contract 2.3, the reading of section 3).
-  assert.match(tm.spanLabel(m.spans[0]).title, /已保存 2\.4 秒 · 成片 2\.5 秒（踩点）/);
-  assert.ok(!tm.spanLabel(m.spans[2]).title.includes("（踩点）"), "narrated keeps its length");
+  assert.match(tm.spanLabel(m.spans[0]).title, /Saved 2\.4 s · Final 2\.5 s \(beat snap\)/);
+  assert.ok(!tm.spanLabel(m.spans[2]).title.includes("(beat snap)"), "narrated keeps its length");
 });
 
 test("subtitles move with the scene they start in, as beat sync moves them; the inverse lands where the playhead is", () => {
@@ -267,7 +267,7 @@ test("a narrated scene shows how much longer than saved it renders, and its save
   assert.deepEqual([head.startFrame, head.frames, voice.startFrame, plain.startFrame], [0, 103, 103, 193]);
   assert.ok(head.speech && head.stretched && !head.estimated);
   assert.equal(head.floorMs, 3430);
-  assert.match(tm.spanLabel(head).title, /已保存 3\.0 秒 · 成片 3\.4 秒（旁白）/);
+  assert.match(tm.spanLabel(head).title, /Saved 3\.0 s · Final 3\.4 s \(narration\)/);
   assert.ok(!plain.stretched);
   assert.ok(!tm.spanLabel(plain).differs);
   // Dragging the right edge (step 9, design B.6 item 5): the block ends where it is dropped; at or
@@ -285,7 +285,7 @@ test("a narrated scene shows how much longer than saved it renders, and its save
   assert.deepEqual(tm.dragPatch(plain, 2000), { duration_ms: 2000 });
   assert.deepEqual(tm.dragPatch(plain, 1000), { duration_ms: 1000, duration_mode: "fixed" });
   assert.deepEqual(tm.dragPatch({ ...plain, flexible: false, driverKind: null, floorMs: 0 }, 1000), { duration_ms: 1000 }, "a fixed scene stays as it is");
-  assert.match(tm.spanLabel(head).title, /拖到 3\.4 秒以下会改成固定时长/);
+  assert.match(tm.spanLabel(head).title, /dragging below 3\.4 s switches to a fixed length/);
   const above = tm.withDraggedLength(m, 0, 4000);
   assert.equal(above.spans[0].frames, 120);
   assert.equal(above.spans[1].startFrame, 120);
@@ -402,9 +402,9 @@ test("a scene that follows its clip: the block says so, and a drag below the cli
   assert.ok(c.flexible && !c.speech && c.stretched);
   assert.deepEqual([c.driverKind, c.floorMs, c.requested, c.innerFloorMs], ["clip", 6000, "clip", 500]);
   const title = tm.spanLabel(c).title;
-  assert.match(title, /成片 6\.0 秒（素材）/);
-  assert.match(title, /时长策略：随素材/);
-  assert.match(title, /素材播放 6\.0 秒/);
+  assert.match(title, /Final 6\.0 s \(media\)/);
+  assert.match(title, /Length rule: Follows media/);
+  assert.match(title, /Media plays 6\.0 s/);
   assert.deepEqual(tm.dragPatch(c, 4000), { duration_ms: 4000, duration_mode: "fixed" });
   assert.deepEqual(tm.dragPatch(c, 7000), { duration_ms: 7000 });
   assert.equal(tm.withDraggedLength(m, 1, 4000).spans[1].frames, 120);
@@ -463,4 +463,20 @@ test("按旁白对齐 writes fixed + the new length on the scenes it changes (B.
   ]);
   const next = reducer(state(t), { type: "setSceneDurations", durations: [3500, 2000, 4200], ids: ["a", "b", "c"] });
   assert.deepEqual(next.timeline.scenes.map((s) => [s.duration_ms, s.duration_mode ?? null]), [[3500, "fixed"], [2000, "speech"], [4200, "fixed"]]);
+});
+
+test("background recognition: the waiting speech is one key, null when nothing waits or auto subtitles are off", async () => {
+  const { recognizeKey } = await import("../editor/src/resolve.ts");
+  const speech = [
+    { key: "a", scene: "s1", kind: "clip", recognized: false },
+    { key: "b", scene: "s2", kind: "narration", recognized: true },
+  ];
+  const r = { speech } as never;
+  assert.equal(recognizeKey(r, false), null);
+  assert.equal(recognizeKey(null, true), null);
+  assert.equal(recognizeKey({ speech: [speech[1]] } as never, true), null);
+  const key = recognizeKey(r, true);
+  assert.ok(key && key.includes('"a"') && !key.includes('"b"'));
+  assert.equal(recognizeKey({ speech: [...speech].reverse() } as never, true), key, "the same waiting speech is the same key");
+  assert.notEqual(recognizeKey({ speech: [{ ...speech[0], key: "a2" }] } as never, true), key);
 });

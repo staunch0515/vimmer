@@ -89,24 +89,24 @@ test("render-finished decides: review dialog, post-render note, or nothing", () 
   assert.deepEqual(outcomeOf({ ...base, cancelled: true, needsReview: review }), { kind: "none" }, "a cancel is a cancel");
   assert.deepEqual(outcomeOf(base), { kind: "none" }, "an ordinary failure");
   const adjusted = outcomeOf({ ok: true, cancelled: false, output: "/o.mp4", error: null, timeChanges: { ...review.changes, total_frames: 105, total_ms: 3500, scenes: [{ ...review.changes.scenes[0], frames: 75, ms: 2500 }] } });
-  assert.deepEqual(adjusted, { kind: "adjusted", note: "1 个场景的时长与预览不同（按实测旁白）：a 2.3 秒 → 2.5 秒；总长 +0.2 秒" });
+  assert.deepEqual(adjusted, { kind: "adjusted", note: "1 scenes differ in length from the preview (measured narration): a 2.3 s → 2.5 s; total +0.2 s" });
   assert.deepEqual(outcomeOf({ ok: true, cancelled: false, output: "/o.mp4", error: null }), { kind: "none" });
   assert.equal(changesNote({ ...review.changes, scenes: [] }), null);
 });
 
 test("the review dialog says why and lists shown vs measured", () => {
-  assert.deepEqual(reviewRows(review), [{ id: "a", shown: "≈2.3 秒", measured: "3.3 秒", delta: "+1 秒" }]);
-  assert.equal(reasonText(review.reasons[0], 30), "场景 a 与预览的估算相差超过容差（0.3 秒）");
-  assert.match(reasonText({ kind: "measured_changed", scene: "b" }, 30), /场景 b 预览时已是实测长度/);
-  assert.equal(reasonText({ kind: "total_beyond_tolerance", delta_frames: -45, tolerance_frames: 30 }, 30), "总长与预览相差 −1.5 秒，超过 1 秒");
-  assert.match(reasonText({ kind: "errors", messages: ["timeline is 201000 ms; maximum is 200000 ms"] }, 30), /时间线有错误：timeline is 201000 ms/);
+  assert.deepEqual(reviewRows(review), [{ id: "a", shown: "≈2.3 s", measured: "3.3 s", delta: "+1 s" }]);
+  assert.equal(reasonText(review.reasons[0], 30), "Scene a differs from the preview estimate by more than the tolerance (0.3 s)");
+  assert.match(reasonText({ kind: "measured_changed", scene: "b" }, 30), /Scene b already had its measured length in the preview/);
+  assert.equal(reasonText({ kind: "total_beyond_tolerance", delta_frames: -45, tolerance_frames: 30 }, 30), "The total length differs from the preview by −1.5 s, more than 1 s");
+  assert.match(reasonText({ kind: "errors", messages: ["timeline is 201000 ms; maximum is 200000 ms"] }, 30), /the timeline has errors: timeline is 201000 ms/);
 });
 
 test("background synthesis: the narration bar's line, and when to resolve again", () => {
   const s = (state: string, done = 0, total = 0, extra = {}) => ({ state, done, total, unavailable: 0, ...extra }) as Parameters<typeof backgroundText>[0] & object;
-  assert.deepEqual(backgroundText(s("running", 3, 7)), { text: "旁白合成中 3/7", tone: "busy" });
-  assert.equal(backgroundText(s("waiting", 0, 2))?.text, "2 个场景待合成（停止编辑 2 秒后自动合成）");
-  assert.match(backgroundText(s("unavailable", 0, 0, { unavailable: 2, message: "Kokoro could not be located" }))!.text, /^Kokoro 未安装：2 个场景保持估算/);
+  assert.deepEqual(backgroundText(s("running", 3, 7)), { text: "Synthesizing narration 3/7", tone: "busy" });
+  assert.equal(backgroundText(s("waiting", 0, 2))?.text, "2 scenes waiting to synthesize (starts automatically 2 s after you stop editing)");
+  assert.match(backgroundText(s("unavailable", 0, 0, { unavailable: 2, message: "Kokoro could not be located" }))!.text, /^Kokoro is not installed: 2 scenes stay estimated/);
   assert.equal(backgroundText(s("failed", 0, 0, { message: "say failed" }))?.tone, "error");
   assert.equal(backgroundText(s("idle")), null);
   assert.equal(backgroundText(null), null);
@@ -144,14 +144,14 @@ test("the mocked shell compares like the render: within tolerance goes on, beyon
 
 test("chunk counts follow progress and the finished payload; a stopped render says what it keeps", async () => {
   const { nextChunks, resumeNote, chunkLine, applyProgress, cacheText, sizeText } = await import("../editor/src/render.ts");
-  assert.equal(chunkLine({ reused: 9, rendered: 3 }), "复用 9 块，渲染 3 块");
+  assert.equal(chunkLine({ reused: 9, rendered: 3 }), "9 chunks reused, 3 rendered");
   let c = nextChunks(null, { kind: "stage", name: "Rendering video" });
   assert.equal(c, null);
   c = nextChunks(c, { kind: "chunks", done: 4, total: 7, reused: 4 });
   assert.deepEqual(c, { done: 4, total: 7, reused: 4, finished: null });
-  assert.equal(resumeNote(c), "已完成的 4 块来自渲染缓存，再次渲染仍会复用。");
+  assert.equal(resumeNote(c), "The 4 finished chunks came from the render cache and will be reused when you render again.");
   c = nextChunks(c, { kind: "chunks", done: 6, total: 7, reused: 4 });
-  assert.equal(resumeNote(c), "已完成的 6 块（其中新渲染 2 块）已存入渲染缓存，再次渲染会接着来，只渲染剩下的 1 块。");
+  assert.equal(resumeNote(c), "The 6 finished chunks (2 newly rendered) are saved in the render cache; rendering again will resume and render only the remaining 1 chunks.");
   // An older shell sends no `reused`.
   assert.deepEqual(nextChunks(null, { kind: "chunks", done: 1, total: 2 }), { done: 1, total: 2, reused: 0, finished: null });
   // A failure without chunk counts keeps the progress; a finished render has its counts.
@@ -168,6 +168,6 @@ test("chunk counts follow progress and the finished payload; a stopped render sa
 
   const GB = 1024 ** 3;
   assert.equal(sizeText(350 * 1024 ** 2), "350 MB");
-  assert.equal(cacheText({ dir: "/c", entries: 12, bytes: 350 * 1024 ** 2, maxBytes: 4 * GB }), "渲染缓存：12 块，350 MB / 4.0 GB");
-  assert.equal(cacheText({ dir: "/c", entries: 0, bytes: 0, maxBytes: 0 }), "渲染缓存已关闭（每次都渲染全部分块）");
+  assert.equal(cacheText({ dir: "/c", entries: 12, bytes: 350 * 1024 ** 2, maxBytes: 4 * GB }), "Render cache: 12 chunks, 350 MB / 4.0 GB");
+  assert.equal(cacheText({ dir: "/c", entries: 0, bytes: 0, maxBytes: 0 }), "Render cache is off (every chunk is rendered each time)");
 });

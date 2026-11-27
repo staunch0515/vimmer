@@ -122,9 +122,9 @@ pub fn estimate_view(entries: &[ManifestEntry], a: &CutArgs, language: Language,
     let problem = problem.or_else(|| {
         (estimate.files == 0).then(|| {
             if o.ids.is_none() {
-                "项目里还没有分析过的视频或图片：先在素材面板分析素材，或选中要用的文件。".to_string()
+                "No videos or images in this project have been analyzed yet: analyze media in the Media panel first, or select the files to use.".to_string()
             } else {
-                "选中的文件都不能用（音频、图标、字体或已不在项目里）。".to_string()
+                "None of the selected files can be used (audio, icons, fonts, or files no longer in the project).".to_string()
             }
         })
     });

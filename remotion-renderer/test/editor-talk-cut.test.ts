@@ -323,14 +323,14 @@ test("re-cuts keep the user's content on the scene with the largest overlap, and
   assert.equal(two.layers?.length, 1);
   assert.ok(two.transition_in);
   assert.equal(r2.count, 4, "sentence two is now two pieces");
-  assert.ok(r2.notes.join().includes("4 个场景"));
+  assert.ok(r2.notes.join().includes("4 scenes"));
   // Delete the whole of sentence two: its layer and transition move to a scene without content (s-three), and the note says so.
   let st2 = tc.stateFromRun(t1, run, doc.fileMs);
   st2 = tc.setWords(doc, st2, 4, 7, false);
   const r3 = apply(t1, doc, st2, run);
   const ids3 = r3.timeline.scenes.map((s) => s.id);
   assert.deepEqual(ids3, ["intro", "s-one", "s-two"]);
-  assert.ok(r3.warnings.some((w) => w.includes("s-two") && w.includes("图层")), r3.warnings.join("\n"));
+  assert.ok(r3.warnings.some((w) => w.includes("s-two") && w.includes("layers")), r3.warnings.join("\n"));
   assert.ok(r3.notes.some((n) => n.includes("s-three")), r3.notes.join("\n"));
   // The text of s-one and the layer of s-two both survive.
   assert.equal(r3.timeline.scenes.find((s) => s.id === "s-one")!.text, "第一句");
@@ -338,7 +338,7 @@ test("re-cuts keep the user's content on the scene with the largest overlap, and
   // Nowhere to go: both remaining scenes carry content → it is dropped, loudly.
   const t2 = { ...t1, scenes: t1.scenes.map((s) => (s.id === "s-three" ? { ...s, text: "第三句" } : s)) };
   const r4 = apply(t2, doc, st2, tc.pickRun(t2, doc.src, doc.fileMs, 1));
-  assert.ok(r4.warnings.some((w) => w.includes("s-two") && w.includes("删去")), r4.warnings.join("\n"));
+  assert.ok(r4.warnings.some((w) => w.includes("s-two") && w.includes("deleted")), r4.warnings.join("\n"));
   // Restoring a cut between two scenes merges them: the larger keeps its id, the other's content moves or is reported.
   const r5 = apply(t1, doc, { ...tc.stateFromRun(t1, run, doc.fileMs), splits: [] }, run);
   assert.equal(r5.count, 1);
@@ -401,11 +401,11 @@ test("short pieces grow into removed sound; split pieces that short join a neigh
   const p = tc.planSegments(doc, st, tc.DEFAULT_CUT, 30);
   assert.equal(p.segments.length, 1);
   assert.equal(p.segments[0].end - p.segments[0].start, 500);
-  assert.ok(p.notes[0].includes("太短"));
+  assert.ok(p.notes[0].includes("too short"));
   const st2 = { kept: [S(0, 10_000)], splits: [200, 9900], fixes: {} };
   const p2 = tc.planSegments(doc, st2, tc.DEFAULT_CUT, 30);
   assert.deepEqual(p2.segments.map((g) => [g.start, g.end]), [[0, 10_000]]);
-  assert.ok(p2.notes.some((n) => n.includes("合并")));
+  assert.ok(p2.notes.some((n) => n.includes("merged")));
 });
 
 // ---- subtitles --------------------------------------------------------------------------------------

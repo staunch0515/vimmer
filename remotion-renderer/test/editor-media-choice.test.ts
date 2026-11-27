@@ -56,8 +56,8 @@ test("a proposal's media changes are listed in scene order with name, place, tri
   assert.deepEqual(
     rows.map((r) => [r.scene, r.place, r.name, r.trim, r.reason]),
     [
-      ["第 1 幕", "背景视频", "sea.mp4", "0.0–6.0 秒", "日落远景（0–6 秒）"],
-      ["第 2 幕", "背景图片", "town.jpg", null, null],
+      ["Scene 1", "Background video", "sea.mp4", "0.0–6.0 s", "日落远景（0–6 秒）"],
+      ["Scene 2", "Background image", "town.jpg", null, null],
     ],
   );
   assert.equal(rows[0].asset, sea, "the panel's file, for the thumbnail");
@@ -69,7 +69,7 @@ test("a file the panel does not know is still shown by its reference; layers are
   const rows = choiceRows([{ scene_id: "s1", asset: "asset:m_gone", field: "layer pip", trim_start_ms: 2000, reason: "x" }], timeline, [sea]);
   assert.equal(rows[0].name, "asset:m_gone");
   assert.equal(rows[0].asset, null);
-  assert.equal(rows[0].place, "图层 pip");
+  assert.equal(rows[0].place, "Layer pip");
   assert.equal(rows[0].trim, null, "no length known, no range");
   assert.deepEqual(choiceRows(undefined, timeline, [sea]), []);
   assert.equal(assetOfRef([sea], "assets/sea.mp4"), sea, "a path works too");
@@ -78,7 +78,7 @@ test("a file the panel does not know is still shown by its reference; layers are
 test("the hint counts un-analyzed videos and pictures only, and is gone when all are analyzed", () => {
   const hint = analysisHint([sea, town, raw, song, file("old.mp4", { understandingState: "stale" })]);
   assert.equal(hint?.count, 2);
-  assert.match(hint!.text, /^2 个素材还没分析，助手只能按文件名、时长和转写选材/);
+  assert.match(hint!.text, /^2 media files have not been analyzed, so the assistant can only choose by file name, duration and transcript/);
   assert.equal(analysisHint([sea, town]), null);
   assert.equal(analysisHint([]), null);
 });
@@ -91,7 +91,7 @@ test("the mocked shell picks a file by its description and says why", () => {
   assert.deepEqual(p.outcome.timeline.scenes[0].video, { src: "asset:m_seamp4", trim_start_ms: 0, trim_end_ms: 6000 });
   const unanalyzedOnly = fakeProposeEdit({ timelineJson: JSON.stringify(timeline), instruction: "换个画面", sceneId: null }, [raw]);
   assert.equal(unanalyzedOnly.media[0].reason, null);
-  assert.match(unanalyzedOnly.explanation, /还没分析/);
+  assert.match(unanalyzedOnly.explanation, /not been analyzed/);
   const none = fakeProposeEdit({ timelineJson: JSON.stringify(timeline), instruction: "换个画面", sceneId: null }, [town]);
   assert.equal(none.status, "clarify");
 });

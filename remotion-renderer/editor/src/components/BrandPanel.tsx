@@ -91,13 +91,13 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
   return (
     <div className="form" data-brand-panel>
       <div className="style-intro">
-        <div className="style-intro-title">本片样式 · This video's style</div>
+        <div className="style-intro-title">This video's style</div>
         <div className="dim">
-          这个视频所有场景的默认外观：品牌色、字体与 Logo，默认文字，画面氛围，数字人讲解人。保存在这个工程里；某一幕自己的设置（场景页）总是优先。
+          The default look of every scene in this video: brand colors, fonts and logo, default text, look, and the narrator avatar. Saved in this project; a scene’s own settings (Scene tab) always take priority.
         </div>
       </div>
 
-      <div className="style-group-title" data-style-group="brand">品牌 Brand kit</div>
+      <div className="style-group-title" data-style-group="brand">Brand kit</div>
       <div className="dim">Colors, fonts and logo of every scene; an element's own color always wins. brand.json carries this page's brand kit, default text and avatar to another video.</div>
       <div className="row">
         <button className="btn small" onClick={() => void load()} data-brand-load>Load brand.json</button>
@@ -190,7 +190,7 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         </>
       )}
 
-      <div className="style-group-title" data-style-group="text">默认文字 Default text</div>
+      <div className="style-group-title" data-style-group="text">Default text</div>
       <div className="section-title">Text style</div>
       <div className="dim">Default outline, box and shadow of the scene text and text layers; a scene or layer's own style wins, part by part.</div>
       <TextStyleFields
@@ -200,7 +200,7 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         onChange={(part, value) => set({ ...brand, text_style: withPart(brand.text_style, part, value) })}
       />
 
-      <div className="section-title">文字版式 Layout</div>
+      <div className="section-title">Text layout</div>
       <div className="dim">Default size, position and paging of every scene text; a scene's own setting wins, part by part.</div>
       <TextLayoutFields
         name="brand"
@@ -208,8 +208,8 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         onChange={(part, value) => set({ ...brand, text_layout: withLayoutPart(brand.text_layout, part, value) })}
       />
 
-      <div className="style-group-title" data-style-group="look">画面氛围 Look · 全片</div>
-      <div className="dim">The default grade and overlays of every scene. A scene can override them in 场景 → 画面 → 高级.</div>
+      <div className="style-group-title" data-style-group="look">Look · whole video</div>
+      <div className="dim">The default grade and overlays of every scene. A scene can override them in Scene → Picture → Advanced.</div>
       <LookFields
         scope="timeline"
         look={timeline.look}
@@ -219,12 +219,12 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
 
       {av && (
         <>
-          <div className="style-group-title" data-style-group="avatar">数字人讲解人 · 全片</div>
+          <div className="style-group-title" data-style-group="avatar">Narrator avatar · whole video</div>
           <AvatarSection timeline={timeline} dispatch={dispatch} av={av} />
         </>
       )}
 
-      <div className="style-group-title" data-style-group="insert">插入模板场景 Insert template scene</div>
+      <div className="style-group-title" data-style-group="insert">Insert template scene</div>
       <div className="dim">Not a style: adds a scene after the selected one; edit its text in the Scene tab. Its colors and fonts follow this page.</div>
       <div className="template-grid">
         {CATALOG.map((t) => (

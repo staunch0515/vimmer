@@ -81,7 +81,7 @@ test("in / out on a scene that keeps its length: frame grid, file ends, shortest
   const a = ct.trimGesture(s, "in", 500)!;
   assert.deepEqual([a.trimStart, a.trimEnd, a.playMs, a.sceneFrames, a.limited], [1500, 4000, 2500, 90, false]);
   assert.deepEqual(a.patch, { video: { src: SRC, trim_start_ms: 1500, trim_end_ms: 4000 } });
-  assert.match(ct.trimReadout(a, s), /最后 0\.50 s 定格/);
+  assert.match(ct.trimReadout(a, s), /last 0\.50 s frozen/);
   // Whole frames: 1333 ms is frame 40, written as its first whole ms.
   assert.equal(ct.trimGesture(s, "in", 333)!.trimStart, 1334);
   // Never before the file's start; the key goes away at 0.
@@ -95,7 +95,7 @@ test("in / out on a scene that keeps its length: frame grid, file ends, shortest
   assert.deepEqual([d.trimStart, d.trimEnd, d.playMs], [1000, 3000, 2000]);
   const e = ct.trimGesture(s, "out", 3000)!;
   assert.deepEqual([e.trimEnd, e.limited], [6000, true]);
-  assert.match(ct.trimReadout(e, s), /后 2\.00 s 不播放/);
+  assert.match(ct.trimReadout(e, s), /last 2\.00 s not played/);
   const f = ct.trimGesture(s, "out", -5000)!;
   assert.deepEqual([f.trimEnd, f.limited], [1034, true]);
 });
@@ -139,7 +139,7 @@ test("speed and stretch map display time to source time", () => {
   // Stretch 2 s over 4 s: a display ms is half a source ms; the scene keeps its length.
   const st = ct.trimGesture(keep(clip({ trim_end_ms: 2000, fit_time: "stretch" }), 120), "in", 1000)!;
   assert.deepEqual([st.trimStart, st.sceneFrames], [500, 120]);
-  assert.match(ct.trimReadout(st, keep(clip({ trim_end_ms: 2000, fit_time: "stretch" }), 120)), /拉伸到场景 4\.00 s/);
+  assert.match(ct.trimReadout(st, keep(clip({ trim_end_ms: 2000, fit_time: "stretch" }), 120)), /Stretched to scene 4\.00 s/);
 });
 
 test("a scene that follows its clip takes the new length; its minimum follows down to the floor", () => {
@@ -152,7 +152,7 @@ test("a scene that follows its clip takes the new length; its minimum follows do
   assert.deepEqual([b.trimStart, b.playMs, b.limited, b.patch.duration_ms, b.sceneFrames], [3500, 500, true, 500, 15]);
   const c = ct.trimGesture(s, "out", 2000)!;
   assert.deepEqual([c.trimEnd, c.sceneFrames], [6000, 150]);
-  assert.match(ct.trimReadout(c, s), /场景 5\.00 s（随素材）/);
+  assert.match(ct.trimReadout(c, s), /Scene 5\.00 s \(follows media\)/);
   // Slip never changes the length.
   assert.equal(ct.trimGesture(s, "slip", -500)!.sceneFrames, 90);
   // A minimum the user set above the clip is not raised, only lowered when the clip gets shorter.
@@ -193,7 +193,7 @@ test("spread: one take continues from scene to scene", () => {
   assert.ok(!("error" in r));
   assert.deepEqual(r.timeline.scenes.map((s) => [s.video?.trim_start_ms ?? 0, s.video?.trim_end_ms, s.image]), [[0, 2000, null], [2000, 3000, null], [3000, 4500, null]]);
   assert.deepEqual([r.assigned, r.partial, r.untouched, r.shortMs], [[0, 1, 2], null, [], 0]);
-  assert.match(r.note, /铺到 3 个场景/);
+  assert.match(r.note, /across 3 scenes/);
   // Lengths and rules are not changed.
   assert.deepEqual(r.timeline.scenes.map((s) => [s.duration_ms, s.duration_mode]), t.scenes.map((s) => [s.duration_ms, s.duration_mode]));
   // Scene i's first frame shows the frame after scene i-1's last.
@@ -234,9 +234,9 @@ test("spread: a file too short stops, says so, and leaves the rest", () => {
   assert.ok(!("error" in r));
   assert.deepEqual(r.timeline.scenes.map((s) => [s.video?.src, s.video?.trim_start_ms ?? 0, s.video?.trim_end_ms]), [[SRC, 0, 4000], [SRC, 4000, 6000], [undefined, 0, undefined]]);
   assert.deepEqual([r.assigned, r.partial, r.untouched, r.shortMs], [[0, 1], 1, [2], 4000]);
-  assert.match(r.note, /还差 4\.0 s/);
-  assert.match(r.note, /“b”放到素材结尾后定格/);
-  assert.match(r.note, /后面 1 个场景没有改/);
+  assert.match(r.note, /4\.0 s short/);
+  assert.match(r.note, /"b" is placed at the end of the media and then freezes/);
+  assert.match(r.note, /1 later scenes left unchanged/);
   // The rest of the file is less than a frame (scene a at speed 2 takes all 6 s): the others are not touched.
   const exact = ct.spreadClip({ timeline: t, indices: [0, 1, 2], src: SRC, frames: framesOf([90, 90, 90]), fileMs: 6000 });
   assert.ok(!("error" in exact));
@@ -245,7 +245,7 @@ test("spread: a file too short stops, says so, and leaves the rest", () => {
   const f = timeline([scene({ id: "a" }), scene({ id: "b", duration_mode: "clip", duration_ms: 1000, video: { src: "z.mp4" } })]);
   const rf = ct.spreadClip({ timeline: f, indices: [0, 1], src: SRC, frames: framesOf([150, 90]), fileMs: 6000 });
   assert.ok(!("error" in rf));
-  assert.match(rf.note, /随素材所以会变短/);
+  assert.match(rf.note, /since it follows the media it gets shorter/);
 });
 
 test("spread: refusals and the clip's sound", () => {

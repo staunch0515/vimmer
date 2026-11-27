@@ -22,7 +22,7 @@ const anthropic = (extra: Partial<EndpointReport> = {}): EndpointReport => ({
 });
 const ignoring = anthropic({
   ignored: ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"],
-  note: "已忽略环境里的 ANTHROPIC_BASE_URL（localhost:11434）和 ANTHROPIC_AUTH_TOKEN，请求发送到 Anthropic 官方接口（api.anthropic.com），使用 ANTHROPIC_API_KEY。",
+  note: "ANTHROPIC_BASE_URL (localhost:11434) and ANTHROPIC_AUTH_TOKEN from the environment are ignored; requests go to the official Anthropic endpoint (api.anthropic.com) using ANTHROPIC_API_KEY.",
 });
 const environment: EndpointReport = {
   mode: "environment", custom: true, endpoint: "localhost:11434", malformed: false, baseUrlOrigin: "environment",
@@ -39,46 +39,46 @@ test("the preference offers anthropic (default) and environment, each with one l
 });
 
 test("status line and notes, in both modes", () => {
-  const a = endpointStatusText(ignoring, "环境变量 $ANTHROPIC_API_KEY");
-  assert.match(a, /^接口：Anthropic 官方（api\.anthropic\.com） · 凭据：已找到/);
+  const a = endpointStatusText(ignoring, "environment variable $ANTHROPIC_API_KEY");
+  assert.match(a, /^Endpoint: Anthropic official \(api\.anthropic\.com\) · Credential: Found/);
   assert.deepEqual(endpointNotes(ignoring), [ignoring.note]);
-  assert.match(endpointNotes(ignoring)[0], /已忽略环境里的 ANTHROPIC_BASE_URL（localhost:11434）和 ANTHROPIC_AUTH_TOKEN/);
+  assert.match(endpointNotes(ignoring)[0], /ANTHROPIC_BASE_URL \(localhost:11434\) and ANTHROPIC_AUTH_TOKEN from the environment are ignored/);
   assert.deepEqual(endpointNotes(anthropic()), []);
-  assert.match(endpointStatusText(anthropic({ credentialPresent: false, apiKeyPresent: false }), "默认"), /未找到 ANTHROPIC_API_KEY/);
+  assert.match(endpointStatusText(anthropic({ credentialPresent: false, apiKeyPresent: false }), "default"), /ANTHROPIC_API_KEY not found/);
 
   const wrong = anthropic({ keyLooksWrong: true });
-  assert.match(endpointStatusText(wrong, "x"), /不像 Anthropic 的密钥/);
+  assert.match(endpointStatusText(wrong, "x"), /does not look like an Anthropic key/);
   assert.deepEqual(endpointNotes(wrong), [keyFormatHint(wrong)]);
-  assert.match(keyFormatHint(wrong), /^ANTHROPIC_API_KEY 看起来不是 Anthropic 的密钥（Anthropic 的密钥以 sk-ant- 开头）/);
+  assert.match(keyFormatHint(wrong), /^ANTHROPIC_API_KEY does not look like an Anthropic key \(Anthropic keys start with sk-ant-\)/);
 
-  assert.match(endpointStatusText(environment, "x"), /^接口：自定义地址 localhost:11434（来自 ANTHROPIC_BASE_URL） · 凭据：已找到（ANTHROPIC_AUTH_TOKEN）/);
+  assert.match(endpointStatusText(environment, "x"), /^Endpoint: Custom address localhost:11434 \(from ANTHROPIC_BASE_URL\) · Credential: Found \(ANTHROPIC_AUTH_TOKEN\)/);
   assert.deepEqual(endpointNotes(environment), []);
   // An older shell's report (no mode): the old wording.
   const { mode: _m, ...old } = anthropic();
-  assert.equal(endpointStatusText({ ...old, custom: false } as EndpointReport, "环境变量"), "已找到（环境变量；不保存在这里）");
+  assert.equal(endpointStatusText({ ...old, custom: false } as EndpointReport, "environment variable"), "Found (environment variable; not stored here)");
 });
 
 test("the analysis and cut confirmations name the destination in both modes", () => {
-  assert.equal(destinationText(ignoring), "Anthropic 接口");
-  assert.equal(destinationText(null), "Anthropic 接口");
-  assert.equal(destinationText(environment), "你配置的接口 localhost:11434（来自 ANTHROPIC_BASE_URL，不是 Anthropic 官方）");
+  assert.equal(destinationText(ignoring), "the Anthropic endpoint");
+  assert.equal(destinationText(null), "the Anthropic endpoint");
+  assert.equal(destinationText(environment), "the endpoint you configured, localhost:11434 (from ANTHROPIC_BASE_URL; not official Anthropic)");
   const e: UnderstandingEstimate = { model: "claude-haiku-5-5", items: [{ id: "m_1", images: 1, inputTokens: 10, transcript: false }], totalUsd: 0.001, skipped: [], problem: null } as unknown as UnderstandingEstimate;
-  assert.match(confirmFacts({ ...e, endpoint: ignoring }, {}).statement, /发送到 Anthropic 接口（Claude Haiku 5\.5）/);
-  assert.match(confirmFacts({ ...e, endpoint: environment }, {}).statement, /发送到 你配置的接口 localhost:11434/);
+  assert.match(confirmFacts({ ...e, endpoint: ignoring }, {}).statement, /to the Anthropic endpoint \(Claude Haiku 5\.5\)/);
+  assert.match(confirmFacts({ ...e, endpoint: environment }, {}).statement, /to the endpoint you configured, localhost:11434/);
   const args = { intent: "回顾", ids: null, targetSeconds: null, orientation: null, model: "claude-sonnet-5-5" as const };
-  assert.match(cf.confirmStatement(fakeCutEstimate([], args, false, ignoring)), /发送到 Anthropic 接口（Claude Sonnet 5\.5）/);
-  assert.match(cf.confirmStatement(fakeCutEstimate([], args, false, environment)), /发送到 你配置的接口 localhost:11434/);
+  assert.match(cf.confirmStatement(fakeCutEstimate([], args, false, ignoring)), /to the Anthropic endpoint \(Claude Sonnet 5\.5\)/);
+  assert.match(cf.confirmStatement(fakeCutEstimate([], args, false, environment)), /to the endpoint you configured, localhost:11434/);
 });
 
 test("the assistant's failure hints follow the mode", () => {
   // anthropic: an auth token in the environment is not used; a key without sk-ant- is called out.
-  assert.match(failureHint(fail("no_api_key"), ignoring)!, /发送到 Anthropic 接口，需要 ANTHROPIC_API_KEY；环境里的 ANTHROPIC_AUTH_TOKEN 不会被使用/);
+  assert.match(failureHint(fail("no_api_key"), ignoring)!, /Requests go to the Anthropic endpoint and need ANTHROPIC_API_KEY; ANTHROPIC_AUTH_TOKEN from the environment is not used/);
   assert.match(failureHint(fail("no_api_key"), anthropic())!, /^Set ANTHROPIC_API_KEY in ~\/\.zshrc/);
   assert.match(failureHint(fail("auth"), anthropic({ keyLooksWrong: true }))!, /does not look like an Anthropic key \(those start with sk-ant-\)/);
   assert.equal(failureHint(fail("auth"), anthropic()), "Check ANTHROPIC_API_KEY in ~/.zshrc: Claude did not accept it.");
   assert.equal(failureHint(fail("connection"), ignoring), null);
   // environment with a custom address: the address and the credential variable.
   for (const kind of ["no_api_key", "auth", "connection"]) {
-    assert.match(failureHint(fail(kind), environment)!, /^当前使用自定义接口 localhost:11434（ANTHROPIC_BASE_URL），凭据为 ANTHROPIC_AUTH_TOKEN/);
+    assert.match(failureHint(fail(kind), environment)!, /^Using a custom endpoint localhost:11434 \(ANTHROPIC_BASE_URL\) with credential ANTHROPIC_AUTH_TOKEN/);
   }
 });

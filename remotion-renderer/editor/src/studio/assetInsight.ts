@@ -5,13 +5,13 @@ import type { EndpointReport } from "../endpoint";
 import type { AssetInfo, TranscriptState, UnderstandingEstimate, UnderstandingModel, UnderstandingState } from "./types";
 
 export const UNDERSTANDING_MODELS: { value: UnderstandingModel; label: string }[] = [
-  { value: "claude-haiku-5-5", label: "Claude Haiku 5.5（默认，最便宜）" },
+  { value: "claude-haiku-5-5", label: "Claude Haiku 5.5 (default, cheapest)" },
   { value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
-  { value: "claude-opus-5-5", label: "Claude Opus 5.5（最贵）" },
+  { value: "claude-opus-5-5", label: "Claude Opus 5.5 (most expensive)" },
 ];
 export const DEFAULT_UNDERSTANDING_MODEL: UnderstandingModel = "claude-haiku-5-5";
 
-export const modelLabel = (model: string): string => UNDERSTANDING_MODELS.find((m) => m.value === model)?.label.replace(/（.*$/, "") ?? model;
+export const modelLabel = (model: string): string => UNDERSTANDING_MODELS.find((m) => m.value === model)?.label.replace(/ \(.*$/, "") ?? model;
 
 /** The description state of a file (an older shell sends none: worked out from the fields). */
 export const understandingStateOf = (a: AssetInfo): UnderstandingState => {
@@ -23,20 +23,20 @@ export const understandingStateOf = (a: AssetInfo): UnderstandingState => {
 export type Tone = "dim" | "busy" | "ok" | "warn" | "bad";
 
 export const UNDERSTANDING_LABELS: Record<UnderstandingState, { text: string; tone: Tone }> = {
-  none: { text: "未分析", tone: "dim" },
-  analyzing: { text: "分析中…", tone: "busy" },
-  done: { text: "已分析", tone: "ok" },
-  stale: { text: "需重新分析", tone: "warn" },
-  failed: { text: "分析失败", tone: "bad" },
+  none: { text: "Not analyzed", tone: "dim" },
+  analyzing: { text: "Analyzing…", tone: "busy" },
+  done: { text: "Analyzed", tone: "ok" },
+  stale: { text: "Needs re-analysis", tone: "warn" },
+  failed: { text: "Analysis failed", tone: "bad" },
 };
 
 export const TRANSCRIPT_LABELS: Record<TranscriptState, { text: string; tone: Tone }> = {
-  none: { text: "无声音", tone: "dim" },
-  pending: { text: "等待本机转写…", tone: "busy" },
-  done: { text: "已转写", tone: "ok" },
-  stale: { text: "转写已过期", tone: "warn" },
-  unavailable: { text: "无法转写（未找到 whisper）", tone: "warn" },
-  failed: { text: "转写失败", tone: "bad" },
+  none: { text: "No audio", tone: "dim" },
+  pending: { text: "Waiting for on-device transcription…", tone: "busy" },
+  done: { text: "Transcribed", tone: "ok" },
+  stale: { text: "Transcript out of date", tone: "warn" },
+  unavailable: { text: "Cannot transcribe (whisper not found)", tone: "warn" },
+  failed: { text: "Transcription failed", tone: "bad" },
 };
 
 export const understandingLabel = (a: AssetInfo) => UNDERSTANDING_LABELS[understandingStateOf(a)];
@@ -99,9 +99,9 @@ export const formatUsd = (usd: number): string => {
 /** Where the confirmation says the frames go: Anthropic's API (always, with the preference
  * `anthropic`), or the custom address the environment configures (preference `environment`). */
 export const destinationText = (r: EndpointReport | null | undefined): string => {
-  if (!r || !r.custom) return "Anthropic 接口";
-  const source = r.baseUrlOrigin === "loginShell" ? "登录 shell 的 ANTHROPIC_BASE_URL" : "ANTHROPIC_BASE_URL";
-  return `你配置的接口 ${r.endpoint ?? "（地址无法解析）"}（来自 ${source}，不是 Anthropic 官方）`;
+  if (!r || !r.custom) return "the Anthropic endpoint";
+  const source = r.baseUrlOrigin === "loginShell" ? "ANTHROPIC_BASE_URL from the login shell" : "ANTHROPIC_BASE_URL";
+  return `the endpoint you configured, ${r.endpoint ?? "(address cannot be parsed)"} (from ${source}; not official Anthropic)`;
 };
 
 /** The confirmation's facts, from an estimate (`names`: id → file name). */
@@ -114,13 +114,13 @@ export const confirmFacts = (e: UnderstandingEstimate, names: Record<string, str
     withTranscript,
     model: modelLabel(e.model),
     cost: formatUsd(e.totalUsd),
-    lines: e.items.map((i) => `${names[i.id] ?? i.id}：${i.images ? `${i.images} 张图` : "不发图片"}${i.transcript ? "＋转写文字" : ""}`),
-    skipped: e.skipped.map((s) => `${names[s.id] ?? s.id}：${s.reason}`),
+    lines: e.items.map((i) => `${names[i.id] ?? i.id}: ${i.images ? `${i.images} ${i.images === 1 ? "image" : "images"}` : "no images sent"}${i.transcript ? " + transcript text" : ""}`),
+    skipped: e.skipped.map((s) => `${names[s.id] ?? s.id}: ${s.reason}`),
     /** The plain statement, shown above the button. */
     statement:
-      `将把 ${e.items.length} 个文件的 ${images} 张画面截图` +
-      (withTranscript ? `、${withTranscript} 段本机转写文字` : "") +
-      `和文件名、时长、尺寸发送到 ${destinationText(e.endpoint)}（${modelLabel(e.model)}），预计费用 ${formatUsd(e.totalUsd)}。` +
-      "不发送原始文件、文件路径、工程名或其他素材。",
+      `This will send ${images} frame ${images === 1 ? "screenshot" : "screenshots"} from ${e.items.length} ${e.items.length === 1 ? "file" : "files"}` +
+      (withTranscript ? `, ${withTranscript} on-device ${withTranscript === 1 ? "transcript" : "transcripts"}` : "") +
+      `, plus file names, durations and sizes, to ${destinationText(e.endpoint)} (${modelLabel(e.model)}). Estimated cost ${formatUsd(e.totalUsd)}.` +
+      " Original files, file paths, the project name and other media are not sent.",
   };
 };

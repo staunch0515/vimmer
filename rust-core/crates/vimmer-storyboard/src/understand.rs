@@ -124,12 +124,12 @@ fn transcript_part(entry: &ManifestEntry) -> Option<TranscriptPart> {
 /// What would be sent for `entry`, or why it is skipped (a sentence for the user).
 pub fn plan(entry: &ManifestEntry) -> Result<Plan, String> {
     if entry.missing {
-        return Err("文件不在项目里了".into());
+        return Err("The file is no longer in the project".into());
     }
     let transcript = transcript_part(entry);
     let (times, size) = match entry.kind.as_str() {
         "video" => {
-            let d = entry.duration_ms.filter(|&d| d > 0).ok_or("读不出视频长度")?;
+            let d = entry.duration_ms.filter(|&d| d > 0).ok_or("Cannot read the video length")?;
             let (w, h) = (entry.width.unwrap_or(1280), entry.height.unwrap_or(720));
             (frame_times(d, frame_count(d)), fit_long_edge(w, h, FRAME_LONG_EDGE))
         }
@@ -140,14 +140,14 @@ pub fn plan(entry: &ManifestEntry) -> Result<Plan, String> {
         "audio" => {
             if transcript.is_none() {
                 return Err(match entry.fresh_transcript() {
-                    Some(_) => "没有语音，音频只按转写文字分析".into(),
-                    None => "还没有本机转写（音频只按转写文字分析）".into(),
+                    Some(_) => "No speech: audio is analyzed from its transcript only".into(),
+                    None => "No local transcript yet (audio is analyzed from its transcript only)".into(),
                 });
             }
             (Vec::new(), (0, 0))
         }
-        "icon" => return Err("SVG 图标不分析".into()),
-        _ => return Err("字体不分析".into()),
+        "icon" => return Err("SVG icons are not analyzed".into()),
+        _ => return Err("Fonts are not analyzed".into()),
     };
     Ok(Plan { id: entry.id.clone(), kind: entry.kind.clone(), times, size, transcript })
 }
@@ -203,7 +203,7 @@ pub fn estimate(entries: &[ManifestEntry], ids: &[String], model: &str) -> Resul
     let mut total = 0.0;
     for id in ids {
         let Some(entry) = entries.iter().find(|e| &e.id == id) else {
-            skipped.push(Skipped { id: id.clone(), reason: "素材清单里没有这个文件".into() });
+            skipped.push(Skipped { id: id.clone(), reason: "This file is not in the media list".into() });
             continue;
         };
         match plan(entry) {

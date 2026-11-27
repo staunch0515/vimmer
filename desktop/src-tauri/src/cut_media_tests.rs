@@ -145,9 +145,9 @@ fn the_estimate_says_what_is_sent_and_what_stops_a_start() {
     assert_eq!(v["sendsImages"], false);
     assert!(v["typicalUsd"].as_f64().unwrap() > 0.0);
     let none = estimate_view(&entries(), &args(Some(&["m_song"])), Language::Zh, None).unwrap();
-    assert!(none.problem.unwrap().contains("选中的文件都不能用"));
+    assert!(none.problem.unwrap().contains("None of the selected files can be used"));
     let nothing_analyzed = estimate_view(&entries()[1..], &args(None), Language::Zh, None).unwrap();
-    assert!(nothing_analyzed.problem.unwrap().contains("还没有分析过的视频或图片"));
+    assert!(nothing_analyzed.problem.unwrap().contains("have been analyzed yet"));
     let no_key = estimate_view(&entries(), &args(None), Language::Zh, Some(NO_KEY_MESSAGE.into())).unwrap();
     assert_eq!(no_key.problem.as_deref(), Some(NO_KEY_MESSAGE));
 }

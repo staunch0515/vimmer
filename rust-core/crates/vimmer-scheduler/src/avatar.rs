@@ -397,7 +397,7 @@ pub(crate) async fn apply(
             })
             .collect();
         let msg = format!(
-            "narrator avatar not generated yet for scene(s) {} ({:.0} s of speech; generating takes {} on an M1): run `vimmer avatar generate` first (数字人还没生成)",
+            "narrator avatar not generated yet for scene(s) {} ({:.0} s of speech; generating takes {} on an M1): run `vimmer avatar generate` first",
             scenes.join(", "),
             ms as f64 / 1000.0,
             describe_estimate(avatar_estimate_seconds(ms))

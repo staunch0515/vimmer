@@ -9,7 +9,7 @@ import type { Avatar, AvatarClip, LogoCorner, Scene, SceneAvatar, VideoTimeline 
 import type { CheckFinding } from "./renderOptions";
 
 export const AVATAR_DEFAULTS = { corner: "bottom_right" as LogoCorner, size: 0.3, margin: 0.04, shape: "circle" as const, borderWidth: 0.02, borderColor: "#FFFFFF" };
-export const CORNER_LABELS: Record<LogoCorner, string> = { top_left: "左上", top_right: "右上", bottom_left: "左下", bottom_right: "右下" };
+export const CORNER_LABELS: Record<LogoCorner, string> = { top_left: "Top left", top_right: "Top right", bottom_left: "Bottom left", bottom_right: "Bottom right" };
 export const CORNERS: LogoCorner[] = ["top_left", "top_right", "bottom_left", "bottom_right"];
 
 /** The timeline's own avatar, else the brand's (the timeline's replaces the brand's). */
@@ -95,19 +95,19 @@ export type AvatarEnv = { state: AvatarEnvState; message: string; zh: string };
 export const BROWSER_ENV: AvatarEnv = {
   state: "browser",
   message: "the browser editor cannot generate avatar clips",
-  zh: "浏览器编辑器不能生成数字人：请在 iMac 的桌面应用里点「生成数字人」。",
+  zh: "The browser editor cannot generate narrator avatars: use Generate narrator avatar in the desktop app.",
 };
 
 /** "约 6 分钟" / "约 40 秒", like `describe_estimate` in vimmer-media. */
-export const aboutTime = (secs: number): string => (secs < 90 ? `约 ${Math.round(secs)} 秒` : `约 ${Math.round(secs / 60)} 分钟`);
+export const aboutTime = (secs: number): string => (secs < 90 ? `about ${Math.round(secs)} s` : `about ${Math.round(secs / 60)} min`);
 
 export type StatusLine = { ready: boolean; label: string; scenes: string[] };
 
 /** One line per run: 「✓ 已生成」 or 「○ 未生成 · 约 N 分钟」. Unknown: one line for the timeline. */
 export const statusLines = (s: AvatarStatus | null): StatusLine[] => {
   if (!s || !s.ok) return [];
-  if (!s.known) return s.missing_estimate_s > 0 ? [{ ready: false, label: `○ 未生成 · ${aboutTime(s.missing_estimate_s)}`, scenes: [] }] : [];
-  return s.runs.map((r) => ({ ready: r.ready, scenes: r.scenes, label: r.ready ? "✓ 已生成" : `○ 未生成 · ${aboutTime(r.estimate_s)}` }));
+  if (!s.known) return s.missing_estimate_s > 0 ? [{ ready: false, label: `○ Not generated · ${aboutTime(s.missing_estimate_s)}`, scenes: [] }] : [];
+  return s.runs.map((r) => ({ ready: r.ready, scenes: r.scenes, label: r.ready ? "✓ Generated" : `○ Not generated · ${aboutTime(r.estimate_s)}` }));
 };
 
 /** Whether some clip still needs generating. */
@@ -162,7 +162,7 @@ export const withPreviewAvatars = (t: VideoTimeline, status: AvatarStatus | null
   }
   const index = new Map(t.scenes.map((s, i) => [s.id, i]));
   // Not recorded yet: the estimate is for every speaking scene together.
-  const badge = status?.ok && !status.known && status.missing_estimate_s > 0 ? `未生成 · ${aboutTime(status.missing_estimate_s)}` : "未生成";
+  const badge = status?.ok && !status.known && status.missing_estimate_s > 0 ? `Not generated · ${aboutTime(status.missing_estimate_s)}` : "Not generated";
   return {
     ...t,
     scenes: t.scenes.map((scene, i): Scene => {
@@ -174,7 +174,7 @@ export const withPreviewAvatars = (t: VideoTimeline, status: AvatarStatus | null
         const first = index.get(run.scenes[0]) ?? i;
         return { ...scene, avatar_clip: { src: run.clip, offset_frames: starts[i] - starts[first], ...look } };
       }
-      const label = run ? `未生成 · ${aboutTime(run.estimate_s)}` : badge;
+      const label = run ? `Not generated · ${aboutTime(run.estimate_s)}` : badge;
       const clip: PreviewClip = { src: "", offset_frames: 0, ...look, preview_photo: a.photo, preview_badge: label };
       return { ...scene, avatar_clip: clip };
     }),
@@ -192,6 +192,6 @@ export type AvatarRenderWarning = { level: "warn" | "block"; text: string } | nu
 export const avatarRenderWarning = (t: VideoTimeline, status: AvatarStatus | null, requireAvatar: boolean): AvatarRenderWarning => {
   if (!anySceneAvatar(t) || !needsGenerating(status)) return null;
   return requireAvatar
-    ? { level: "block", text: "数字人还没生成：选了「必须带数字人」，渲染会停下。请先生成。" }
-    : { level: "warn", text: "数字人还没生成，这次渲染不会显示讲解人" };
+    ? { level: "block", text: "The narrator avatar is not generated yet: \"Require narrator avatar\" is on, so the render will stop. Generate it first." }
+    : { level: "warn", text: "The narrator avatar is not generated yet; this render will not show the narrator" };
 };

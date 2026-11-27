@@ -349,7 +349,7 @@ export const modeChoicePatch = (s: Scene, span: Span | undefined, mode: Duration
 };
 
 /** The three policies and auto, as the inspector names them. */
-export const MODE_LABEL: Record<DurationMode | "auto", string> = { auto: "自动", speech: "随旁白", clip: "随素材", fixed: "固定" };
+export const MODE_LABEL: Record<DurationMode | "auto", string> = { auto: "Auto", speech: "Follows narration", clip: "Follows media", fixed: "Fixed" };
 const secPair = (a: number, b: number): [string, string] =>
   sec(a) === sec(b) && a !== b ? [(a / 1000).toFixed(2), (b / 1000).toFixed(2)] : [sec(a), sec(b)];
 
@@ -359,26 +359,26 @@ export const spanLabel = (sp: Span): { short: string; title: string; differs: bo
   const est = sp.estimated ? "≈" : "";
   const short = `${est}${(shown / 1000).toFixed(2)} s`;
   const why: string[] = [];
-  if (sp.baseMs !== sp.savedMs) why.push("模板默认");
-  const driver = sp.driverKind === "clip" ? "素材" : "旁白";
-  if (sp.stretched) why.push(sp.floorEstimated ? `${driver}，估算` : driver);
-  if (sp.beatChanged) why.push("踩点");
-  if (sp.stale && !sp.held) why.push("待解析");
-  else if (sp.estimated && !sp.stretched) why.push("估算");
+  if (sp.baseMs !== sp.savedMs) why.push("template default");
+  const driver = sp.driverKind === "clip" ? "media" : "narration";
+  if (sp.stretched) why.push(sp.floorEstimated ? `${driver}, estimated` : driver);
+  if (sp.beatChanged) why.push("beat snap");
+  if (sp.stale && !sp.held) why.push("pending");
+  else if (sp.estimated && !sp.stretched) why.push("estimated");
   // Within a frame of the saved length (whole-frame rounding) is "the same".
   const differs = Math.abs(shown - sp.savedMs) > ROUNDING_MS;
   const [a, b] = secPair(sp.savedMs, shown);
-  const parts = [differs ? `已保存 ${a} 秒 · 成片 ${est}${b} 秒${why.length ? `（${why.join("，")}）` : ""}` : `${est}${b} 秒${why.length ? `（${why.join("，")}）` : ""}`];
-  if (sp.requested) parts.push(`时长策略：${MODE_LABEL[sp.requested]}`);
+  const parts = [differs ? `Saved ${a} s · Final ${est}${b} s${why.length ? ` (${why.join(", ")})` : ""}` : `${est}${b} s${why.length ? ` (${why.join(", ")})` : ""}`];
+  if (sp.requested) parts.push(`Length rule: ${MODE_LABEL[sp.requested]}`);
   if (sp.flexible && sp.floorMs > 0) {
-    const need = sp.driverKind === "clip" ? "素材播放" : "旁白需";
-    parts.push(`${need} ${sp.floorEstimated ? "≈" : ""}${sec(sp.floorMs)} 秒：保存的长度是最短时长，拖动右边缘改的是它；拖到 ${sec(sp.floorMs)} 秒以下会改成固定时长`);
+    const need = sp.driverKind === "clip" ? "Media plays" : "Narration needs";
+    parts.push(`${need} ${sp.floorEstimated ? "≈" : ""}${sec(sp.floorMs)} s: the saved length is the minimum length, and dragging the right edge changes it; dragging below ${sec(sp.floorMs)} s switches to a fixed length`);
   }
   if (sp.snap) {
     const d = sp.snap.deltaMs;
-    parts.push(`进入本场景的切点从 ${(sp.snap.fromMs / 1000).toFixed(2)} 秒移到 ${(sp.snap.toMs / 1000).toFixed(2)} 秒踩拍（${d > 0 ? "+" : ""}${d} ms）`);
+    parts.push(`The cut into this scene moved from ${(sp.snap.fromMs / 1000).toFixed(2)} s to ${(sp.snap.toMs / 1000).toFixed(2)} s to land on the beat (${d > 0 ? "+" : ""}${d} ms)`);
   }
-  if (sp.offBeat) parts.push(`切点未踩拍：${sp.offBeat}`);
+  if (sp.offBeat) parts.push(`Cut is off the beat: ${sp.offBeat}`);
   return { short, title: `${sp.id} · ${parts.join(" · ")}`, differs };
 };
 

@@ -112,7 +112,7 @@ const dropLeadingTransition = (scenes: Scene[], notes: string[]): Scene[] => {
   const first = scenes[0];
   if (!first?.transition_in) return scenes;
   const { transition_in: _t, ...rest } = first;
-  notes.push(`“${first.id}” 成了第一个场景，第一个场景不能有转场，已去掉它的转场`);
+  notes.push(`"${first.id}" became the first scene, and the first scene cannot have a transition, so its transition was removed`);
   return [rest as Scene, ...scenes.slice(1)];
 };
 
@@ -148,8 +148,8 @@ export const insertScene = (t: VideoTimeline, after: number): OpResult => {
 /** The scenes at `indices` removed. Never every scene: the timeline keeps at least one. */
 export const deleteScenes = (t: VideoTimeline, indices: number[]): OpResult => {
   const set = new Set(indices.filter((i) => i >= 0 && i < t.scenes.length));
-  if (set.size === 0) return fail("没有选中场景");
-  if (set.size >= t.scenes.length) return fail(t.scenes.length === 1 ? "不能删除最后一个场景" : "不能删除全部场景：时间线至少要留一个场景");
+  if (set.size === 0) return fail("No scenes selected");
+  if (set.size >= t.scenes.length) return fail(t.scenes.length === 1 ? "Cannot delete the last scene" : "Cannot delete all scenes: the timeline needs at least one scene");
   const notes: string[] = [];
   const scenes = dropLeadingTransition(t.scenes.filter((_, i) => !set.has(i)), notes);
   const first = Math.min(...set);
@@ -169,7 +169,7 @@ const copyScene = (s: Scene): Scene => {
 /** Copies of the scenes at `indices`, in order, right after the last of them; the copies are selected. */
 export const duplicateScenes = (t: VideoTimeline, indices: number[]): OpResult => {
   const set = sorted(indices.filter((i) => i >= 0 && i < t.scenes.length));
-  if (set.length === 0) return fail("没有选中场景");
+  if (set.length === 0) return fail("No scenes selected");
   const taken = idsOf(t.scenes);
   const origin: Record<string, string> = {};
   const copies = set.map((i) => {
@@ -351,7 +351,7 @@ export const splitClip = <C extends VideoClip>(
     return out;
   };
   if (fit === "stretch") {
-    if (source == null || !(source > 0) || !(spanMs > 0)) return { error: "拉伸（stretch）的片段要知道片段长度才能分割：先让片段加载（预览一次）或设置出点" };
+    if (source == null || !(source > 0) || !(spanMs > 0)) return { error: "A stretched clip needs a known clip length to be split: let the clip load (preview it once) or set an out point" };
     const cut = Math.round(ts + (atMs * source) / spanMs);
     return { a: withTrims(ts, cut), b: withTrims(cut, clip.trim_end_ms), note: null };
   }
@@ -368,11 +368,11 @@ export const splitClip = <C extends VideoClip>(
     return {
       a: { ...clip },
       b: withTrims(ts + into, end),
-      note: "循环片段：第二段从切点处接着播，之后循环的是切点之后的那一部分",
+      note: "Looping clip: the second part continues from the cut point, and what loops afterwards is the part after the cut",
     };
   }
   const cut = Math.round(ts + played);
-  const unknown = source == null ? "片段长度未知，按片段在切点处还没播完计算" : null;
+  const unknown = source == null ? "The clip length is unknown; calculated as if the clip had not finished playing at the cut" : null;
   return { a: withTrims(ts, cut), b: withTrims(cut, clip.trim_end_ms), note: unknown };
 };
 
@@ -415,8 +415,8 @@ const restarts = (l: Layer): boolean =>
  */
 export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): OpResult => {
   const s = t.scenes[index];
-  if (!s) return fail("播放头下没有场景");
-  if (s.template) return fail(`“${s.id}” 是模板场景，模板按整段展开，不能分割`);
+  if (!s) return fail("No scene under the playhead");
+  if (s.template) return fail(`"${s.id}" is a template scene; templates expand as a whole and cannot be split`);
   const fps = t.fps;
   const msOf = (frames: number) => Math.round((frames * 1000) / fps);
   const A = facts.atFrame;
@@ -424,10 +424,10 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
   const c = msOf(A);
   const lengthMs = msOf(facts.frames);
   const bMs = msOf(B);
-  if (A <= 0 || B <= 0) return fail("播放头在场景的切点上：把播放头移到场景中间再分割");
-  if (c < MIN_SCENE_MS || bMs < MIN_SCENE_MS) return fail(`分割后每段至少 ${MIN_SCENE_MS / 1000} 秒：播放头离场景${c < MIN_SCENE_MS ? "开头" : "结尾"}太近`);
+  if (A <= 0 || B <= 0) return fail("The playhead is on a scene cut: move it into the middle of the scene before splitting");
+  if (c < MIN_SCENE_MS || bMs < MIN_SCENE_MS) return fail(`Each part must be at least ${MIN_SCENE_MS / 1000} s after splitting: the playhead is too close to the ${c < MIN_SCENE_MS ? "start" : "end"} of the scene`);
   const tr = s.transition_in;
-  if (tr && c < tr.duration_ms) return fail(`播放头在“${s.id}”的转场里（前 ${(tr.duration_ms / 1000).toFixed(1)} 秒）：移到转场之后再分割`);
+  if (tr && c < tr.duration_ms) return fail(`The playhead is inside the transition of "${s.id}" (first ${(tr.duration_ms / 1000).toFixed(1)} s): move it past the transition before splitting`);
   const notes: string[] = [];
 
   // ---- speech: stays on the first half; never cut.
@@ -435,14 +435,14 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
   const sp = facts.speech ?? null;
   const speechEnd = sp ? sp.driverMs - SPEECH_TAIL_MS : null;
   if (speechEnd != null && c < speechEnd) {
-    return fail(`播放头在“${s.id}”的旁白里（旁白到 ${(speechEnd / 1000).toFixed(1)} 秒${sp!.estimated ? "，估算" : ""}）：旁白不能分割，把播放头移到旁白结束之后再分割`);
+    return fail(`The playhead is inside the narration of "${s.id}" (narration runs to ${(speechEnd / 1000).toFixed(1)} s${sp!.estimated ? ", estimated" : ""}): narration cannot be split, so move the playhead past the end of the narration`);
   }
   if (s.audio?.source.trim() && facts.audioEndMs != null && c < facts.audioEndMs) {
-    return fail(`播放头在“${s.id}”的本幕音频里（到 ${(facts.audioEndMs / 1000).toFixed(1)} 秒）：音频不能分割，把播放头移到它结束之后再分割`);
+    return fail(`The playhead is inside the scene audio of "${s.id}" (runs to ${(facts.audioEndMs / 1000).toFixed(1)} s): audio cannot be split, so move the playhead past its end`);
   }
-  if (speaks && !sp) notes.push(`“${s.id}”的旁白长度未知（时间还没解析），旁白留在第一段；若旁白比第一段长，第一段会变长`);
-  if (sp?.estimated) notes.push(`“${s.id}”的旁白长度是估算的：合成后若变长，第一段会跟着变长（总长随之变）`);
-  if (s.audio?.source.trim() && facts.audioEndMs == null) notes.push(`“${s.id}”的本幕音频长度未知，音频留在第一段，超出部分会在第一段结尾停止`);
+  if (speaks && !sp) notes.push(`The narration length of "${s.id}" is unknown (timing not resolved yet); the narration stays in the first part, and if it is longer than the first part, the first part gets longer`);
+  if (sp?.estimated) notes.push(`The narration length of "${s.id}" is estimated: if it gets longer after synthesis, the first part gets longer too (and so does the total)`);
+  if (s.audio?.source.trim() && facts.audioEndMs == null) notes.push(`The scene audio length of "${s.id}" is unknown; the audio stays in the first part, and anything beyond it stops at the end of the first part`);
 
   // ---- lengths and rules
   const mode = s.duration_mode;
@@ -450,7 +450,7 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
   let modeA = mode;
   if (speechDriven && c < sp!.driverMs) {
     modeA = "fixed";
-    notes.push(`切点在旁白后的停顿里，第一段改为固定 ${(c / 1000).toFixed(2)} 秒（不再随旁白）`);
+    notes.push(`The cut is in the pause after the narration, so the first part is fixed at ${(c / 1000).toFixed(2)} s (no longer follows the narration)`);
   }
   const modeB = mode === "speech" ? "fixed" : mode;
 
@@ -540,7 +540,7 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
     if (l.kind === "video") {
       const into = c - start;
       const cut = splitClip(l as VideoLayer, into, end - start, facts.fileMs?.(l as VideoLayer, l.id) ?? null, fps);
-      if ("error" in cut) return fail(`图层“${l.id}”：${cut.error}`);
+      if ("error" in cut) return fail(`Layer "${l.id}": ${cut.error}`);
       // Only the trims come from the cut clip (the halves' own edits above stay).
       const trims = (into: Record<string, unknown>, from: VideoClip) => {
         for (const k of ["trim_start_ms", "trim_end_ms"] as const) {
@@ -550,15 +550,15 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
       };
       trims(a as Record<string, unknown>, cut.a);
       trims(b as Record<string, unknown>, cut.b);
-      if (cut.note) notes.push(`图层“${l.id}”：${cut.note}`);
+      if (cut.note) notes.push(`Layer "${l.id}": ${cut.note}`);
     }
     const finished = (l.kind === "counter" || l.kind === "progress_ring") && l.duration_ms != null && start + l.duration_ms <= c;
     if (restarts(l) && !finished) restarted.push(l.id);
     layersA.push(a);
     layersB.push(b);
   }
-  if (shortened.size) notes.push(`图层 ${[...shortened].map((x) => `“${x}”`).join("、")} 的进场 / 退场动画比它在半段里的时间长，已缩短到半段长度`);
-  if (restarted.length) notes.push(`图层 ${restarted.map((x) => `“${x}”`).join("、")} 的动画从图层开头算起，第二段会从头再播一遍`);
+  if (shortened.size) notes.push(`The enter / exit animation of layer ${[...shortened].map((x) => `"${x}"`).join(", ")} is longer than its time in this half, so it was shortened to fit`);
+  if (restarted.length) notes.push(`The animation of layer ${restarted.map((x) => `"${x}"`).join(", ")} counts from the start of the layer, so the second part plays it again from the beginning`);
 
   // ---- sound effects
   const sfxA: SoundEffect[] = [];
@@ -620,9 +620,9 @@ export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): 
   // The logo hidden on the scene stays hidden on both halves.
   const hide = t.brand?.logo?.hide_on;
   if (hide?.includes(s.id)) timeline = { ...timeline, brand: { ...t.brand!, logo: { ...t.brand!.logo!, hide_on: [...hide, second.id] } } };
-  if (longer) notes.push(`第二段要放下其中的关键帧 / 图层，比显示的剩余部分长（${(second.duration_ms / 1000).toFixed(2)} 秒），总长会变`);
+  if (longer) notes.push(`The second part must hold its keyframes / layers, so it is longer than the remaining part shown (${(second.duration_ms / 1000).toFixed(2)} s) and the total length changes`);
   const added = newProblems(t, timeline, { [second.id]: s.id });
-  if (added.length) return fail(`分割后会出现问题，已取消：${added.join("；")}`);
+  if (added.length) return fail(`Splitting would cause problems, so it was cancelled: ${added.join("; ")}`);
   return { ok: true, timeline, selection: { kind: "scene", index: index + 1 }, notes };
 };
 
@@ -721,7 +721,7 @@ export type PasteResult =
  * - files outside any project (the shared `public/` assets) stay paths.
  */
 export const pasteScenes = (t: VideoTimeline, clip: ScenesClip, after: number, ctx: RefContext, imported: Record<string, string> = {}): PasteResult => {
-  if (clip.scenes.length === 0) return { ok: false, reason: "剪贴板里没有场景" };
+  if (clip.scenes.length === 0) return { ok: false, reason: "The clipboard has no scenes" };
   const taken = idsOf(t.scenes);
   const origin: Record<string, string> = {};
   const scenes = clip.scenes.map((s) => {
@@ -756,8 +756,8 @@ export const pasteScenes = (t: VideoTimeline, clip: ScenesClip, after: number, c
   const notes: string[] = [];
   const list = dropLeadingTransition([...t.scenes.slice(0, at), ...scenes, ...t.scenes.slice(at)], notes);
   const timeline = { ...t, scenes: list };
-  if (lost.size) notes.push(`${lost.size} 个文件属于另一个工程，这里还没有：${[...lost].join("、")}`);
-  if (missing.size) notes.push(`${missing.size} 个文件在原工程里已经缺失，粘贴后仍是缺失`);
+  if (lost.size) notes.push(`${lost.size} files belong to another project and are not here yet: ${[...lost].join(", ")}`);
+  if (missing.size) notes.push(`${missing.size} files were already missing in the original project and stay missing after pasting`);
   notes.push(...newProblems(t, timeline, origin).filter((m) => !notes.includes(m)));
   const made = scenes.map((_, k) => at + k);
   return { ok: true, timeline, selection: sceneSelection(made, made[0]), notes, foreign: [...foreign.values()] };

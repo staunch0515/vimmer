@@ -16,27 +16,27 @@ export type ScopeMode = "all" | "selected" | "one";
 export const SCOPE_MODES: readonly ScopeMode[] = ["all", "selected", "one"];
 export const isScopeMode = (v: unknown): v is ScopeMode => typeof v === "string" && (SCOPE_MODES as readonly string[]).includes(v);
 
-export const SCOPE_LABEL: Record<ScopeMode, string> = { all: "全部", selected: "选几幕", one: "当前这一幕" };
+export const SCOPE_LABEL: Record<ScopeMode, string> = { all: "All", selected: "Selected scenes", one: "Current scene" };
 
 /** What {场景} becomes for 全部. */
-export const ALL_SCENES = "所有场景";
+export const ALL_SCENES = "All scenes";
 
 const PLACEHOLDER = /\{\s*(?:scene|场景)\s*\}/gi;
 
 export const needsScene = (text: string): boolean => new RegExp(PLACEHOLDER.source, "i").test(text);
 
 /** How a scene is named in an instruction: 「第 3 幕 (scene-03)」 (number as on the timeline, plus the id). */
-export const sceneLabel = (index: number, id: string): string => `第 ${index + 1} 幕 (${id})`;
+export const sceneLabel = (index: number, id: string): string => `Scene ${index + 1} (${id})`;
 
 /** Replaces every {场景} / {scene} with `replacement`. */
 export const fillWith = (text: string, replacement: string): string => text.replace(PLACEHOLDER, () => replacement);
 
 /** 「第 2 幕 (scene-02)、第 3 幕 (scene-03)」, in timeline order. */
 export const sceneList = (scenes: SceneRef[]): string =>
-  [...scenes].sort((a, b) => a.index - b.index).map((s) => sceneLabel(s.index, s.id)).join("、");
+  [...scenes].sort((a, b) => a.index - b.index).map((s) => sceneLabel(s.index, s.id)).join(", ");
 
 /** The line put before the text for 选几幕. */
-export const scopeLine = (scenes: SceneRef[]): string => `只修改这些场景：${sceneList(scenes)}。其它场景不要改。`;
+export const scopeLine = (scenes: SceneRef[]): string => `Only change these scenes: ${sceneList(scenes)}. Do not change any other scene.`;
 
 export type ScopeRequest = {
   mode: ScopeMode;
@@ -62,8 +62,8 @@ export type Resolved = {
 export type ResolveError = "needsScene" | "noScenesChosen";
 
 export const SCOPE_ERROR: Record<ResolveError, string> = {
-  needsScene: "需要一个场景：先在时间线上选中一幕，或把范围改成「全部」/「选几幕」 · Select a scene first.",
-  noScenesChosen: "「选几幕」还没有选场景：在下面勾选要改的几幕 · Tick the scenes to change.",
+  needsScene: "Select a scene first: pick one on the timeline, or change the scope to All / Selected scenes.",
+  noScenesChosen: "No scenes chosen for Selected scenes: tick the scenes to change below.",
 };
 
 export const resolveScope = (r: ScopeRequest): { ok: true; value: Resolved } | { ok: false; error: ResolveError } => {
@@ -101,7 +101,7 @@ export const outOfScope = (summary: string[], scopeIds: string[] | null, knownId
   return out;
 };
 
-export const outOfScopeWarning = (ids: string[]): string => `这个方案改动了范围以外的场景：${ids.join("、")} · This proposal changes scenes outside the scope.`;
+export const outOfScopeWarning = (ids: string[]): string => `This proposal changes scenes outside the scope: ${ids.join(", ")}`;
 
 /** The scenes for the 选几幕 list: number, id and the first words of the text. */
 export type SceneOption = SceneRef & { preview: string };
@@ -130,11 +130,11 @@ export const fillPlaceholders = (text: string, scene: SceneRef | null): Filled =
   return { ok: true, text: fillWith(text, sceneLabel(scene.index, scene.id)) };
 };
 
-const LABEL = String.raw`第 \d+ 幕 \([A-Za-z0-9_-]{1,64}\)`;
+const LABEL = String.raw`(?:Scene|第) \d+(?: 幕)? \([A-Za-z0-9_-]{1,64}\)`;
 
 /**
  * The reverse, for saving a sent message: scene labels made by `sceneLabel` («第 3 幕 (scene-03)»,
  * or a list of them joined by 「、」) become {场景} again, so the saved prompt works for any
  * scene. Other text is left alone.
  */
-export const generalizeScene = (text: string): string => text.replace(new RegExp(`${LABEL}(?:、${LABEL})*`, "g"), "{场景}");
+export const generalizeScene = (text: string): string => text.replace(new RegExp(`${LABEL}(?:(?:、|, )${LABEL})*`, "g"), "{scene}");

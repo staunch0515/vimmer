@@ -65,19 +65,19 @@ const rows: Row[] = [
     s: { narration: { voice: null } }, f: 90, at: 39, facts: { speech: { driverMs: 1500, estimated: false } },
     a: [1300, "fixed"], b: [1700, undefined], keepsTotal: true,
   },
-  { name: "cut inside the speech is refused", s: { narration: { voice: null } }, f: 90, at: 30, facts: { speech: { driverMs: 1500, estimated: false } }, refuse: /旁白不能分割/ },
-  { name: "固定 with a cut-off narration still cannot be cut inside it", s: { duration_mode: "fixed", narration: { voice: null } }, f: 60, at: 30, facts: { speech: { driverMs: 4000, estimated: false } }, refuse: /旁白/ },
-  { name: "cut inside the scene's own audio is refused", s: { audio: { source: "assets/a.wav", offset_ms: 0 } }, f: 90, at: 30, facts: { audioEndMs: 1500 }, refuse: /本幕音频/ },
+  { name: "cut inside the speech is refused", s: { narration: { voice: null } }, f: 90, at: 30, facts: { speech: { driverMs: 1500, estimated: false } }, refuse: /narration cannot be split/ },
+  { name: "固定 with a cut-off narration still cannot be cut inside it", s: { duration_mode: "fixed", narration: { voice: null } }, f: 60, at: 30, facts: { speech: { driverMs: 4000, estimated: false } }, refuse: /narration/ },
+  { name: "cut inside the scene's own audio is refused", s: { audio: { source: "assets/a.wav", offset_ms: 0 } }, f: 90, at: 30, facts: { audioEndMs: 1500 }, refuse: /scene audio/ },
   {
     name: "随素材: both halves follow their part of the clip (minimum = floor, at least 1 s)",
     s: { duration_mode: "clip", duration_ms: 1000, video: clip({ trim_start_ms: 1000, trim_end_ms: 7000 }) }, f: 180, at: 60,
     a: [1000, "clip"], b: [1000, "clip"],
   },
-  { name: "too close to the start", s: {}, f: 90, at: 10, refuse: /至少/ },
-  { name: "too close to the end", s: {}, f: 90, at: 85, refuse: /至少/ },
-  { name: "on the cut itself", s: {}, f: 90, at: 0, refuse: /切点/ },
-  { name: "inside the transition", s: { transition_in: { kind: "fade", duration_ms: 1000 } }, f: 90, at: 20, refuse: /转场/ },
-  { name: "a template scene", s: { template: { name: "intro" } }, f: 90, at: 45, refuse: /模板/ },
+  { name: "too close to the start", s: {}, f: 90, at: 10, refuse: /at least/ },
+  { name: "too close to the end", s: {}, f: 90, at: 85, refuse: /at least/ },
+  { name: "on the cut itself", s: {}, f: 90, at: 0, refuse: /scene cut/ },
+  { name: "inside the transition", s: { transition_in: { kind: "fade", duration_ms: 1000 } }, f: 90, at: 20, refuse: /transition/ },
+  { name: "a template scene", s: { template: { name: "intro" } }, f: 90, at: 45, refuse: /template/ },
 ];
 
 for (const row of rows) {
@@ -112,8 +112,8 @@ test("split: ids stay unique (a-2 taken → a-3), the logo hidden on the scene i
 
 test("split: estimated or unknown speech is noted, not refused", () => {
   const t = tl([scene({ narration: { voice: null } })]);
-  assert.match(ok(ops.splitScene(t, 0, { frames: 90, atFrame: 60, speech: { driverMs: 1500, estimated: true } })).notes.join(), /估算/);
-  assert.match(ok(ops.splitScene(t, 0, { frames: 90, atFrame: 60 })).notes.join(), /旁白长度未知/);
+  assert.match(ok(ops.splitScene(t, 0, { frames: 90, atFrame: 60, speech: { driverMs: 1500, estimated: true } })).notes.join(), /estimated/);
+  assert.match(ok(ops.splitScene(t, 0, { frames: 90, atFrame: 60 })).notes.join(), /narration length of .* is unknown/);
 });
 
 // ---- split: the background clip continues -------------------------------------------------------
@@ -124,11 +124,11 @@ const clipRows: ClipRow[] = [
   { name: "speed 2: the cut is twice as far into the file", c: { speed: 2 }, fileMs: 8000, f: 60, at: 30, a: { trim_end_ms: 2000 }, b: { trim_start_ms: 2000 } },
   { name: "speed 0.5 with an out point", c: { speed: 0.5, trim_end_ms: 3000 }, fileMs: null, f: 180, at: 60, a: { trim_end_ms: 1000 }, b: { trim_start_ms: 1000, trim_end_ms: 3000 } },
   { name: "freeze, cut after the clip ended: the second half holds the last frame", c: { trim_end_ms: 2000 }, fileMs: 9000, f: 120, at: 90, a: { trim_end_ms: 2000 }, b: { trim_start_ms: 1967, trim_end_ms: 2000 } },
-  { name: "loop, cut in the second round: continues from the same point", c: { trim_end_ms: 2000, fit_time: "loop" }, fileMs: 9000, f: 150, at: 75, a: { trim_end_ms: 2000 }, b: { trim_start_ms: 500, trim_end_ms: 2000 }, note: /循环/ },
+  { name: "loop, cut in the second round: continues from the same point", c: { trim_end_ms: 2000, fit_time: "loop" }, fileMs: 9000, f: 150, at: 75, a: { trim_end_ms: 2000 }, b: { trim_start_ms: 500, trim_end_ms: 2000 }, note: /Looping clip/ },
   { name: "loop, cut exactly on a loop boundary", c: { trim_end_ms: 2000, fit_time: "loop" }, fileMs: 9000, f: 150, at: 60, a: { trim_end_ms: 2000 }, b: { trim_end_ms: 2000 } },
   { name: "stretch: same fraction of the clip", c: { trim_end_ms: 2000, fit_time: "stretch" }, fileMs: null, f: 120, at: 30, a: { trim_end_ms: 500 }, b: { trim_start_ms: 500, trim_end_ms: 2000 } },
   { name: "stretch without a known length is refused", c: { fit_time: "stretch" }, fileMs: null, f: 120, at: 30, refuse: /stretch/ },
-  { name: "unknown length: assumed still playing, noted", c: {}, fileMs: null, f: 120, at: 30, a: { trim_end_ms: 1000 }, b: { trim_start_ms: 1000 }, note: /未知/ },
+  { name: "unknown length: assumed still playing, noted", c: {}, fileMs: null, f: 120, at: 30, a: { trim_end_ms: 1000 }, b: { trim_start_ms: 1000 }, note: /unknown/ },
 ];
 for (const row of clipRows) {
   test(`split: background clip, ${row.name}`, () => {
@@ -227,7 +227,7 @@ test("split: layers and sound effects go to their half, moved; a layer across th
   assert.deepEqual([(b.layers![2] as VideoClip).trim_start_ms, (b.layers![2] as VideoClip).trim_end_ms], [700, undefined]);
   assert.deepEqual(a.sfx!.map((x) => x.src), ["a.wav", "e.wav"]);
   assert.deepEqual(b.sfx!.map((x) => [x.src, x.at_ms]), [["b.wav", 500], ["c.wav", undefined], ["d.wav", undefined]]);
-  assert.match(r.notes.join(), /“count”/, "a counter across the cut counts again: noted");
+  assert.match(r.notes.join(), /"count"/, "a counter across the cut counts again: noted");
   assert.deepEqual(checkTimeline(r.timeline), []);
 });
 
@@ -280,9 +280,9 @@ test("delete: a set; never the last scene; a scene that becomes first loses its 
   const r = ok(ops.deleteScenes(abc(), [0]));
   assert.deepEqual(ids(r.timeline), ["b", "c"]);
   assert.equal(r.timeline.scenes[0].transition_in, undefined);
-  assert.match(r.notes.join(), /转场/);
-  refused(ops.deleteScenes(abc(), [0, 1, 2]), /全部/);
-  refused(ops.deleteScenes(tl([scene({})]), [0]), /最后一个/);
+  assert.match(r.notes.join(), /transition/);
+  refused(ops.deleteScenes(abc(), [0, 1, 2]), /Cannot delete all/);
+  refused(ops.deleteScenes(tl([scene({})]), [0]), /last scene/);
 });
 
 test("duplicate: copies after the last selected, ids unique even when repeated", () => {
@@ -325,7 +325,7 @@ test("reorder: move a set into a gap; the moved scenes stay selected; the first 
   r = ok(ops.moveScenesTo(t, [2], 0, "c"));
   assert.deepEqual(ids(r.timeline), ["c", "a", "b", "d", "e"]);
   assert.equal(r.timeline.scenes[0].transition_in, undefined);
-  assert.match(r.notes.join(), /“c”.*转场/);
+  assert.match(r.notes.join(), /"c".*transition/);
   assert.deepEqual(checkTimeline(r.timeline), []);
   assert.equal(ops.moveScenesTo(t, [1, 2], 1), null, "dropped where it is");
   assert.equal(ops.moveScenesTo(t, [1, 2], 3), null);
@@ -407,14 +407,14 @@ test("paste into another project: its files are listed to copy in, no foreign id
   ]);
   assert.equal(r.timeline.scenes[1].video?.src, "media/clip.mp4", "a path until copied in");
   assert.equal(r.timeline.scenes[1].sfx?.[0].src, "assets/sfx/whoosh.wav", "shared assets stay paths");
-  assert.match(r.notes.join(), /另一个工程/);
+  assert.match(r.notes.join(), /another project/);
   const refs = JSON.stringify(r.timeline);
   assert.ok(!refs.includes("asset:m_1") && !refs.includes("asset:m_2"));
   // After App copied the files in (desktop import gives ids of THIS project):
   const done = ok(ops.pasteScenes(target, clip, 0, projectB, { "media/clip.mp4": "asset:m_77", "media/pic.png": "asset:m_78" }));
   assert.equal(done.timeline.scenes[1].video?.src, "asset:m_77");
   assert.equal(done.timeline.scenes[2].image, "asset:m_78");
-  assert.ok(!done.notes.join().includes("另一个工程"));
+  assert.ok(!done.notes.join().includes("another project"));
   // Into a plain file: stays paths, noted.
   const plain = ok(ops.pasteScenes(target, clip, 0, { projectDir: null, pathOfId: () => null, idOfPath: () => null, isProjectFile: () => false }));
   assert.equal(plain.timeline.scenes[1].video?.src, "media/clip.mp4");
@@ -455,9 +455,9 @@ test("split: a layer part shorter than its enter / exit gets a shorter animation
   // Finished before the cut: the second half shows its final value.
   const fin = b.layers![2] as { from?: number; to: number; duration_ms?: number };
   assert.deepEqual([fin.from, fin.to, fin.duration_ms], [50, 50, undefined]);
-  assert.match(r.notes.join(), /缩短/);
-  assert.match(r.notes.join(), /“n”/);
-  assert.ok(!r.notes.join().includes("“done”"));
+  assert.match(r.notes.join(), /shortened/);
+  assert.match(r.notes.join(), /"n"/);
+  assert.ok(!r.notes.join().includes("\"done\""));
   assert.deepEqual(checkTimeline(r.timeline), []);
 });
 
@@ -466,6 +466,6 @@ test("split: a scene shown shorter than saved (beat sync) keeps its inner times 
   // Shown 2800 ms (beat sync took 200 ms), cut at 1000 ms: the last keyframe is at 2000 in the second half.
   const r = ok(ops.splitScene(t, 0, { frames: 84, atFrame: 30 }));
   assert.equal(r.timeline.scenes[1].duration_ms, 2000);
-  assert.match(r.notes.join(), /总长会变/);
+  assert.match(r.notes.join(), /total length changes/);
   assert.deepEqual(checkTimeline(r.timeline), []);
 });

@@ -46,8 +46,8 @@ export const AUTO_SUBTITLE_MODES: { value: AutoSubtitlesMode; label: string; hel
 ];
 
 export const TTS_ENGINES: { value: TtsName; label: string }[] = [
-  { value: "kokoro", label: "Kokoro（本机神经网络，默认）" },
-  { value: "say", label: "say（macOS 旧声音，所有场景都用它）" },
+  { value: "kokoro", label: "Kokoro (on-device neural network, default)" },
+  { value: "say", label: "say (older macOS voices, used for all scenes)" },
 ];
 
 /**

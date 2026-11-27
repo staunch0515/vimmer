@@ -60,7 +60,7 @@ export const Teleprompter = ({ timeline, playheadMs, lengths, dispatch, onSeekMs
   const keep = async () => {
     if (!take) return null;
     if (clashes.length && !replace) {
-      const msg = "这一条和旁白音轨上已有的片段重叠。勾选「替换重叠的片段」，或换一个开始位置。";
+      const msg = "This take overlaps clips already on the voice-over track. Tick “Replace overlapping clips”, or choose a different start.";
       setSaveError(msg);
       return msg;
     }
@@ -86,37 +86,37 @@ export const Teleprompter = ({ timeline, playheadMs, lengths, dispatch, onSeekMs
   };
 
   return (
-    <div className="prompter-layer" role="dialog" aria-label="提词器 Teleprompter" data-teleprompter>
+    <div className="prompter-layer" role="dialog" aria-label="Teleprompter" data-teleprompter>
       <div className="prompter">
         <div className="prompter-head">
-          <strong>🎙 录制整段旁白 · 提词器</strong>
+          <strong>🎙 Record the whole voice-over · Teleprompter</strong>
           <span className="spacer" />
-          <button className="btn ghost small" onClick={() => { rec.discard(); onClose(); }} data-prompter-close>关闭</button>
+          <button className="btn ghost small" onClick={() => { rec.discard(); onClose(); }} data-prompter-close>Close</button>
         </div>
         <div className="prompter-settings">
           <label className="check">
             <input type="radio" name="from" checked={!fromPlayhead} disabled={rec.phase !== "idle"} onChange={() => setFromPlayhead(false)} />
-            <span>从头开始 0:00</span>
+            <span>From the start, 0:00</span>
           </label>
           <label className="check">
             <input type="radio" name="from" checked={fromPlayhead} disabled={rec.phase !== "idle" || playheadMs <= 0} onChange={() => setFromPlayhead(true)} />
-            <span>从播放头 {timecode(fixedStart ?? playheadMs)}</span>
+            <span>From the playhead, {timecode(fixedStart ?? playheadMs)}</span>
           </label>
-          <span className="dim small-text">视频共 {(total / 1000).toFixed(1)} 秒。录音时预览会跟着走（不放声音，以免录进去）。</span>
+          <span className="dim small-text">The video is {(total / 1000).toFixed(1)} s long. The preview follows along while recording (muted, so it is not recorded).</span>
         </div>
         <ol className="prompter-lines" ref={listRef}>
           {lines.map((l, k) => (
             <li key={l.index} data-line={k} className={live && k === current ? "prompter-line current" : k < current && live ? "prompter-line done" : "prompter-line"}>
               <span className="prompter-time mono">{timecode(Math.max(l.startMs, startMs))}</span>
               <span className="prompter-scene dim">{l.id}</span>
-              <span className="prompter-text">{l.text || <span className="dim">（这一幕没有文字）</span>}</span>
+              <span className="prompter-text">{l.text || <span className="dim">(no text in this scene)</span>}</span>
             </li>
           ))}
         </ol>
         <RecordControls
           rec={rec}
-          startLabel={`开始录音（从 ${timecode(startMs)}，倒数 3 秒）`}
-          keepLabel="保留到旁白音轨"
+          startLabel={`Start recording (from ${timecode(startMs)}, 3 s countdown)`}
+          keepLabel="Keep on the voice-over track"
           onKeep={keep}
           saving={saving}
           saveError={saveError}
@@ -124,10 +124,10 @@ export const Teleprompter = ({ timeline, playheadMs, lengths, dispatch, onSeekMs
             take && clashes.length > 0 ? (
               <label className="check small-text">
                 <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} data-prompter-replace />
-                <span>替换重叠的片段：{clashes.map((c) => c.id).join("、")}</span>
+                <span>Replace overlapping clips: {clashes.map((c) => c.id).join(", ")}</span>
               </label>
             ) : take && startMs + take.ms > total ? (
-              <span className="dim small-text">比视频长 {((startMs + take.ms - total) / 1000).toFixed(1)} 秒，结尾会被截掉（可以拉长最后一幕或剪掉结尾）。</span>
+              <span className="dim small-text">{((startMs + take.ms - total) / 1000).toFixed(1)} s longer than the video; the end will be cut off (lengthen the last scene or trim the end).</span>
             ) : null
           }
         />

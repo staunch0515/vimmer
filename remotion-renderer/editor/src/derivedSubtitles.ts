@@ -115,11 +115,11 @@ export const allowAll = (t: VideoTimeline): VideoTimeline => ({
 export const derivedLabel = (c: SubtitleCue): string | null => {
   switch (c.auto?.from) {
     case "narration":
-      return "自动·旁白";
+      return "Auto · narration";
     case "voiceover":
-      return "自动·旁白音轨";
+      return "Auto · narration track";
     case "clip":
-      return "自动·视频原声";
+      return "Auto · video audio";
     default:
       return null;
   }

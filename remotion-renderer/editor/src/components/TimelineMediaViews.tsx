@@ -79,9 +79,9 @@ export const SceneStrip = ({
             key={`seg-${k}`}
             className={`clip-seg ${s.kind}`}
             style={{ left: s.fromMs * pxPerMs, width: Math.max(1, (s.toMs - s.fromMs) * pxPerMs) }}
-            title={s.kind === "freeze" ? "片段已放完：这里定格在最后一帧" : `片段从入点重新播放（第 ${s.pass + 1} 遍）`}
+            title={s.kind === "freeze" ? "The clip has finished: frozen on its last frame here" : `The clip restarts from its in point (pass ${s.pass + 1})`}
           >
-            {(s.toMs - s.fromMs) * pxPerMs > 34 && <span className="clip-seg-label">{s.kind === "freeze" ? "定格" : "↻"}</span>}
+            {(s.toMs - s.fromMs) * pxPerMs > 34 && <span className="clip-seg-label">{s.kind === "freeze" ? "Freeze" : "↻"}</span>}
           </div>
         ),
       )}

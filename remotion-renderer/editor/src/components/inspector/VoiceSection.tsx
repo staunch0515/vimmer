@@ -22,10 +22,10 @@ import { Advanced } from "./Section";
 const memos = new Map<string, VoiceMemo>();
 
 const HINT: Record<VoiceSource, string> = {
-  tts: "渲染时用本机的语音引擎朗读（念台词；没写台词就念屏幕文字）",
-  recording: "用麦克风录这一幕，录音保存在工程的 assets/recordings/ 里",
-  file: "播放一个音频文件，只在这一幕里播放，到这一幕结束就停",
-  none: "这一幕没有人声（背景音乐、视频原声和音效照常）",
+  tts: "Read aloud by this Mac’s speech engine when rendering (the spoken line, or the on-screen text if there is none)",
+  recording: "Record this scene with the microphone; the recording is saved in the project’s assets/recordings/",
+  file: "Play an audio file for this scene only; it stops when the scene ends",
+  none: "No voice in this scene (music, video audio and sound effects play as usual)",
 };
 
 export const VoiceSection = ({
@@ -52,8 +52,8 @@ export const VoiceSection = ({
 
   return (
     <>
-      <Field label="声音来源 Voice">
-        <div className="segmented" role="radiogroup" aria-label="声音来源" data-voice-source={shown}>
+      <Field label="Voice source">
+        <div className="segmented" role="radiogroup" aria-label="Voice source" data-voice-source={shown}>
           {VOICE_SOURCES.map((s) => (
             <button
               key={s}
@@ -70,22 +70,22 @@ export const VoiceSection = ({
           ))}
         </div>
         <span className="mode-hint">{HINT[shown]}</span>
-        {shown !== actual && actual === "tts" && <span className="mode-why">保留录音或选好文件之前，仍用合成旁白。</span>}
+        {shown !== actual && actual === "tts" && <span className="mode-why">Synthesized narration is used until you keep a recording or choose a file.</span>}
       </Field>
 
       {shown === "tts" && scene.narration && (
         <>
-          <Field label="音色 Voice">
+          <Field label="Voice">
             <VoicePicker narration={scene.narration} spoken={spokenText(scene)} onChange={(n) => patch({ narration: n })} audioUrl={listen?.audioUrl} />
           </Field>
           {/* What the narration says, when it differs from the text on screen. Empty: it reads the
               text; clearing it removes `narration.text`. */}
-          <Field label="台词 Spoken line" hint="可选，与屏幕文字不同时填写">
+          <Field label="Spoken line" hint="Optional; fill in when it differs from the on-screen text">
             <textarea
               rows={2}
               data-spoken-line
               value={scene.narration.text ?? ""}
-              placeholder="留空 = 念屏幕上的文字"
+              placeholder="Leave empty to read the on-screen text"
               onChange={(e) => patch({ narration: withSpokenLine(scene.narration!, e.target.value) })}
             />
           </Field>
@@ -97,7 +97,7 @@ export const VoiceSection = ({
       {shown === "recording" && (
         <>
           {actual === "recording" && scene.audio && (
-            <Field label="录音 Recording">
+            <Field label="Recording">
               <span className="mono small-text" title={refTitle(scene.audio.source)} data-voice-file>
                 {refName(scene.audio.source)}
               </span>
@@ -113,18 +113,18 @@ export const VoiceSection = ({
             script={remembered && !scene.narration ? scriptOf({ ...scene, narration: remembered }) : undefined}
           />
           {voice?.onRecordAll && (
-            <button type="button" className="btn ghost small" onClick={voice.onRecordAll} data-record-all-from-scene title="录到「旁白」音轨，不跟着场景切断">
-              🎙 提词器：录整段旁白…
+            <button type="button" className="btn ghost small" onClick={voice.onRecordAll} data-record-all-from-scene title="Record to the Voice-over track, which is not cut at scene ends">
+              🎙 Teleprompter: record the whole voice-over…
             </button>
           )}
           {actual === "recording" && scene.audio && <AudioAdvanced scene={scene} index={index} patch={patch} voice={voice} withSource />}
-          {actual === "recording" && <p className="dim small-text">换成别的来源只会把录音从这一幕拿下，文件仍在工程里（素材面板可见），可以撤销或再选回录音。</p>}
+          {actual === "recording" && <p className="dim small-text">Switching to another source only removes the recording from this scene; the file stays in the project (visible in the media panel), and you can undo or pick the recording again.</p>}
         </>
       )}
 
       {shown === "file" && (
         <>
-          <Field label="音频文件 Source" hint="Path relative to public/">
+          <Field label="Audio file" hint="Path relative to public/">
             <MediaInput
               kind="audio"
               value={scene.audio?.source ?? ""}
@@ -144,7 +144,7 @@ export const VoiceSection = ({
 
       {scene.video && <ClipSound clip={scene.video} onChange={(video) => patch({ video })} />}
 
-      <div className="section-title">音效 Sound effects</div>
+      <div className="section-title">Sound effects</div>
       <SfxList scene={scene} index={index} dispatch={dispatch} />
     </>
   );
@@ -163,8 +163,8 @@ const AudioAdvanced = ({
   const audio = scene.audio!;
   return (
     <Advanced
-      label={withSource ? "高级：文件、偏移、移到旁白音轨" : "高级：偏移、移到旁白音轨"}
-      hint={audio.offset_ms ? `偏移 ${audio.offset_ms} ms` : undefined}
+      label={withSource ? "Advanced: file, offset, move to voice-over" : "Advanced: offset, move to voice-over"}
+      hint={audio.offset_ms ? `Offset ${audio.offset_ms} ms` : undefined}
       hasValues={audio.offset_ms > 0}
       data-advanced="voice"
     >
@@ -173,7 +173,7 @@ const AudioAdvanced = ({
           <MediaInput kind="audio" value={audio.source} placeholder="assets/recordings/take.wav" onChange={(v) => patch({ audio: { ...audio, source: v } })} />
         </Field>
       )}
-      <Field label="Offset" suffix="ms" hint="从文件的这一刻开始播">
+      <Field label="Offset" suffix="ms" hint="Start playing from this point in the file">
         <input
           type="number"
           min={0}
@@ -187,7 +187,7 @@ const AudioAdvanced = ({
           <MoveToTrackButton onMove={() => voice.onMoveSceneAudio(index)} disabled={!audio.source.trim()} />
         </div>
       )}
-      <p className="dim small-text">本幕音频只在这一幕里播放，到这一幕结束就停。整段的旁白请放到「旁白」音轨，它不会被场景切换截断。</p>
+      <p className="dim small-text">Scene audio plays only within this scene and stops when it ends. Put whole-video narration on the Voice-over track, which is not cut at scene changes.</p>
     </Advanced>
   );
 };
@@ -201,10 +201,10 @@ const ClipSound = ({ clip, onChange }: { clip: VideoClip; onChange: (clip: Video
     onChange(next);
   };
   return (
-    <Field label="视频原声 Clip sound" suffix={volume > 0 ? `${Math.round(volume * 100)} %` : "静音"}>
+    <Field label="Clip sound" suffix={volume > 0 ? `${Math.round(volume * 100)} %` : "Muted"}>
       <div className="row">
-        <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => set(Number(e.target.value))} data-clip-volume aria-label="视频原声音量" />
-        <button type="button" className="btn ghost small" disabled={volume === 0} onClick={() => set(0)}>静音</button>
+        <input type="range" min={0} max={1} step={0.05} value={volume} onChange={(e) => set(Number(e.target.value))} data-clip-volume aria-label="Clip sound volume" />
+        <button type="button" className="btn ghost small" disabled={volume === 0} onClick={() => set(0)}>Mute</button>
       </div>
     </Field>
   );
@@ -222,7 +222,7 @@ const MoveToTrackButton = ({ onMove, disabled }: { onMove: () => string | null; 
         onClick={() => setError(onMove())}
         data-move-to-track
       >
-        移到旁白音轨
+        Move to voice-over
       </button>
       {error && <span className="field-error" role="alert">{error}</span>}
     </>

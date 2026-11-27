@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { CutArgs, CutEstimate, CutProgress, CutResult } from "./cutFromMedia";
 import { inTauri } from "./project";
 
-const unavailable = "按素材出片需要桌面应用。";
+const unavailable = "Cutting from media needs the desktop app.";
 
 /** What a cut would send and cost. Sends nothing. */
 export const cutEstimate = async (dir: string, args: CutArgs): Promise<CutEstimate> => {

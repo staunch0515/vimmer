@@ -298,7 +298,7 @@ export class PreviewMixer<B extends BufferLike = BufferLike> {
       if (e instanceof TypeError || (e instanceof Error && /^\d{3} /.test(e.message) && !(e instanceof LoadError))) throw e;
       // The desktop app's asset URLs carry the whole path percent-encoded: decode, then take the name.
       const name = decodeURIComponent(url.split("?")[0]).split("/").pop() ?? url;
-      const why = e instanceof LoadError ? e.message : `预览无法解码 {name} 的声音（可能没有音轨），预览里不播放它的声音；成片里照常混音。`;
+      const why = e instanceof LoadError ? e.message : `The preview cannot decode the audio of {name} (it may have no audio track), so it is not played in the preview; it is still mixed into the final render.`;
       this.setProblem(url, why.replace("{name}", name));
       throw e instanceof LoadError ? e : new LoadError(String(e), true);
     });
@@ -610,7 +610,7 @@ export const planKey = (items: AudioItem[]): string =>
 // ---------------------------------------------------------------- the browser's Web Audio
 
 const tooLarge = (bytes: number, max: number): LoadError =>
-  new LoadError(`{name} 有 ${mb(bytes)}，超过预览的声音上限 ${mb(max)}，预览里不播放它的声音；成片里照常混音。`, true);
+  new LoadError(`{name} is ${mb(bytes)}, over the preview audio limit of ${mb(max)}, so its audio is not played in the preview; it is still mixed into the final render.`, true);
 
 /** The response body, failing (and cancelling the download) once it passes `max` bytes. */
 const readCapped = async (res: Response, max: number): Promise<ArrayBuffer> => {

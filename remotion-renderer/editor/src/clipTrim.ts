@@ -269,18 +269,18 @@ const sec = (ms: number, digits = 2) => `${(ms / 1000).toFixed(digits)} s`;
 
 /** The numbers shown beside the handle while dragging. */
 export const trimReadout = (o: TrimOutcome, start: TrimStart): string => {
-  const parts = [`入点 ${sec(o.trimStart)}`, `出点 ${sec(o.trimEnd)}`, `片段 ${sec(o.playMs)}`];
+  const parts = [`In ${sec(o.trimStart)}`, `Out ${sec(o.trimEnd)}`, `Clip ${sec(o.playMs)}`];
   const sceneMs = (o.sceneFrames * 1000) / start.fps;
-  if (start.follow) parts.push(`场景 ${sec(sceneMs)}（随素材）`);
+  if (start.follow) parts.push(`Scene ${sec(sceneMs)} (follows media)`);
   else {
     const view = clipView(o.clip, start.fileMs ?? o.trimEnd, o.sceneFrames, start.fps);
     const played = view.playFrames == null ? sceneMs : (view.playFrames * 1000) / start.fps;
-    if (view.fit === "stretch") parts.push(`拉伸到场景 ${sec(sceneMs)}`);
-    else if (played < sceneMs - 1) parts.push(view.fit === "loop" ? `场景 ${sec(sceneMs)}，循环` : `场景 ${sec(sceneMs)}，最后 ${sec(sceneMs - played)} 定格`);
-    else if (played > sceneMs + 1) parts.push(`场景 ${sec(sceneMs)}，后 ${sec(played - sceneMs)} 不播放`);
-    else parts.push(`场景 ${sec(sceneMs)}`);
+    if (view.fit === "stretch") parts.push(`Stretched to scene ${sec(sceneMs)}`);
+    else if (played < sceneMs - 1) parts.push(view.fit === "loop" ? `Scene ${sec(sceneMs)}, looping` : `Scene ${sec(sceneMs)}, last ${sec(sceneMs - played)} frozen`);
+    else if (played > sceneMs + 1) parts.push(`Scene ${sec(sceneMs)}, last ${sec(played - sceneMs)} not played`);
+    else parts.push(`Scene ${sec(sceneMs)}`);
   }
-  if (o.limited) parts.push("已到头");
+  if (o.limited) parts.push("At the end");
   return parts.join(" · ");
 };
 
@@ -334,8 +334,8 @@ export const consecutive = (indices: number[]): boolean => indices.length >= 2 &
 export const spreadClip = (input: SpreadInput): SpreadResult => {
   const { timeline, indices, src, fileMs } = input;
   const fps = timeline.fps;
-  if (!consecutive(indices)) return { error: "铺开片段需要选中至少两个相邻的场景" };
-  if (indices.some((i) => !timeline.scenes[i])) return { error: "所选场景已不存在" };
+  if (!consecutive(indices)) return { error: "Spreading a clip needs at least two adjacent scenes selected" };
+  if (indices.some((i) => !timeline.scenes[i])) return { error: "The selected scenes no longer exist" };
   const first = timeline.scenes[indices[0]];
   const start = first.video?.src === src ? first.video.trim_start_ms ?? 0 : 0;
   const scenes = [...timeline.scenes];
@@ -371,19 +371,19 @@ export const spreadClip = (input: SpreadInput): SpreadResult => {
     scenes[i] = { ...scene, image: null, video };
     assigned.push(i);
   }
-  if (assigned.length === 0) return { error: "素材太短：从入点起不够铺第一个场景" };
+  if (assigned.length === 0) return { error: "The media is too short: from the in point it does not cover the first scene" };
   const untouched = indices.filter((i) => !assigned.includes(i));
   const shortMs = Math.round(need);
   const name = src.split("/").pop() ?? src;
   const lastClip = scenes[assigned[assigned.length - 1]].video!;
-  let note = `已把 ${name} 铺到 ${assigned.length} 个场景（素材 ${sec(start, 1)}–${sec(lastClip.trim_end_ms ?? 0, 1)}）`;
+  let note = `Spread ${name} across ${assigned.length} scenes (media ${sec(start, 1)}–${sec(lastClip.trim_end_ms ?? 0, 1)})`;
   if (partial !== null || untouched.length) {
-    note += `；素材不够，还差 ${sec(shortMs, 1)}：`;
+    note += `; the media is ${sec(shortMs, 1)} short: `;
     if (partial !== null) {
       const follows = scenes[partial].duration_mode === "clip";
-      note += `“${scenes[partial].id}”放到素材结尾${follows ? "，它随素材所以会变短" : "后定格"}`;
+      note += `"${scenes[partial].id}" is placed at the end of the media${follows ? ", and since it follows the media it gets shorter" : " and then freezes"}`;
     }
-    if (untouched.length) note += `${partial !== null ? "，" : ""}后面 ${untouched.length} 个场景没有改`;
+    if (untouched.length) note += `${partial !== null ? ", " : ""}${untouched.length} later scenes left unchanged`;
   }
   return { timeline: { ...timeline, scenes }, assigned, partial, untouched, shortMs, note };
 };
