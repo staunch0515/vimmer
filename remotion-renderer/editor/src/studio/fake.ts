@@ -23,20 +23,50 @@ import type {
   UnderstandingEstimate,
   UnderstandingProgress,
 } from "./types";
+import photoStoryMeta from "../../../../templates/photo-story/template.json";
+import photoStoryTimeline from "../../../../templates/photo-story/timeline.json";
 import productIntroMeta from "../../../../templates/product-intro/template.json";
 import productIntroTimeline from "../../../../templates/product-intro/timeline.json";
+import tipsListMeta from "../../../../templates/tips-list/template.json";
+import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
 import type { TemplateInfo, TemplateSlot, TemplateValues } from "./types";
 
-/** The shipped product-intro template, as the shell lists it. */
-const fakeTemplate: TemplateInfo = {
-  id: productIntroMeta.id,
-  name: productIntroMeta.name,
-  description: productIntroMeta.description,
-  orientation: productIntroMeta.orientation as TemplateInfo["orientation"],
-  durationS: productIntroMeta.duration_s,
-  slots: productIntroMeta.slots as TemplateSlot[],
-  thumb: null,
+type ShippedMeta = {
+  id: string;
+  name: string;
+  description: string;
+  orientation: string;
+  duration_s: number;
+  summary?: string;
+  good_for?: string[];
+  slots: unknown[];
 };
+
+/** A shipped template as the shell lists it (`templates.rs` `view`). Its picture and preview are
+ *  served by Vite from the templates folder (`fileUrl` is the identity here). */
+const shipped = (meta: ShippedMeta, timeline: { scenes: unknown[] }, thumb: URL, preview: URL): { info: TemplateInfo; timeline: unknown } => ({
+  info: {
+    id: meta.id,
+    name: meta.name,
+    description: meta.description,
+    orientation: meta.orientation as TemplateInfo["orientation"],
+    durationS: meta.duration_s,
+    summary: meta.summary,
+    goodFor: meta.good_for,
+    scenes: timeline.scenes.length,
+    slots: meta.slots as TemplateSlot[],
+    thumb: thumb.href,
+    preview: preview.href,
+  },
+  timeline,
+});
+
+/** Every template in `templates/`, by name (as the shell sorts them). A test checks none is missing. */
+export const fakeTemplates = [
+  shipped(photoStoryMeta, photoStoryTimeline, new URL("../../../../templates/photo-story/thumb.jpg", import.meta.url), new URL("../../../../templates/photo-story/preview.mp4", import.meta.url)),
+  shipped(productIntroMeta, productIntroTimeline, new URL("../../../../templates/product-intro/thumb.jpg", import.meta.url), new URL("../../../../templates/product-intro/preview.mp4", import.meta.url)),
+  shipped(tipsListMeta, tipsListTimeline, new URL("../../../../templates/tips-list/thumb.jpg", import.meta.url), new URL("../../../../templates/tips-list/preview.mp4", import.meta.url)),
+].sort((a, b) => a.info.name.localeCompare(b.info.name));
 
 /** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value, else its example. */
 const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues): string => {
@@ -468,32 +498,33 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return { root, defaultRoot: ROOT, isDefault: root === ROOT, recent: [] };
     },
     listProjects: async () => sorted(),
-    listTemplates: async () => [fakeTemplate],
+    listTemplates: async () => fakeTemplates.map((t) => t.info),
     createFromTemplate: async (templateId, name, values) => {
-      if (templateId !== fakeTemplate.id) throw new Error(`\`${templateId}\` is not a template`);
+      const found = fakeTemplates.find((t) => t.info.id === templateId);
+      if (!found) throw new Error(`\`${templateId}\` is not a template`);
+      const fakeTemplate = found.info;
       for (const slot of fakeTemplate.slots) {
         const v = values[slot.id];
         if (slot.kind === "text" && typeof v === "string" && slot.max && [...v].length > slot.max) {
           throw new Error(`${slot.label}: is ${[...v].length} characters; at most ${slot.max} fit`);
         }
       }
-      return add(name.trim() || fakeTemplate.name, fillTemplate(productIntroTimeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
+      return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
     },
     templateFillEstimate: async (args) => ({ usd: 0.012, inputTokens: 2400 + Math.ceil(args.description.length / 3), outputTokens: 600, model: args.model }),
     templateFill: async (args) => {
       await new Promise((r) => setTimeout(r, 600));
-      const about = args.description.trim().split(/[\s,.，。]+/).slice(0, 2).join(" ") || "Your product";
+      const about = args.description.trim().split(/[\s,.，。]+/).slice(0, 3).join(" ") || "Your topic";
+      const t = fakeTemplates.find((x) => x.info.id === args.templateId)?.info;
+      const texts = (t?.slots ?? []).filter((s) => s.kind === "text");
+      // The first few texts get a line from the description, cut to fit; one is "too long", as a model's sometimes are.
+      const values: TemplateValues = {};
+      for (const slot of texts.slice(0, 5)) values[slot.id] = `${about}`.slice(0, slot.max ?? 60);
+      const long = texts[5];
       return {
-        values: {
-          product_name: about.slice(0, 28),
-          tagline: `The simplest way to get it done`,
-          problem: "Doing this by hand takes hours you do not have",
-          feature_1_title: "Set up in a minute",
-          cta: "Get started",
-          narration_hook: `Meet ${about}.`,
-        },
-        rejected: ["Feature 2: is 41 characters; at most 32 fit"],
-        note: "The description gives no number, so the key number is left for you.",
+        values,
+        rejected: long ? [`${long.label}: is ${(long.max ?? 60) + 9} characters; at most ${long.max ?? 60} fit`] : [],
+        note: "The description gives no number, so numbers are left for you.",
         usd: 0.011,
         model: args.model,
       };

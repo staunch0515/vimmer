@@ -2,10 +2,17 @@
   "schema": "vimmer-template/1",
   "id": "product-intro",
   "name": "Product intro",
-  "description": "A 35-second product video: the name and a hero image, the problem, three features, one number that proves it, and a call to action. Animated panels, icons, a counter and a progress bar; narration and upbeat music.",
+  "description": "A 35-second product video: the name and a hero image, the problem, three features, one number that proves it, and a call to action. Animated panels, icons, a counter in a drawn ring, a progress bar; narration and upbeat music.",
   "orientation": "landscape",
   "duration_s": 35,
   "guidance": "Write for a short product video. Plain, concrete language; no superlatives the description does not support. Every on-screen text must fit its limit. Narration lines are spoken, one sentence each, and say the same thing as the scene shows without repeating it word for word. Never invent facts: if the description gives no usable number, pick the closest claim it does support and keep the number honest.",
+  "summary": "Name, problem, three features, a proof number and a call to action.",
+  "good_for": [
+    "Product launches",
+    "Apps and SaaS",
+    "Landing pages"
+  ],
+  "poster_ms": 2600,
   "slots": [
     {
       "id": "product_name",

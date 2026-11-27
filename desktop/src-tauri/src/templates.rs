@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use vimmer_storyboard::template::{self, Slot, Template};
 
 use crate::studio::{blocking, studio, ProjectSummary, Studio};
@@ -33,12 +33,19 @@ pub struct TemplateView {
     pub orientation: String,
     pub duration_s: u32,
     pub slots: Vec<Slot>,
-    /// `thumb.jpg` of the template, when it has one (absolute path).
+    /// One line for the gallery card (empty: the dialog takes the start of the description).
+    pub summary: String,
+    /// What the template is good for, as short tags.
+    pub good_for: Vec<String>,
+    /// How many scenes the video has.
+    pub scenes: usize,
+    /// `thumb.jpg` of the template, when it has one (absolute path; served by the asset protocol).
     pub thumb: Option<String>,
+    /// `preview.mp4` of the template, when it has one (absolute path).
+    pub preview: Option<String>,
 }
 
 pub fn view(t: &Template) -> TemplateView {
-    let thumb = t.dir.join("thumb.jpg");
     TemplateView {
         id: t.meta.id.clone(),
         name: t.meta.name.clone(),
@@ -46,7 +53,11 @@ pub fn view(t: &Template) -> TemplateView {
         orientation: t.meta.orientation.clone(),
         duration_s: t.meta.duration_s,
         slots: t.meta.slots.clone(),
-        thumb: thumb.is_file().then(|| thumb.display().to_string()),
+        summary: t.meta.summary.clone(),
+        good_for: t.meta.good_for.clone(),
+        scenes: t.scene_count(),
+        thumb: t.thumb().map(|p| p.display().to_string()),
+        preview: t.preview().map(|p| p.display().to_string()),
     }
 }
 
@@ -72,7 +83,10 @@ pub fn create(studio: &Studio, root: &Path, id: &str, name: &str, values: &Map<S
 }
 
 #[tauri::command]
-pub async fn list_templates() -> Result<Vec<TemplateView>, String> {
+pub async fn list_templates(app: AppHandle) -> Result<Vec<TemplateView>, String> {
+    // The gallery shows each template's picture and preview through the asset protocol, like
+    // project thumbnails; only the templates folder is added to its scope.
+    let _ = app.asset_protocol_scope().allow_directory(templates_dir(), true);
     blocking(|| Ok(template::list(&templates_dir()).0.iter().map(view).collect())).await
 }
 
@@ -99,6 +113,36 @@ mod tests {
         assert!(intro.slots.iter().any(|s| s.id == "product_name"));
         let text = serde_json::to_value(intro).unwrap();
         assert!(text["durationS"].is_number(), "camelCase for the editor: {text}");
+        assert!(text["goodFor"].is_array(), "camelCase for the editor: {text}");
+        // Every shipped template brings its gallery picture and preview, and both formats ship.
+        for v in &views {
+            let thumb = v.thumb.as_deref().unwrap_or_else(|| panic!("{}: no thumb.jpg", v.id));
+            let preview = v.preview.as_deref().unwrap_or_else(|| panic!("{}: no preview.mp4", v.id));
+            assert!(thumb.ends_with(&format!("{}/thumb.jpg", v.id)) && Path::new(thumb).is_absolute(), "{thumb}");
+            assert!(preview.ends_with(&format!("{}/preview.mp4", v.id)) && Path::new(preview).is_file(), "{preview}");
+            assert!(v.scenes > 2 && !v.summary.is_empty() && !v.good_for.is_empty(), "{}", v.id);
+        }
+        let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert!(views.iter().any(|v| v.orientation == "portrait") && views.iter().any(|v| v.orientation == "landscape"));
+    }
+
+    #[test]
+    fn a_project_from_each_template_has_its_files_but_not_the_gallery_files() {
+        let fixture = crate::studio::tests::Fixture::new("from-each-template");
+        for id in ["photo-story", "tips-list"] {
+            let made = create(&fixture.studio, &templates_dir(), id, "", &Map::new(), None).unwrap();
+            let dir = PathBuf::from(&made.dir);
+            let timeline = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
+            assert!(!timeline.contains("{{"), "{id}: a placeholder is left");
+            // (`thumb.jpg` there is the project's own thumbnail, made by Studio.)
+            assert!(!dir.join("preview.mp4").exists(), "{id}: the gallery preview stays in the template");
+            if id == "photo-story" {
+                for i in 1..=5 {
+                    assert!(dir.join(format!("assets/photo-{i}.jpg")).is_file(), "the placeholder pictures are copied");
+                }
+            }
+        }
     }
 
     #[test]

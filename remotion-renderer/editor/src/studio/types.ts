@@ -276,7 +276,16 @@ export type TemplateInfo = {
   orientation: Orientation;
   durationS: number;
   slots: TemplateSlot[];
+  /** One line for the gallery card; empty: the start of `description`. */
+  summary?: string;
+  /** What it is good for, as a few short tags. */
+  goodFor?: string[];
+  /** How many scenes the video has. */
+  scenes?: number;
+  /** `thumb.jpg` of the template (a path for `fileUrl`), or null. */
   thumb: string | null;
+  /** `preview.mp4`: a short, silent, sped-up look at the sample video, or null. */
+  preview?: string | null;
 };
 
 export type TemplateValues = Record<string, string | number>;

@@ -14,6 +14,8 @@ export default defineConfig({
   server: {
     port: 5180,
     host: "localhost",
-    fs: { allow: [".."] },
+    // `..` is remotion-renderer; the templates folder holds the gallery's pictures and previews
+    // (the mocked shell serves them from there, as the desktop app does through its asset protocol).
+    fs: { allow: ["..", "../../templates"] },
   },
 });

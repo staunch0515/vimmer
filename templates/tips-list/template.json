@@ -1,0 +1,209 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "tips-list",
+  "name": "Tips list",
+  "description": "A 36-second vertical video of five tips: a title card that counts to five, then one point per screen with a big number, a headline and a typed-out sentence, and a wrap-up with a button. Progress segments at the top, a timer bar, bold type on cream; narration and playful music.",
+  "orientation": "portrait",
+  "duration_s": 36,
+  "summary": "Five numbered tips, one per screen, for vertical feeds.",
+  "good_for": [
+    "Shorts and Reels",
+    "How-tos",
+    "Explainers"
+  ],
+  "poster_ms": 9500,
+  "guidance": "Write a list of exactly five tips about the topic in the description, in a sensible order (simplest or most important first). Each headline is a short imperative or claim; each detail is one concrete sentence that explains or proves it, with a number only when the description supports it. The line above the title says it is five things, in the video's language. Narration lines count the points (first, second, ...) and say each tip in different words from the screen. No filler, no hashtags, no emoji.",
+  "slots": [
+    {
+      "id": "kicker",
+      "label": "Line above the title",
+      "kind": "text",
+      "max": 32,
+      "example": "5 things to know about",
+      "hint": "Says it is a list of five, in the video's language."
+    },
+    {
+      "id": "title",
+      "label": "Topic",
+      "kind": "text",
+      "max": 40,
+      "example": "Making better coffee at home",
+      "hint": "What the five points are about. Also shown small on every point."
+    },
+    {
+      "id": "point_1_title",
+      "label": "Point 1",
+      "kind": "text",
+      "max": 36,
+      "example": "Buy whole beans",
+      "hint": "The point as a short headline."
+    },
+    {
+      "id": "point_1_body",
+      "label": "Point 1 detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Ground coffee goes stale within days. Grind just before you brew.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "point_2_title",
+      "label": "Point 2",
+      "kind": "text",
+      "max": 36,
+      "example": "Weigh, don't scoop",
+      "hint": "The point as a short headline."
+    },
+    {
+      "id": "point_2_body",
+      "label": "Point 2 detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Use about one gram of coffee for every sixteen grams of water.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "point_3_title",
+      "label": "Point 3",
+      "kind": "text",
+      "max": 36,
+      "example": "Mind the water",
+      "hint": "The point as a short headline."
+    },
+    {
+      "id": "point_3_body",
+      "label": "Point 3 detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Just off the boil, around 94 °C, brings out the best flavor.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "point_4_title",
+      "label": "Point 4",
+      "kind": "text",
+      "max": 36,
+      "example": "Let it bloom",
+      "hint": "The point as a short headline."
+    },
+    {
+      "id": "point_4_body",
+      "label": "Point 4 detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Pour a little water first, wait thirty seconds, then pour the rest.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "point_5_title",
+      "label": "Point 5",
+      "kind": "text",
+      "max": 36,
+      "example": "Keep it clean",
+      "hint": "The point as a short headline."
+    },
+    {
+      "id": "point_5_body",
+      "label": "Point 5 detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Old oils turn bitter. Rinse your gear after every cup.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "wrap_title",
+      "label": "Wrap-up",
+      "kind": "text",
+      "max": 36,
+      "example": "Your best cup starts now",
+      "hint": "The closing headline."
+    },
+    {
+      "id": "wrap_body",
+      "label": "Wrap-up detail",
+      "kind": "text",
+      "max": 80,
+      "example": "Try one change tomorrow and taste the difference.",
+      "hint": "One line under the closing headline.",
+      "required": false
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 22,
+      "example": "Save this for later",
+      "hint": "What the viewer should do next, as a button label."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "The numbers, lines, the ring and the button. Pick one dark enough to read on cream, with white text on it."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 140,
+      "example": "Five simple things that make better coffee at home.",
+      "hint": "Spoken over the title. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: point 1",
+      "kind": "text",
+      "max": 150,
+      "example": "First, buy whole beans, and grind them just before you brew.",
+      "hint": "Spoken over point 1. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: point 2",
+      "kind": "text",
+      "max": 150,
+      "example": "Second, weigh your coffee: about one gram for every sixteen of water.",
+      "hint": "Spoken over point 2. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: point 3",
+      "kind": "text",
+      "max": 150,
+      "example": "Third, let the water cool for a moment, to around ninety-four degrees.",
+      "hint": "Spoken over point 3. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_4",
+      "label": "Voice: point 4",
+      "kind": "text",
+      "max": 150,
+      "example": "Fourth, let it bloom: a splash of water, thirty seconds, then the rest.",
+      "hint": "Spoken over point 4. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_5",
+      "label": "Voice: point 5",
+      "kind": "text",
+      "max": 150,
+      "example": "And fifth, keep your gear clean, because old oils taste bitter.",
+      "hint": "Spoken over point 5. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_wrap",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Try one tomorrow morning, and save this for later.",
+      "hint": "Spoken over the wrap-up.",
+      "spoken": true
+    }
+  ]
+}

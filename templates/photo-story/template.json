@@ -1,0 +1,197 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "photo-story",
+  "name": "Photo story",
+  "description": "A calm 40-second story in five pictures: a title over a stack of prints, each picture full screen with a slow camera move and its caption, one shown as a framed print, and an ending with all five. Narration over every picture, soft crossfades and calm music.",
+  "orientation": "landscape",
+  "duration_s": 40,
+  "summary": "Five pictures with captions and narration, slow camera moves and crossfades.",
+  "good_for": [
+    "Trips and holidays",
+    "Events",
+    "How it was made"
+  ],
+  "poster_ms": 3600,
+  "guidance": "Write a short, warm story told in five pictures, in the order the description gives. You cannot see the pictures: each caption names the moment the description says that picture shows, in one short line (no \"in this picture\"). The narration for a picture adds to its caption instead of repeating it, in the first person when the description is personal. Keep the title plain and specific, and the ending line a quiet thought rather than a summary. Never invent places, dates or names the description does not give; leave optional fields empty when it does not say.",
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 40,
+      "example": "A weekend up north",
+      "hint": "What the story is, in a few words."
+    },
+    {
+      "id": "subtitle",
+      "label": "Where and when",
+      "kind": "text",
+      "max": 50,
+      "example": "Three days, five places · May 2026",
+      "hint": "A short line above the title: the place, the date, who.",
+      "required": false
+    },
+    {
+      "id": "photo_1",
+      "label": "Picture 1",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "A landscape picture works best; it is cropped to fill the frame."
+    },
+    {
+      "id": "photo_2",
+      "label": "Picture 2",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A landscape picture works best; it is cropped to fill the frame."
+    },
+    {
+      "id": "photo_3",
+      "label": "Picture 3",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "Shown as a framed print, so any shape works."
+    },
+    {
+      "id": "photo_4",
+      "label": "Picture 4",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A landscape picture works best; it is cropped to fill the frame."
+    },
+    {
+      "id": "photo_5",
+      "label": "Picture 5",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "A landscape picture works best; it is cropped to fill the frame."
+    },
+    {
+      "id": "caption_1",
+      "label": "Caption 1",
+      "kind": "text",
+      "max": 70,
+      "example": "Up before sunrise to watch the ridges turn pink",
+      "hint": "What picture 1 shows, as one short line."
+    },
+    {
+      "id": "caption_2",
+      "label": "Caption 2",
+      "kind": "text",
+      "max": 70,
+      "example": "A still lake, and not another soul in sight",
+      "hint": "What picture 2 shows, as one short line."
+    },
+    {
+      "id": "caption_3",
+      "label": "Caption 3",
+      "kind": "text",
+      "max": 70,
+      "example": "Dinner in the old town as the windows lit up",
+      "hint": "What picture 3 shows, as one short line."
+    },
+    {
+      "id": "caption_4",
+      "label": "Caption 4",
+      "kind": "text",
+      "max": 70,
+      "example": "The long way back, through the pines",
+      "hint": "What picture 4 shows, as one short line."
+    },
+    {
+      "id": "caption_5",
+      "label": "Caption 5",
+      "kind": "text",
+      "max": 70,
+      "example": "One last sunset by the water",
+      "hint": "What picture 5 shows, as one short line."
+    },
+    {
+      "id": "ending",
+      "label": "Ending line",
+      "kind": "text",
+      "max": 50,
+      "example": "Some places stay with you.",
+      "hint": "The last words on screen: a thought, not a summary."
+    },
+    {
+      "id": "credit",
+      "label": "Credit",
+      "kind": "text",
+      "max": 50,
+      "example": "Photos and words: Alex",
+      "hint": "Who took the pictures or wrote the story.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, the picture numbers and a soft glow."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 160,
+      "example": "This is the story of a weekend up north, in five pictures.",
+      "hint": "Spoken over the title. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: picture 1",
+      "kind": "text",
+      "max": 160,
+      "example": "We were up before sunrise, just to watch the ridges turn pink.",
+      "hint": "Spoken over picture 1. One or two short sentences.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: picture 2",
+      "kind": "text",
+      "max": 160,
+      "example": "By noon we found a lake so still it looked like glass.",
+      "hint": "Spoken over picture 2. One or two short sentences.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: picture 3",
+      "kind": "text",
+      "max": 160,
+      "example": "In the evening, the old town lit up one window at a time.",
+      "hint": "Spoken over picture 3. One or two short sentences.",
+      "spoken": true
+    },
+    {
+      "id": "narration_4",
+      "label": "Voice: picture 4",
+      "kind": "text",
+      "max": 160,
+      "example": "We took the long way back, through the pines.",
+      "hint": "Spoken over picture 4. One or two short sentences.",
+      "spoken": true
+    },
+    {
+      "id": "narration_5",
+      "label": "Voice: picture 5",
+      "kind": "text",
+      "max": 160,
+      "example": "And we ended where every trip should: watching the sun go down.",
+      "hint": "Spoken over picture 5. One or two short sentences.",
+      "spoken": true
+    },
+    {
+      "id": "narration_end",
+      "label": "Voice: ending",
+      "kind": "text",
+      "max": 140,
+      "example": "Some places stay with you long after you leave.",
+      "hint": "Spoken over the ending.",
+      "spoken": true
+    }
+  ]
+}
