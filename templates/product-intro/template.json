@@ -31,6 +31,14 @@
       "hint": "A product shot or screenshot. Landscape works best."
     },
     {
+      "id": "problem_label",
+      "label": "Problem heading",
+      "kind": "text",
+      "max": 20,
+      "example": "THE PROBLEM",
+      "hint": "A two- or three-word heading above the problem, in the video's language."
+    },
+    {
       "id": "problem",
       "label": "The problem",
       "kind": "text",

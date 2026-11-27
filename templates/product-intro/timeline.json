@@ -360,7 +360,7 @@
           "y": 0.2,
           "width": 0.6,
           "anchor": "center",
-          "text": "THE PROBLEM",
+          "text": "{{problem_label}}",
           "font_size": 0.03,
           "weight": 700,
           "color": "#e4e4e7",

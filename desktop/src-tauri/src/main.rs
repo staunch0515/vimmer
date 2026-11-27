@@ -24,6 +24,8 @@ mod renders;
 mod resolve;
 mod studio;
 mod synth;
+mod template_ai;
+mod templates;
 mod understanding;
 
 fn main() {
@@ -35,6 +37,7 @@ fn main() {
         .manage(generate::GenerateState::default())
         .manage(avatar::AvatarState::default())
         .manage(cut_media::CutState::default())
+        .manage(template_ai::FillState::default())
         .setup(|app| {
             // 偏好设置 first: everything below may read a tool path.
             if let Ok(dir) = app.path().app_config_dir() {
@@ -79,10 +82,15 @@ fn main() {
             cut_media::cut_from_media_estimate,
             cut_media::cut_from_media_start,
             cut_media::cut_from_media_cancel,
+            template_ai::template_fill_estimate,
+            template_ai::template_fill,
+            template_ai::template_fill_cancel,
             studio::studio_settings,
             studio::set_projects_root,
             studio::list_projects,
             studio::create_project,
+            templates::list_templates,
+            templates::create_from_template,
             studio::open_project,
             studio::save_project,
             studio::rename_project,

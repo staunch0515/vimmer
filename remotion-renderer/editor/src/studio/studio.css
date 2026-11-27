@@ -223,3 +223,23 @@
 .st-asset-scroll { min-height: 96px; }
 .st-asset-detail { max-height: 64%; overflow-y: auto; flex: none; }
 .st-asset-detail-bar { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 6px 6px 4px; background: var(--panel, var(--canvas)); border-bottom: 1px solid var(--border); }
+
+/* New from a template */
+.st-template-list { display: flex; flex-direction: column; gap: 8px; }
+.st-template { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: transparent; cursor: pointer; font-size: 12px; }
+.st-template:hover { border-color: var(--accent); background: var(--hover); }
+.st-template strong { font-size: 14px; color: var(--text); }
+.st-template-ai { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; margin: 0; min-width: 0; }
+.st-template-ai legend { padding: 0 6px; font-size: 12px; color: var(--text-2); }
+.st-template-ai p { margin: 0; font-size: 12px; }
+.st-template-ai textarea { width: 100%; resize: vertical; }
+.st-template-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.st-template-fields .field.wide { grid-column: 1 / -1; }
+.st-template-fields textarea { width: 100%; resize: vertical; }
+.st-template-fields input { width: 100%; }
+.st-count { margin-left: 8px; font-size: 11px; font-family: var(--mono); }
+.st-count.bad { color: var(--danger); }
+.st-color { display: flex; gap: 6px; align-items: center; }
+.st-color input[type="color"] { width: 34px; height: 30px; padding: 0; border: 1px solid var(--border-strong); border-radius: 6px; background: transparent; flex: none; }
+.st-inline.warn { color: var(--amber); }
+.st-inline ul { margin: 4px 0 0; padding-left: 18px; }

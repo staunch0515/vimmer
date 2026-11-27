@@ -28,6 +28,11 @@ import type {
   RendersChanged,
   SavedProject,
   StudioSettings,
+  TemplateFillArgs,
+  TemplateFillEstimate,
+  TemplateFilled,
+  TemplateInfo,
+  TemplateValues,
   UnderstandingEstimate,
   UnderstandingProgress,
 } from "./types";
@@ -38,6 +43,14 @@ export interface StudioApi {
   setProjectsRoot(root: string): Promise<StudioSettings>;
   listProjects(): Promise<ProjectSummary[]>;
   createProject(name: string, lang: Lang | null, orientation: Orientation): Promise<ProjectSummary>;
+  /** The video templates that ship with the app. */
+  listTemplates(): Promise<TemplateInfo[]>;
+  /** A new project from a template: slots left out or blank take the template's example. */
+  createFromTemplate(templateId: string, name: string, values: TemplateValues): Promise<ProjectSummary>;
+  /** The cost of asking a model to fill the template. Free: no API call is made. */
+  templateFillEstimate(args: TemplateFillArgs): Promise<TemplateFillEstimate>;
+  /** Asks a model for the template's texts (paid). Call only after the user confirmed the estimate. */
+  templateFill(args: TemplateFillArgs): Promise<TemplateFilled>;
   openProject(dir: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
   saveProject(dir: string, timelineJson: string): Promise<SavedProject>;
@@ -122,6 +135,10 @@ export const tauriApi: StudioApi = {
   setProjectsRoot: (root) => invoke("set_projects_root", { root }),
   listProjects: () => invoke("list_projects"),
   createProject: (name, lang, orientation) => invoke("create_project", { name, lang, orientation }),
+  listTemplates: () => invoke("list_templates"),
+  createFromTemplate: (templateId, name, values) => invoke("create_from_template", { templateId, name, values }),
+  templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
+  templateFill: (args) => invoke("template_fill", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
   saveProject: (dir, timelineJson) => invoke("save_project", { dir, timelineJson }),
   renameProject: (dir, name) => invoke("rename_project", { dir, name }),

@@ -23,6 +23,41 @@ import type {
   UnderstandingEstimate,
   UnderstandingProgress,
 } from "./types";
+import productIntroMeta from "../../../../templates/product-intro/template.json";
+import productIntroTimeline from "../../../../templates/product-intro/timeline.json";
+import type { TemplateInfo, TemplateSlot, TemplateValues } from "./types";
+
+/** The shipped product-intro template, as the shell lists it. */
+const fakeTemplate: TemplateInfo = {
+  id: productIntroMeta.id,
+  name: productIntroMeta.name,
+  description: productIntroMeta.description,
+  orientation: productIntroMeta.orientation as TemplateInfo["orientation"],
+  durationS: productIntroMeta.duration_s,
+  slots: productIntroMeta.slots as TemplateSlot[],
+  thumb: null,
+};
+
+/** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value, else its example. */
+const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues): string => {
+  const valueOf = (id: string): string | number => {
+    const slot = slots.find((s) => s.id === id);
+    const given = values[id];
+    const blank = given === undefined || (typeof given === "string" && given.trim() === "");
+    return blank && slot ? slot.example : given ?? "";
+  };
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const whole = /^\s*\{\{\s*(\w+)\s*\}\}\s*$/.exec(v);
+      if (whole) return valueOf(whole[1]);
+      return v.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, id: string) => String(valueOf(id)));
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return JSON.stringify(walk(timeline), null, 2) + "\n";
+};
 
 type FakeProject = {
   summary: ProjectSummary;
@@ -433,6 +468,36 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return { root, defaultRoot: ROOT, isDefault: root === ROOT, recent: [] };
     },
     listProjects: async () => sorted(),
+    listTemplates: async () => [fakeTemplate],
+    createFromTemplate: async (templateId, name, values) => {
+      if (templateId !== fakeTemplate.id) throw new Error(`\`${templateId}\` is not a template`);
+      for (const slot of fakeTemplate.slots) {
+        const v = values[slot.id];
+        if (slot.kind === "text" && typeof v === "string" && slot.max && [...v].length > slot.max) {
+          throw new Error(`${slot.label}: is ${[...v].length} characters; at most ${slot.max} fit`);
+        }
+      }
+      return add(name.trim() || fakeTemplate.name, fillTemplate(productIntroTimeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
+    },
+    templateFillEstimate: async (args) => ({ usd: 0.012, inputTokens: 2400 + Math.ceil(args.description.length / 3), outputTokens: 600, model: args.model }),
+    templateFill: async (args) => {
+      await new Promise((r) => setTimeout(r, 600));
+      const about = args.description.trim().split(/[\s,.，。]+/).slice(0, 2).join(" ") || "Your product";
+      return {
+        values: {
+          product_name: about.slice(0, 28),
+          tagline: `The simplest way to get it done`,
+          problem: "Doing this by hand takes hours you do not have",
+          feature_1_title: "Set up in a minute",
+          cta: "Get started",
+          narration_hook: `Meet ${about}.`,
+        },
+        rejected: ["Feature 2: is 41 characters; at most 32 fit"],
+        note: "The description gives no number, so the key number is left for you.",
+        usd: 0.011,
+        model: args.model,
+      };
+    },
     createProject: async (name, lang, orientation) =>
       add(name, timelineWith(name.trim() || "Untitled", [], orientation === "portrait"), { lang, orientation }).summary,
     openProject: async (dir) => {

@@ -14,6 +14,7 @@ pub mod illustrate;
 pub mod media_catalog;
 mod model;
 pub mod template;
+pub mod template_ai;
 pub mod understand;
 
 pub use convert::{
