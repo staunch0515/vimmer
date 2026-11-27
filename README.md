@@ -1297,8 +1297,12 @@ removed for good. The project that is open in the editor cannot be renamed or de
 
 Opening a project shows it in the editor, with the project's sidebar on the left (**Assets** and
 **Renders**). **Projects** in the toolbar and **← Projects** in the sidebar go back to Home; the
-editor keeps its document, and **← Back to editor** returns to it. ⌘S saves into the project;
-**Save as** writes a copy of the timeline elsewhere and stays in the project. Opening another
+editor keeps its document, and **← Back to editor** returns to it. In the desktop app a video is
+always a project: **New** (⌘N) opens the New project dialog, **Open** (⌘O) goes to Home, and
+**Save** (⌘S) saves into the project. **Export…** (⇧⌘S) writes a copy of the timeline as a JSON
+file elsewhere, with the project files it uses, and stays in the project. A document that is not
+a project yet (a draft from an earlier version) becomes one on its first Save: a draft asks for a
+name; a timeline file is saved and imported with the files it names. Opening another
 project (or file) while there are unsaved changes asks: Save, Don't save or Cancel. When the app
 was closed with unsaved changes, it starts in the editor with that draft, in its project.
 
@@ -1406,13 +1410,14 @@ stay references. Nothing is moved or deleted in the old place. Old MP4s join a p
 
 ### Plain timeline files
 
-A timeline JSON outside any project still works as before: **Open file…** on Home (or ⌘O in
-the editor) opens one, ⌘S saves to its path (or asks for one), ⇧⌘S saves as a new file, ⌘N
-starts an untitled one, and **Render…** asks where to save the MP4. Its assets live in
-`remotion-renderer/public/`. Writes are atomic (temp file, then rename). Unsaved work is
-mirrored to localStorage as a draft and comes back on the next launch, marked unsaved. Leaving a
-document with unsaved changes asks first. In the desktop app the sidebar of a plain file says
-so, and **Make it a project…** (once the file is saved) imports it as described above.
+The desktop app no longer opens a lone timeline JSON for editing: **Import timeline…** on Home
+makes a project from it, and **Export…** writes one from a project. The CLI still renders any
+timeline file (`vimmer <timeline.json> -o out.mp4`), with its assets in
+`remotion-renderer/public/`. The browser build of the editor (no desktop shell, so no projects)
+keeps plain files: New, Open, Save and Save as work on a JSON file. Writes are atomic (temp file,
+then rename). Unsaved work is mirrored to localStorage as a draft and comes back on the next
+launch, marked unsaved; in the desktop app such a draft shows "Not a project yet" in the sidebar
+until it is saved as a project. Leaving a document with unsaved changes asks first.
 
 For development, two pages of the editor's dev server run the Studio without the desktop app:
 `/src/studio/app-dev.html` is the whole app against a mocked shell (in-memory projects, a

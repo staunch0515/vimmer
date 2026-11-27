@@ -164,7 +164,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
   {
     group: "Other",
     items: [
-      ["⌘S / ⇧⌘S", "Save / save as"],
+      ["⌘S / ⇧⌘S", "Save the project / export the timeline"],
       ["←→↑↓ with subtitles selected", "Move the subtitle box (⇧: 10 pixels)"],
     ],
   },

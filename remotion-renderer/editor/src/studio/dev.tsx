@@ -58,7 +58,7 @@ const Harness = () => {
           </main>
         </div>
       ) : (
-        <Home onOpen={open} onOpenFile={() => setLog((l) => ["open file", ...l])} />
+        <Home onOpen={open} />
       )}
     </StudioApiContext.Provider>
   );
