@@ -1,0 +1,211 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "product-intro",
+  "name": "Product intro",
+  "description": "A 35-second product video: the name and a hero image, the problem, three features, one number that proves it, and a call to action. Animated panels, icons, a counter and a progress bar; narration and upbeat music.",
+  "orientation": "landscape",
+  "duration_s": 35,
+  "guidance": "Write for a short product video. Plain, concrete language; no superlatives the description does not support. Every on-screen text must fit its limit. Narration lines are spoken, one sentence each, and say the same thing as the scene shows without repeating it word for word. Never invent facts: if the description gives no usable number, pick the closest claim it does support and keep the number honest.",
+  "slots": [
+    {
+      "id": "product_name",
+      "label": "Product name",
+      "kind": "text",
+      "max": 28,
+      "example": "Acme Notes",
+      "hint": "The product's name, as it should appear on screen."
+    },
+    {
+      "id": "tagline",
+      "label": "Tagline",
+      "kind": "text",
+      "max": 60,
+      "example": "Notes that organize themselves",
+      "hint": "One line under the name: what it is or what it promises."
+    },
+    {
+      "id": "hero_image",
+      "label": "Hero image",
+      "kind": "image",
+      "example": "assets/hero.jpg",
+      "hint": "A product shot or screenshot. Landscape works best."
+    },
+    {
+      "id": "problem_label",
+      "label": "Problem heading",
+      "kind": "text",
+      "max": 20,
+      "example": "THE PROBLEM",
+      "hint": "A two- or three-word heading above the problem, in the video's language."
+    },
+    {
+      "id": "problem",
+      "label": "The problem",
+      "kind": "text",
+      "max": 80,
+      "example": "Your notes are everywhere, and never where you need them",
+      "hint": "The pain the product removes, as one short sentence."
+    },
+    {
+      "id": "feature_1_title",
+      "label": "Feature 1",
+      "kind": "text",
+      "max": 32,
+      "example": "Capture in one tap",
+      "hint": "A benefit in a few words."
+    },
+    {
+      "id": "feature_1_body",
+      "label": "Feature 1 detail",
+      "kind": "text",
+      "max": 110,
+      "example": "Text, voice or a photo: it lands in the right notebook by itself.",
+      "hint": "One sentence that makes the benefit concrete."
+    },
+    {
+      "id": "feature_2_title",
+      "label": "Feature 2",
+      "kind": "text",
+      "max": 32,
+      "example": "Find anything instantly",
+      "hint": "A benefit in a few words."
+    },
+    {
+      "id": "feature_2_body",
+      "label": "Feature 2 detail",
+      "kind": "text",
+      "max": 110,
+      "example": "Search understands what you meant, not just what you typed.",
+      "hint": "One sentence that makes the benefit concrete."
+    },
+    {
+      "id": "feature_3_title",
+      "label": "Feature 3",
+      "kind": "text",
+      "max": 32,
+      "example": "Works where you work",
+      "hint": "A benefit in a few words."
+    },
+    {
+      "id": "feature_3_body",
+      "label": "Feature 3 detail",
+      "kind": "text",
+      "max": 110,
+      "example": "Phone, laptop and browser stay in sync, even offline.",
+      "hint": "One sentence that makes the benefit concrete."
+    },
+    {
+      "id": "stat_value",
+      "label": "Key number",
+      "kind": "number",
+      "example": 86,
+      "min": 0,
+      "max": 1000000000,
+      "hint": "One number that proves it works (a percentage, users, hours saved). Only a number you can stand behind."
+    },
+    {
+      "id": "stat_suffix",
+      "label": "Number suffix",
+      "kind": "text",
+      "max": 8,
+      "example": "%",
+      "hint": "What follows the number: %, k, + or a short unit.",
+      "required": false
+    },
+    {
+      "id": "stat_label",
+      "label": "What the number means",
+      "kind": "text",
+      "max": 80,
+      "example": "of users find a note in under five seconds",
+      "hint": "The sentence the number belongs to."
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 24,
+      "example": "Try it free",
+      "hint": "What the viewer should do next, as a button label."
+    },
+    {
+      "id": "website",
+      "label": "Where",
+      "kind": "text",
+      "max": 40,
+      "example": "acme.example/notes",
+      "hint": "A web address or a place to get it.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "The brand color for highlights, lines and the button."
+    },
+    {
+      "id": "narration_hook",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 140,
+      "example": "Meet Acme Notes: notes that organize themselves.",
+      "hint": "Spoken over the opening. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_problem",
+      "label": "Voice: the problem",
+      "kind": "text",
+      "max": 160,
+      "example": "Your notes are scattered across apps, and never there when you need them.",
+      "hint": "Spoken over the problem. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_feature_1",
+      "label": "Voice: feature 1",
+      "kind": "text",
+      "max": 160,
+      "example": "Capture anything in one tap, and it files itself.",
+      "hint": "Spoken over feature 1. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_feature_2",
+      "label": "Voice: feature 2",
+      "kind": "text",
+      "max": 160,
+      "example": "Find any note instantly, even if you forgot the words.",
+      "hint": "Spoken over feature 2. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_feature_3",
+      "label": "Voice: feature 3",
+      "kind": "text",
+      "max": 160,
+      "example": "And it stays in sync on every device, online or off.",
+      "hint": "Spoken over feature 3. One sentence.",
+      "spoken": true
+    },
+    {
+      "id": "narration_proof",
+      "label": "Voice: the number",
+      "kind": "text",
+      "max": 160,
+      "example": "Eighty-six percent of users find a note in under five seconds.",
+      "hint": "Spoken over the number. Say the number in words.",
+      "spoken": true
+    },
+    {
+      "id": "narration_cta",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Try Acme Notes free today.",
+      "hint": "Spoken over the call to action.",
+      "spoken": true
+    }
+  ]
+}

@@ -1402,6 +1402,44 @@ renders a project like the app does. A timeline that is not in a project (no `pr
 beside it) keeps `public/` first, as before; its own folder is only tried for a path that
 `public/` does not have. A timeline that rendered before projects existed renders the same.
 
+**Templates** (Home → **From a template…**). A template is a whole video with named places to
+fill. The dialog shows the template's fields (texts, a number, a color); each shows the template's
+own example as its placeholder, and a field left empty keeps that example, so **Create project**
+with nothing typed gives the sample video. The project is an ordinary one: every scene, layer and
+keyframe can be edited afterwards. A template's pictures start as its placeholders; swap in your
+own in the asset panel (**Replace file…** keeps every scene that uses it). **Write it for me**
+asks Claude to write the fields from your description: it only fills those fields within their
+limits and cannot change the video's structure, the cost is shown first, and only the description
+and the template's field list are sent, after you confirm. What it writes lands in the form to
+read and change; values that do not fit are listed and not used.
+
+A template is a folder under `templates/`:
+
+```text
+<id>/template.json   schema "vimmer-template/1": name, description, orientation, duration_s,
+                     guidance (for the model) and the slots
+     timeline.json   a timeline whose strings hold {{slot_id}} where a slot's value goes
+     assets/         files the timeline names, copied into the new project
+```
+
+A slot is `{ id, label, kind, example, hint?, max?, min?, required?, spoken? }` with kind `text`
+(`max` characters, 200 by default), `number` (`min`..`max`; a string that is exactly its
+placeholder becomes a JSON number), `color` or `image` (a file of the project). A blank value takes
+the `example`; an optional text (`required: false`) may be emptied. Loading a template checks it:
+every placeholder names a slot, every slot is used, and the examples alone make a valid timeline.
+`templates/product-intro` (16:9, about 35 s, 7 scenes) is the first one and doubles as a sample of
+layer keyframes, enter and exit animations, the typewriter, a counter, a progress ring, sound
+effects and transitions. From the command line: `vimmer template list`, and
+`vimmer template fill <id> [--values values.json] -o <dir>` writes `<dir>/timeline.json` and the
+template's files, ready for `vimmer <dir>/timeline.json -o out.mp4`.
+Adding `--describe "<what the video is about>" [--language zh|en|ja] [--model …]` asks Claude for
+the values first (`--estimate` prints the cost and sends nothing); values from `--values` win over
+the model's. One fill of `product-intro` with Sonnet 5.5 was measured at $0.017 and 15 s (4 683
+input and 614 output tokens, a Chinese description of 80 characters). The model's reply is a
+required string per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only
+values that fit their slot, a rejected value is asked for once more, and anything else in the
+reply is ignored.
+
 **Old timelines and videos.** **Import timeline…** makes a project from a timeline JSON: every
 file it names is copied into the project at the same relative path (from next to the timeline
 first, then from `public/`), so the timeline itself is stored unchanged; library music and URLs

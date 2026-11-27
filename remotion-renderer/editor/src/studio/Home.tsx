@@ -3,8 +3,10 @@ import { errorText, useStudioApi } from "./api";
 import { cardHue, filterProjects, formatDuration, formatWhen, importSummary } from "./format";
 import { GenerateDialog } from "./GenerateDialog";
 import { openCutFromMedia } from "../cutOpen";
+import { TemplateDialog } from "./TemplateDialog";
 import { Modal } from "./Modal";
 import { PreferencesButton } from "./PreferencesDialog";
+import type { TemplateValues } from "./types";
 import type { Lang, OpenedProject, Orientation, ProjectSummary, StudioSettings } from "./types";
 
 type Props = {
@@ -170,7 +172,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ dir: string; name: string } | null>(null);
-  const [dialog, setDialog] = useState<"new" | "generate" | "cut" | null>(startNew > 0 ? "new" : null);
+  const [dialog, setDialog] = useState<"new" | "template" | "generate" | "cut" | null>(startNew > 0 ? "new" : null);
   // One request opens the dialog once, also when this screen is shown again later.
   useEffect(() => {
     if (startNew > 0) {
@@ -214,6 +216,13 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
       setDialog(null);
       await onOpen(await api.openProject(made.dir));
     });
+  const createFromTemplate = async (templateId: string, name: string, values: TemplateValues) => {
+    // A value that does not fit is the dialog's to show: this throws with the shell's message.
+    const made = await api.createFromTemplate(templateId, name, values);
+    setDialog(null);
+    await onOpen(await api.openProject(made.dir));
+    await refresh();
+  };
   const importTimeline = () =>
     act(null, async () => {
       const path = await api.pickTimelineFile();
@@ -279,6 +288,9 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
         </button>
         <button className="btn" onClick={() => setDialog("new")}>
           New project
+        </button>
+        <button className="btn" onClick={() => setDialog("template")} title="Start from a ready-made video and fill in your own content" data-home-template>
+          From a template…
         </button>
         <button className="btn" onClick={() => setDialog("cut")} title="Cut from media: build a video from the media imported into a project, guided by a one-line request" data-home-cut>
           Cut from media…
@@ -442,6 +454,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
         </footer>
       )}
 
+      {dialog === "template" && <TemplateDialog onClose={() => setDialog(null)} onCreate={createFromTemplate} />}
       {dialog === "new" && <NewProjectDialog onClose={() => setDialog(null)} onCreate={create} />}
       {dialog === "cut" && (
         <Modal title="Cut from media: choose a project" onClose={() => setDialog(null)}>

@@ -251,3 +251,40 @@ export type MediaProgress = {
   progress: number;
   error: string | null;
 };
+
+/** One place of a video template to fill (`vimmer_storyboard::template::Slot`). */
+export type TemplateSlot = {
+  id: string;
+  label: string;
+  kind: "text" | "number" | "color" | "image";
+  example: string | number;
+  hint?: string;
+  /** Text: most characters. Number: largest value. */
+  max?: number;
+  min?: number;
+  /** Absent: required. */
+  required?: boolean;
+  /** The text is spoken (narration). */
+  spoken?: boolean;
+};
+
+/** A video template: a whole timeline with named places to fill. */
+export type TemplateInfo = {
+  id: string;
+  name: string;
+  description: string;
+  orientation: Orientation;
+  durationS: number;
+  slots: TemplateSlot[];
+  thumb: string | null;
+};
+
+export type TemplateValues = Record<string, string | number>;
+
+/** What asking a model to fill a template would cost (computed locally; nothing is sent). */
+export type TemplateFillEstimate = { usd: number; inputTokens: number; outputTokens: number; model: string };
+
+/** A model's values for a template: what fits (`values`) and what was turned down, by label. */
+export type TemplateFilled = { values: TemplateValues; rejected: string[]; note: string | null; usd: number; model: string };
+
+export type TemplateFillArgs = { templateId: string; description: string; language: Lang; model: string };

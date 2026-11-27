@@ -1,0 +1,613 @@
+//! Video templates: a whole timeline with named places to fill.
+//!
+//! A template is a folder:
+//!
+//! ```text
+//! <id>/template.json   name, description, and the slots: what a user (or a model) fills in
+//!      timeline.json   a timeline whose strings hold `{{slot_id}}` where a slot's value goes
+//!      assets/         files the timeline names (paths relative to the folder)
+//! ```
+//!
+//! Filling it gives an ordinary timeline, so a project made from a template is edited, checked and
+//! rendered like any other. A slot left blank takes its `example`, so a template filled with
+//! nothing is a complete sample video. The slots are also the whole of what a model may write
+//! when it fills a template from a description ([`ai_slots`], [`accept_reply`]): it cannot change
+//! the structure, only say what goes in each place, within each slot's limits.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use thiserror::Error;
+use vimmer_dsl::VideoTimeline;
+
+pub const SCHEMA: &str = "vimmer-template/1";
+/// Text slots without a `max` hold at most this many characters.
+pub const DEFAULT_TEXT_MAX: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotKind {
+    /// A line of text (`max` characters).
+    Text,
+    /// A number (`min`..=`max`); it replaces a string that is exactly its placeholder.
+    Number,
+    /// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+    Color,
+    /// A file of the project (a path relative to it).
+    Image,
+}
+
+/// One place to fill.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub id: String,
+    pub label: String,
+    pub kind: SlotKind,
+    /// What the slot holds when it is left blank. A string, or a number for a number slot.
+    pub example: Value,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+    /// Text: most characters. Number: largest value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// Number: smallest value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// `false`: may be filled with an empty text (the example is then not used).
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub required: bool,
+    /// The text is spoken (narration), not shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+fn is_yes(b: &bool) -> bool {
+    *b
+}
+
+/// `template.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateMeta {
+    pub schema: String,
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// `landscape` or `portrait`.
+    pub orientation: String,
+    /// About how long the filled video is.
+    pub duration_s: u32,
+    /// What a model is told about writing for this template.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guidance: String,
+    pub slots: Vec<Slot>,
+}
+
+/// A template read from its folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub dir: PathBuf,
+    pub meta: TemplateMeta,
+    /// `timeline.json` as written, placeholders and all.
+    pub timeline: Value,
+}
+
+#[derive(Debug, Error, PartialEq)]
+pub enum TemplateError {
+    #[error("cannot read {path}: {why}")]
+    Read { path: String, why: String },
+    #[error("{path} is not valid: {why}")]
+    Parse { path: String, why: String },
+    #[error("template `{id}`: {why}")]
+    Invalid { id: String, why: String },
+    #[error("{label}: {why}")]
+    Value { slot: String, label: String, why: String },
+    #[error("the filled timeline is not valid: {0}")]
+    Timeline(String),
+}
+
+fn read(path: &Path) -> Result<String, TemplateError> {
+    fs::read_to_string(path).map_err(|e| TemplateError::Read {
+        path: path.display().to_string(),
+        why: e.to_string(),
+    })
+}
+
+/// Reads the template in `dir` and checks it ([`Template::check`]).
+pub fn load(dir: &Path) -> Result<Template, TemplateError> {
+    let meta_path = dir.join("template.json");
+    let meta: TemplateMeta = serde_json::from_str(&read(&meta_path)?).map_err(|e| TemplateError::Parse {
+        path: meta_path.display().to_string(),
+        why: e.to_string(),
+    })?;
+    let tl_path = dir.join("timeline.json");
+    let timeline: Value = serde_json::from_str(&read(&tl_path)?).map_err(|e| TemplateError::Parse {
+        path: tl_path.display().to_string(),
+        why: e.to_string(),
+    })?;
+    let template = Template {
+        dir: dir.to_path_buf(),
+        meta,
+        timeline,
+    };
+    template.check()?;
+    Ok(template)
+}
+
+/// The templates under `root` (one folder each), by name. A folder that is not a valid template
+/// is left out and named in the second list with the reason.
+pub fn list(root: &Path) -> (Vec<Template>, Vec<String>) {
+    let mut found = Vec::new();
+    let mut skipped = Vec::new();
+    let Ok(entries) = fs::read_dir(root) else {
+        return (found, skipped);
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.join("template.json").is_file())
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        match load(&dir) {
+            Ok(t) => found.push(t),
+            Err(e) => skipped.push(e.to_string()),
+        }
+    }
+    found.sort_by(|a, b| a.meta.name.cmp(&b.meta.name));
+    (found, skipped)
+}
+
+/// Every `{{id}}` in `text`, in order.
+fn placeholders(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else { break };
+        out.push(after[..end].trim());
+        rest = &after[end + 2..];
+    }
+    out
+}
+
+fn walk_strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) => out.push(s),
+        Value::Array(a) => a.iter().for_each(|i| walk_strings(i, out)),
+        Value::Object(o) => o.values().for_each(|i| walk_strings(i, out)),
+        _ => {}
+    }
+}
+
+fn is_color(s: &str) -> bool {
+    let Some(hex) = s.strip_prefix('#') else { return false };
+    matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// A project-relative path that stays inside the project.
+fn is_safe_path(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('/')
+        && !s.starts_with('~')
+        && !s.contains("..")
+        && !s.contains('\\')
+        && !s.contains('%')
+        && !s.contains("://")
+}
+
+impl Template {
+    fn invalid(&self, why: impl Into<String>) -> TemplateError {
+        TemplateError::Invalid {
+            id: self.meta.id.clone(),
+            why: why.into(),
+        }
+    }
+
+    pub fn slot(&self, id: &str) -> Option<&Slot> {
+        self.meta.slots.iter().find(|s| s.id == id)
+    }
+
+    /// The template is usable: known schema, unique slot ids, every placeholder names a slot and
+    /// every slot is used, every example fits its own slot, and the timeline filled with the
+    /// examples is a valid timeline.
+    pub fn check(&self) -> Result<(), TemplateError> {
+        let m = &self.meta;
+        if m.schema != SCHEMA {
+            return Err(self.invalid(format!("schema is `{}`, expected `{SCHEMA}`", m.schema)));
+        }
+        if m.id.is_empty() || !m.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(self.invalid("its id must be letters, digits, `-` and `_`"));
+        }
+        if !matches!(m.orientation.as_str(), "landscape" | "portrait") {
+            return Err(self.invalid("orientation must be `landscape` or `portrait`"));
+        }
+        let mut ids = BTreeSet::new();
+        for s in &m.slots {
+            if s.id.is_empty() || !s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(self.invalid(format!("slot id `{}` must be letters, digits and `_`", s.id)));
+            }
+            if !ids.insert(s.id.as_str()) {
+                return Err(self.invalid(format!("slot `{}` is defined twice", s.id)));
+            }
+        }
+        let mut strings = Vec::new();
+        walk_strings(&self.timeline, &mut strings);
+        let mut used = BTreeSet::new();
+        for text in strings {
+            for id in placeholders(text) {
+                if !ids.contains(id) {
+                    return Err(self.invalid(format!("the timeline uses `{{{{{id}}}}}`, which is not a slot")));
+                }
+                used.insert(id);
+            }
+        }
+        if let Some(unused) = m.slots.iter().find(|s| !used.contains(s.id.as_str())) {
+            return Err(self.invalid(format!("slot `{}` is not used by the timeline", unused.id)));
+        }
+        // The examples alone make a valid timeline (and each fits its slot).
+        self.fill(&Map::new()).map(|_| ()).map_err(|e| self.invalid(format!("its examples do not fill it: {e}")))
+    }
+
+    /// The value a slot gets: `given` when it says something, else the example. Checked against
+    /// the slot's limits.
+    fn value_of(&self, slot: &Slot, given: Option<&Value>) -> Result<Value, TemplateError> {
+        let bad = |why: String| TemplateError::Value {
+            slot: slot.id.clone(),
+            label: slot.label.clone(),
+            why,
+        };
+        let blank = match given {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            _ => false,
+        };
+        // An optional text may be left empty on purpose (the key is there, the text is blank).
+        if blank && !slot.required && matches!(given, Some(Value::String(_))) && slot.kind == SlotKind::Text {
+            return Ok(Value::String(String::new()));
+        }
+        let v = if blank { &slot.example } else { given.expect("not blank") };
+        match slot.kind {
+            SlotKind::Text => {
+                let s = match v {
+                    Value::String(s) => s.trim().to_string(),
+                    Value::Number(n) => n.to_string(),
+                    _ => return Err(bad("must be text".into())),
+                };
+                let max = slot.max.map_or(DEFAULT_TEXT_MAX, |m| m as usize);
+                let n = s.chars().count();
+                if n > max {
+                    return Err(bad(format!("is {n} characters; at most {max} fit")));
+                }
+                if s.contains("{{") {
+                    return Err(bad("must not contain `{{`".into()));
+                }
+                Ok(Value::String(s))
+            }
+            SlotKind::Number => {
+                let n = match v {
+                    Value::Number(n) => n.as_f64(),
+                    Value::String(s) => s.trim().replace(',', "").parse::<f64>().ok(),
+                    _ => None,
+                }
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| bad("must be a number".into()))?;
+                if let Some(min) = slot.min.filter(|min| n < *min) {
+                    return Err(bad(format!("is {n}; the smallest allowed is {min}")));
+                }
+                if let Some(max) = slot.max.filter(|max| n > *max) {
+                    return Err(bad(format!("is {n}; the largest allowed is {max}")));
+                }
+                Ok(serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null))
+            }
+            SlotKind::Color => match v {
+                Value::String(s) if is_color(s.trim()) => Ok(Value::String(s.trim().to_string())),
+                _ => Err(bad("must be a color like #6366f1".into())),
+            },
+            SlotKind::Image => match v {
+                Value::String(s) if is_safe_path(s.trim()) => Ok(Value::String(s.trim().to_string())),
+                _ => Err(bad("must be a file of the project".into())),
+            },
+        }
+    }
+
+    /// The template's timeline with every slot filled: `values` by slot id, the example where a
+    /// value is missing or blank. Unknown keys in `values` are an error (a typo would otherwise
+    /// silently leave the example). The result is a valid timeline.
+    pub fn fill(&self, values: &Map<String, Value>) -> Result<Value, TemplateError> {
+        if let Some(unknown) = values.keys().find(|k| self.slot(k).is_none()) {
+            return Err(self.invalid(format!("`{unknown}` is not one of its slots")));
+        }
+        let mut resolved = Map::new();
+        for slot in &self.meta.slots {
+            resolved.insert(slot.id.clone(), self.value_of(slot, values.get(&slot.id))?);
+        }
+        let filled = substitute(&self.timeline, &resolved);
+        let parsed: VideoTimeline =
+            serde_json::from_value(filled.clone()).map_err(|e| TemplateError::Timeline(e.to_string()))?;
+        vimmer_dsl::validate(&parsed).map_err(|errors| {
+            TemplateError::Timeline(errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; "))
+        })?;
+        Ok(filled)
+    }
+
+    /// The template's own files (under `assets/`), relative to its folder, sorted.
+    pub fn asset_files(&self) -> Vec<String> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+            let Ok(entries) = fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let path = e.path();
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with("._") || name == ".DS_Store" {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, root, out);
+                } else if let Ok(rel) = path.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.dir.join("assets"), &self.dir, &mut out);
+        out.sort();
+        out
+    }
+
+    /// Copies the template's own files into `project_dir` (same relative paths), never over a
+    /// file that is already there. Returns what was copied.
+    pub fn copy_assets(&self, project_dir: &Path) -> std::io::Result<Vec<String>> {
+        let mut copied = Vec::new();
+        for rel in self.asset_files() {
+            let to = project_dir.join(&rel);
+            if to.exists() {
+                continue;
+            }
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(self.dir.join(&rel), &to)?;
+            copied.push(rel);
+        }
+        Ok(copied)
+    }
+}
+
+/// `v` with every placeholder replaced. A string that is exactly one placeholder takes the
+/// value itself (so a number slot gives a JSON number); inside a longer string the value is
+/// written as text.
+fn substitute(v: &Value, values: &Map<String, Value>) -> Value {
+    match v {
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if let Some(id) = trimmed.strip_prefix("{{").and_then(|r| r.strip_suffix("}}")) {
+                let id = id.trim();
+                if !id.contains("{{") && !id.contains("}}") {
+                    if let Some(value) = values.get(id) {
+                        return value.clone();
+                    }
+                }
+            }
+            let mut out = String::with_capacity(s.len());
+            let mut rest = s.as_str();
+            while let Some(start) = rest.find("{{") {
+                let after = &rest[start + 2..];
+                let Some(end) = after.find("}}") else { break };
+                out.push_str(&rest[..start]);
+                match values.get(after[..end].trim()) {
+                    Some(Value::String(text)) => out.push_str(text),
+                    Some(other) => out.push_str(&other.to_string()),
+                    None => out.push_str(&rest[start..start + 2 + end + 2]),
+                }
+                rest = &after[end + 2..];
+            }
+            out.push_str(rest);
+            Value::String(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|i| substitute(i, values)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, i)| (k.clone(), substitute(i, values))).collect()),
+        other => other.clone(),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A model fills the template
+
+/// One slot as a model is shown it. Only what a model can write: text and numbers. Colors and
+/// files stay the user's.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AiSlot {
+    pub id: String,
+    pub label: String,
+    /// `text` or `number`.
+    pub kind: SlotKind,
+    pub hint: String,
+    /// Text: most characters. Number: largest value.
+    pub max: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    pub required: bool,
+    pub spoken: bool,
+    /// The template's own example, to show the form and length (not to copy).
+    pub example: Value,
+}
+
+/// The slots a model fills, in the template's order.
+pub fn ai_slots(meta: &TemplateMeta) -> Vec<AiSlot> {
+    meta.slots
+        .iter()
+        .filter(|s| matches!(s.kind, SlotKind::Text | SlotKind::Number))
+        .map(|s| AiSlot {
+            id: s.id.clone(),
+            label: s.label.clone(),
+            kind: s.kind,
+            hint: s.hint.clone(),
+            max: s.max.unwrap_or(if s.kind == SlotKind::Text { DEFAULT_TEXT_MAX as f64 } else { f64::MAX }),
+            min: s.min,
+            required: s.required,
+            spoken: s.spoken,
+            example: s.example.clone(),
+        })
+        .collect()
+}
+
+/// What a model's reply gives: the values that fit their slots, and what was turned down (the
+/// slot keeps its example, or what the user typed).
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Accepted {
+    pub values: Map<String, Value>,
+    /// One line per value that was not taken, naming the slot's label and why.
+    pub rejected: Vec<String>,
+}
+
+/// Takes a model's reply (`{"slot_id": value, ...}`) slot by slot: a value is kept only when its
+/// slot is one a model may fill and the value fits it. Nothing else in the reply is read, so a
+/// model cannot add scenes, change the structure or set a file or a color.
+pub fn accept_reply(template: &Template, reply: &Value) -> Accepted {
+    let mut out = Accepted::default();
+    let Some(map) = reply.as_object() else {
+        out.rejected.push("the reply is not an object of slot values".into());
+        return out;
+    };
+    for slot in &template.meta.slots {
+        let Some(given) = map.get(&slot.id) else { continue };
+        if !matches!(slot.kind, SlotKind::Text | SlotKind::Number) {
+            out.rejected.push(format!("{}: only you can set this", slot.label));
+            continue;
+        }
+        match template.value_of(slot, Some(given)) {
+            Ok(v) => {
+                out.values.insert(slot.id.clone(), v);
+            }
+            Err(e) => out.rejected.push(e.to_string()),
+        }
+    }
+    for key in map.keys().filter(|k| template.slot(k).is_none()) {
+        out.rejected.push(format!("`{key}` is not a slot of this template"));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn shipped() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates")
+    }
+
+    fn tiny(timeline: Value, slots: Value) -> Template {
+        Template {
+            dir: PathBuf::from("/nowhere"),
+            meta: serde_json::from_value(json!({
+                "schema": SCHEMA, "id": "tiny", "name": "Tiny", "description": "d",
+                "orientation": "landscape", "duration_s": 3, "slots": slots,
+            }))
+            .unwrap(),
+            timeline,
+        }
+    }
+
+    fn scene(text: &str) -> Value {
+        json!({"fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
+            "scenes": [{"id": "a", "duration_ms": 3000, "text": text, "highlights": [], "image": null, "motion": "static", "audio": null,
+                "layers": [{"id": "n", "kind": "counter", "x": 0.1, "y": 0.1, "width": 0.5, "to": "{{count}}", "suffix": "{{unit}}", "color": "{{tint}}"}]}]})
+    }
+
+    fn slots() -> Value {
+        json!([
+            {"id": "title", "label": "Title", "kind": "text", "max": 10, "example": "Hello"},
+            {"id": "count", "label": "Count", "kind": "number", "min": 0, "max": 100, "example": 42},
+            {"id": "unit", "label": "Unit", "kind": "text", "max": 4, "example": "%", "required": false},
+            {"id": "tint", "label": "Tint", "kind": "color", "example": "#ff0000"},
+        ])
+    }
+
+    #[test]
+    fn every_shipped_template_is_valid_and_its_examples_make_a_video() {
+        let (found, skipped) = list(&shipped());
+        assert_eq!(skipped, Vec::<String>::new());
+        assert!(found.iter().any(|t| t.meta.id == "product-intro"), "product-intro ships");
+        for t in &found {
+            let filled = t.fill(&Map::new()).unwrap_or_else(|e| panic!("{}: {e}", t.meta.id));
+            assert!(!filled.to_string().contains("{{"), "{}: a placeholder is left", t.meta.id);
+            // Every file the examples name is one the template brings or the shared library has.
+            for slot in t.meta.slots.iter().filter(|s| s.kind == SlotKind::Image) {
+                let path = slot.example.as_str().unwrap();
+                assert!(t.dir.join(path).is_file(), "{}: {path} is missing", t.meta.id);
+            }
+            assert!(!ai_slots(&t.meta).is_empty());
+        }
+    }
+
+    #[test]
+    fn filling_puts_values_where_the_placeholders_are() {
+        let t = tiny(scene("{{title}} world"), slots());
+        t.check().unwrap();
+        let filled = t.fill(json!({"title": "Hi", "count": "12.5", "unit": ""}).as_object().unwrap()).unwrap();
+        let s = &filled["scenes"][0];
+        assert_eq!(s["text"], "Hi world");
+        assert_eq!(s["layers"][0]["to"], json!(12.5), "a number slot gives a JSON number");
+        assert_eq!(s["layers"][0]["suffix"], "", "an optional text may be emptied");
+        assert_eq!(s["layers"][0]["color"], "#ff0000", "a missing value takes the example");
+        // Blank required values take the example too.
+        let blank = t.fill(json!({"title": "  "}).as_object().unwrap()).unwrap();
+        assert_eq!(blank["scenes"][0]["text"], "Hello world");
+    }
+
+    #[test]
+    fn values_outside_a_slots_limits_are_turned_down_by_name() {
+        let t = tiny(scene("{{title}}"), slots());
+        let err = |v: Value| t.fill(v.as_object().unwrap()).unwrap_err().to_string();
+        assert_eq!(err(json!({"title": "far too long a title"})), "Title: is 20 characters; at most 10 fit");
+        assert_eq!(err(json!({"count": 101})), "Count: is 101; the largest allowed is 100");
+        assert_eq!(err(json!({"count": "many"})), "Count: must be a number");
+        assert_eq!(err(json!({"tint": "red"})), "Tint: must be a color like #6366f1");
+        assert_eq!(err(json!({"title": "{{count}}"})), "Title: must not contain `{{`");
+        assert_eq!(err(json!({"nope": 1})), "template `tiny`: `nope` is not one of its slots");
+    }
+
+    #[test]
+    fn a_broken_template_says_what_is_wrong() {
+        let why = |t: Template| t.check().unwrap_err().to_string();
+        assert!(why(tiny(scene("{{titel}}"), slots())).contains("uses `{{titel}}`, which is not a slot"));
+        let mut extra = slots();
+        extra.as_array_mut().unwrap().push(json!({"id": "spare", "label": "Spare", "kind": "text", "example": "x"}));
+        assert!(why(tiny(scene("{{title}}"), extra)).contains("slot `spare` is not used"));
+        let mut long = slots();
+        long[0]["example"] = json!("an example that does not fit");
+        assert!(why(tiny(scene("{{title}}"), long)).contains("its examples do not fill it"));
+        let mut t = tiny(scene("{{title}}"), slots());
+        t.meta.schema = "other/9".into();
+        assert!(why(t).contains("schema is `other/9`"));
+    }
+
+    #[test]
+    fn a_models_reply_only_fills_text_and_numbers_within_limits() {
+        let t = tiny(scene("{{title}}"), slots());
+        assert_eq!(ai_slots(&t.meta).iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["title", "count", "unit"]);
+        let got = accept_reply(
+            &t,
+            &json!({"title": "Short", "count": 7, "unit": "a long unit", "tint": "#00ff00", "scenes": [], "extra": "x"}),
+        );
+        assert_eq!(Value::Object(got.values.clone()), json!({"title": "Short", "count": 7.0}));
+        assert_eq!(
+            got.rejected,
+            [
+                "Unit: is 11 characters; at most 4 fit",
+                "Tint: only you can set this",
+                "`extra` is not a slot of this template",
+                "`scenes` is not a slot of this template",
+            ]
+        );
+        // What was accepted fills the template.
+        t.fill(&got.values).unwrap();
+        assert_eq!(accept_reply(&t, &json!("text")).rejected, ["the reply is not an object of slot values"]);
+    }
+}

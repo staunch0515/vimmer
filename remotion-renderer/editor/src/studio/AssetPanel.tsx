@@ -575,6 +575,12 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
 
       {current && (
         <div className="st-asset-detail">
+          {/* The details can be taller than the panel: this bar always leads back to the list. */}
+          <div className="st-asset-detail-bar">
+            <button className="btn ghost small" onClick={() => setSelected(null)} data-asset-back title="Close the details and show the file list">
+              ← All files
+            </button>
+          </div>
           <Preview asset={current} url={api.fileUrl(current.file, current.modifiedMs)} />
           {renaming !== null ? (
             <form
