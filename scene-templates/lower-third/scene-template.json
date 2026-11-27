@@ -1,0 +1,57 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "lower-third",
+  "name": "Name and role",
+  "summary": "A lower third that introduces a person over a picture.",
+  "description": "Introduces who is speaking or shown: their picture (or any shot) fills the screen with a slow drift, and a lower third with an accent bar wipes in with their name and role, then out again.",
+  "category": "People",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/lower-third/photo.jpg",
+      "hint": "The person, or where they are."
+    },
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 40,
+      "example": "Maya Lindqvist",
+      "hint": "Their name."
+    },
+    {
+      "id": "role",
+      "label": "Role",
+      "kind": "text",
+      "max": 60,
+      "example": "Head of design, Northwind",
+      "hint": "Their role or why they are here.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

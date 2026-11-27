@@ -21,6 +21,7 @@ mod expand_cmd;
 mod music_cmd;
 mod rasterize_cmd;
 mod resolve_cmd;
+mod scene_template_cmd;
 mod template_cmd;
 mod tts_cmd;
 
@@ -365,6 +366,8 @@ async fn main() -> ExitCode {
         return assets_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "generate-from-media") {
         return cut_cmd::main(args);
+    } else if args.get(1).is_some_and(|a| a == "scene-template") {
+        return scene_template_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "template") {
         return template_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {

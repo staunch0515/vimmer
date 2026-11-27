@@ -1,0 +1,123 @@
+{
+  "id": "statement",
+  "duration_ms": 5000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 500
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "glow",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.18,
+      "y": 0.25,
+      "width": 0.7,
+      "height": 0.9,
+      "anchor": "center",
+      "z": -9,
+      "fill": "{{accent_color}}",
+      "opacity": 0.2,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 0.9,
+          "x": -3,
+          "y": 0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2500,
+          "scale": 1.12,
+          "x": 3,
+          "y": 2,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 5000,
+          "scale": 0.95,
+          "x": 0,
+          "y": -1
+        }
+      ]
+    },
+    {
+      "id": "label",
+      "kind": "text",
+      "x": 0.5,
+      "y": 0.3,
+      "width": 0.84,
+      "text": "{{label}}",
+      "font_size": 0.026,
+      "color": "{{look.soft}}",
+      "anchor": "center",
+      "weight": 700,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "line",
+      "kind": "text",
+      "x": 0.5,
+      "y": 0.46,
+      "width": 0.84,
+      "text": "{{statement}}",
+      "font_size": 0.055,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "anchor": "center",
+      "weight": 700,
+      "line_height": 1.15,
+      "reveal": "words",
+      "start_ms": 300
+    },
+    {
+      "id": "mark",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.3,
+      "y": 0.63,
+      "width": 0.4,
+      "height": 0,
+      "stroke": "#ef4444",
+      "stroke_width": 0.008,
+      "start_ms": 1800,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 450
+      },
+      "keyframes": [
+        {
+          "at_ms": 1800,
+          "scale": 0.6,
+          "ease": "elastic_out"
+        },
+        {
+          "at_ms": 2800,
+          "scale": 1.0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "photo-strip",
+  "name": "Photo strip ending",
+  "summary": "A last line over a strip of four pictures.",
+  "description": "Ends a story told in pictures: the last line comes word by word, four pictures rise into a strip (a grid in 9:16) one after another, and a credit fades in.",
+  "category": "Endings",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4000,
+  "slots": [
+    {
+      "id": "ending",
+      "label": "Last line",
+      "kind": "text",
+      "max": 44,
+      "example": "Some places stay with you.",
+      "hint": "A thought, not a summary."
+    },
+    {
+      "id": "credit",
+      "label": "Credit",
+      "kind": "text",
+      "max": 50,
+      "example": "Photos and words: Alex",
+      "hint": "Who made it.",
+      "required": false
+    },
+    {
+      "id": "photo_1",
+      "label": "Picture 1",
+      "kind": "image",
+      "example": "assets/scene-library/photo-strip/photo-1.jpg",
+      "hint": "Cropped to fill."
+    },
+    {
+      "id": "photo_2",
+      "label": "Picture 2",
+      "kind": "image",
+      "example": "assets/scene-library/photo-strip/photo-2.jpg",
+      "hint": "Cropped to fill."
+    },
+    {
+      "id": "photo_3",
+      "label": "Picture 3",
+      "kind": "image",
+      "example": "assets/scene-library/photo-strip/photo-3.jpg",
+      "hint": "Cropped to fill."
+    },
+    {
+      "id": "photo_4",
+      "label": "Picture 4",
+      "kind": "image",
+      "example": "assets/scene-library/photo-strip/photo-4.jpg",
+      "hint": "Cropped to fill."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

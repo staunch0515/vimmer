@@ -1,0 +1,99 @@
+// Written by scripts/templates/write_scene_templates.py: every shipped scene template, for the
+// mocked desktop shell (fakeScenes.ts). Do not edit; run the generator.
+
+import m0 from "../../../../scene-templates/bar-chart/scene-template.json";
+import l0 from "../../../../scene-templates/bar-chart/landscape.json";
+import p0 from "../../../../scene-templates/bar-chart/portrait.json";
+import m1 from "../../../../scene-templates/call-to-action/scene-template.json";
+import l1 from "../../../../scene-templates/call-to-action/landscape.json";
+import p1 from "../../../../scene-templates/call-to-action/portrait.json";
+import m2 from "../../../../scene-templates/chapter/scene-template.json";
+import l2 from "../../../../scene-templates/chapter/landscape.json";
+import p2 from "../../../../scene-templates/chapter/portrait.json";
+import m3 from "../../../../scene-templates/checklist/scene-template.json";
+import l3 from "../../../../scene-templates/checklist/landscape.json";
+import p3 from "../../../../scene-templates/checklist/portrait.json";
+import m4 from "../../../../scene-templates/comparison/scene-template.json";
+import l4 from "../../../../scene-templates/comparison/landscape.json";
+import p4 from "../../../../scene-templates/comparison/portrait.json";
+import m5 from "../../../../scene-templates/count-title/scene-template.json";
+import l5 from "../../../../scene-templates/count-title/landscape.json";
+import p5 from "../../../../scene-templates/count-title/portrait.json";
+import m6 from "../../../../scene-templates/feature-left/scene-template.json";
+import l6 from "../../../../scene-templates/feature-left/landscape.json";
+import m7 from "../../../../scene-templates/feature-right/scene-template.json";
+import l7 from "../../../../scene-templates/feature-right/landscape.json";
+import m8 from "../../../../scene-templates/feature-stack/scene-template.json";
+import p8 from "../../../../scene-templates/feature-stack/portrait.json";
+import m9 from "../../../../scene-templates/framed-print/scene-template.json";
+import l9 from "../../../../scene-templates/framed-print/landscape.json";
+import p9 from "../../../../scene-templates/framed-print/portrait.json";
+import m10 from "../../../../scene-templates/full-photo/scene-template.json";
+import l10 from "../../../../scene-templates/full-photo/landscape.json";
+import p10 from "../../../../scene-templates/full-photo/portrait.json";
+import m11 from "../../../../scene-templates/key-number/scene-template.json";
+import l11 from "../../../../scene-templates/key-number/landscape.json";
+import p11 from "../../../../scene-templates/key-number/portrait.json";
+import m12 from "../../../../scene-templates/lower-third/scene-template.json";
+import l12 from "../../../../scene-templates/lower-third/landscape.json";
+import p12 from "../../../../scene-templates/lower-third/portrait.json";
+import m13 from "../../../../scene-templates/numbered-point/scene-template.json";
+import l13 from "../../../../scene-templates/numbered-point/landscape.json";
+import p13 from "../../../../scene-templates/numbered-point/portrait.json";
+import m14 from "../../../../scene-templates/opening-title/scene-template.json";
+import l14 from "../../../../scene-templates/opening-title/landscape.json";
+import p14 from "../../../../scene-templates/opening-title/portrait.json";
+import m15 from "../../../../scene-templates/photo-split/scene-template.json";
+import l15 from "../../../../scene-templates/photo-split/landscape.json";
+import p15 from "../../../../scene-templates/photo-split/portrait.json";
+import m16 from "../../../../scene-templates/photo-strip/scene-template.json";
+import l16 from "../../../../scene-templates/photo-strip/landscape.json";
+import p16 from "../../../../scene-templates/photo-strip/portrait.json";
+import m17 from "../../../../scene-templates/photo-title/scene-template.json";
+import l17 from "../../../../scene-templates/photo-title/landscape.json";
+import p17 from "../../../../scene-templates/photo-title/portrait.json";
+import m18 from "../../../../scene-templates/quote/scene-template.json";
+import l18 from "../../../../scene-templates/quote/landscape.json";
+import p18 from "../../../../scene-templates/quote/portrait.json";
+import m19 from "../../../../scene-templates/speaker-card/scene-template.json";
+import l19 from "../../../../scene-templates/speaker-card/landscape.json";
+import p19 from "../../../../scene-templates/speaker-card/portrait.json";
+import m20 from "../../../../scene-templates/stat-pair/scene-template.json";
+import l20 from "../../../../scene-templates/stat-pair/landscape.json";
+import p20 from "../../../../scene-templates/stat-pair/portrait.json";
+import m21 from "../../../../scene-templates/statement/scene-template.json";
+import l21 from "../../../../scene-templates/statement/landscape.json";
+import p21 from "../../../../scene-templates/statement/portrait.json";
+import m22 from "../../../../scene-templates/three-steps/scene-template.json";
+import l22 from "../../../../scene-templates/three-steps/landscape.json";
+import p22 from "../../../../scene-templates/three-steps/portrait.json";
+import m23 from "../../../../scene-templates/wrap-up/scene-template.json";
+import l23 from "../../../../scene-templates/wrap-up/landscape.json";
+import p23 from "../../../../scene-templates/wrap-up/portrait.json";
+
+export const shippedScenes = [
+  { meta: m0, landscape: { scene: l0, thumb: new URL("../../../../scene-templates/bar-chart/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/bar-chart/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p0, thumb: new URL("../../../../scene-templates/bar-chart/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/bar-chart/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m1, landscape: { scene: l1, thumb: new URL("../../../../scene-templates/call-to-action/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/call-to-action/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p1, thumb: new URL("../../../../scene-templates/call-to-action/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/call-to-action/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m2, landscape: { scene: l2, thumb: new URL("../../../../scene-templates/chapter/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/chapter/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p2, thumb: new URL("../../../../scene-templates/chapter/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/chapter/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m3, landscape: { scene: l3, thumb: new URL("../../../../scene-templates/checklist/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/checklist/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p3, thumb: new URL("../../../../scene-templates/checklist/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/checklist/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m4, landscape: { scene: l4, thumb: new URL("../../../../scene-templates/comparison/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/comparison/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p4, thumb: new URL("../../../../scene-templates/comparison/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/comparison/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m5, landscape: { scene: l5, thumb: new URL("../../../../scene-templates/count-title/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/count-title/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p5, thumb: new URL("../../../../scene-templates/count-title/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/count-title/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m6, landscape: { scene: l6, thumb: new URL("../../../../scene-templates/feature-left/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/feature-left/preview-landscape.mp4", import.meta.url).href } },
+  { meta: m7, landscape: { scene: l7, thumb: new URL("../../../../scene-templates/feature-right/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/feature-right/preview-landscape.mp4", import.meta.url).href } },
+  { meta: m8, portrait: { scene: p8, thumb: new URL("../../../../scene-templates/feature-stack/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/feature-stack/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m9, landscape: { scene: l9, thumb: new URL("../../../../scene-templates/framed-print/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/framed-print/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p9, thumb: new URL("../../../../scene-templates/framed-print/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/framed-print/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m10, landscape: { scene: l10, thumb: new URL("../../../../scene-templates/full-photo/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/full-photo/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p10, thumb: new URL("../../../../scene-templates/full-photo/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/full-photo/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m11, landscape: { scene: l11, thumb: new URL("../../../../scene-templates/key-number/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/key-number/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p11, thumb: new URL("../../../../scene-templates/key-number/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/key-number/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m12, landscape: { scene: l12, thumb: new URL("../../../../scene-templates/lower-third/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/lower-third/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p12, thumb: new URL("../../../../scene-templates/lower-third/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/lower-third/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m13, landscape: { scene: l13, thumb: new URL("../../../../scene-templates/numbered-point/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/numbered-point/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p13, thumb: new URL("../../../../scene-templates/numbered-point/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/numbered-point/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m14, landscape: { scene: l14, thumb: new URL("../../../../scene-templates/opening-title/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/opening-title/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p14, thumb: new URL("../../../../scene-templates/opening-title/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/opening-title/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m15, landscape: { scene: l15, thumb: new URL("../../../../scene-templates/photo-split/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-split/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p15, thumb: new URL("../../../../scene-templates/photo-split/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-split/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m16, landscape: { scene: l16, thumb: new URL("../../../../scene-templates/photo-strip/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-strip/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p16, thumb: new URL("../../../../scene-templates/photo-strip/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-strip/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m17, landscape: { scene: l17, thumb: new URL("../../../../scene-templates/photo-title/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-title/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p17, thumb: new URL("../../../../scene-templates/photo-title/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/photo-title/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m18, landscape: { scene: l18, thumb: new URL("../../../../scene-templates/quote/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/quote/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p18, thumb: new URL("../../../../scene-templates/quote/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/quote/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m19, landscape: { scene: l19, thumb: new URL("../../../../scene-templates/speaker-card/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/speaker-card/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p19, thumb: new URL("../../../../scene-templates/speaker-card/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/speaker-card/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m20, landscape: { scene: l20, thumb: new URL("../../../../scene-templates/stat-pair/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/stat-pair/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p20, thumb: new URL("../../../../scene-templates/stat-pair/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/stat-pair/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m21, landscape: { scene: l21, thumb: new URL("../../../../scene-templates/statement/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/statement/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p21, thumb: new URL("../../../../scene-templates/statement/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/statement/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m22, landscape: { scene: l22, thumb: new URL("../../../../scene-templates/three-steps/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/three-steps/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p22, thumb: new URL("../../../../scene-templates/three-steps/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/three-steps/preview-portrait.mp4", import.meta.url).href } },
+  { meta: m23, landscape: { scene: l23, thumb: new URL("../../../../scene-templates/wrap-up/thumb-landscape.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/wrap-up/preview-landscape.mp4", import.meta.url).href }, portrait: { scene: p23, thumb: new URL("../../../../scene-templates/wrap-up/thumb-portrait.jpg", import.meta.url).href, preview: new URL("../../../../scene-templates/wrap-up/preview-portrait.mp4", import.meta.url).href } },
+];

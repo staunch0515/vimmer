@@ -1,0 +1,58 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "wrap-up",
+  "name": "Wrap-up",
+  "summary": "A ring that closes on a check, a closing line and a button.",
+  "description": "Closes a list or a lesson: a ring fills and a check pops in its middle, a closing headline and one line under it, and a pulsing button with what to do next.",
+  "category": "Endings",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3600,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Closing headline",
+      "kind": "text",
+      "max": 36,
+      "example": "Your best cup starts now",
+      "hint": "The last thing to remember."
+    },
+    {
+      "id": "body",
+      "label": "Line under it",
+      "kind": "text",
+      "max": 70,
+      "example": "Try one change tomorrow and taste the difference.",
+      "hint": "One short line.",
+      "required": false
+    },
+    {
+      "id": "cta",
+      "label": "Button",
+      "kind": "text",
+      "max": 22,
+      "example": "Save this for later",
+      "hint": "What to do next."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

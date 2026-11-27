@@ -1,0 +1,48 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "framed-print",
+  "name": "Framed print",
+  "summary": "A photo as a paper print over a faded copy of itself.",
+  "description": "A change of pace among full-screen pictures: the photo pops in as a slightly tilted paper print over a faded, slowly drifting copy of itself, with its caption beside (16:9) or under it (9:16). Wipes in.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/framed-print/photo.jpg",
+      "hint": "Any shape works; the print crops it a little."
+    },
+    {
+      "id": "caption",
+      "label": "Caption",
+      "kind": "text",
+      "max": 60,
+      "example": "Dinner in the old town as the windows lit up",
+      "hint": "What the picture shows, in one short line."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

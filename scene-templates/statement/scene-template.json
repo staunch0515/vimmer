@@ -1,0 +1,49 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "statement",
+  "name": "Problem statement",
+  "summary": "One sentence that names the problem, underlined in red.",
+  "description": "States the problem a video answers: a small heading, one sentence revealed word by word in the middle of the screen, and a red line drawn under it.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3200,
+  "slots": [
+    {
+      "id": "label",
+      "label": "Heading",
+      "kind": "text",
+      "max": 20,
+      "example": "THE PROBLEM",
+      "hint": "Two or three words above the sentence."
+    },
+    {
+      "id": "statement",
+      "label": "Sentence",
+      "kind": "text",
+      "max": 80,
+      "example": "Your notes are everywhere, and never where you need them",
+      "hint": "The pain, as one short sentence."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "call-to-action",
+  "name": "Call to action",
+  "summary": "A pulsing button with what to do next, and where.",
+  "description": "Ends with what the viewer should do: the name above, a big button in the accent color that pops in and pulses, and a web address typed out under it.",
+  "category": "Endings",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2200,
+  "slots": [
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 28,
+      "example": "Acme Notes",
+      "hint": "Who or what it is about.",
+      "required": false
+    },
+    {
+      "id": "cta",
+      "label": "Button",
+      "kind": "text",
+      "max": 22,
+      "example": "Try it free",
+      "hint": "What to do next, as a button label."
+    },
+    {
+      "id": "website",
+      "label": "Where",
+      "kind": "text",
+      "max": 40,
+      "example": "acme.example/notes",
+      "hint": "A web address or a place.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

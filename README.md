@@ -1493,6 +1493,129 @@ per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only
 their slot, a rejected value is asked for once more, and anything else in the
 reply is ignored.
 
+#### Scene library ("+ Scene")
+
+Project templates help at the start; the **scene library** helps in the middle. In a project,
+**+ Scene** under the timeline opens it: ready-made scenes grouped by category (Titles, Text,
+Lists and steps, Numbers and charts, Pictures, People, Endings), a card each with its picture,
+length and one line, and for the selected one its moving preview, its description, what there is
+to fill and how it will match the video. The first card, **Blank scene**, does what the button
+always did. Choosing a scene opens a short form with the template dialog's rules: each field shows
+the example as its placeholder and a field left empty keeps it, limits are counted, picture fields
+offer the project's own pictures (or the scene's sample). **Insert scene** puts it after the
+selected scene (or the scene at the playhead) as one undo step and selects it. Only scenes with a
+version for the project's format are listed. The browser editor without the desktop shell has no
+library: there + Scene adds a blank scene, as before.
+
+A scene template is a folder under `scene-templates/` (the older `scene.template`, below under the
+timeline contract, is unchanged and still hard-coded):
+
+```text
+<id>/scene-template.json   schema "vimmer-scene-template/1": name, summary (≤ 90), description,
+                           category, formats ("landscape", "portrait" or both), look ("dark" or
+                           "light": its own, when the video says nothing), poster_ms?, slots
+     landscape.json        the scene for 16:9 videos: one scene object with {{slot}} and {{look.*}}
+     portrait.json         the scene for 9:16 videos
+     assets/scene-library/<id>/…        its own files (sample pictures), copied into the project
+     thumb-<format>.jpg, preview-<format>.mp4   the picker's picture and preview, per format
+```
+
+Slots are the video templates' slots (same kinds, limits and filling; one implementation,
+`vimmer-storyboard` `template.rs`, used by `scene_template.rs`). The rules a single scene needs:
+
+- **Formats: one scene file per format.** A 16:9 and a 9:16 layout differ in more than size (side
+  by side vs stacked; a circle is a different fraction of each frame), so a template has a file
+  for each format it suits and is offered only there. The generator keeps the two consistent.
+  Three are 16:9 or 9:16 only (the side-by-side feature cards; their stacked 9:16 counterpart).
+- **Fitting the video it joins.** A scene names no colors of its own: it uses `{{look.bg}}`,
+  `{{look.ink}}`, `{{look.soft}}`, `{{look.faint}}`, `{{look.surface}}`, `{{look.edge}}`,
+  `{{look.on_accent}}`, `{{look.accent_text}}`, `{{look.accent_big}}` and the `accent_color`
+  slot. On insert (`scene_template::fit`): the **background** is the one the viewer sees behind the
+  scene it follows (a full-frame shape it draws), else the next one, then outwards; a scene that
+  draws nothing shows the brand background or the default frame color; picture and video scenes
+  say nothing. When no scene says, the brand background, else the template's own look. The
+  background's lightness picks the dark or light palette for the text colors, with the brand's
+  `text` / `muted_text` where they read on it (4.5:1). The **accent** (when the field is left
+  blank; the field shows it) is the brand's `primary`, else the accent the video already uses
+  most (the most frequent clearly colored fill, stroke or text color), else the template's example.
+  Text in the accent uses `look.accent_text` / `accent_big`: the accent itself where it reads
+  (4.5:1 / 3:1 for large text), else lightened or darkened until it does; a label on the accent
+  is white or near-black, whichever reads. **Fonts** are never named: headlines say
+  `"font": "heading"`, so the brand's fonts apply.
+- **Ids.** The scene gets the template's id made free in the timeline (`quote`, `quote-2`, …; the
+  editor checks again when it inserts). Layer ids are scoped to their scene, so they cannot collide.
+- **Length and narration.** The scene file's `duration_ms` is the default length (4–6 s). Every
+  scene has an optional spoken line, empty by default: empty, the scene has no narration; written,
+  the scene is stretched to the speech like any narrated scene. An optional text left empty drops
+  its text layer.
+- **Assets.** A template's own files live under `assets/scene-library/<id>/` (a place no project
+  template or import uses) and are copied into the project on insert, never over an existing file.
+
+Loading checks each scene template like `Template::check`: placeholders and slots agree in every
+format (unknown `look.*` names refused), spoken slots are optional texts, files are in their own
+place and image examples exist, the length is 2–15 s, no font family is named, and the examples
+alone (and with every optional text emptied) make a valid scene in each format on a dark and on a
+light background.
+
+**Adding one** needs no program change: add it to `scripts/templates/write_scene_templates.py`
+(the library is generated there so the scenes stay consistent; it also writes the mocked shell's
+list, `editor/src/studio/sceneCatalog.generated.ts`) and run it, or write the folder by hand. Then:
+
+```bash
+python3 scripts/templates/write_scene_templates.py
+vimmer scene-template list                                   # by category; --format portrait, --json
+vimmer scene-template sample --format portrait --look light -o /tmp/s   # every scene in one timeline
+vimmer check /tmp/s/timeline.json --project /tmp/s
+vimmer scene-template previews -- --tts say                  # pictures and previews (all, or ids)
+vimmer scene-template fill quote --into timeline.json --after 2 --values v.json -o out/timeline.json
+```
+
+`previews` renders one sample video per format (every scene back to back, no transitions; about
+four minutes for both on the Intel Mac here) and cuts each scene's `thumb-<format>.jpg` (the frame
+at `poster_ms`, else two thirds in; 480 px long side, 4–15 KB) and `preview-<format>.mp4` (the
+scene at real speed, 400 px, 15 fps, H.264 CRF 28, no sound; 6–40 KB) out of it; it fails above
+60 / 300 KB. The three full-screen picture scenes use the photo-story drawings at 3200x1800
+(`scripts/templates/scene-library/draw_large_placeholders.py`) so they fill a 9:16 frame sharply.
+Desktop commands: `scene_library` (the list and the fit for the open timeline) and
+`fill_scene_template` (`desktop/src-tauri/src/scene_templates.rs`). The mocked shell lists the real
+shipped scene templates; its dev server serves their files (`editor/vite.config.ts`).
+
+The library (24 scenes):
+
+| category | scene (id) | formats | you fill in |
+|---|---|---|---|
+| Titles | Chapter divider (`chapter`) | both | label, title |
+| Titles | List title (`count-title`) | both | how many (counts up), line above, title |
+| Titles | Opening title (`opening-title`) | both | title, tagline (typed out), picture |
+| Titles | Title over prints (`photo-title`) | both | title, line above, three pictures |
+| Text | Before and after (`comparison`) | both | title, two headings, two texts |
+| Text | Problem statement (`statement`) | both | heading, sentence |
+| Text | Quote (`quote`) | both | quote, who, about them |
+| Lists and steps | Checklist (`checklist`) | both | title, three items that tick themselves |
+| Lists and steps | Feature card left / right (`feature-left`, `feature-right`) | 16:9 | number, headline, detail |
+| Lists and steps | Feature card stacked (`feature-stack`) | 9:16 | number, headline, detail |
+| Lists and steps | Numbered point (`numbered-point`) | both | number, headline, detail (typed out) |
+| Lists and steps | Three steps (`three-steps`) | both | title, three steps |
+| Numbers and charts | Bar chart (`bar-chart`) | both | title, three labels and values, unit |
+| Numbers and charts | Key number (`key-number`) | both | number (counter in a closing ring), before / after it, meaning |
+| Numbers and charts | Two numbers (`stat-pair`) | both | two numbers, units and meanings |
+| Pictures | Framed print (`framed-print`) | both | picture, caption |
+| Pictures | Full-screen photo (`full-photo`) | both | picture, caption |
+| Pictures | Photo and text (`photo-split`) | both | picture, line above, headline, detail |
+| People | Name and role (`lower-third`) | both | picture, name, role |
+| People | Speaker card (`speaker-card`) | both | picture (round), name, role |
+| Endings | Call to action (`call-to-action`) | both | name, button, where |
+| Endings | Photo strip ending (`photo-strip`) | both | last line, credit, four pictures |
+| Endings | Wrap-up (`wrap-up`) | both | closing headline, line, button |
+
+Every scene also has the accent color and the optional spoken line. Thirteen are the three project
+templates' scenes, generalized (product intro: opening title, problem statement, both feature
+cards, key number, call to action; photo story: title over prints, full-screen photo, framed
+print, photo strip; tips list: list title, numbered point, wrap-up); eleven are new (chapter,
+quote, before and after, checklist, three steps, stacked feature card, bar chart, two numbers,
+photo and text, name and role, speaker card). The project templates are not rebuilt from these scenes (their generator and
+hand-written timeline stay as they were).
+
 **Old timelines and videos.** **Import timeline…** makes a project from a timeline JSON: every
 file it names is copied into the project at the same relative path (from next to the timeline
 first, then from `public/`), so the timeline itself is stored unchanged; library music and URLs

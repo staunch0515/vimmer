@@ -17,6 +17,9 @@ import type {
   ImportedAsset,
   ImportedProject,
   ExportedTimeline,
+  FilledScene,
+  SceneFillArgs,
+  SceneLibrary,
   MediaAsset,
   MediaDerived,
   MediaProgress,
@@ -51,6 +54,10 @@ export interface StudioApi {
   templateFillEstimate(args: TemplateFillArgs): Promise<TemplateFillEstimate>;
   /** Asks a model for the template's texts (paid). Call only after the user confirmed the estimate. */
   templateFill(args: TemplateFillArgs): Promise<TemplateFilled>;
+  /** The scene library for a timeline: the scene templates, and what a scene inserted after scene `after` takes from the video. */
+  sceneLibrary(timelineJson: string, after: number | null): Promise<SceneLibrary>;
+  /** A scene template filled and fitted for the timeline of project `dir`, with a free id; its files are copied into the project. */
+  fillSceneTemplate(args: SceneFillArgs): Promise<FilledScene>;
   openProject(dir: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
   saveProject(dir: string, timelineJson: string): Promise<SavedProject>;
@@ -139,6 +146,8 @@ export const tauriApi: StudioApi = {
   createFromTemplate: (templateId, name, values) => invoke("create_from_template", { templateId, name, values }),
   templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
   templateFill: (args) => invoke("template_fill", { ...args }),
+  sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
+  fillSceneTemplate: (args) => invoke("fill_scene_template", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
   saveProject: (dir, timelineJson) => invoke("save_project", { dir, timelineJson }),
   renameProject: (dir, name) => invoke("rename_project", { dir, name }),

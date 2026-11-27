@@ -145,6 +145,24 @@ export const insertScene = (t: VideoTimeline, after: number): OpResult => {
   return { ok: true, timeline: { ...t, scenes }, selection: { kind: "scene", index: at }, notes };
 };
 
+/**
+ * A scene from the scene library (filled by the shell) after scene `after` (-1: first): one undo
+ * step, the new scene selected. Its id is made free again here (the timeline may have changed
+ * since the shell filled it); first in the video, it loses its transition.
+ */
+export const insertLibraryScene = (t: VideoTimeline, made: Scene, after: number): OpResult => {
+  if (!made || typeof made !== "object" || typeof made.id !== "string" || !made.id) return fail("The scene library gave no scene");
+  const at = Math.max(0, Math.min(after + 1, t.scenes.length));
+  const scene = { ...made, id: uniqueId(made.id, idsOf(t.scenes)) };
+  const notes: string[] = [];
+  let scenes = [...t.scenes.slice(0, at), scene, ...t.scenes.slice(at)];
+  if (at === 0 && scene.transition_in) {
+    const { transition_in: _t, ...rest } = scene;
+    scenes = [rest as Scene, ...scenes.slice(1)];
+  }
+  return { ok: true, timeline: { ...t, scenes }, selection: { kind: "scene", index: at }, notes };
+};
+
 /** The scenes at `indices` removed. Never every scene: the timeline keeps at least one. */
 export const deleteScenes = (t: VideoTimeline, indices: number[]): OpResult => {
   const set = new Set(indices.filter((i) => i >= 0 && i < t.scenes.length));

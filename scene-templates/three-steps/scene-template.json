@@ -1,0 +1,65 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "three-steps",
+  "name": "Three steps",
+  "summary": "Three numbered steps joined by a line that fills in.",
+  "description": "A process in three steps: numbered dots pop in one after another and the line between them fills with the accent, each with its step underneath (16:9) or beside it (9:16).",
+  "category": "Lists and steps",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 4500,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 32,
+      "example": "How it works",
+      "hint": "Above the steps."
+    },
+    {
+      "id": "step_1",
+      "label": "Step 1",
+      "kind": "text",
+      "max": 36,
+      "example": "Sign up in a minute",
+      "hint": "A few words."
+    },
+    {
+      "id": "step_2",
+      "label": "Step 2",
+      "kind": "text",
+      "max": 36,
+      "example": "Import your notes",
+      "hint": "A few words."
+    },
+    {
+      "id": "step_3",
+      "label": "Step 3",
+      "kind": "text",
+      "max": 36,
+      "example": "Find anything instantly",
+      "hint": "A few words."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

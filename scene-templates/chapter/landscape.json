@@ -1,0 +1,123 @@
+{
+  "id": "chapter",
+  "duration_ms": 4000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 500
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "hair-top",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0,
+      "y": 0.3,
+      "width": 1,
+      "height": 0,
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.002,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "x": -60,
+          "ease": "ease_out"
+        },
+        {
+          "at_ms": 1200,
+          "x": 0
+        }
+      ]
+    },
+    {
+      "id": "hair-bottom",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0,
+      "y": 0.7,
+      "width": 1,
+      "height": 0,
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.002,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "x": 60,
+          "ease": "ease_out"
+        },
+        {
+          "at_ms": 1200,
+          "x": 0
+        }
+      ]
+    },
+    {
+      "id": "label",
+      "kind": "text",
+      "x": 0.5,
+      "y": 0.39,
+      "width": 0.8,
+      "text": "{{label}}",
+      "font_size": 0.036,
+      "color": "{{look.accent_text}}",
+      "anchor": "center",
+      "weight": 700,
+      "start_ms": 200,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.5,
+      "y": 0.51,
+      "width": 0.8,
+      "text": "{{title}}",
+      "font_size": 0.09,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "anchor": "center",
+      "weight": 800,
+      "line_height": 1.08,
+      "reveal": "words",
+      "start_ms": 500
+    },
+    {
+      "id": "rule",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.45,
+      "y": 0.62,
+      "width": 0.1,
+      "height": 0,
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.006,
+      "start_ms": 1300,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "back_out"
+      }
+    }
+  ]
+}

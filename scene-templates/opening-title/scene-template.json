@@ -1,0 +1,56 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "opening-title",
+  "name": "Opening title",
+  "summary": "A name with a framed picture and a typed-out tagline.",
+  "description": "Opens a video: a big name that slides up, an accent rule, a tagline typed out beside (16:9) or under (9:16) a picture in a tilted accent frame, on a softly glowing background.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2600,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 24,
+      "example": "Acme Notes",
+      "hint": "The name or the subject, in a few words."
+    },
+    {
+      "id": "tagline",
+      "label": "Tagline",
+      "kind": "text",
+      "max": 48,
+      "example": "Notes that organize themselves",
+      "hint": "One line: what it is or what it promises."
+    },
+    {
+      "id": "image",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/opening-title/hero.jpg",
+      "hint": "A product shot, a screenshot or a photo."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

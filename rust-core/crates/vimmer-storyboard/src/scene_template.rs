@@ -1,0 +1,1334 @@
+//! Scene templates: one ready-made scene with named places to fill, inserted into a video that is
+//! being edited (the editor's scene library behind "+ Scene").
+//!
+//! A scene template is a folder, like a video template ([`crate::template`]), and uses the same
+//! slots, limits and filling:
+//!
+//! ```text
+//! <id>/scene-template.json   name, summary, description, category, formats, look, slots
+//!      landscape.json        the scene for 16:9 videos, with `{{slot_id}}` and `{{look.*}}` placeholders
+//!      portrait.json         the scene for 9:16 videos
+//!      assets/scene-library/<id>/...   its own files (copied into the project on insert)
+//!      thumb-<format>.jpg, preview-<format>.mp4   the picker's picture and preview, per format
+//! ```
+//!
+//! What a scene template does that a video template never had to:
+//!
+//! - **Formats.** One scene file per format it supports (`formats`), not one definition for both:
+//!   16:9 and 9:16 want different layouts (side by side vs stacked, a square is a different
+//!   fraction of each frame), and the generator keeps both consistent. A template is offered only
+//!   for the formats it has a file for.
+//! - **Fitting the video it joins** ([`fit`]). Colors are not written into the scene: it names
+//!   `{{look.bg}}`, `{{look.ink}}`, `{{look.soft}}`, … and they are chosen when it is inserted.
+//!   The background is the one of the scene it follows (else the next one, then outwards); a scene
+//!   that draws no background shows the brand background or the default frame color; photo and
+//!   video scenes say nothing. Its lightness picks the dark or the light palette for the rest, with
+//!   the brand's text colors where they read on it. When nothing in the video says, the template's
+//!   own `look`. The accent (`accent_color` slot, when the user leaves it blank) is the brand's
+//!   primary color, else the accent the video already uses most, else the template's example.
+//!   Fonts are never named: headings use the brand's heading font (`"font": "heading"`).
+//! - **Ids.** The scene gets the template's id, made free in the timeline (`quote`, `quote-2`, …).
+//!   Layer ids are scoped to their scene, so a new scene's layers cannot collide with any other's.
+//! - **Length and narration.** `duration_ms` in the scene file is its default length. A spoken
+//!   slot is optional and empty by default: left empty, the scene has no narration; given, the
+//!   scene is stretched to the speech like any narrated scene. A text layer whose optional text is
+//!   left empty is left out.
+//! - **Assets.** A template's files live under `assets/scene-library/<id>/`, a place no project
+//!   template and no import uses, and are copied into the project on insert, never over a file
+//!   that is already there (the same placeholder from an earlier insert).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use vimmer_dsl::brand::{contrast_ratio, parse_hex};
+use vimmer_dsl::VideoTimeline;
+
+use crate::template::{self, Slot, SlotKind, TemplateError, Unknown, MAX_SUMMARY};
+
+pub const SCHEMA: &str = "vimmer-scene-template/1";
+pub const META_FILE: &str = "scene-template.json";
+/// The slot whose blank value is the video's accent.
+pub const ACCENT_SLOT: &str = "accent_color";
+/// The scene lengths a template may default to.
+pub const MIN_DURATION_MS: u64 = 2000;
+pub const MAX_DURATION_MS: u64 = 15000;
+/// What the frame shows behind a scene that draws nothing (vimmer-dsl `brand.rs`).
+pub const DEFAULT_FRAME_BG: &str = "#09090b";
+/// The categories in the order the picker shows them; a template may name another (shown last).
+pub const CATEGORIES: [&str; 7] = [
+    "Titles",
+    "Text",
+    "Lists and steps",
+    "Numbers and charts",
+    "Pictures",
+    "People",
+    "Endings",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Landscape,
+    Portrait,
+}
+
+impl Format {
+    pub const ALL: [Format; 2] = [Format::Landscape, Format::Portrait];
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Landscape => "landscape",
+            Format::Portrait => "portrait",
+        }
+    }
+    pub fn resolution(self) -> (u32, u32) {
+        match self {
+            Format::Landscape => (1920, 1080),
+            Format::Portrait => (1080, 1920),
+        }
+    }
+    /// The format of a timeline (portrait when it is taller than wide).
+    pub fn of(timeline: &Value) -> Format {
+        let r = &timeline["resolution"];
+        if r["height"].as_u64().unwrap_or(0) > r["width"].as_u64().unwrap_or(1) {
+            Format::Portrait
+        } else {
+            Format::Landscape
+        }
+    }
+    pub fn scene_file(self) -> String {
+        format!("{}.json", self.name())
+    }
+    pub fn thumb_file(self) -> String {
+        format!("thumb-{}.jpg", self.name())
+    }
+    pub fn preview_file(self) -> String {
+        format!("preview-{}.mp4", self.name())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LookName {
+    Dark,
+    Light,
+}
+
+/// The colors a scene template names as `{{look.<name>}}`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Palette {
+    /// The background.
+    pub bg: String,
+    /// Main text.
+    pub ink: String,
+    /// Secondary text.
+    pub soft: String,
+    /// Small print, rules and quiet marks.
+    pub faint: String,
+    /// A card or panel on the background (translucent).
+    pub surface: String,
+    /// The edge of a card, dividers.
+    pub edge: String,
+    /// Text drawn on the accent color (a button's label): white or near-black, whichever reads.
+    pub on_accent: String,
+    /// The accent for small text: the accent itself when it reads on the background and on a
+    /// card (4.5:1), else the accent lightened (dark look) or darkened (light look) until it does.
+    pub accent_text: String,
+    /// The same for large text (3:1).
+    pub accent_big: String,
+}
+
+/// The placeholder names a scene may use besides its slots.
+pub const LOOK_TOKENS: [&str; 9] = [
+    "look.bg",
+    "look.ink",
+    "look.soft",
+    "look.faint",
+    "look.surface",
+    "look.edge",
+    "look.on_accent",
+    "look.accent_text",
+    "look.accent_big",
+];
+
+impl LookName {
+    /// The built-in palette of a look (the background may be replaced by the video's own).
+    pub fn palette(self) -> Palette {
+        match self {
+            LookName::Dark => Palette {
+                bg: "#0b0b12".into(),
+                ink: "#fafafa".into(),
+                soft: "#d4d4d8".into(),
+                faint: "#a1a1aa".into(),
+                surface: "#ffffff0f".into(),
+                edge: "#ffffff26".into(),
+                on_accent: "#ffffff".into(),
+                accent_text: "#a5b4fc".into(),
+                accent_big: "#a5b4fc".into(),
+            },
+            LookName::Light => Palette {
+                bg: "#f4efe6".into(),
+                ink: "#161412".into(),
+                soft: "#4f4943".into(),
+                faint: "#6b635b".into(),
+                surface: "#ffffffb8".into(),
+                edge: "#1614121f".into(),
+                on_accent: "#ffffff".into(),
+                accent_text: "#4338ca".into(),
+                accent_big: "#4338ca".into(),
+            },
+        }
+    }
+    /// The look a background asks for: dark when white text reads better on it than black.
+    pub fn for_background(bg: [u8; 3]) -> LookName {
+        if contrast_ratio([255, 255, 255], bg) >= contrast_ratio([0, 0, 0], bg) {
+            LookName::Dark
+        } else {
+            LookName::Light
+        }
+    }
+}
+
+fn rgb(hex: &str) -> Option<[u8; 3]> {
+    parse_hex(hex).map(|c| [c[0], c[1], c[2]])
+}
+
+/// `scene-template.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneTemplateMeta {
+    pub schema: String,
+    pub id: String,
+    pub name: String,
+    /// One line for the card (at most [`MAX_SUMMARY`] characters).
+    pub summary: String,
+    pub description: String,
+    /// The picker's group ([`CATEGORIES`], or a new one).
+    pub category: String,
+    /// The formats it has a scene file for, in the order it prefers.
+    pub formats: Vec<Format>,
+    /// Its own look, used when nothing in the video says (and for its previews).
+    pub look: LookName,
+    /// The moment of the scene the picture shows. Absent: two thirds of the scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster_ms: Option<u64>,
+    pub slots: Vec<Slot>,
+}
+
+/// A scene template read from its folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneTemplate {
+    pub dir: PathBuf,
+    pub meta: SceneTemplateMeta,
+    /// Each format's scene as written, placeholders and all.
+    pub scenes: BTreeMap<Format, Value>,
+}
+
+/// What the inserted scene takes from the video ([`fit`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fit {
+    /// The background the new scene uses, when the video says (else the template's own).
+    pub bg: Option<String>,
+    /// Where the background came from: the scene id it was taken from, `brand`, or `frame`
+    /// (the default color behind a scene that draws nothing).
+    pub bg_from: Option<String>,
+    /// The brand's text colors, when it has them.
+    pub ink: Option<String>,
+    pub soft: Option<String>,
+    /// The accent: the brand's primary color, else the accent the video uses most.
+    pub accent: Option<String>,
+    /// `brand` or `video` (absent: the template's own example).
+    pub accent_from: Option<String>,
+}
+
+impl Fit {
+    /// Nothing to fit (a timeline-less preview): every template shows its own look.
+    pub fn none() -> Fit {
+        Fit {
+            bg: None,
+            bg_from: None,
+            ink: None,
+            soft: None,
+            accent: None,
+            accent_from: None,
+        }
+    }
+
+    /// The look and palette a template gets in this video.
+    pub fn palette(&self, own: LookName, accent: &str) -> (LookName, Palette) {
+        let bg = self.bg.as_deref().and_then(rgb);
+        let look = bg.map_or(own, LookName::for_background);
+        let mut p = look.palette();
+        if let (Some(hex), Some(bg_rgb)) = (&self.bg, bg) {
+            p.bg = hex.clone();
+            // The brand's own text colors, where they read on this background.
+            let reads = |c: &Option<String>, min: f64| {
+                c.as_deref()
+                    .and_then(rgb)
+                    .is_some_and(|c| contrast_ratio(c, bg_rgb) >= min)
+            };
+            if reads(&self.ink, 4.5) {
+                p.ink = self.ink.clone().expect("checked");
+            }
+            if reads(&self.soft, 4.5) {
+                p.soft = self.soft.clone().expect("checked");
+            }
+        }
+        if let Some(a) = rgb(accent) {
+            // White unless it fails even for large bold text (3:1).
+            p.on_accent = if contrast_ratio([255, 255, 255], a) >= 3.0 {
+                "#ffffff".into()
+            } else {
+                "#161412".into()
+            };
+            // Accent text reads on the background and on a card over it.
+            let under = rgb(&p.bg).unwrap_or([0, 0, 0]);
+            let card = parse_hex(&p.surface).map_or(under, |c| vimmer_dsl::brand::over(c, under));
+            let toward = if look == LookName::Dark {
+                [255, 255, 255]
+            } else {
+                [0, 0, 0]
+            };
+            p.accent_text = readable(a, &[under, card], toward, 4.5);
+            p.accent_big = readable(a, &[under, card], toward, 3.0);
+        }
+        (look, p)
+    }
+}
+
+/// `color` itself when it has at least `min` contrast on every one of `on`, else `color` mixed
+/// toward `toward` in small steps until it has.
+pub fn readable(color: [u8; 3], on: &[[u8; 3]], toward: [u8; 3], min: f64) -> String {
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    for step in 0..=20 {
+        let t = f64::from(step) / 20.0;
+        let c = [0, 1, 2]
+            .map(|i| (f64::from(color[i]) * (1.0 - t) + f64::from(toward[i]) * t).round() as u8);
+        if on.iter().all(|b| contrast_ratio(c, *b) >= min) {
+            return hex(c);
+        }
+    }
+    hex(toward)
+}
+
+/// A full-frame, opaque background shape of a scene, if it draws one.
+fn drawn_background(scene: &Value) -> Option<String> {
+    let layers = scene["layers"].as_array()?;
+    let full = |l: &Value| {
+        let f = |k: &str, d: f64| l[k].as_f64().unwrap_or(d);
+        f("x", 0.0) <= 0.01
+            && f("y", 0.0) <= 0.01
+            && f("width", 0.0) >= 0.99
+            && f("height", 0.0) >= 0.99
+            && l["anchor"].as_str().unwrap_or("top_left") != "center"
+    };
+    layers
+        .iter()
+        .filter(|l| {
+            l["kind"] == "shape" && matches!(l["shape"].as_str(), None | Some("rect")) && full(l)
+        })
+        .filter(|l| {
+            l["opacity"].as_f64().unwrap_or(1.0) >= 0.95
+                && l["start_ms"].as_u64().unwrap_or(0) == 0
+                && l["enter"].is_null()
+        })
+        .filter_map(|l| {
+            l["fill"]
+                .as_str()
+                .filter(|c| parse_hex(c).is_some_and(|c| c[3] >= 242))
+                .map(|c| (l["z"].as_f64().unwrap_or(0.0), c.to_string()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, c)| c)
+}
+
+/// The background a viewer sees behind `scene`: a drawn one, else nothing known for a picture or
+/// a clip (`None`), else what the frame shows (`brand_bg`, or the default).
+fn scene_background(scene: &Value, brand_bg: Option<&str>) -> Option<(String, bool)> {
+    if let Some(c) = drawn_background(scene) {
+        return Some((c, true));
+    }
+    let has = |k: &str| !scene[k].is_null() && scene[k] != "";
+    let full_picture = scene["layers"].as_array().is_some_and(|ls| {
+        ls.iter().any(|l| {
+            matches!(l["kind"].as_str(), Some("image" | "video"))
+                && l["width"].as_f64().unwrap_or(0.0) >= 0.99
+                && l["height"].as_f64().unwrap_or(0.0) >= 0.99
+        })
+    });
+    if has("image") || has("video") || full_picture {
+        return None;
+    }
+    Some((brand_bg.unwrap_or(DEFAULT_FRAME_BG).to_string(), false))
+}
+
+/// HSL saturation and lightness (0..=1).
+fn sat_light(c: [u8; 3]) -> (f64, f64) {
+    let [r, g, b] = c.map(|v| f64::from(v) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let s = if max == min {
+        0.0
+    } else {
+        (max - min) / (1.0 - (2.0 * l - 1.0).abs())
+    };
+    (s, l)
+}
+
+/// The accent a video already uses: its most frequent clearly colored fill, stroke or text color
+/// (layers at least half opaque, full-frame backgrounds left out); ties go to the first seen.
+pub fn video_accent(timeline: &Value) -> Option<String> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for scene in timeline["scenes"].as_array().into_iter().flatten() {
+        for l in scene["layers"].as_array().into_iter().flatten() {
+            if l["opacity"].as_f64().unwrap_or(1.0) < 0.5
+                || drawn_background(&json!({"layers": [l]})).is_some()
+            {
+                continue;
+            }
+            for key in ["fill", "stroke", "color"] {
+                let Some(hex) = l[key].as_str() else { continue };
+                let Some(c) = parse_hex(hex) else { continue };
+                let (s, light) = sat_light([c[0], c[1], c[2]]);
+                if c[3] < 128 || s < 0.35 || !(0.2..=0.85).contains(&light) {
+                    continue;
+                }
+                let key = hex.to_ascii_lowercase();
+                let key = if key.len() == 9 {
+                    key[..7].to_string()
+                } else {
+                    key
+                };
+                match counts.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, n)) => *n += 1,
+                    None => counts.push((key, 1)),
+                }
+            }
+        }
+    }
+    // The first of the most frequent (max_by_key would keep the last).
+    let best = counts.iter().map(|(_, n)| *n).max()?;
+    counts.into_iter().find(|(_, n)| *n == best).map(|(k, _)| k)
+}
+
+/// What a scene inserted after scene `after` of `timeline` takes from the video (see the module
+/// docs): the background of its neighbours, the brand's text colors, the accent.
+pub fn fit(timeline: &Value, after: Option<usize>) -> Fit {
+    let colors = &timeline["brand"]["colors"];
+    let brand = |k: &str| {
+        colors[k]
+            .as_str()
+            .filter(|c| parse_hex(c).is_some())
+            .map(str::to_string)
+    };
+    let brand_bg = brand("background");
+    let scenes = timeline["scenes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    // The scene it follows, the one after it, then outwards.
+    let mut order: Vec<usize> = Vec::new();
+    if !scenes.is_empty() {
+        let at = after.map_or(scenes.len() - 1, |a| a.min(scenes.len() - 1)) as i64;
+        for d in 0..scenes.len() as i64 * 2 {
+            let i = if d % 2 == 0 {
+                at - d / 2
+            } else {
+                at + 1 + d / 2
+            };
+            if (0..scenes.len() as i64).contains(&i) && !order.contains(&(i as usize)) {
+                order.push(i as usize);
+            }
+        }
+    }
+    let mut fit = Fit::none();
+    for i in order {
+        if let Some((bg, drawn)) = scene_background(&scenes[i], brand_bg.as_deref()) {
+            fit.bg_from = Some(if drawn {
+                scenes[i]["id"].as_str().unwrap_or("").to_string()
+            } else if brand_bg.is_some() {
+                "brand".into()
+            } else {
+                "frame".into()
+            });
+            fit.bg = Some(bg);
+            break;
+        }
+    }
+    if fit.bg.is_none() && brand_bg.is_some() {
+        fit.bg = brand_bg;
+        fit.bg_from = Some("brand".into());
+    }
+    fit.ink = brand("text");
+    fit.soft = brand("muted_text");
+    if let Some(p) = brand("primary") {
+        fit.accent = Some(p);
+        fit.accent_from = Some("brand".into());
+    } else if let Some(a) = video_accent(timeline) {
+        fit.accent = Some(a);
+        fit.accent_from = Some("video".into());
+    }
+    fit
+}
+
+fn read_json(path: &Path) -> Result<Value, TemplateError> {
+    let text = fs::read_to_string(path).map_err(|e| TemplateError::Read {
+        path: path.display().to_string(),
+        why: e.to_string(),
+    })?;
+    serde_json::from_str(&text).map_err(|e| TemplateError::Parse {
+        path: path.display().to_string(),
+        why: e.to_string(),
+    })
+}
+
+/// Reads the scene template in `dir` and checks it ([`SceneTemplate::check`]).
+pub fn load(dir: &Path) -> Result<SceneTemplate, TemplateError> {
+    let meta_path = dir.join(META_FILE);
+    let meta: SceneTemplateMeta =
+        serde_json::from_value(read_json(&meta_path)?).map_err(|e| TemplateError::Parse {
+            path: meta_path.display().to_string(),
+            why: e.to_string(),
+        })?;
+    let mut scenes = BTreeMap::new();
+    for f in &meta.formats {
+        scenes.insert(*f, read_json(&dir.join(f.scene_file()))?);
+    }
+    let t = SceneTemplate {
+        dir: dir.to_path_buf(),
+        meta,
+        scenes,
+    };
+    t.check()?;
+    Ok(t)
+}
+
+/// The scene templates under `root` (one folder each), by category then name. A folder that is
+/// not a valid scene template is left out and named in the second list with the reason.
+pub fn list(root: &Path) -> (Vec<SceneTemplate>, Vec<String>) {
+    let (mut found, mut skipped) = (Vec::new(), Vec::new());
+    let Ok(entries) = fs::read_dir(root) else {
+        return (found, skipped);
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join(META_FILE).is_file())
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        match load(&dir) {
+            Ok(t) => found.push(t),
+            Err(e) => skipped.push(e.to_string()),
+        }
+    }
+    found.sort_by(|a, b| {
+        (
+            category_rank(&a.meta.category),
+            &a.meta.category,
+            &a.meta.name,
+        )
+            .cmp(&(
+                category_rank(&b.meta.category),
+                &b.meta.category,
+                &b.meta.name,
+            ))
+    });
+    (found, skipped)
+}
+
+/// Where a category goes in the picker: the known ones in order, others after them.
+pub fn category_rank(category: &str) -> usize {
+    CATEGORIES
+        .iter()
+        .position(|c| *c == category)
+        .unwrap_or(CATEGORIES.len())
+}
+
+/// The scene ids of `timeline`.
+fn scene_ids(timeline: &Value) -> Vec<String> {
+    timeline["scenes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `base` itself when no scene has it, else `base-2`, `base-3`… (the editor's `uniqueId`).
+pub fn free_id(timeline: &Value, base: &str) -> String {
+    let taken = scene_ids(timeline);
+    if !taken.iter().any(|t| t == base) {
+        return base.to_string();
+    }
+    let (stem, mut n) = match base.rsplit_once('-') {
+        Some((stem, num)) if !num.starts_with('0') && num.parse::<u32>().is_ok() => {
+            (stem.to_string(), num.parse::<u32>().unwrap() + 1)
+        }
+        _ => (base.to_string(), 2),
+    };
+    while taken.iter().any(|t| *t == format!("{stem}-{n}")) {
+        n += 1;
+    }
+    format!("{stem}-{n}")
+}
+
+/// A scene ready to insert, with what it took from the video.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Filled {
+    pub scene: Value,
+    pub format: Format,
+    pub look: LookName,
+    pub palette: Palette,
+    /// The accent the scene got.
+    pub accent: Option<String>,
+}
+
+impl SceneTemplate {
+    fn invalid(&self, why: impl Into<String>) -> TemplateError {
+        TemplateError::Invalid {
+            id: self.meta.id.clone(),
+            why: why.into(),
+        }
+    }
+
+    pub fn supports(&self, format: Format) -> bool {
+        self.scenes.contains_key(&format)
+    }
+
+    pub fn slot(&self, id: &str) -> Option<&Slot> {
+        self.meta.slots.iter().find(|s| s.id == id)
+    }
+
+    /// The scene's default length in a format.
+    pub fn duration_ms(&self, format: Format) -> u64 {
+        self.scenes
+            .get(&format)
+            .and_then(|s| s["duration_ms"].as_u64())
+            .unwrap_or(0)
+    }
+
+    pub fn poster_ms(&self, format: Format) -> u64 {
+        self.meta
+            .poster_ms
+            .unwrap_or(self.duration_ms(format) * 2 / 3)
+    }
+
+    pub fn thumb(&self, format: Format) -> Option<PathBuf> {
+        Some(self.dir.join(format.thumb_file())).filter(|p| p.is_file())
+    }
+
+    pub fn preview(&self, format: Format) -> Option<PathBuf> {
+        Some(self.dir.join(format.preview_file())).filter(|p| p.is_file())
+    }
+
+    /// Its own files, relative to its folder (all under `assets/scene-library/<id>/`).
+    pub fn asset_files(&self) -> Vec<String> {
+        template::asset_files(&self.dir)
+    }
+
+    /// Copies its own files into `project_dir`, never over a file that is already there.
+    pub fn copy_assets(&self, project_dir: &Path) -> std::io::Result<Vec<String>> {
+        template::copy_assets(&self.dir, project_dir)
+    }
+
+    /// The scene template is usable: known schema and fields, a scene file per format, slots and
+    /// placeholders agree in every format, spoken slots are optional, its files are in its own
+    /// place, and its examples alone make a valid scene in every format and both looks (with and
+    /// without the optional texts).
+    pub fn check(&self) -> Result<(), TemplateError> {
+        let m = &self.meta;
+        if m.schema != SCHEMA {
+            return Err(self.invalid(format!("schema is `{}`, expected `{SCHEMA}`", m.schema)));
+        }
+        if m.id.is_empty()
+            || !m
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(self.invalid("its id must be lowercase letters, digits and `-`"));
+        }
+        if m.name.trim().is_empty()
+            || m.category.trim().is_empty()
+            || m.description.trim().is_empty()
+        {
+            return Err(self.invalid("it needs a name, a category and a description"));
+        }
+        if m.summary.trim().is_empty() || m.summary.chars().count() > MAX_SUMMARY {
+            return Err(self.invalid(format!("its summary must be 1 to {MAX_SUMMARY} characters")));
+        }
+        if m.formats.is_empty() || (m.formats.len() == 2 && m.formats[0] == m.formats[1]) {
+            return Err(self.invalid("`formats` must name landscape, portrait or both, once each"));
+        }
+        if let Some(s) = m
+            .slots
+            .iter()
+            .find(|s| s.spoken && (s.required || s.kind != SlotKind::Text))
+        {
+            return Err(self.invalid(format!(
+                "the spoken slot `{}` must be an optional text (a scene works without narration)",
+                s.id
+            )));
+        }
+        if let Some(s) = m
+            .slots
+            .iter()
+            .find(|s| s.id == ACCENT_SLOT && s.kind != SlotKind::Color)
+        {
+            return Err(self.invalid(format!("`{}` must be a color slot", s.id)));
+        }
+        let own = format!("assets/scene-library/{}/", m.id);
+        if let Some(f) = self.asset_files().iter().find(|f| !f.starts_with(&own)) {
+            return Err(self.invalid(format!("its file {f} must be under {own}")));
+        }
+        for slot in m.slots.iter().filter(|s| s.kind == SlotKind::Image) {
+            let path = slot.example.as_str().unwrap_or("");
+            if !path.starts_with(&own) || !self.dir.join(path).is_file() {
+                return Err(self.invalid(format!(
+                    "the example of `{}` must be one of its own files under {own}",
+                    slot.id
+                )));
+            }
+        }
+        for (format, scene) in &self.scenes {
+            let what = format!("{} scene", format.name());
+            if !scene.is_object() || scene.get("id").is_none() {
+                return Err(self.invalid(format!("the {what} must be one scene object")));
+            }
+            let ms = scene["duration_ms"].as_u64().unwrap_or(0);
+            if !(MIN_DURATION_MS..=MAX_DURATION_MS).contains(&ms) {
+                return Err(self.invalid(format!("the {what} lasts {ms} ms; a scene template lasts {MIN_DURATION_MS} to {MAX_DURATION_MS} ms")));
+            }
+            let mut strings = Vec::new();
+            template::walk_strings(scene, &mut strings);
+            if let Some(s) = strings.iter().find(|s| {
+                s.contains("{{look.")
+                    && template::placeholders(s)
+                        .iter()
+                        .any(|p| p.starts_with("look.") && !LOOK_TOKENS.contains(p))
+            }) {
+                return Err(self.invalid(format!(
+                    "the {what} names an unknown look color in `{s}` (known: {})",
+                    LOOK_TOKENS.join(", ")
+                )));
+            }
+            template::check_slots(&m.slots, scene, &what, &LOOK_TOKENS)
+                .map_err(|why| self.invalid(why))?;
+            if serde_json::to_string(scene)
+                .unwrap_or_default()
+                .contains("\"family\"")
+            {
+                return Err(self.invalid(format!("the {what} names a font family; use \"font\": \"heading\" or \"body\" so the brand's fonts apply")));
+            }
+            // The examples fill it in both looks, and with every optional text left empty.
+            let empty: Map<String, Value> = m
+                .slots
+                .iter()
+                .filter(|s| !s.required && s.kind == SlotKind::Text)
+                .map(|s| (s.id.clone(), Value::String(String::new())))
+                .collect();
+            for bg in ["#0b0b12", "#f4efe6"] {
+                let fit = Fit {
+                    bg: Some(bg.into()),
+                    ..Fit::none()
+                };
+                for values in [Map::new(), empty.clone()] {
+                    self.fill(*format, &values, &fit).map_err(|e| {
+                        self.invalid(format!("its examples do not fill the {what}: {e}"))
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The scene of `format` with every slot filled (`values` by slot id; the example where a value
+    /// is missing or blank, except the accent, which takes the video's) and the look's colors put
+    /// in. Empty optional texts drop their text layer, an empty spoken line drops the narration.
+    /// The scene's id is the template's; [`SceneTemplate::fill_into`] makes it free.
+    pub fn fill(
+        &self,
+        format: Format,
+        values: &Map<String, Value>,
+        fit: &Fit,
+    ) -> Result<Filled, TemplateError> {
+        let scene = self
+            .scenes
+            .get(&format)
+            .ok_or_else(|| self.invalid(format!("it has no {} version", format.name())))?;
+        let mut values = values.clone();
+        let blank = |v: Option<&Value>| match v {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            _ => false,
+        };
+        if self.slot(ACCENT_SLOT).is_some() && blank(values.get(ACCENT_SLOT)) {
+            if let Some(a) = &fit.accent {
+                values.insert(ACCENT_SLOT.into(), Value::String(a.clone()));
+            }
+        }
+        let mut resolved =
+            template::resolve_values(&self.meta.slots, &values).map_err(|e| match e {
+                Unknown::Key(k) => self.invalid(format!("`{k}` is not one of its slots")),
+                Unknown::Value(e) => e,
+            })?;
+        let accent = resolved
+            .get(ACCENT_SLOT)
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let (look, palette) = fit.palette(self.meta.look, accent.as_deref().unwrap_or(""));
+        let p = serde_json::to_value(&palette).expect("serializes");
+        for (k, v) in p.as_object().expect("an object") {
+            resolved.insert(format!("look.{k}"), v.clone());
+        }
+        let mut filled = template::substitute(scene, &resolved);
+        // What was left empty on purpose is left out.
+        if let Some(layers) = filled["layers"].as_array_mut() {
+            layers.retain(|l| {
+                !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty()))
+            });
+        }
+        if filled["narration"]["text"]
+            .as_str()
+            .is_some_and(|t| t.trim().is_empty())
+        {
+            filled.as_object_mut().expect("a scene").remove("narration");
+        }
+        filled["id"] = Value::String(self.meta.id.clone());
+        // Valid as a scene of this format, after another scene (so a transition is allowed).
+        let (w, h) = format.resolution();
+        let probe = json!({"fps": 30, "resolution": {"width": w, "height": h}, "subtitles": [],
+            "scenes": [{"id": "__before", "duration_ms": 1000, "text": "x", "highlights": [], "image": null, "motion": "static", "audio": null}, filled]});
+        let parsed: VideoTimeline =
+            serde_json::from_value(probe).map_err(|e| TemplateError::Timeline(e.to_string()))?;
+        vimmer_dsl::validate(&parsed).map_err(|errors| {
+            TemplateError::Timeline(
+                errors
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        })?;
+        Ok(Filled {
+            scene: filled,
+            format,
+            look,
+            palette,
+            accent,
+        })
+    }
+
+    /// The scene to insert after scene `after` of `timeline` (its format, its look, a free id).
+    pub fn fill_into(
+        &self,
+        timeline: &Value,
+        after: Option<usize>,
+        values: &Map<String, Value>,
+    ) -> Result<Filled, TemplateError> {
+        let format = Format::of(timeline);
+        if !self.supports(format) {
+            return Err(self.invalid(format!("it has no {} version", format.name())));
+        }
+        let mut filled = self.fill(format, values, &fit(timeline, after))?;
+        filled.scene["id"] = Value::String(free_id(timeline, &self.meta.id));
+        Ok(filled)
+    }
+}
+
+/// `timeline` with `scene` inserted after scene `after` (`None`: at the end); returns where it went.
+/// The first scene cannot have a transition, so a scene inserted first loses its own.
+pub fn insert(timeline: &mut Value, after: Option<usize>, mut scene: Value) -> usize {
+    let scenes = timeline["scenes"]
+        .as_array_mut()
+        .expect("a timeline has scenes");
+    let at = after.map_or(scenes.len(), |a| (a + 1).min(scenes.len()));
+    if at == 0 {
+        scene.as_object_mut().map(|o| o.remove("transition_in"));
+    }
+    scenes.insert(at, scene);
+    at
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shipped() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scene-templates")
+    }
+
+    fn slots() -> Value {
+        json!([
+            {"id": "title", "label": "Title", "kind": "text", "max": 20, "example": "Hello"},
+            {"id": "note", "label": "Note", "kind": "text", "max": 20, "example": "small print", "required": false},
+            {"id": "accent_color", "label": "Accent", "kind": "color", "example": "#ff0000"},
+            {"id": "narration", "label": "Voice", "kind": "text", "max": 100, "example": "", "required": false, "spoken": true},
+        ])
+    }
+
+    fn scene(w: f64) -> Value {
+        json!({"id": "card", "duration_ms": 4000, "text": null, "highlights": [], "image": null, "motion": "static", "audio": null,
+        "narration": {"voice": null, "text": "{{narration}}"}, "transition_in": {"kind": "fade", "duration_ms": 400},
+        "layers": [
+            {"id": "bg", "kind": "shape", "x": 0, "y": 0, "width": 1, "height": 1, "fill": "{{look.bg}}", "z": -10},
+            {"id": "title", "kind": "text", "x": 0.1, "y": 0.3, "width": w, "text": "{{title}}", "font_size": 0.06, "color": "{{look.ink}}", "font": "heading"},
+            {"id": "note", "kind": "text", "x": 0.1, "y": 0.5, "width": w, "text": "{{note}}", "font_size": 0.03, "color": "{{look.soft}}"},
+            {"id": "chip", "kind": "shape", "x": 0.1, "y": 0.7, "width": 0.2, "height": 0.05, "fill": "{{accent_color}}"},
+            {"id": "chip-label", "kind": "text", "x": 0.1, "y": 0.7, "width": 0.2, "text": "Go", "font_size": 0.03, "color": "{{look.on_accent}}"}
+        ]})
+    }
+
+    fn tiny(formats: &[Format]) -> SceneTemplate {
+        SceneTemplate {
+            dir: PathBuf::from("/nowhere"),
+            meta: serde_json::from_value(json!({"schema": SCHEMA, "id": "card", "name": "Card", "summary": "A card.", "description": "A card.",
+                "category": "Text", "formats": formats, "look": "dark", "slots": slots()})).unwrap(),
+            scenes: formats.iter().map(|f| (*f, scene(if *f == Format::Portrait { 0.8 } else { 0.5 }))).collect(),
+        }
+    }
+
+    fn timeline(format: Format, scenes: Value) -> Value {
+        let (w, h) = format.resolution();
+        json!({"fps": 30, "resolution": {"width": w, "height": h}, "subtitles": [], "scenes": scenes})
+    }
+
+    fn plain(id: &str) -> Value {
+        json!({"id": id, "duration_ms": 3000, "text": "Hi", "highlights": [], "image": null, "motion": "static", "audio": null})
+    }
+
+    fn with_bg(id: &str, bg: &str, accent: &str) -> Value {
+        json!({"id": id, "duration_ms": 3000, "text": null, "highlights": [], "image": null, "motion": "static", "audio": null,
+            "layers": [{"id": "bg", "kind": "shape", "x": 0, "y": 0, "width": 1, "height": 1, "fill": bg, "z": -10},
+                       {"id": "rule", "kind": "shape", "shape": "line", "x": 0.1, "y": 0.5, "width": 0.2, "height": 0, "stroke": accent},
+                       {"id": "num", "kind": "text", "x": 0.1, "y": 0.2, "width": 0.2, "text": "01", "font_size": 0.05, "color": accent}]})
+    }
+
+    #[test]
+    fn every_shipped_scene_template_is_valid_in_every_format_it_has() {
+        let (found, skipped) = list(&shipped());
+        assert_eq!(skipped, Vec::<String>::new());
+        assert!(found.len() >= 18, "about twenty ship, got {}", found.len());
+        let mut ids: Vec<&str> = found.iter().map(|t| t.meta.id.as_str()).collect();
+        ids.dedup();
+        assert_eq!(ids.len(), found.len(), "ids are unique");
+        let categories: std::collections::BTreeSet<&str> =
+            found.iter().map(|t| t.meta.category.as_str()).collect();
+        assert!(
+            categories.iter().all(|c| CATEGORIES.contains(c)),
+            "{categories:?}"
+        );
+        assert!(categories.len() >= 5, "{categories:?}");
+        for t in &found {
+            assert_eq!(
+                t.dir.file_name().unwrap().to_str().unwrap(),
+                t.meta.id,
+                "the folder is the id"
+            );
+            for f in &t.meta.formats {
+                // Its examples alone make a scene with no placeholder left, in both looks.
+                for bg in ["#0b0b12", "#f4efe6", "#100e0c"] {
+                    let filled = t
+                        .fill(
+                            *f,
+                            &Map::new(),
+                            &Fit {
+                                bg: Some(bg.into()),
+                                ..Fit::none()
+                            },
+                        )
+                        .unwrap_or_else(|e| panic!("{}: {e}", t.meta.id));
+                    assert!(
+                        !filled.scene.to_string().contains("{{"),
+                        "{} {}: a placeholder is left",
+                        t.meta.id,
+                        f.name()
+                    );
+                    assert!(
+                        filled.scene.get("narration").is_none(),
+                        "{}: no narration unless one is written",
+                        t.meta.id
+                    );
+                }
+                assert!(
+                    t.thumb(*f).is_some() && t.preview(*f).is_some(),
+                    "{} {}: run `vimmer scene-template previews {}`",
+                    t.meta.id,
+                    f.name(),
+                    t.meta.id
+                );
+                assert!(t.poster_ms(*f) < t.duration_ms(*f));
+            }
+            // Narration is possible, and the accent follows the video.
+            assert!(
+                t.meta.slots.iter().any(|s| s.spoken),
+                "{}: a spoken line",
+                t.meta.id
+            );
+            assert!(t.slot(ACCENT_SLOT).is_some(), "{}: an accent", t.meta.id);
+            assert!(
+                t.meta
+                    .slots
+                    .iter()
+                    .filter(|s| !s.spoken && s.kind != SlotKind::Color)
+                    .count()
+                    <= 8,
+                "{}: a few things to fill",
+                t.meta.id
+            );
+        }
+        let both = found.iter().filter(|t| t.meta.formats.len() == 2).count();
+        assert!(
+            both * 2 >= found.len(),
+            "most scenes come in both formats ({both} of {})",
+            found.len()
+        );
+    }
+
+    #[test]
+    fn a_scene_comes_per_format_and_is_not_offered_where_it_has_none() {
+        let wide = tiny(&[Format::Landscape]);
+        wide.check().unwrap();
+        assert!(wide.supports(Format::Landscape) && !wide.supports(Format::Portrait));
+        let tall = timeline(Format::Portrait, json!([plain("a")]));
+        assert_eq!(
+            wide.fill_into(&tall, Some(0), &Map::new())
+                .unwrap_err()
+                .to_string(),
+            "template `card`: it has no portrait version"
+        );
+        let both = tiny(&[Format::Landscape, Format::Portrait]);
+        both.check().unwrap();
+        let filled = both.fill_into(&tall, Some(0), &Map::new()).unwrap();
+        assert_eq!(filled.format, Format::Portrait);
+        assert_eq!(
+            filled.scene["layers"][1]["width"],
+            json!(0.8),
+            "the portrait layout"
+        );
+        assert_eq!(Format::of(&tall), Format::Portrait);
+    }
+
+    #[test]
+    fn filling_takes_values_drops_what_is_left_empty_and_narrates_only_when_asked() {
+        let t = tiny(&[Format::Landscape]);
+        let v = |j: Value| j.as_object().unwrap().clone();
+        let f = t
+            .fill(
+                Format::Landscape,
+                &v(json!({"title": "Our plan", "note": ""})),
+                &Fit::none(),
+            )
+            .unwrap();
+        let ids: Vec<&str> = f.scene["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            ["bg", "title", "chip", "chip-label"],
+            "an emptied optional text drops its layer"
+        );
+        assert_eq!(f.scene["layers"][1]["text"], "Our plan");
+        assert!(
+            f.scene.get("narration").is_none(),
+            "an empty spoken line: no narration"
+        );
+        let spoken = t
+            .fill(
+                Format::Landscape,
+                &v(json!({"narration": "Here is the plan."})),
+                &Fit::none(),
+            )
+            .unwrap();
+        assert_eq!(spoken.scene["narration"]["text"], "Here is the plan.");
+        assert_eq!(
+            spoken.scene["layers"][2]["text"], "small print",
+            "a missing optional text keeps its example"
+        );
+        assert_eq!(
+            spoken.scene["duration_ms"], 4000,
+            "the default length; speech stretches it at render"
+        );
+        // Limits are the video templates' own.
+        assert_eq!(
+            t.fill(
+                Format::Landscape,
+                &v(json!({"title": "x".repeat(21)})),
+                &Fit::none()
+            )
+            .unwrap_err()
+            .to_string(),
+            "Title: is 21 characters; at most 20 fit"
+        );
+        assert!(t
+            .fill(Format::Landscape, &v(json!({"nope": 1})), &Fit::none())
+            .unwrap_err()
+            .to_string()
+            .contains("`nope` is not one of its slots"));
+    }
+
+    #[test]
+    fn the_scene_takes_the_background_of_its_neighbour_and_the_videos_accent() {
+        let t = tiny(&[Format::Landscape]);
+        let video = timeline(
+            Format::Landscape,
+            json!([
+                with_bg("a", "#f4efe6", "#d9381e"),
+                with_bg("b", "#100e0c", "#f4a261"),
+                with_bg("c", "#100e0c", "#f4a261")
+            ]),
+        );
+        // After the light scene: light, on that very background, dark text, the accent used most.
+        let after_a = fit(&video, Some(0));
+        assert_eq!(
+            (after_a.bg.as_deref(), after_a.bg_from.as_deref()),
+            (Some("#f4efe6"), Some("a"))
+        );
+        assert_eq!(
+            (after_a.accent.as_deref(), after_a.accent_from.as_deref()),
+            (Some("#f4a261"), Some("video"))
+        );
+        let f = t.fill(Format::Landscape, &Map::new(), &after_a).unwrap();
+        assert_eq!(
+            (f.look, f.scene["layers"][0]["fill"].as_str()),
+            (LookName::Light, Some("#f4efe6"))
+        );
+        assert_eq!(f.scene["layers"][1]["color"], "#161412");
+        assert_eq!(
+            f.scene["layers"][3]["fill"], "#f4a261",
+            "a blank accent takes the video's"
+        );
+        // After a dark one: dark.
+        let f = t
+            .fill(Format::Landscape, &Map::new(), &fit(&video, Some(1)))
+            .unwrap();
+        assert_eq!(
+            (
+                f.look,
+                f.scene["layers"][0]["fill"].as_str(),
+                f.scene["layers"][1]["color"].as_str()
+            ),
+            (LookName::Dark, Some("#100e0c"), Some("#fafafa"))
+        );
+        // What the user typed wins.
+        let mine = json!({"accent_color": "#00aa55"});
+        assert_eq!(
+            t.fill(Format::Landscape, mine.as_object().unwrap(), &after_a)
+                .unwrap()
+                .scene["layers"][3]["fill"],
+            "#00aa55"
+        );
+    }
+
+    #[test]
+    fn the_brand_comes_first_then_the_frame_then_the_templates_own_look() {
+        let t = tiny(&[Format::Landscape]);
+        let mut video = timeline(Format::Landscape, json!([plain("a")]));
+        // A scene that draws nothing shows the default frame color: dark.
+        let f = fit(&video, Some(0));
+        assert_eq!(
+            (f.bg.as_deref(), f.bg_from.as_deref(), f.accent.as_deref()),
+            (Some(DEFAULT_FRAME_BG), Some("frame"), None)
+        );
+        assert_eq!(
+            t.fill(Format::Landscape, &Map::new(), &f).unwrap().scene["layers"][3]["fill"],
+            "#ff0000",
+            "no accent anywhere: the example"
+        );
+        video["brand"] = json!({"colors": {"background": "#fff8f0", "primary": "#ff6b35", "text": "#2a1a10", "muted_text": "#fafafa"}});
+        let f = fit(&video, Some(0));
+        assert_eq!(
+            (
+                f.bg.as_deref(),
+                f.bg_from.as_deref(),
+                f.accent.as_deref(),
+                f.accent_from.as_deref()
+            ),
+            (
+                Some("#fff8f0"),
+                Some("brand"),
+                Some("#ff6b35"),
+                Some("brand")
+            )
+        );
+        let filled = t.fill(Format::Landscape, &Map::new(), &f).unwrap();
+        assert_eq!(filled.look, LookName::Light);
+        assert_eq!(
+            filled.scene["layers"][1]["color"], "#2a1a10",
+            "the brand's text color, which reads on it"
+        );
+        assert_eq!(
+            filled.scene["layers"][2]["color"], "#4f4943",
+            "a muted color that does not read is replaced"
+        );
+        // Only pictures: nothing to go by, so the template's own look.
+        let photos = timeline(
+            Format::Landscape,
+            json!([{"id": "p", "duration_ms": 3000, "text": null, "highlights": [], "image": "a.jpg", "motion": "static", "audio": null}]),
+        );
+        let f = fit(&photos, Some(0));
+        assert_eq!(f.bg, None);
+        assert_eq!(
+            t.fill(Format::Landscape, &Map::new(), &f).unwrap().look,
+            LookName::Dark
+        );
+        let mut light = tiny(&[Format::Landscape]);
+        light.meta.look = LookName::Light;
+        assert_eq!(
+            light
+                .fill(Format::Landscape, &Map::new(), &f)
+                .unwrap()
+                .scene["layers"][0]["fill"],
+            "#f4efe6"
+        );
+    }
+
+    #[test]
+    fn the_label_on_the_accent_reads() {
+        let (_, p) = Fit::none().palette(LookName::Dark, "#6366f1");
+        assert_eq!(p.on_accent, "#ffffff");
+        let (_, p) = Fit::none().palette(LookName::Dark, "#ffd166");
+        assert_eq!(p.on_accent, "#161412", "dark text on a yellow button");
+        // Small accent text keeps the accent where it reads, and is darkened where it does not.
+        assert_eq!(
+            (p.accent_text.as_str(), p.accent_big.as_str()),
+            ("#ffd166", "#ffd166")
+        );
+        let (look, p) = Fit {
+            bg: Some("#f4efe6".into()),
+            ..Fit::none()
+        }
+        .palette(LookName::Dark, "#f4a261");
+        assert_eq!(look, LookName::Light);
+        let on =
+            |c: &str, min: f64| contrast_ratio(rgb(c).unwrap(), rgb("#f4efe6").unwrap()) >= min;
+        assert!(
+            on(&p.accent_text, 4.5) && on(&p.accent_big, 3.0) && !on("#f4a261", 3.0),
+            "{p:?}"
+        );
+        assert_ne!(p.accent_text, p.accent_big, "large text needs less");
+    }
+
+    #[test]
+    fn the_new_scene_gets_a_free_id_and_goes_after_the_chosen_scene() {
+        let t = tiny(&[Format::Landscape]);
+        let mut video = timeline(
+            Format::Landscape,
+            json!([plain("card"), plain("card-2"), plain("b")]),
+        );
+        let filled = t.fill_into(&video, Some(0), &Map::new()).unwrap();
+        assert_eq!(filled.scene["id"], "card-3");
+        assert_eq!(insert(&mut video, Some(0), filled.scene), 1);
+        let ids = scene_ids(&video);
+        assert_eq!(ids, ["card", "card-3", "card-2", "b"]);
+        assert_eq!(free_id(&video, "b"), "b-2");
+        assert_eq!(free_id(&video, "scene-01"), "scene-01");
+        // First: its transition goes. At the end by default.
+        let first = t.fill_into(&video, Some(0), &Map::new()).unwrap().scene;
+        assert!(first.get("transition_in").is_some());
+        assert_eq!(insert(&mut video, None, first.clone()), 4);
+        let mut front = timeline(Format::Landscape, json!([plain("a")]));
+        front["scenes"] = json!([]);
+        assert_eq!(insert(&mut front, None, first), 0);
+        assert!(front["scenes"][0].get("transition_in").is_none());
+        // The result is a valid timeline; layer ids are per scene, so the new scene's cannot collide.
+        let parsed: VideoTimeline = serde_json::from_value(video).unwrap();
+        vimmer_dsl::validate(&parsed).unwrap();
+    }
+
+    #[test]
+    fn a_broken_scene_template_says_what_is_wrong() {
+        let why = |t: SceneTemplate| t.check().unwrap_err().to_string();
+        let mut t = tiny(&[Format::Landscape]);
+        t.scenes.get_mut(&Format::Landscape).unwrap()["layers"][1]["text"] = json!("{{titel}}");
+        assert!(why(t).contains("the landscape scene uses `{{titel}}`, which is not a slot"));
+        let mut t = tiny(&[Format::Landscape, Format::Portrait]);
+        t.scenes.get_mut(&Format::Portrait).unwrap()["layers"][2]["text"] = json!("fixed");
+        assert!(
+            why(t).contains("slot `note` is not used by the portrait scene"),
+            "every format uses every slot"
+        );
+        let mut t = tiny(&[Format::Landscape]);
+        t.scenes.get_mut(&Format::Landscape).unwrap()["layers"][0]["fill"] =
+            json!("{{look.paper}}");
+        assert!(why(t).contains("unknown look color"));
+        let mut t = tiny(&[Format::Landscape]);
+        t.meta.slots[3].required = true;
+        assert!(why(t).contains("must be an optional text"));
+        let mut t = tiny(&[Format::Landscape]);
+        t.scenes.get_mut(&Format::Landscape).unwrap()["duration_ms"] = json!(60000);
+        assert!(why(t).contains("a scene template lasts 2000 to 15000 ms"));
+        let mut t = tiny(&[Format::Landscape]);
+        t.meta.slots[0].example = json!("an example far too long");
+        assert!(why(t).contains("its examples do not fill the landscape scene"));
+        let mut t = tiny(&[Format::Landscape]);
+        t.meta.schema = "vimmer-template/1".into();
+        assert!(why(t).contains("expected `vimmer-scene-template/1`"));
+        let mut t = tiny(&[Format::Landscape]);
+        t.scenes.get_mut(&Format::Landscape).unwrap()["layers"][1]["family"] = json!("Comic Sans");
+        assert!(why(t).contains("names a font family"));
+    }
+
+    #[test]
+    fn its_files_are_copied_into_their_own_place_and_never_over_a_file() {
+        let root = std::env::temp_dir().join(format!("vimmer-scene-assets-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dir = root.join("card");
+        let own = dir.join("assets/scene-library/card");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("photo.jpg"), b"template").unwrap();
+        fs::write(own.join("._photo.jpg"), b"mac").unwrap();
+        let mut t = tiny(&[Format::Landscape]);
+        t.dir = dir.clone();
+        t.check().unwrap();
+        let project = root.join("project");
+        fs::create_dir_all(project.join("assets/scene-library/card")).unwrap();
+        assert_eq!(
+            t.copy_assets(&project).unwrap(),
+            ["assets/scene-library/card/photo.jpg"]
+        );
+        fs::write(project.join("assets/scene-library/card/photo.jpg"), b"mine").unwrap();
+        assert!(
+            t.copy_assets(&project).unwrap().is_empty(),
+            "never over a file"
+        );
+        assert_eq!(
+            fs::read(project.join("assets/scene-library/card/photo.jpg")).unwrap(),
+            b"mine"
+        );
+        // A file outside its own place is refused.
+        fs::create_dir_all(dir.join("assets/other")).unwrap();
+        fs::write(dir.join("assets/other/x.jpg"), b"x").unwrap();
+        assert!(t
+            .check()
+            .unwrap_err()
+            .to_string()
+            .contains("must be under assets/scene-library/card/"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_accent_a_video_uses_most_is_its_accent() {
+        let video = timeline(
+            Format::Landscape,
+            json!([
+                with_bg("a", "#0b0b12", "#6366f1"),
+                with_bg("b", "#0b0b12", "#0ea5e9"),
+                with_bg("c", "#0b0b12", "#6366f1")
+            ]),
+        );
+        assert_eq!(video_accent(&video).as_deref(), Some("#6366f1"));
+        // Grays, faint layers and backgrounds are not accents.
+        let gray = timeline(
+            Format::Landscape,
+            json!([with_bg("a", "#ff0000", "#d4d4d8")]),
+        );
+        assert_eq!(video_accent(&gray), None);
+    }
+}

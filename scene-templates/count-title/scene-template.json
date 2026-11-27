@@ -1,0 +1,58 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "count-title",
+  "name": "List title",
+  "summary": "A big number that counts up, then the list's title.",
+  "description": "Opens a list: a large number counts up and pops, a short line says what kind of list it is and the title comes in word by word, over a soft accent blob.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 2600,
+  "slots": [
+    {
+      "id": "count",
+      "label": "How many",
+      "kind": "number",
+      "max": 99,
+      "example": 5,
+      "hint": "How many points the list has.",
+      "min": 1
+    },
+    {
+      "id": "kicker",
+      "label": "Line above the title",
+      "kind": "text",
+      "max": 30,
+      "example": "things to know about",
+      "hint": "Reads on from the number."
+    },
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 40,
+      "example": "Making better coffee at home",
+      "hint": "What the list is about."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

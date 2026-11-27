@@ -1,0 +1,297 @@
+{
+  "id": "checklist",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 500
+  },
+  "sfx": [
+    {
+      "src": "assets/sfx/pop.wav",
+      "on": {
+        "layer": "check-1",
+        "event": "enter"
+      },
+      "volume": 0.5
+    },
+    {
+      "src": "assets/sfx/pop.wav",
+      "on": {
+        "layer": "check-2",
+        "event": "enter"
+      },
+      "volume": 0.5
+    },
+    {
+      "src": "assets/sfx/pop.wav",
+      "on": {
+        "layer": "check-3",
+        "event": "enter"
+      },
+      "volume": 0.5
+    }
+  ],
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "glow",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.85,
+      "y": 0.2,
+      "width": 0.7,
+      "height": 0.9,
+      "anchor": "center",
+      "z": -9,
+      "fill": "{{accent_color}}",
+      "opacity": 0.12,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 0.9,
+          "x": -3,
+          "y": 0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 3000,
+          "scale": 1.12,
+          "x": 3,
+          "y": 2,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 6000,
+          "scale": 0.95,
+          "x": 0,
+          "y": -1
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.2,
+      "width": 0.84,
+      "text": "{{title}}",
+      "font_size": 0.055,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "weight": 800,
+      "align": "left",
+      "line_height": 1.1,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "box-1",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.15,
+      "y": 0.42,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.004,
+      "start_ms": 200,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "check-1",
+      "kind": "icon",
+      "src": "assets/icons/check-circle.svg",
+      "color": "{{accent_color}}",
+      "x": 0.15,
+      "y": 0.42,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "start_ms": 900,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "elastic_out"
+      }
+    },
+    {
+      "id": "item-1",
+      "kind": "text",
+      "x": 0.25,
+      "y": 0.365,
+      "width": 0.68,
+      "text": "{{item_1}}",
+      "font_size": 0.034,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 600,
+      "align": "left",
+      "start_ms": 200,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500
+      },
+      "keyframes": [
+        {
+          "at_ms": 900,
+          "opacity": 0.55,
+          "ease": "ease_out"
+        },
+        {
+          "at_ms": 1200,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "box-2",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.15,
+      "y": 0.54,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.004,
+      "start_ms": 350,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "check-2",
+      "kind": "icon",
+      "src": "assets/icons/check-circle.svg",
+      "color": "{{accent_color}}",
+      "x": 0.15,
+      "y": 0.54,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "start_ms": 1800,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "elastic_out"
+      }
+    },
+    {
+      "id": "item-2",
+      "kind": "text",
+      "x": 0.25,
+      "y": 0.48500000000000004,
+      "width": 0.68,
+      "text": "{{item_2}}",
+      "font_size": 0.034,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 600,
+      "align": "left",
+      "start_ms": 350,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500
+      },
+      "keyframes": [
+        {
+          "at_ms": 1800,
+          "opacity": 0.55,
+          "ease": "ease_out"
+        },
+        {
+          "at_ms": 2100,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "box-3",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.15,
+      "y": 0.66,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.004,
+      "start_ms": 500,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "check-3",
+      "kind": "icon",
+      "src": "assets/icons/check-circle.svg",
+      "color": "{{accent_color}}",
+      "x": 0.15,
+      "y": 0.66,
+      "width": 0.09,
+      "height": 0.050624999999999996,
+      "anchor": "center",
+      "start_ms": 2700,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "elastic_out"
+      }
+    },
+    {
+      "id": "item-3",
+      "kind": "text",
+      "x": 0.25,
+      "y": 0.605,
+      "width": 0.68,
+      "text": "{{item_3}}",
+      "font_size": 0.034,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 600,
+      "align": "left",
+      "start_ms": 500,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500
+      },
+      "keyframes": [
+        {
+          "at_ms": 2700,
+          "opacity": 0.55,
+          "ease": "ease_out"
+        },
+        {
+          "at_ms": 3000,
+          "opacity": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "key-number",
+  "name": "Key number",
+  "summary": "One number that counts up beside a ring that closes.",
+  "description": "Proves a point with one number: a ring draws itself closed with a rising arrow inside, the number counts up and pulses, and the sentence it belongs to slides in.",
+  "category": "Numbers and charts",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3600,
+  "slots": [
+    {
+      "id": "value",
+      "label": "Number",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 86,
+      "hint": "The number. Only one you can stand behind.",
+      "min": 0
+    },
+    {
+      "id": "prefix",
+      "label": "Before the number",
+      "kind": "text",
+      "max": 4,
+      "example": "",
+      "hint": "A currency sign or a short word.",
+      "required": false
+    },
+    {
+      "id": "suffix",
+      "label": "After the number",
+      "kind": "text",
+      "max": 6,
+      "example": "%",
+      "hint": "%, k, + or a short unit.",
+      "required": false
+    },
+    {
+      "id": "label",
+      "label": "What it means",
+      "kind": "text",
+      "max": 70,
+      "example": "of users find a note in under five seconds",
+      "hint": "The sentence the number belongs to."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

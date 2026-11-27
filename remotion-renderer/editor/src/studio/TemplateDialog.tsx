@@ -11,8 +11,8 @@
 // shown first and nothing is sent before the user confirms it; what it writes lands in the form.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
-import { cardHue } from "./format";
 import { Modal } from "./Modal";
+import { SlotField, TemplatePicture } from "./TemplateParts";
 import {
   type Draft,
   type FormatFilter,
@@ -40,8 +40,6 @@ const MODELS: [string, string][] = [
 const MAX_DESCRIPTION = 4000;
 
 const usd = (n: number): string => (n < 0.01 ? "under $0.01" : `about $${n.toFixed(2)}`);
-
-const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 type Props = {
   onClose: () => void;
@@ -103,46 +101,6 @@ export const TemplateDialog = ({ onClose, onCreate }: Props) => {
 
 // ---------------------------------------------------------------------------------------------
 // The gallery
-
-/** A template's picture: its thumbnail, else a title card in its own color. Portrait pictures sit
- *  on a blurred copy of themselves so every card has the same shape. */
-const TemplatePicture = ({ t, large }: { t: TemplateInfo; large?: boolean }) => {
-  const api = useStudioApi();
-  const [broken, setBroken] = useState(false);
-  const [videoBroken, setVideoBroken] = useState(false);
-  const thumb = t.thumb && !broken ? api.fileUrl(t.thumb) : null;
-  const preview = large && t.preview && !videoBroken && !reducedMotion() ? api.fileUrl(t.preview) : null;
-  if (!thumb && !preview) {
-    const hue = cardHue(t.name);
-    return (
-      <span className="st-tpic-card" style={{ background: `linear-gradient(135deg, hsl(${hue} 45% 22%), hsl(${(hue + 40) % 360} 50% 12%))` }}>
-        <span>{t.name}</span>
-      </span>
-    );
-  }
-  return (
-    <>
-      {t.orientation === "portrait" && thumb && <img className="st-tpic-blur" src={thumb} alt="" aria-hidden draggable={false} />}
-      {preview ? (
-        <video
-          key={preview}
-          className="st-tpic-img"
-          src={preview}
-          poster={thumb ?? undefined}
-          muted
-          loop
-          autoPlay
-          playsInline
-          aria-label={`A short look at ${t.name}`}
-          onError={() => setVideoBroken(true)}
-          data-template-preview
-        />
-      ) : (
-        <img className="st-tpic-img" src={thumb!} alt="" draggable={false} onError={() => setBroken(true)} />
-      )}
-    </>
-  );
-};
 
 type GalleryProps = {
   templates: TemplateInfo[] | null;
@@ -437,34 +395,9 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
         </fieldset>
 
         <div className="st-template-fields">
-          {shown.map((slot) => {
-            const value = typed[slot.id] ?? "";
-            const problem = slotProblem(slot, typed[slot.id]);
-            const count = slot.kind === "text" && slot.max ? `${[...value.trim()].length} / ${slot.max}` : null;
-            const set = (v: string) => onDraft({ typed: { [slot.id]: v } });
-            const long = slot.kind === "text" && (slot.max ?? 0) > 60;
-            return (
-              <label key={slot.id} className={`field${long ? " wide" : ""}`} data-slot={slot.id}>
-                <span className="field-label">
-                  {slot.label}
-                  {slot.spoken && <span className="dim"> · spoken</span>}
-                  {slot.required === false && <span className="dim"> · optional</span>}
-                  {value !== "" && count && <span className={problem ? "st-count bad" : "st-count dim"}>{count}</span>}
-                </span>
-                {slot.kind === "color" ? (
-                  <span className="st-color">
-                    <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : String(slot.example)} onChange={(e) => set(e.target.value)} aria-label={slot.label} />
-                    <input value={value} placeholder={String(slot.example)} onChange={(e) => set(e.target.value)} />
-                  </span>
-                ) : long ? (
-                  <textarea rows={2} value={value} placeholder={String(slot.example)} title={slot.hint} onChange={(e) => set(e.target.value)} />
-                ) : (
-                  <input value={value} placeholder={String(slot.example)} title={slot.hint} inputMode={slot.kind === "number" ? "decimal" : undefined} onChange={(e) => set(e.target.value)} />
-                )}
-                {problem && slot.kind !== "text" && <span className="st-count bad">{problem}</span>}
-              </label>
-            );
-          })}
+          {shown.map((slot) => (
+            <SlotField key={slot.id} slot={slot} value={typed[slot.id] ?? ""} onChange={(v) => onDraft({ typed: { [slot.id]: v } })} />
+          ))}
         </div>
         {images.length > 0 && (
           <p className="dim" data-template-images>

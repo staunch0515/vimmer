@@ -1,0 +1,71 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "photo-title",
+  "name": "Title over prints",
+  "summary": "A title beside a stack of three photo prints.",
+  "description": "A story's title: three pictures land as paper prints on a table and drift slowly, beside (16:9) or above (9:16) a short line, the title revealed word by word and an accent rule.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3600,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 40,
+      "example": "A weekend up north",
+      "hint": "What the story is, in a few words."
+    },
+    {
+      "id": "kicker",
+      "label": "Line above",
+      "kind": "text",
+      "max": 40,
+      "example": "Three days, five places",
+      "hint": "The place, the date or who.",
+      "required": false
+    },
+    {
+      "id": "photo_1",
+      "label": "Picture 1",
+      "kind": "image",
+      "example": "assets/scene-library/photo-title/photo-1.jpg",
+      "hint": "Cropped to fill the print."
+    },
+    {
+      "id": "photo_2",
+      "label": "Picture 2",
+      "kind": "image",
+      "example": "assets/scene-library/photo-title/photo-2.jpg",
+      "hint": "Cropped to fill the print."
+    },
+    {
+      "id": "photo_3",
+      "label": "Picture 3",
+      "kind": "image",
+      "example": "assets/scene-library/photo-title/photo-3.jpg",
+      "hint": "On top of the stack."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

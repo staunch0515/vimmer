@@ -1,0 +1,85 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "stat-pair",
+  "name": "Two numbers",
+  "summary": "Two numbers that count up side by side.",
+  "description": "Two facts at once: two numbers in the accent color count up one after the other, each with the sentence it belongs to, divided by a thin line.",
+  "category": "Numbers and charts",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4000,
+  "slots": [
+    {
+      "id": "value_1",
+      "label": "First number",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 3,
+      "hint": "A number.",
+      "min": 0
+    },
+    {
+      "id": "suffix_1",
+      "label": "After the first",
+      "kind": "text",
+      "max": 6,
+      "example": "x",
+      "hint": "%, x, k or a short unit.",
+      "required": false
+    },
+    {
+      "id": "label_1",
+      "label": "First meaning",
+      "kind": "text",
+      "max": 50,
+      "example": "faster to find a note",
+      "hint": "What the first number means."
+    },
+    {
+      "id": "value_2",
+      "label": "Second number",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 40,
+      "hint": "A number.",
+      "min": 0
+    },
+    {
+      "id": "suffix_2",
+      "label": "After the second",
+      "kind": "text",
+      "max": 6,
+      "example": "k",
+      "hint": "%, x, k or a short unit.",
+      "required": false
+    },
+    {
+      "id": "label_2",
+      "label": "Second meaning",
+      "kind": "text",
+      "max": 50,
+      "example": "teams use it every day",
+      "hint": "What the second number means."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

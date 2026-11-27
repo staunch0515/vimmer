@@ -1,0 +1,101 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "bar-chart",
+  "name": "Bar chart",
+  "summary": "Three bars that grow with their values.",
+  "description": "Compares three numbers: a title, then three bars in the accent color grow one after another with a springy finish while their values count up.",
+  "category": "Numbers and charts",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4500,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 36,
+      "example": "Hours saved per week",
+      "hint": "What the bars measure."
+    },
+    {
+      "id": "label_1",
+      "label": "Bar 1",
+      "kind": "text",
+      "max": 14,
+      "example": "Week 1",
+      "hint": "Its label."
+    },
+    {
+      "id": "value_1",
+      "label": "Bar 1 value",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 2,
+      "hint": "A number, 0 or more.",
+      "min": 0
+    },
+    {
+      "id": "label_2",
+      "label": "Bar 2",
+      "kind": "text",
+      "max": 14,
+      "example": "Week 4",
+      "hint": "Its label."
+    },
+    {
+      "id": "value_2",
+      "label": "Bar 2 value",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 5,
+      "hint": "A number, 0 or more.",
+      "min": 0
+    },
+    {
+      "id": "label_3",
+      "label": "Bar 3",
+      "kind": "text",
+      "max": 14,
+      "example": "Week 12",
+      "hint": "Its label."
+    },
+    {
+      "id": "value_3",
+      "label": "Bar 3 value",
+      "kind": "number",
+      "max": 1000000000,
+      "example": 9,
+      "hint": "A number, 0 or more.",
+      "min": 0
+    },
+    {
+      "id": "suffix",
+      "label": "Unit",
+      "kind": "text",
+      "max": 6,
+      "example": " h",
+      "hint": "After each value.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

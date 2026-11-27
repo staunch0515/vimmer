@@ -1,0 +1,48 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "full-photo",
+  "name": "Full-screen photo",
+  "summary": "A photo with a slow push in and a boxed caption.",
+  "description": "One picture fills the screen and the camera pushes in slowly; a short accent rule and a caption in a dark box rise in at the bottom. Crossfades in.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/full-photo/photo.jpg",
+      "hint": "Cropped to fill the screen."
+    },
+    {
+      "id": "caption",
+      "label": "Caption",
+      "kind": "text",
+      "max": 70,
+      "example": "Up before sunrise to watch the ridges turn pink",
+      "hint": "What the picture shows, in one short line."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

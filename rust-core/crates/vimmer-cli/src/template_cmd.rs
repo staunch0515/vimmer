@@ -159,7 +159,7 @@ pub fn preview_args(video: &Path, duration_s: f64, portrait: bool, out: &Path) -
     ]
 }
 
-fn ffmpeg(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn ffmpeg(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let status = Process::new("ffmpeg").args(args).status().map_err(|e| format!("cannot run ffmpeg: {e}"))?;
     if !status.success() {
         return Err(format!("ffmpeg failed: ffmpeg {}", args.join(" ")).into());
@@ -167,7 +167,7 @@ fn ffmpeg(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn video_seconds(video: &Path) -> Result<f64, Box<dyn std::error::Error>> {
+pub(crate) fn video_seconds(video: &Path) -> Result<f64, Box<dyn std::error::Error>> {
     let out = Process::new("ffprobe")
         .args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"])
         .arg(video)

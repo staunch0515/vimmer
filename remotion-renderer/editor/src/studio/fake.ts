@@ -30,6 +30,7 @@ import productIntroTimeline from "../../../../templates/product-intro/timeline.j
 import tipsListMeta from "../../../../templates/tips-list/template.json";
 import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
 import type { TemplateInfo, TemplateSlot, TemplateValues } from "./types";
+import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
 
 type ShippedMeta = {
   id: string;
@@ -510,6 +511,15 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
         }
       }
       return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
+    },
+    sceneLibrary: async (timelineJson, after) => fakeSceneLibrary(timelineJson, after),
+    fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after }) => {
+      const p = find(dir);
+      const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after);
+      // Its files are "copied" into the project: listed as its assets, served from the library.
+      const copied = files.filter((path) => !p.assets.some((a) => a.path === path));
+      p.assets = [...p.assets, ...copied.map((path) => asset(path, 120_000, { file: `/${path}`, modifiedMs: Date.now(), width: 3200, height: 1800 }))];
+      return { ...made, copied };
     },
     templateFillEstimate: async (args) => ({ usd: 0.012, inputTokens: 2400 + Math.ceil(args.description.length / 3), outputTokens: 600, model: args.model }),
     templateFill: async (args) => {

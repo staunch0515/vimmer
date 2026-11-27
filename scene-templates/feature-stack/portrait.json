@@ -1,0 +1,228 @@
+{
+  "id": "feature-stack",
+  "duration_ms": 5000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "slide_up",
+    "duration_ms": 450
+  },
+  "sfx": [
+    {
+      "src": "assets/sfx/pop.wav",
+      "on": {
+        "layer": "icon",
+        "event": "enter"
+      },
+      "volume": 0.7
+    }
+  ],
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "glow",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.3,
+      "y": 0.2,
+      "width": 0.9,
+      "height": 0.5,
+      "anchor": "center",
+      "z": -9,
+      "fill": "{{accent_color}}",
+      "opacity": 0.2,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 0.9,
+          "x": -3,
+          "y": 0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2500,
+          "scale": 1.12,
+          "x": 3,
+          "y": 2,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 5000,
+          "scale": 0.95,
+          "x": 0,
+          "y": -1
+        }
+      ]
+    },
+    {
+      "id": "halo",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.5,
+      "y": 0.25,
+      "width": 0.36,
+      "height": 0.20249999999999999,
+      "anchor": "center",
+      "z": -1,
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.003,
+      "start_ms": 400,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 600,
+        "ease": "back_out"
+      },
+      "keyframes": [
+        {
+          "at_ms": 400,
+          "scale": 0.9,
+          "rotation": 0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2700,
+          "scale": 1.12,
+          "rotation": 20,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 5000,
+          "scale": 0.95,
+          "rotation": 40
+        }
+      ]
+    },
+    {
+      "id": "icon",
+      "kind": "icon",
+      "src": "assets/icons/star.svg",
+      "color": "{{look.ink}}",
+      "x": 0.5,
+      "y": 0.25,
+      "width": 0.18,
+      "height": 0.10124999999999999,
+      "anchor": "center",
+      "start_ms": 600,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "elastic_out"
+      },
+      "keyframes": [
+        {
+          "at_ms": 600,
+          "rotation": -20,
+          "ease": "back_out"
+        },
+        {
+          "at_ms": 1400,
+          "rotation": 0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 3200,
+          "rotation": 8,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 5000,
+          "rotation": -4
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "kind": "shape",
+      "x": 0.06,
+      "y": 0.42,
+      "width": 0.88,
+      "height": 0.42,
+      "z": -1,
+      "fill": "{{look.surface}}",
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.0015,
+      "corner_radius": 0.02,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "y": 8,
+          "opacity": 0,
+          "ease": "back_out"
+        },
+        {
+          "at_ms": 700,
+          "y": 0,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "num",
+      "kind": "text",
+      "x": 0.12,
+      "y": 0.46,
+      "width": 0.2,
+      "text": "{{number}}",
+      "font_size": 0.036,
+      "color": "{{look.accent_text}}",
+      "weight": 800,
+      "align": "left",
+      "start_ms": 300,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 450,
+        "ease": "elastic_out"
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.12,
+      "y": 0.52,
+      "width": 0.76,
+      "text": "{{title}}",
+      "font_size": 0.05,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.1,
+      "reveal": "words",
+      "start_ms": 500
+    },
+    {
+      "id": "body",
+      "kind": "text",
+      "x": 0.12,
+      "y": 0.66,
+      "width": 0.76,
+      "text": "{{body}}",
+      "font_size": 0.03,
+      "color": "{{look.soft}}",
+      "weight": 400,
+      "align": "left",
+      "line_height": 1.4,
+      "start_ms": 1100,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 500
+      }
+    }
+  ]
+}

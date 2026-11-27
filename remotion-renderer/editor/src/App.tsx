@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
-import type { VideoClip, VideoTimeline } from "../../src/types/timeline";
+import type { Scene, VideoClip, VideoTimeline } from "../../src/types/timeline";
 import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
 import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
@@ -22,6 +22,7 @@ import {
   duplicateScenes,
   insertAfter,
   insertScene,
+  insertLibraryScene,
   moveScenesTo,
   nudgeScenes,
   parseScenesClip,
@@ -100,9 +101,10 @@ import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
 import { Modal } from "./studio/Modal";
+import { SceneLibraryDialog } from "./studio/SceneLibraryDialog";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
-import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./studio/types";
+import type { AssetInfo, ChangedAsset, FilledScene, OpenedProject, ProjectSummary } from "./studio/types";
 import { mediaStore } from "./clipMedia";
 import { useTimelineMedia } from "./timelineMedia";
 import { consecutive, spreadClip } from "./clipTrim";
@@ -986,6 +988,27 @@ export const App = () => {
   const playheadScene = () => sceneIndexAt(timeMap, frame);
   const onSceneClick = (i: number, mods: { shift: boolean; toggle: boolean }) => select(clickScene(state.selection, i, mods));
   const doAddScene = () => applyOp(insertScene(timeline, insertAfter(state.selection, timeline.scenes.length, playheadScene())));
+  // "+ Scene" in a project opens the scene library (ready-made scenes, or a blank one); the browser
+  // build has no library and adds a blank scene as before. `sceneLibraryAt`: the scene it goes after.
+  const [sceneLibraryAt, setSceneLibraryAt] = useState<number | null>(null);
+  const onAddScene = () => {
+    if (inTauri() && project) setSceneLibraryAt(insertAfter(state.selection, timeline.scenes.length, playheadScene()));
+    else doAddScene();
+  };
+  const insertFromLibrary = (filled: FilledScene, name: string, after: number) => {
+    const done = applyOp(insertLibraryScene(stateRef.current.timeline, filled.scene as unknown as Scene, after), `Added “${name}”`);
+    const dir = projectRef.current?.dir;
+    // Its sample pictures were copied into the project: the preview and the asset panel follow.
+    if (done && dir && filled.copied.length) {
+      void tauriApi
+        .listAssets(dir, serialize(stateRef.current.timeline))
+        .then((assets) => {
+          onProjectAssets(dir, assets);
+          setAssetsKey((k) => k + 1);
+        })
+        .catch(() => undefined);
+    }
+  };
   const doDeleteScenes = () => applyOp(deleteScenes(timeline, pickedScenes));
   const doDuplicateScenes = () => applyOp(duplicateScenes(timeline, pickedScenes));
   const doNudgeScenes = (delta: -1 | 1) => applyOp(nudgeScenes(timeline, pickedScenes, delta, focusId));
@@ -1475,7 +1498,7 @@ export const App = () => {
         onSceneClick={onSceneClick}
         onReorder={doReorder}
         onSplit={() => void doSplit()}
-        onAddScene={doAddScene}
+        onAddScene={onAddScene}
         onHelp={() => setHelpOpen((o) => !o)}
         api={timelineApi}
         media={timelineMedia}
@@ -1541,6 +1564,16 @@ export const App = () => {
       </div>
     )}
     {naming && <NameProjectDialog onDone={naming.resolve} />}
+    {sceneLibraryAt !== null && project && (
+      <SceneLibraryDialog
+        dir={project.dir}
+        timelineJson={text}
+        after={sceneLibraryAt}
+        onClose={() => setSceneLibraryAt(null)}
+        onBlank={() => applyOp(insertScene(stateRef.current.timeline, sceneLibraryAt))}
+        onInsert={(filled, name) => insertFromLibrary(filled, name, sceneLibraryAt)}
+      />
+    )}
     {leave && (
       <LeaveDialog
         name={docName}
