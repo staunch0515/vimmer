@@ -107,5 +107,35 @@ class PoseRefs(unittest.TestCase):
         self.assertTrue(np.allclose(r[0] @ r[0].T, np.eye(3), atol=1e-9))
 
 
+class Smoothing(unittest.TestCase):
+    def test_removes_jitter_keeps_slow_motion_and_constants(self):
+        n = 200
+        rng = np.random.default_rng(0)
+        slow = np.sin(np.arange(n) / 15.0)
+        noisy = slow + rng.normal(0, 0.1, n)
+        sm = am.gaussian_smooth(noisy, 1.5)
+        self.assertLess(np.abs(np.diff(sm)).mean(), 0.5 * np.abs(np.diff(noisy)).mean())
+        self.assertLess(np.abs(sm - slow)[5:-5].max(), 0.15)
+        self.assertTrue(np.allclose(am.gaussian_smooth(np.full((10, 3), 2.0), 2.0), 2.0))
+
+    def test_zero_sigma_and_shape(self):
+        v = np.arange(12, dtype=float).reshape(4, 3)
+        self.assertTrue(np.allclose(am.gaussian_smooth(v, 0), v))
+        self.assertEqual(am.gaussian_smooth(np.ones((5, 2, 3)), 1.0).shape, (5, 2, 3))
+
+
+class Blinks(unittest.TestCase):
+    def test_blinks_are_spaced_short_and_reproducible(self):
+        fps, n = 25, 25 * 60
+        b = am.blink_curve(n, fps, seed=3)
+        self.assertTrue(((b >= 0) & (b <= 1)).all())
+        closed = b > 0.5
+        starts = np.flatnonzero(closed[1:] & ~closed[:-1])
+        self.assertTrue(10 <= len(starts) <= 25)            # one every 2.5-5.5 s
+        self.assertGreaterEqual(np.diff(starts).min(), 2.5 * fps - 2)
+        self.assertLess(closed.mean(), 0.1)                  # eyes mostly open
+        self.assertTrue(np.array_equal(b, am.blink_curve(n, fps, seed=3)))
+
+
 if __name__ == "__main__":
     unittest.main()

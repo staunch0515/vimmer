@@ -121,7 +121,6 @@ def cmd_generate(a):
     from src.config.crop_config import CropConfig
     from src.live_portrait_wmg_pipeline import LivePortraitPipeline
     from src.utils.camera import get_rotation_matrix
-    from src.utils.helper import dct2device
     import speedpatch
 
     args = ArgumentConfig(reference=src_png, audio=os.path.abspath(a.audio), output_dir=work,
@@ -144,12 +143,29 @@ def cmd_generate(a):
     rots = np.stack([np.asarray(m["R"] if "R" in m else m["R_d"]).reshape(3, 3) for m in frames])
     ts = np.stack([np.asarray(m["t"]).reshape(-1) for m in frames])
     ss = np.stack([np.asarray(m["scale"]).reshape(-1)[0] for m in frames])
+    exps = np.stack([np.asarray(m["exp"]).reshape(-1, 3) for m in frames])  # (n, 21, 3)
+    # take the sampling jitter out of the motion (trembling mouth / face / head); lips keep a
+    # shorter filter so quick closures (p, b, m) survive
+    lips = list(am.LIP_IDX)
+    rest = [j for j in range(exps.shape[1]) if j not in am.LIP_IDX]
+    exps[:, lips] = am.gaussian_smooth(exps[:, lips], a.smooth_lips)
+    exps[:, rest] = am.gaussian_smooth(exps[:, rest], a.smooth_face)
+    rots = am.orthonormalize(am.gaussian_smooth(rots, a.smooth_pose))
+    ts = am.gaussian_smooth(ts, a.smooth_pose)
+    ss = am.gaussian_smooth(ss, a.smooth_pose)
     r_ref, t_ref, s_ref = am.pose_refs(rots, ts, ss, a.pose_ref, int(a.pose_window * a.fps))
-    exp_ref = torch.from_numpy(np.stack([np.asarray(m["exp"]) for m in frames]).mean(axis=0)).float().to(dev)
-    # lips go back to the photo's own mouth in the pauses of the speech (see avatar_math.pause_gate)
+    exp_t = torch.from_numpy(exps).float().to(dev)
+    exp_ref = exp_t.mean(dim=0, keepdim=True)
+    # strength of the motion around the photo's own expression, per keypoint group (lips are separate)
+    w = np.full(exps.shape[1], a.expression)
+    w[list(am.EYE_IDX)] = a.eyes
+    w[list(am.BROW_IDX)] = a.brows
+    w_exp = torch.from_numpy(w).float().to(dev).reshape(1, -1, 1)
+    # lips go (mostly) back to the photo's own mouth in the pauses of the speech (see avatar_math.pause_gate)
     import librosa
     wav, _sr = librosa.load(os.path.abspath(a.audio), sr=16000, mono=True)
-    gate = am.pause_gate(wav, 16000, a.fps, n) if a.close_in_pauses else np.zeros(n)
+    gate = am.pause_gate(wav, 16000, a.fps, n, ramp=a.pause_ramp) if a.close_in_pauses else np.zeros(n)
+    gate = gate * a.pause_close
     emit("info", pause_frames=int((gate > 0.5).sum()))
     p0, p1 = am.pitch_deg(rots), am.pitch_deg(np.einsum("nij,nkj->nik", rots, r_ref))
     emit("info", frames=n, pitch_range_raw=[round(float(p0.min()), 1), round(float(p0.max()), 1)],
@@ -162,6 +178,19 @@ def cmd_generate(a):
     R_s = get_rotation_matrix(x_s_info["pitch"], x_s_info["yaw"], x_s_info["roll"])
     f_s = lp.extract_feature_3d(I_s)
     x_s = lp.transform_keypoint(x_s_info)
+    x_s_exp = x_s_info["exp"].reshape(1, -1, 3)
+
+    # Blinks through LivePortrait's eye-retargeting module: the offset that closes the photo's eyes
+    blink, blink_delta = np.zeros(n), None
+    if a.blinks > 0 and getattr(lp, "stitching_retargeting_module", None) is not None:
+        from src.utils.retargeting_utils import calc_eye_close_ratio
+        lmk = pipe.cropper.calc_lmk_from_cropped_image(framed)
+        if lmk is not None:
+            c_s = torch.from_numpy(calc_eye_close_ratio(lmk[None])).float().to(dev)  # (1, 2)
+            ratio = lambda r: torch.cat([c_s, torch.full((1, 1), float(r), device=dev)], dim=1)
+            blink_delta = (lp.retarget_eye(x_s, ratio(0.0)) - lp.retarget_eye(x_s, ratio(float(c_s.mean())))) * a.blinks
+            blink = am.blink_curve(n, a.fps, seed=a.seed)
+    emit("info", blinks=int(((blink[1:] > 0.5) & (blink[:-1] <= 0.5)).sum()) if blink_delta is not None else 0)
 
     # 5. Animate (whole-image path of LivePortraitPipeline.execute with the default JoyVASA flags:
     #    no stitching, no relative-motion multiplier, driving_multiplier 1.1) and stream to ffmpeg.
@@ -169,19 +198,21 @@ def cmd_generate(a):
     sink = speedpatch.FrameSink(a.out, fps=a.fps, transform=spade, crop=crop, size=a.size)
     try:
         for i in range(n):
-            d = dct2device(dict(frames[i]), dev)
-            R_d = d["R"] if "R" in d else d["R_d"]
+            R_d = torch.from_numpy(rots[i]).float().to(dev).reshape(1, 3, 3)
             R_ref = torch.from_numpy(r_ref[i]).float().to(dev).reshape(1, 3, 3)
             R_new = (R_d @ R_ref.permute(0, 2, 1)) @ R_s
-            delta = x_s_info["exp"] + (d["exp"] - exp_ref) * a.expression
+            e_d = exp_t[i:i + 1]
+            delta = x_s_exp + (e_d - exp_ref) * w_exp
             g = float(gate[i])
-            for j in am.LIP_IDX:
-                delta[:, j, :] = d["exp"][:, j, :] * (1.0 - g) + x_s_info["exp"][:, j, :] * g
-            scale_new = x_s_info["scale"] * (d["scale"] / float(s_ref[i]))
-            t_new = x_s_info["t"] + (d["t"] - torch.from_numpy(t_ref[i]).float().to(dev).reshape(d["t"].shape))
+            delta[:, lips, :] = e_d[:, lips, :] * (1.0 - g) + x_s_exp[:, lips, :] * g
+            scale_new = x_s_info["scale"] * float(ss[i] / s_ref[i])
+            t_d = torch.from_numpy(ts[i] - t_ref[i]).float().to(dev).reshape(x_s_info["t"].shape)
+            t_new = x_s_info["t"] + t_d
             t_new[..., 2].fill_(0)
-            x_d = scale_new * (x_c_s @ R_new + delta) + t_new
+            x_d = scale_new * (x_c_s.reshape(1, -1, 3) @ R_new + delta) + t_new.reshape(1, 1, 3)
             x_d = x_s + (x_d - x_s) * a.driving_multiplier
+            if blink_delta is not None and blink[i] > 0:
+                x_d = x_d + blink_delta * float(blink[i])
             with torch.no_grad():
                 if spade is not None:
                     sink.put(lp.warping_module(f_s, kp_source=x_s, kp_driving=x_d)["out"].float().cpu().numpy())
@@ -218,6 +249,16 @@ def main():
                    help="keep the model's own lips in the pauses of the speech")
     g.add_argument("--expression", type=float, default=0.6,
                    help="strength of the eye/brow/cheek motion around the photo's own expression (lips excluded)")
+    g.add_argument("--eyes", type=float, default=1.0, help="strength of the model's eye motion")
+    g.add_argument("--brows", type=float, default=0.8, help="strength of the model's eyebrow motion")
+    g.add_argument("--blinks", type=float, default=1.0,
+                   help="depth of the added natural blinks every few seconds (0 = none)")
+    g.add_argument("--smooth-lips", type=float, default=0.8, help="motion smoothing of the lips, frames (sigma)")
+    g.add_argument("--smooth-face", type=float, default=1.5, help="motion smoothing of eyes/brows/cheeks, frames")
+    g.add_argument("--smooth-pose", type=float, default=2.0, help="motion smoothing of the head pose, frames")
+    g.add_argument("--pause-close", type=float, default=0.7,
+                   help="how far the lips go back to the photo's mouth in pauses (0..1)")
+    g.add_argument("--pause-ramp", type=int, default=9, help="frames over which the lips close/open at a pause")
     g.add_argument("--driving-multiplier", type=float, default=1.0)
     g.add_argument("--pose-ref", choices=["frame0", "mean", "window"], default="window")
     g.add_argument("--pose-window", type=float, default=8.0, help="seconds, for --pose-ref window")

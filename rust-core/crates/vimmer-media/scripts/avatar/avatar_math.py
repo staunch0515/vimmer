@@ -2,6 +2,9 @@
 import numpy as np
 
 LIP_IDX = (6, 12, 14, 17, 19, 20)
+# LivePortrait implicit keypoints moved by its expression editor's blink/eyeball and eyebrow controls
+EYE_IDX = (11, 13, 15, 16)
+BROW_IDX = (1, 2)
 
 
 def square_frame(box, img_w, img_h, scale=2.4, down=0.12):
@@ -185,3 +188,54 @@ def pause_gate(samples, sr, fps, n_frames, min_pause=3, rel=0.02, ramp=5):
         else:
             i += 1
     return moving_mean(gate, ramp) if 1 < ramp < n_frames else gate
+
+
+def gaussian_smooth(values, sigma):
+    """Zero-phase Gaussian smoothing along axis 0 (edges reflected). sigma in frames; <= 0 is a no-op.
+
+    The sampled motion carries frame-to-frame jitter (a trembling mouth and face); the whole clip is
+    known up front, so a centred filter removes it without any lag."""
+    v = np.asarray(values, dtype=np.float64)
+    if sigma <= 0 or v.shape[0] < 2:
+        return v.copy()
+    r = max(1, int(np.ceil(3.0 * sigma)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / float(sigma)) ** 2)
+    k /= k.sum()
+    n = v.shape[0]
+    idx = np.arange(-r, n + r)
+    period = 2 * (n - 1)
+    idx = np.abs(np.mod(idx, period))
+    idx = np.where(idx >= n, period - idx, idx)  # reflect without repeating the edge sample
+    padded = v[idx]
+    out = np.zeros_like(v)
+    for j, w in enumerate(k):
+        out += w * padded[j:j + n]
+    return out
+
+
+def blink_curve(n_frames, fps, seed=0, min_gap=2.5, max_gap=5.5, close=0.08, hold=0.04, open_=0.16):
+    """Per-frame eyelid closure in 0..1 with natural-looking blinks.
+
+    People blink every few seconds, quickly down and a bit slower back up (~0.3 s in all). The
+    motion model's own blinks are weak, which is a big part of why a talking photo looks stared-at.
+    Blink times are random in [min_gap, max_gap] seconds apart, reproducible from `seed`."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(n_frames)
+    c, h, o = close * fps, hold * fps, open_ * fps
+    t = rng.uniform(0.6, max_gap) * fps
+    while t < n_frames:
+        start = t
+        for i in range(int(np.floor(start)), min(n_frames, int(np.ceil(start + c + h + o)) + 1)):
+            x = i - start
+            if x < 0:
+                y = 0.0
+            elif x < c:
+                y = x / c
+            elif x < c + h:
+                y = 1.0
+            else:
+                y = max(0.0, 1.0 - (x - c - h) / o)
+            y = y * y * (3 - 2 * y)
+            out[i] = max(out[i], y)
+        t += rng.uniform(min_gap, max_gap) * fps
+    return out
