@@ -557,7 +557,7 @@ export const EditorTimeline = ({
       <div className="timeline-head">
         <span className="section-label">Timeline</span>
         <span className="dim mono" data-timeline-total title={map.estimated ? "≈：含估算的长度（未合成的旁白、待检测的节拍或正在更新的解析），渲染时可能变" : "成片时长"}>
-          {map.estimated ? "≈" : ""}{timecode(totalMs)} total
+          <span style={{ visibility: map.estimated ? "visible" : "hidden" }}>≈</span>{timecode(totalMs)} total
         </span>
         {Math.abs(map.savedTotalMs - map.totalMs) > ROUNDING_MS && <span className="dim mono" data-saved-total>（已保存 {timecode(map.savedTotalMs)}）</span>}
         {map.beatsPending && <span className="warn" data-beats-pending title="节拍还没检测：切点还没踩拍，渲染时可能会移动">节拍待检测</span>}
@@ -648,7 +648,7 @@ export const EditorTimeline = ({
               const broken = brokenRun(i);
               // A video dragged over a selected scene of a multi-selection spreads over the selection.
               const dropping = dropTarget !== null && (dropTarget === i || (picked.length > 1 && picked.includes(dropTarget) && picked.includes(i)));
-              const classes = ["block", "scene", active && "active", focus && "focus", moving && "moving", sp.estimated && "estimated", sp.stale && "stale", label.differs && "differs", clip && strip && strip !== "pending" && "has-strip", dropping && "drop-target"].filter(Boolean).join(" ");
+              const classes = ["block", "scene", active && "active", focus && "focus", moving && "moving", sp.estimated && "estimated", sp.stale && !sp.held && "stale", label.differs && "differs", clip && strip && strip !== "pending" && "has-strip", dropping && "drop-target"].filter(Boolean).join(" ");
               return (
                 <div
                   key={`${scene.id}-${i}`}

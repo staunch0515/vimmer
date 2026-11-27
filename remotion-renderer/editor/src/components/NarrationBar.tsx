@@ -54,7 +54,7 @@ export const NarrationBar = ({ counts, narratable, status, onListenAll }: Props)
         </span>
       )}
       {line && (
-        <span data-background-status={bg.status?.state} className={line.tone === "busy" ? undefined : line.tone}>
+        <span data-background-status={bg.status?.state} className={line.tone === "busy" ? undefined : line.tone} title={line.text}>
           {line.tone === "busy" && <span className="spinner" aria-hidden />} {line.text}
         </span>
       )}
@@ -65,9 +65,9 @@ export const NarrationBar = ({ counts, narratable, status, onListenAll }: Props)
         </label>
       )}
       {!counts && narratable && !status.busy && !status.error && <span className="dim">点「试听全部」合成旁白并从头播放</span>}
-      {status.error && <span className="error">{status.error}</span>}
+      {status.error && <span className="error" title={status.error}>{status.error}</span>}
       {status.warnings.map((w) => (
-        <span key={w} className="warn">
+        <span key={w} className="warn" title={w}>
           {w}
         </span>
       ))}
