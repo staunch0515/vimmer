@@ -131,10 +131,10 @@ const useProbe = (photo: string): ProbeResult | "checking" | null => {
 const ProbeLine = ({ photo }: { photo: string }) => {
   const r = useProbe(photo);
   if (!r) return null;
-  if (r === "checking") return <div className="dim" data-avatar-probe="checking">正在检查照片里的人脸…</div>;
-  if (!r.ok) return <div className="field-error" data-avatar-probe="error">检查人脸没有完成：{r.error}</div>;
+  if (r === "checking") return <div className="dim" data-avatar-probe="checking">Checking for a face in the photo…</div>;
+  if (!r.ok) return <div className="field-error" data-avatar-probe="error">Face check did not finish: {r.error}</div>;
   const cls = r.state === "found" ? "ok" : r.state === "no_face" || r.state === "missing" ? "bad" : "dim";
-  return <div className={cls} data-avatar-probe={r.state}>{r.state === "no_face" ? "✗ 没找到清晰的正脸：请换一张" : r.zh}</div>;
+  return <div className={cls} data-avatar-probe={r.state}>{r.state === "no_face" ? "✗ No clear front-facing face found: try another photo" : r.zh}</div>;
 };
 
 /** 「生成数字人」: status per run, the button (or why it is off), progress and 取消. */
@@ -145,11 +145,11 @@ export const AvatarGenerate = ({ av, timeline }: { av: AvatarController; timelin
   const running = av.job.status === "running";
   const p = av.job.status === "running" ? av.job.progress : null;
   const pct = Math.round(progressFraction(p) * 100);
-  const left = p?.text.match(/约 [^)）]+/)?.[0];
+  const left = p?.text.match(/about \d+ (?:min|s)\b|约 [^)）]+/)?.[0];
   const total = av.status?.ok ? av.status.missing_estimate_s : 0;
   return (
     <div className="subform" data-avatar-generate>
-      {av.status && !av.status.ok && <div className="field-error">读不到数字人状态：{av.status.error}</div>}
+      {av.status && !av.status.ok && <div className="field-error">Cannot read the narrator avatar status: {av.status.error}</div>}
       {lines.length > 0 && (
         <ul className="avatar-status" data-avatar-status>
           {lines.map((l, i) => (
@@ -162,14 +162,14 @@ export const AvatarGenerate = ({ av, timeline }: { av: AvatarController; timelin
       )}
       {running ? (
         <div data-avatar-progress>
-          <div className="render-stage dim">{p ? `第 ${Math.max(p.run, 1)}/${Math.max(p.runs, 1)} 段 · ${p.total ? `${p.done}/${p.total} 帧` : p.text}` : "准备中…"}</div>
+          <div className="render-stage dim">{p ? `Part ${Math.max(p.run, 1)}/${Math.max(p.runs, 1)} · ${p.total ? `${p.done}/${p.total} frames` : p.text}` : "Preparing…"}</div>
           <div className="render-bar" aria-label={`${pct} percent`}>
             <span style={{ width: `${pct}%` }} />
           </div>
           <div className="row">
-            <span className="mono dim">{pct}% · {left ? `还要${left}` : total ? `共${aboutTime(total)}` : ""}</span>
+            <span className="mono dim">{pct}% · {left ? `${left} left` : total ? `${aboutTime(total)} in all` : ""}</span>
             <span className="spacer" />
-            <button className="btn small danger" onClick={av.cancel} data-avatar-cancel>取消</button>
+            <button className="btn small danger" onClick={av.cancel} data-avatar-cancel>Cancel</button>
           </div>
         </div>
       ) : (
@@ -181,15 +181,15 @@ export const AvatarGenerate = ({ av, timeline }: { av: AvatarController; timelin
             onClick={av.generate}
             data-avatar-start
           >
-            生成数字人{needsGenerating(av.status) ? `（${aboutTime(total)}）` : ""}
+            Generate narrator avatar{needsGenerating(av.status) ? ` (${aboutTime(total)})` : ""}
           </button>
           {!ready && av.env && <div className="hint dim" data-avatar-env={av.env.state}>{av.env.zh}</div>}
-          {ready && !needsGenerating(av.status) && av.status?.ok && <div className="hint dim">都已生成：渲染会直接用。</div>}
+          {ready && !needsGenerating(av.status) && av.status?.ok && <div className="hint dim">All generated: the render will use them directly.</div>}
         </>
       )}
-      {av.job.status === "cancelled" && <div className="dim">已取消，没有留下半成品。</div>}
-      {av.job.status === "failed" && <div className="field-error">生成失败：{av.job.error}</div>}
-      {av.job.status === "done" && <div className="ok">✓ 数字人生成好了</div>}
+      {av.job.status === "cancelled" && <div className="dim">Cancelled; nothing half-finished was left behind.</div>}
+      {av.job.status === "failed" && <div className="field-error">Generation failed: {av.job.error}</div>}
+      {av.job.status === "done" && <div className="ok">✓ Narrator avatar generated</div>}
     </div>
   );
 };
@@ -201,46 +201,46 @@ export const AvatarSection = ({ timeline, dispatch, av }: { timeline: VideoTimel
   const fromBrand = !timeline.avatar && !!timeline.brand?.avatar;
   return (
     <div className="subform" data-avatar-section>
-      <div className="section-title">数字人讲解人 Narrator</div>
-      <div className="dim">角落里一个会说话的人像，嘴型跟着旁白动。{fromBrand ? "现在用的是品牌里的设置；改动会存到这个视频里。" : ""}</div>
-      <Field label="讲解人照片" hint="PNG / JPEG">
+      <div className="section-title">Narrator avatar</div>
+      <div className="dim">A talking portrait in the corner; its mouth follows the narration.{fromBrand ? " Using the brand settings for now; changes are saved to this video." : ""}</div>
+      <Field label="Narrator photo" hint="PNG / JPEG">
         <MediaInput kind="image" value={a?.photo ?? ""} placeholder="assets/me.png" onChange={(v) => set(v ? { photo: v } : null)} />
       </Field>
-      <div className="hint dim">一张清晰的正脸：一个人，头和肩膀，看镜头，不戴墨镜。</div>
+      <div className="hint dim">A clear front-facing photo: one person, head and shoulders, looking at the camera, no sunglasses.</div>
       {a?.photo && <ProbeLine photo={a.photo} />}
       {a?.photo && (
         <>
-          <Field label="位置 Corner">
+          <Field label="Corner">
             <CornerPicker name="default" value={a.corner ?? AVATAR_DEFAULTS.corner} onChange={(c) => set({ corner: c })} />
           </Field>
-          <Field label="大小 Size" hint={`${Math.round((a.size ?? AVATAR_DEFAULTS.size) * 100)}% 画面高度`}>
+          <Field label="Size" hint={`${Math.round((a.size ?? AVATAR_DEFAULTS.size) * 100)}% of frame height`}>
             <input type="range" data-avatar-size min={0.1} max={0.6} step={0.01} value={a.size ?? AVATAR_DEFAULTS.size} onChange={(e) => set({ size: Number(e.target.value) })} />
           </Field>
-          <Field label="形状 Shape">
+          <Field label="Shape">
             <div className="segmented" role="radiogroup" aria-label="Shape">
               {(["circle", "rounded"] as const).map((s) => (
                 <button key={s} type="button" role="radio" aria-checked={(a.shape ?? "circle") === s} className={`seg${(a.shape ?? "circle") === s ? " active" : ""}`} data-avatar-shape={s} onClick={() => set({ shape: s })}>
-                  {s === "circle" ? "圆形" : "圆角方形"}
+                  {s === "circle" ? "Circle" : "Rounded square"}
                 </button>
               ))}
             </div>
           </Field>
           <label className="check">
             <input type="checkbox" data-avatar-border checked={!!a.border} onChange={(e) => set({ border: e.target.checked ? { color: AVATAR_DEFAULTS.borderColor, width: AVATAR_DEFAULTS.borderWidth } : undefined })} />
-            边框 Border
+            Border
             {a.border && (
               <input type="color" aria-label="Border color" value={(a.border.color ?? AVATAR_DEFAULTS.borderColor).slice(0, 7).toLowerCase()} onChange={(e) => set({ border: { ...a.border, color: e.target.value.toUpperCase() } })} />
             )}
           </label>
           <details className="render-advanced">
-            <summary>高级 Advanced</summary>
-            <Field label="边距 Margin" hint="0.04 = 默认">
+            <summary>Advanced</summary>
+            <Field label="Margin" hint="0.04 = default">
               <input type="number" data-avatar-margin min={0} max={0.3} step={0.01} value={a.margin ?? AVATAR_DEFAULTS.margin} onChange={(e) => set({ margin: Number(e.target.value) })} />
             </Field>
           </details>
-          <div className="hint ok" data-avatar-look-note>改位置、大小、形状、边框不用重新生成。</div>
+          <div className="hint ok" data-avatar-look-note>Changing the corner, size, shape or border does not need regenerating.</div>
           <AvatarGenerate av={av} timeline={timeline} />
-          <button className="btn ghost small" onClick={() => set(null)} data-avatar-remove>去掉讲解人</button>
+          <button className="btn ghost small" onClick={() => set(null)} data-avatar-remove>Remove narrator</button>
         </>
       )}
     </div>
@@ -271,33 +271,33 @@ export const SceneAvatarFields = ({
   const fixes = findings.map(overTextFix).filter((f): f is NonNullable<typeof f> => !!f && f.index === index);
   return (
     <div className="subform" data-scene-avatar>
-      <div className="section-title">数字人讲解人</div>
+      <div className="section-title">Narrator avatar</div>
       <label className="check">
         <input type="checkbox" data-scene-avatar-toggle checked={shown !== null} onChange={(e) => set({ enabled: e.target.checked })} />
-        本场景显示讲解人
+        Show the narrator in this scene
       </label>
       {shown && (
         <>
-          <Field label="位置 Corner">
-            <CornerPicker name="scene" value={own.corner} inherit={`默认（${CORNER_LABELS[def?.corner ?? AVATAR_DEFAULTS.corner]}）`} onChange={(c) => set({ corner: c })} />
+          <Field label="Corner">
+            <CornerPicker name="scene" value={own.corner} inherit={`Default (${CORNER_LABELS[def?.corner ?? AVATAR_DEFAULTS.corner]})`} onChange={(c) => set({ corner: c })} />
           </Field>
-          <Field label="换一张照片" hint="留空：用默认照片（要重新生成）">
+          <Field label="Use a different photo" hint="Leave empty to use the default photo (needs regenerating)">
             <MediaInput kind="image" value={own.photo ?? ""} placeholder={def?.photo ?? "assets/other.png"} onChange={(v) => set({ photo: v || undefined })} />
           </Field>
           {fixes.map((f) => (
             <div key={f.corner} className="row warn" data-avatar-fix={f.corner}>
-              <span>讲解人挡住了文字</span>
+              <span>The narrator covers the text</span>
               <span className="spacer" />
-              <button className="btn small" onClick={() => set({ corner: f.corner })}>移到{CORNER_LABELS[f.corner]}角</button>
+              <button className="btn small" onClick={() => set({ corner: f.corner })}>Move to {CORNER_LABELS[f.corner].toLowerCase()}</button>
             </div>
           ))}
           {onCheck && fixes.length === 0 && (
-            <button className="btn ghost small" onClick={onCheck} data-avatar-check>检查是否挡住文字</button>
+            <button className="btn ghost small" onClick={onCheck} data-avatar-check>Check whether it covers the text</button>
           )}
         </>
       )}
       {(scene.avatar && Object.keys(scene.avatar).length > 0) && (
-        <button className="btn ghost small" onClick={() => set(null)}>恢复默认</button>
+        <button className="btn ghost small" onClick={() => set(null)}>Restore default</button>
       )}
     </div>
   );

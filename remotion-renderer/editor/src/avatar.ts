@@ -31,7 +31,7 @@ export const avatarEnv = async (): Promise<AvatarEnv> => {
   try {
     return await invoke<AvatarEnv>("avatar_env");
   } catch (e) {
-    return { state: "unsupported", message: String(e), zh: `不能检查数字人引擎：${String(e)}` };
+    return { state: "unsupported", message: String(e), zh: `Cannot check the narrator avatar engine: ${String(e)}` };
   }
 };
 
@@ -48,8 +48,8 @@ export const avatarStatus = async (timelineJson: string): Promise<AvatarStatus |
 
 export const probeFace = async (photo: string): Promise<ProbeResult> => {
   const m = mock();
-  if (m) return m.probe ?? { ok: true, state: "found", zh: "✓ 找到清晰的正脸" };
-  if (!inTauri()) return { ok: true, state: "unavailable", zh: "浏览器编辑器不能检查人脸；在桌面应用里会检查。" };
+  if (m) return m.probe ?? { ok: true, state: "found", zh: "✓ Found a clear front-facing face" };
+  if (!inTauri()) return { ok: true, state: "unavailable", zh: "The browser editor cannot check faces; the desktop app will check." };
   try {
     // A photo named by id is asked for by its current path in the project.
     return await invoke<ProbeResult>("avatar_probe", { args: { photo: refPath(photo), projectDir: openProjectDir() } });
@@ -69,7 +69,7 @@ export const startAvatarGenerate = async (timelineJson: string, options: unknown
     mockListeners?.progress({ kind: "stage", name: "Narrator avatar 1/1: preparing speech" });
     mockTimer = window.setInterval(() => {
       done += 1;
-      mockListeners?.progress({ kind: "stage", name: `Narrator avatar 1/1: ${done}/${total} frames, about 1 min (约 1 分钟) left` });
+      mockListeners?.progress({ kind: "stage", name: `Narrator avatar 1/1: ${done}/${total} frames, about 1 min left` });
       if (done >= total) {
         window.clearInterval(mockTimer!);
         mockTimer = null;

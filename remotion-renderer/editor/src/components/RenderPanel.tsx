@@ -73,7 +73,7 @@ type Props = {
 /** The one-click fix's button text, or null when the finding has none. */
 const fixLabel = (f: CheckFinding): string | null => {
   const fix = overTextFix(f);
-  return fix ? `移到${CORNER_LABELS[fix.corner]}角` : null;
+  return fix ? `Move to ${CORNER_LABELS[fix.corner].toLowerCase()}` : null;
 };
 
 const SEVERITY_LABEL = { error: "Error", warning: "Warning", info: "Info" } as const;
@@ -194,9 +194,9 @@ const RenderCache = () => {
   const bound = info ? (CACHE_BOUNDS.some((b) => b.value === info.maxBytes) ? String(info.maxBytes) : "custom") : "";
   return (
     <div className="field" data-render-cache>
-      <span className="field-label">Render cache · 渲染缓存</span>
+      <span className="field-label">Render cache</span>
       <span className="hint dim" data-render-cache-info>
-        {info ? cacheText(info) : "…"}。没改动的分块直接复用；渲染失败或取消后，再渲染只补剩下的分块。
+        {info ? cacheText(info) : "…"}. Unchanged segments are reused; after a failed or cancelled render, rendering again only fills in the remaining segments.
       </span>
       <div className="row">
         <select
@@ -215,9 +215,9 @@ const RenderCache = () => {
           className="btn small"
           data-render-cache-clear
           disabled={!info || busy || info.entries === 0}
-          onClick={() => run(clearRenderCache(), (i) => `已清除，释放 ${sizeText(i.freedBytes ?? 0)}`)}
+          onClick={() => run(clearRenderCache(), (i) => `Cleared, freed ${sizeText(i.freedBytes ?? 0)}`)}
         >
-          清除渲染缓存
+          Clear render cache
         </button>
       </div>
       {note && <span className="hint" data-render-cache-note>{note}</span>}
@@ -238,7 +238,7 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
   onVoice: (lang: VoiceLang, voice: string | null) => void;
 }) => (
   <div className="field" data-default-voices>
-    <span className="field-label">Default voices · 默认音色（场景没指定音色时）</span>
+    <span className="field-label">Default voices (when a scene sets no voice)</span>
     <div className="render-grid">
       {LANGS.map((lang) => {
         const v = voices[lang] ?? "";
@@ -248,7 +248,7 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
             <span className="field-label">{LANG_LABELS[lang]}</span>
             {engine === "kokoro" && !other ? (
               <select value={v} data-voice-lang={lang} onChange={(e) => onVoice(lang, e.target.value || null)}>
-                <option value="">内置（{DEFAULT_KOKORO[lang]}）</option>
+                <option value="">Built-in ({DEFAULT_KOKORO[lang]})</option>
                 {KOKORO_VOICES.filter((k) => k.lang === lang).map((k) => (
                   <option key={k.id} value={k.id}>{k.label} · {k.id}</option>
                 ))}
@@ -257,11 +257,11 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
               <input
                 value={v}
                 data-voice-lang={lang}
-                placeholder={engine === "say" ? "内置（按语言）" : "内置"}
+                placeholder={engine === "say" ? "Built-in (by language)" : "Built-in"}
                 onChange={(e) => onVoice(lang, e.target.value || null)}
               />
             )}
-            {other && <span className="hint dim">{engine === "kokoro" ? "say" : "Kokoro"} 的音色，当前引擎不用它</span>}
+            {other && <span className="hint dim">{engine === "kokoro" ? "say" : "Kokoro"} voice; the current engine does not use it</span>}
           </label>
         );
       })}
@@ -290,8 +290,8 @@ const Setup = (p: Props) => {
       <div className="render-body">
         <div className="hint dim" data-settings-note>
           {p.settingsOffered
-            ? "下面的引擎与字幕设置来自这台电脑以前为本文件记住的选择；改动任意一项后会写入时间线（可撤销），随工程保存。"
-            : "引擎、音色与字幕设置保存在时间线里，换一台电脑渲染结果相同；改动可撤销。"}
+            ? "The engine and subtitle settings below come from what this computer remembered for this file; changing any of them writes them into the timeline (can be undone) and saves them with the project."
+            : "Engine, voice and subtitle settings are saved in the timeline, so another computer renders the same result; changes can be undone."}
         </div>
         <label className="field">
           <span className="field-label">Voice engine</span>
@@ -340,7 +340,7 @@ const Setup = (p: Props) => {
             <NumberField label="Render jobs" value={o.renderJobs} placeholder={d.renderJobs} min={1} onChange={(v) => set({ renderJobs: v })} />
             <NumberField label="Image jobs" value={o.preprocessJobs} placeholder={d.preprocessJobs} min={1} onChange={(v) => set({ preprocessJobs: v })} />
             <label className="field">
-              <span className="field-label">Recognition language（时间线设置）</span>
+              <span className="field-label">Recognition language (timeline setting)</span>
               <input value={v.whisperLanguage} placeholder="guess" data-setting="language" onChange={(e) => setting({ whisperLanguage: e.target.value })} />
             </label>
           </div>
@@ -350,15 +350,15 @@ const Setup = (p: Props) => {
         {p.hasAvatar && (
           <label className="check">
             <input type="checkbox" data-require-avatar checked={o.requireAvatar} onChange={(e) => set({ requireAvatar: e.target.checked })} />
-            必须带数字人（没生成就停下，不渲染）
+            Require the narrator avatar (stop instead of rendering if it is not generated)
           </label>
         )}
         {p.avatarWarning && (
           <div className={`render-check avatar-warning ${p.avatarWarning.level === "block" ? "bad" : "warn"}`} data-avatar-warning={p.avatarWarning.level}>
             <strong>{p.avatarWarning.text}</strong>
             <div className="row">
-              {p.onGenerateThenRender && <button className="btn small primary" onClick={p.onGenerateThenRender} data-generate-then-render>先生成再渲染</button>}
-              {p.onRenderWithoutAvatar && <button className="btn small" onClick={p.onRenderWithoutAvatar} data-render-without-avatar>不带数字人渲染</button>}
+              {p.onGenerateThenRender && <button className="btn small primary" onClick={p.onGenerateThenRender} data-generate-then-render>Generate, then render</button>}
+              {p.onRenderWithoutAvatar && <button className="btn small" onClick={p.onRenderWithoutAvatar} data-render-without-avatar>Render without the avatar</button>}
             </div>
           </div>
         )}
@@ -389,7 +389,7 @@ const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender:
   const c = review.changes;
   return (
     <>
-      <div className="render-title" style={{ color: "var(--amber)" }} data-render-review>时长与预览不同 · Check the new lengths</div>
+      <div className="render-title" style={{ color: "var(--amber)" }} data-render-review>Check the new lengths: they differ from the preview</div>
       <div className="render-body">
         <ul className="findings" data-review-reasons style={{ fontSize: 12 }}>
           {review.reasons.map((r, i) => (
@@ -399,7 +399,7 @@ const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender:
         {rows.length > 0 && (
           <table data-review-scenes style={{ width: "100%", fontSize: 12, borderCollapse: "collapse", textAlign: "left" }}>
             <thead>
-              <tr><th>场景</th><th>预览</th><th>实测</th><th /></tr>
+              <tr><th>Scene</th><th>Preview</th><th>Measured</th><th /></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -414,13 +414,13 @@ const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender:
           </table>
         )}
         <div className="render-stage dim">
-          总长 {(c.seen_total_ms / 1000).toFixed(2)} 秒 → {(c.total_ms / 1000).toFixed(2)} 秒。没有渲染任何内容；预览已按新的时长更新。
+          Total length {(c.seen_total_ms / 1000).toFixed(2)} s → {(c.total_ms / 1000).toFixed(2)} s. Nothing was rendered; the preview now uses the new lengths.
         </div>
       </div>
       <div className="render-foot">
         <span className="spacer" />
-        <button className="btn small ghost" data-review-cancel onClick={() => { clearRenderOutcome(); onDismiss(); }}>取消</button>
-        <button className="btn small primary" data-review-accept onClick={() => { acceptNewTime(); onRender(); }}>按新的时长渲染</button>
+        <button className="btn small ghost" data-review-cancel onClick={() => { clearRenderOutcome(); onDismiss(); }}>Cancel</button>
+        <button className="btn small primary" data-review-accept onClick={() => { acceptNewTime(); onRender(); }}>Render with the new lengths</button>
       </div>
     </>
   );
@@ -445,7 +445,7 @@ export const RenderPanel = (props: Props) => {
           <div className="render-stage dim">
             {view.stage}
             {view.chunks && view.chunks.total > 0 ? ` · segment ${Math.min(view.chunks.done + 1, view.chunks.total)} of ${view.chunks.total}` : ""}
-            {view.chunks?.reused ? <span data-render-reused>{` · 复用 ${view.chunks.reused} 块`}</span> : null}
+            {view.chunks?.reused ? <span data-render-reused>{` · reused ${view.chunks.reused}`}</span> : null}
           </div>
           <div className="render-bar" aria-label={`${pct} percent`}>
             <span style={{ width: `${pct}%` }} />

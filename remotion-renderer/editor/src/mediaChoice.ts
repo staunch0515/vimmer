@@ -41,7 +41,7 @@ export type ChoiceRow = {
 const s1 = (ms: number) => (ms / 1000).toFixed(1);
 
 const place = (field: string): string =>
-  field === "video" ? "背景视频" : field === "image" ? "背景图片" : field.startsWith("layer ") ? `图层 ${field.slice(6)}` : field;
+  field === "video" ? "Background video" : field === "image" ? "Background image" : field.startsWith("layer ") ? `Layer ${field.slice(6)}` : field;
 
 /** The file of `ref` among the panel's assets (by id, else by path). */
 export const assetOfRef = (assets: AssetInfo[], ref: string): AssetInfo | null => {
@@ -62,12 +62,12 @@ export const choiceRows = (media: MediaChoice[] | undefined, timeline: VideoTime
       const i = index(m.scene_id);
       return {
         sceneId: m.scene_id,
-        scene: i >= 0 ? `第 ${i + 1} 幕` : m.scene_id,
+        scene: i >= 0 ? `Scene ${i + 1}` : m.scene_id,
         place: place(m.field),
         name: m.name ?? asset?.name ?? m.asset,
         kind: m.kind ?? asset?.kind ?? null,
         asset,
-        trim: trimmed && end !== null ? `${s1(start)}–${s1(end)} 秒` : null,
+        trim: trimmed && end !== null ? `${s1(start)}–${s1(end)} s` : null,
         reason: m.reason?.trim() ? m.reason.trim() : null,
         thumbAtMs: start + 100,
       };
@@ -78,5 +78,5 @@ export const choiceRows = (media: MediaChoice[] | undefined, timeline: VideoTime
 export const analysisHint = (assets: AssetInfo[]): { count: number; text: string } | null => {
   const n = unanalyzed(assets).filter((a) => a.kind === "video" || a.kind === "image").length;
   if (n === 0) return null;
-  return { count: n, text: `${n} 个素材还没分析，助手只能按文件名、时长和转写选材。分析后能按画面内容挑选。` };
+  return { count: n, text: `${n} media files have not been analyzed, so the assistant can only choose by file name, duration and transcript. After analysis it can choose by picture content.` };
 };

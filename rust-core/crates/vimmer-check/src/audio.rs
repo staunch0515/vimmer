@@ -324,11 +324,11 @@ pub fn check_sources(timeline: &VideoTimeline, public_dir: &Path, ffmpeg: &Path)
                         if cut > CUT_ERROR_MS { Severity::Error } else { Severity::Warning },
                         "audio.cut_off",
                         format!(
-                            "audio `{}` is {dur} ms but only {available} ms fit before the scene ends: the last {cut} ms are cut (scene audio follows its scene and stops at the cut; a voice-over that runs on belongs on the voice-over track, 移到旁白音轨)",
+                            "audio `{}` is {dur} ms but only {available} ms fit before the scene ends: the last {cut} ms are cut (scene audio follows its scene and stops at the cut; a voice-over that runs on belongs on the voice-over track)",
                             audio.source
                         ),
                         Suggestion::set(
-                            format!("lengthen the scene to {needed} ms, or move the audio to the voice-over track (移到旁白音轨) so it plays past the cut"),
+                            format!("lengthen the scene to {needed} ms, or move the audio to the voice-over track so it plays past the cut"),
                             scene_path(i, "duration_ms"),
                             json!(needed),
                         ),

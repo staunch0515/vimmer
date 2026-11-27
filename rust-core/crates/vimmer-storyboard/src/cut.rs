@@ -153,14 +153,14 @@ impl Picked {
 pub fn pick(entries: &[ManifestEntry], ids: Option<&[String]>) -> Picked {
     let usable = |e: &ManifestEntry| -> Result<(), String> {
         if e.missing {
-            return Err("文件不在项目里了".into());
+            return Err("The file is no longer in the project".into());
         }
         match e.kind.as_str() {
-            "video" if e.duration_ms.unwrap_or(0) == 0 => Err("读不出视频长度".into()),
+            "video" if e.duration_ms.unwrap_or(0) == 0 => Err("Cannot read the video length".into()),
             "video" | "image" => Ok(()),
-            "audio" => Err("音频文件不作为画面使用（按素材出片只用视频和图片）".into()),
-            "icon" => Err("SVG 图标不作为画面使用".into()),
-            _ => Err("字体不是画面".into()),
+            "audio" => Err("Audio files are not used as pictures (cut from media uses only videos and images)".into()),
+            "icon" => Err("SVG icons are not used as pictures".into()),
+            _ => Err("Fonts are not pictures".into()),
         }
     };
     let mut out = Picked::default();
@@ -178,7 +178,7 @@ pub fn pick(entries: &[ManifestEntry], ids: Option<&[String]>) -> Picked {
                     continue;
                 }
                 match entries.iter().find(|e| &e.id == id) {
-                    None => out.skipped.push(Skipped { id: id.clone(), reason: "素材清单里没有这个文件".into() }),
+                    None => out.skipped.push(Skipped { id: id.clone(), reason: "This file is not in the media list".into() }),
                     Some(e) => match usable(e) {
                         Ok(()) => out.entries.push(e.clone()),
                         Err(reason) => out.skipped.push(Skipped { id: id.clone(), reason }),
@@ -603,7 +603,7 @@ pub fn check(raw: &str, ctx: &CutContext, check_length: bool) -> Result<Checked,
             if check_length {
                 return Err(Rejected { problems: vec![message], length_only: true });
             }
-            warnings.push(format!("总长 {} 秒，与目标 {} 秒相差超过 {} 秒（已请模型修正过一次）", secs(total), secs(target), secs(tol)));
+            warnings.push(format!("Total length {} s differs from the {} s target by more than {} s (the model was asked to fix it once)", secs(total), secs(target), secs(tol)));
         }
     }
     Ok(Checked { status: CutStatus::Ok, explanation, title: reply.title.trim().to_string(), scenes, total_ms: total, warnings })

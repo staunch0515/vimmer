@@ -61,7 +61,7 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
     <div className="voice-picker" data-voice-picker>
       <div className="voice-row">
         <select value={voice} onChange={(e) => onChange(withVoice(narration, e.target.value || null))} data-voice-select>
-          <option value="">自动（按文字语言 · Kokoro {DEFAULT_KOKORO[lang]}）</option>
+          <option value="">Auto (by text language · Kokoro {DEFAULT_KOKORO[lang]})</option>
           {(Object.keys(LANG_LABELS) as VoiceLang[]).map((l) => (
             <optgroup key={l} label={LANG_LABELS[l]}>
               {KOKORO_VOICES.filter((v) => v.lang === l).map((v) => (
@@ -70,7 +70,7 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
             </optgroup>
           ))}
           {voice && !kokoroVoice(voice) && (
-            <option value={voice}>{voice}{old ? "（旧 macOS say 声音）" : ""}</option>
+            <option value={voice}>{voice}{old ? " (old macOS say voice)" : ""}</option>
           )}
         </select>
         {audioUrl && (
@@ -78,24 +78,24 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
             type="button"
             className="btn ghost small"
             disabled={status.busy}
-            title={`试听 ${sampleVoice.label}（本机合成，第一次要几十秒）`}
+            title={`Listen to ${sampleVoice.label} (synthesized on this Mac; the first time takes tens of seconds)`}
             onClick={() => void play()}
             data-voice-sample
           >
-            {status.busy ? "合成中…" : "▶ 试听声音"}
+            {status.busy ? "Synthesizing…" : "▶ Listen to voice"}
           </button>
         )}
       </div>
       {old && (
         <div className="voice-old" role="status" data-voice-old>
-          <span>这个声音已不推荐（macOS 自带的 say，听起来比较机械）。</span>
+          <span>This voice is no longer recommended (macOS’s built-in say sounds fairly robotic).</span>
           <button
             type="button"
             className="btn small"
             onClick={() => onChange(withVoice(narration, sayToKokoro(voice, spoken)))}
             data-voice-to-kokoro
           >
-            换成 Kokoro（{kokoroVoice(sayToKokoro(voice, spoken))?.label ?? sayToKokoro(voice, spoken)}）
+            Switch to Kokoro ({kokoroVoice(sayToKokoro(voice, spoken))?.label ?? sayToKokoro(voice, spoken)})
           </button>
         </div>
       )}

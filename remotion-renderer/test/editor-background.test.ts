@@ -58,7 +58,7 @@ test("fitSceneClip: no speech → the scene follows the clip (duration_mode clip
   const t = timeline(scene("a", 5000), scene("b", 5000));
   const fit = fitSceneClip(t, 0, { src: "c.mp4" }, 12_400, MAX);
   assert.deepEqual(fit.patch, { video: { src: "c.mp4" }, duration_mode: "clip", duration_ms: 1000 });
-  assert.equal(fit.note, "场景时长随片段（12.4 秒），修剪片段时跟着变");
+  assert.equal(fit.note, "Scene length follows the clip (12.4 s) and changes when you trim the clip");
   // A 3 s clip: the same rule (the resolver makes the scene 3 s; no freeze).
   assert.equal(fitSceneClip(t, 0, { src: "c.mp4" }, 3000, MAX).patch.duration_mode, "clip");
   // The minimum is the scene's floor: a keyframe at 2.5 s keeps it.
@@ -80,14 +80,14 @@ test("fitSceneClip: the timeline stays within its cap (the scene is fixed at the
   const t = timeline(scene("a", 5000), scene("b", 190_000));
   const fit = fitSceneClip(t, 0, { src: "long.mp4" }, 60_000, MAX);
   assert.deepEqual(fit.patch, { video: { src: "long.mp4" }, duration_mode: "fixed", duration_ms: 10_000 });
-  assert.match(fit.note!, /片段长 60\.0 秒.*200\.0 秒.*10\.0 秒/);
+  assert.match(fit.note!, /clip is 60\.0 s.*200\.0 s.*10\.0 s/);
 });
 
 test("fitSceneClip: speech keeps the length; a shorter clip loops instead of freezing", () => {
   const narrated = timeline(scene("a", 8000, { narration: { voice: "x" } } as Partial<Scene>));
   const short = fitSceneClip(narrated, 0, { src: "c.mp4" }, 3000, MAX);
   assert.deepEqual(short.patch, { video: { src: "c.mp4", fit_time: "loop" } });
-  assert.equal(short.note, "片段比场景短，已设为循环");
+  assert.equal(short.note, "The clip is shorter than the scene; set to loop");
   // Longer than the scene: cut, nothing to say.
   assert.deepEqual(fitSceneClip(narrated, 0, { src: "c.mp4" }, 20_000, MAX), { patch: { video: { src: "c.mp4" } }, note: null });
   // A fit the user chose (stretch) is kept.
@@ -105,7 +105,7 @@ test("fitSceneClip: speech keeps the length; a shorter clip loops instead of fre
 test("withClipSound: a clip with sound is heard unless the scene speaks", () => {
   const plain = scene("a", 5000);
   const fit = { patch: { video: { src: "c.mp4" } }, note: null };
-  assert.deepEqual(withClipSound(plain, fit, true), { patch: { video: { src: "c.mp4", volume: 1 } }, note: "已开启片段原声" });
+  assert.deepEqual(withClipSound(plain, fit, true), { patch: { video: { src: "c.mp4", volume: 1 } }, note: "Clip audio turned on" });
   // No sound track, or not known: untouched.
   assert.equal(withClipSound(plain, fit, false), fit);
   assert.equal(withClipSound(plain, fit, null), fit);
@@ -114,7 +114,7 @@ test("withClipSound: a clip with sound is heard unless the scene speaks", () => 
   assert.equal(withClipSound(plain, kept, true), kept);
   // Under narration it stays muted and says so, after the other note.
   const spoken = { ...plain, narration: { voice: null } };
-  const out = withClipSound(spoken, { patch: { video: { src: "c.mp4" } }, note: "片段比场景短，已设为循环" }, true);
+  const out = withClipSound(spoken, { patch: { video: { src: "c.mp4" } }, note: "The clip is shorter than the scene; set to loop" }, true);
   assert.equal(out.patch.video.volume, undefined);
-  assert.match(out.note, /^片段比场景短，已设为循环；场景有旁白或音频/);
+  assert.match(out.note, /^The clip is shorter than the scene; set to loop; The scene has narration or audio/);
 });

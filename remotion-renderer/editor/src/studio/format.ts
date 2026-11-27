@@ -17,9 +17,9 @@ export const importSummary = (got: ImportedProject): { text: string; problem: bo
   }
   if (got.missing.length) {
     lines.push(
-      `缺少 ${got.missing.length} 个文件，渲染会失败。Missing ${files(got.missing.length)} (the render will fail without them):`,
+      `Missing ${files(got.missing.length)} (the render will fail without them):`,
       list(got.missing),
-      `把它们放进新项目文件夹的同一路径下，或在素材里重新导入。Put them at the same path inside ${got.project.dir}, or import them again.`,
+      `Put them at the same path inside ${got.project.dir}, or import them again.`,
     );
   }
   return { text: lines.join("\n"), problem: got.missing.length > 0 };

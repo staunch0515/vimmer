@@ -125,26 +125,26 @@ export const parseSeconds = (text: string): number | null => {
 /** The plain statement above the confirm button: how many files, how many un-analyzed, what is sent, where, the cost. */
 export const confirmStatement = (e: CutEstimate): string => {
   const model = CUT_MODELS.find((m) => m.id === e.model)?.label ?? e.model;
-  const cost = e.worstUsd > e.typicalUsd * 1.05 ? `${formatUsd(e.typicalUsd)}（需要修正时最多 ${formatUsd(e.worstUsd)}）` : formatUsd(e.typicalUsd);
+  const cost = e.worstUsd > e.typicalUsd * 1.05 ? `${formatUsd(e.typicalUsd)} (up to ${formatUsd(e.worstUsd)} if a correction is needed)` : formatUsd(e.typicalUsd);
   return (
-    `将把 ${e.files} 个文件的文件名、时长、尺寸、已保存的文字描述和本机转写发送到 ${destinationText(e.endpoint)}（${model}），预计费用 ${cost}。` +
-    "只发送文字，不发送任何画面或图片，也不发送文件路径和工程名。"
+    `This will send the file names, durations, sizes, saved text descriptions and on-device transcripts of ${e.files} files to ${destinationText(e.endpoint)} (${model}). Estimated cost ${cost}.` +
+    " Only text is sent: no frames or images, and no file paths or project name."
   );
 };
 
 /** The line about files without a description, or null. */
 export const unanalyzedNote = (n: number): string | null =>
-  n > 0 ? `其中 ${n} 个文件还没分析：模型只知道它们的文件名、时长和转写，选材可能不准。先分析素材效果更好。` : null;
+  n > 0 ? `${n} of the files have not been analyzed: the model only knows their file names, durations and transcripts, so the picks may be off. Analyzing the media first works better.` : null;
 
 // ---- The proposal ----------------------------------------------------------------------------
 
-export const secs = (ms: number): string => `${(ms / 1000).toFixed(1)} 秒`;
+export const secs = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
 const SOUND: Record<PlannedScene["sound"], string> = {
-  speech: "保留原声（有人说话）",
-  ambient: "环境声",
-  muted: "静音，配旁白",
-  none: "无声",
+  speech: "Keep original audio (someone is speaking)",
+  ambient: "Ambient sound",
+  muted: "Muted, with narration",
+  none: "No sound",
 };
 
 /** One line per scene for the proposal list. */
@@ -174,7 +174,7 @@ export const sceneRows = (p: CutProposal): SceneRow[] =>
     assetId: s.assetId,
     name: s.name,
     kind: s.kind,
-    piece: s.kind === "image" ? `显示 ${secs(s.endMs)}` : `${(s.startMs / 1000).toFixed(1)}–${(s.endMs / 1000).toFixed(1)} 秒`,
+    piece: s.kind === "image" ? `Show ${secs(s.endMs)}` : `${(s.startMs / 1000).toFixed(1)}–${(s.endMs / 1000).toFixed(1)} s`,
     length: secs(s.lengthMs),
     sound: SOUND[s.sound],
     text: s.text,
@@ -187,10 +187,10 @@ export const sceneRows = (p: CutProposal): SceneRow[] =>
 
 /** "共 28.2 秒（目标 30 秒 ±4.5 秒）". */
 export const totalLine = (p: CutProposal): string => {
-  const total = `共 ${p.scenes.length} 幕，${secs(p.totalMs)}`;
+  const total = `${p.scenes.length} scenes, ${secs(p.totalMs)}`;
   if (p.targetMs == null) return total;
-  const tol = p.toleranceMs ? ` ±${(p.toleranceMs / 1000).toFixed(1)} 秒` : "";
-  return `${total}（目标 ${(p.targetMs / 1000).toFixed(0)} 秒${tol}）`;
+  const tol = p.toleranceMs ? ` ±${(p.toleranceMs / 1000).toFixed(1)} s` : "";
+  return `${total} (target ${(p.targetMs / 1000).toFixed(0)} s${tol})`;
 };
 
 // ---- Applying ---------------------------------------------------------------------------------
@@ -219,9 +219,9 @@ export const applyCut = (current: VideoTimeline, p: CutProposal, mode: ApplyMode
     const next: VideoTimeline = { ...current, resolution: cut.resolution, scenes: cut.scenes as Scene[], subtitles: [] };
     if (current.voiceover?.length) {
       delete (next as { voiceover?: unknown }).voiceover;
-      notes.push("旁白音轨属于原来的场景，已一起移除（可撤销）。");
+      notes.push("The narration track belonged to the original scenes and was removed with them (undoable).");
     }
-    if (current.subtitles?.length) notes.push("原来的字幕已移除。");
+    if (current.subtitles?.length) notes.push("The original subtitles were removed.");
     return { timeline: next, first: 0, count: cut.scenes.length, notes };
   }
   const taken = new Set(current.scenes.map((s) => s.id));
@@ -231,7 +231,7 @@ export const applyCut = (current: VideoTimeline, p: CutProposal, mode: ApplyMode
     return { ...s, id };
   });
   if (cut.resolution.width !== current.resolution.width || cut.resolution.height !== current.resolution.height) {
-    notes.push("追加的场景沿用当前画幅。");
+    notes.push("Appended scenes keep the current aspect ratio.");
   }
   return { timeline: { ...current, scenes: [...current.scenes, ...added] }, first: current.scenes.length, count: added.length, notes };
 };
@@ -240,11 +240,11 @@ export const applyCut = (current: VideoTimeline, p: CutProposal, mode: ApplyMode
 export const cutFailureHint = (f: CutFailure): string | null => {
   switch (f.error.kind) {
     case "no_api_key":
-      return "在 ~/.zshrc 里设置 ANTHROPIC_API_KEY 后重启应用。";
+      return "Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.";
     case "helper_missing":
-      return "先安装 Claude 助手：sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
+      return "Install the Claude assistant first: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
     case "invalid":
-      return "模型给出的剪辑多次没有通过检查。换个说法，或少选几个文件再试。";
+      return "The edit the model proposed repeatedly failed validation. Rephrase the request, or select fewer files and try again.";
     case "cancelled":
       return null;
     default:

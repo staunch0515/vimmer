@@ -57,11 +57,11 @@ const detach = (el: HTMLAudioElement | null): void => {
 const micError = (e: unknown): string => {
   const name = (e as { name?: string })?.name ?? "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "没有麦克风权限。请在「系统设置 → 隐私与安全性 → 麦克风」里允许 Vimmer Studio（或启动它的终端），然后再试。Microphone access was denied.";
+    return "Microphone access was denied. In System Settings → Privacy & Security → Microphone, allow Vimmer Studio (or the terminal that launched it), then try again.";
   }
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "没有找到麦克风。No microphone was found.";
-  if (!navigator.mediaDevices?.getUserMedia) return "这个窗口不能录音（需要 https 或 localhost）。Recording is not available here.";
-  return `麦克风打不开：${String(e)}`;
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone was found.";
+  if (!navigator.mediaDevices?.getUserMedia) return "Recording is not available here (it needs https or localhost).";
+  return `Cannot open the microphone: ${String(e)}`;
 };
 
 /**
@@ -226,10 +226,10 @@ export const saveTake = async (stem: string, wav: Uint8Array): Promise<Saved> =>
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ stem, wavBase64 }),
     });
-    if (res.status === 404) return { error: "保存录音需要编辑器开发服务器（npm run editor）或桌面应用。" };
+    if (res.status === 404) return { error: "Saving a recording needs the editor dev server (npm run editor) or the desktop app." };
     const body = (await res.json()) as { ok: boolean; path?: string; error?: string };
     return body.ok && body.path ? { path: body.path } : { error: body.error ?? "The recording could not be saved." };
   } catch (e) {
-    return { error: `录音没有保存：${String(e)}` };
+    return { error: `The recording was not saved: ${String(e)}` };
   }
 };

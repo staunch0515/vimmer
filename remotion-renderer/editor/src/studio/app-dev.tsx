@@ -46,7 +46,7 @@ const fakeEndpoint = (): EndpointReport => {
     mode, custom: false, endpoint: null, malformed: false, baseUrlOrigin: "default",
     credentialVar: "ANTHROPIC_API_KEY", ...key, shellOnly: [], ignored,
     note: ignored.length
-      ? `已忽略环境里的 ANTHROPIC_BASE_URL（${customAddress}）和 ANTHROPIC_AUTH_TOKEN，请求发送到 Anthropic 官方接口（api.anthropic.com），使用 ANTHROPIC_API_KEY。`
+      ? `ANTHROPIC_BASE_URL (${customAddress}) and ANTHROPIC_AUTH_TOKEN from the environment are ignored; requests go to the official Anthropic endpoint (api.anthropic.com) using ANTHROPIC_API_KEY.`
       : null,
     keyLooksWrong,
   };
@@ -336,7 +336,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
         void emit("render-needs-review", time.review);
         void emit("render-finished", {
           ok: false, cancelled: false, output: null, needsReview: time.review,
-          error: "时长与预览不同，没有渲染：请确认新的时长后再渲染 (the measured time differs from the preview; nothing was rendered)",
+          error: "The measured length differs from the preview, so nothing was rendered: confirm the new length, then render again",
         });
       });
       return null;

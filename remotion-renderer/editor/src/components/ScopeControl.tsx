@@ -24,8 +24,8 @@ export const ScopeControl = ({ mode, onMode, current, options, chosen, onChosen,
   const picked = new Set(chosen);
   return (
     <div className="scope">
-      <div className="assistant-row scope-row" role="radiogroup" aria-label="范围 Scope">
-        <span className="dim small">范围</span>
+      <div className="assistant-row scope-row" role="radiogroup" aria-label="Scope">
+        <span className="dim small">Scope</span>
         {SCOPE_MODES.map((m) => (
           <button
             key={m}
@@ -41,9 +41,9 @@ export const ScopeControl = ({ mode, onMode, current, options, chosen, onChosen,
             }}
             disabled={disabled || (m === "one" && !current)}
             title={
-              m === "all" ? "所有场景 · Claude may change any scene"
-                : m === "selected" ? "只改勾选的几幕 · Only the ticked scenes"
-                  : current ? `只改 ${current.id} · Only the selected scene` : "先在时间线上选中一幕 · Select a scene on the timeline first"
+              m === "all" ? "Claude may change any scene"
+                : m === "selected" ? "Only the ticked scenes"
+                  : current ? `Only the selected scene (${current.id})` : "Select a scene on the timeline first"
             }
           >
             {SCOPE_LABEL[m]}
@@ -53,16 +53,16 @@ export const ScopeControl = ({ mode, onMode, current, options, chosen, onChosen,
         ))}
         {shown === "selected" && (
           <button className="link small" onClick={() => onListOpen(!listOpen)} aria-expanded={listOpen}>
-            {listOpen ? "收起" : "改选"}
+            {listOpen ? "Collapse" : "Change"}
           </button>
         )}
       </div>
       {shown === "selected" && listOpen && (
-        <div className="scope-list" role="group" aria-label="选几幕 Scenes">
+        <div className="scope-list" role="group" aria-label="Scenes">
           <div className="assistant-row">
-            <button className="link small" onClick={() => onChosen(options.map((o) => o.id))}>全选</button>
-            <button className="link small" onClick={() => onChosen([])}>清空</button>
-            <span className="dim small">已选 {chosen.length} / {options.length}</span>
+            <button className="link small" onClick={() => onChosen(options.map((o) => o.id))}>Select all</button>
+            <button className="link small" onClick={() => onChosen([])}>Clear</button>
+            <span className="dim small">{chosen.length} / {options.length} selected</span>
           </div>
           {options.map((o) => (
             <label key={o.id} className="check scope-item" title={o.preview}>
@@ -71,7 +71,7 @@ export const ScopeControl = ({ mode, onMode, current, options, chosen, onChosen,
                 checked={picked.has(o.id)}
                 onChange={(e) => onChosen(e.target.checked ? options.filter((x) => x.id === o.id || picked.has(x.id)).map((x) => x.id) : chosen.filter((id) => id !== o.id))}
               />
-              <span className="scope-num">第 {o.index + 1} 幕</span>
+              <span className="scope-num">Scene {o.index + 1}</span>
               <span className="mono small">{o.id}</span>
               {o.preview && <span className="dim small scope-preview">{o.preview}</span>}
             </label>

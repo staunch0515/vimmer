@@ -115,7 +115,7 @@ export const checkTimelineTagged = (t: VideoTimeline): LocalProblem[] => {
     on("zero_duration", s.id);
     if (s.duration_ms <= 0) problems.push(`Scene “${s.id}” has zero duration.`);
     on("clip_mode_without_video", s.id);
-    if (s.duration_mode === "clip" && !s.video) problems.push(`Scene “${s.id}” follows its clip (随素材) but has no background video; add one or choose another length rule.`);
+    if (s.duration_mode === "clip" && !s.video) problems.push(`Scene “${s.id}” follows its clip but has no background video; add one or choose another length rule.`);
     on("bad_template", s.id);
     if (s.template) problems.push(...templateProblems(s.template).map((p) => `Scene “${s.id}” template: ${p}`));
     on("empty_scene", s.id);

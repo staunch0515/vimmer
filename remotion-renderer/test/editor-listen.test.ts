@@ -36,9 +36,9 @@ test("the length hint says when the render will stretch the scene", () => {
   assert.equal(renderLength(3000, 4200), 4200 + TAIL_MS);
   assert.equal(renderLength(6000, 4200), 6000);
   const long = lengthHint(3000, 4200);
-  assert.equal(long.text, "念完需 4.2 秒，本场景 3.0 秒，渲染时会自动拉长到 4.5 秒");
+  assert.equal(long.text, "Speech needs 4.2 s, this scene is 3.0 s; it will be stretched to 4.5 s when rendered");
   assert.ok(long.stretched);
-  assert.equal(lengthHint(6000, 4200).text, "念完需 4.2 秒，本场景 6.0 秒，时长够用");
+  assert.equal(lengthHint(6000, 4200).text, "Speech needs 4.2 s, this scene is 6.0 s; long enough");
 });
 
 // The narrated preview (heard scenes stretched, times mapped) is gone: the preview plays the
@@ -94,5 +94,5 @@ test("at most two syntheses run at once; a full queue is refused at once", async
 test("lengths that round alike get two decimals", () => {
   assert.deepEqual(secondsPair(3000, 3010), ["3.00", "3.01"]);
   assert.deepEqual(secondsPair(3000, 3430), ["3.0", "3.4"]);
-  assert.equal(lengthHint(3000, 2710).text, "念完需 2.7 秒，本场景 3.00 秒，渲染时会自动拉长到 3.01 秒");
+  assert.equal(lengthHint(3000, 2710).text, "Speech needs 2.7 s, this scene is 3.00 s; it will be stretched to 3.01 s when rendered");
 });

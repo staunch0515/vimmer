@@ -36,10 +36,10 @@ export type VoiceSource = "tts" | "recording" | "file" | "none";
 export const VOICE_SOURCES: VoiceSource[] = ["tts", "recording", "file", "none"];
 
 export const VOICE_SOURCE_LABEL: Record<VoiceSource, string> = {
-  tts: "合成旁白",
-  recording: "录音",
-  file: "音频文件",
-  none: "无",
+  tts: "Synthesized narration",
+  recording: "Recording",
+  file: "Audio file",
+  none: "None",
 };
 
 /** Where save_recording puts takes (desktop recording.rs `RECORDINGS_DIR`). */
@@ -121,12 +121,12 @@ export const withVoiceFile = (source: string, offsetMs = 0): Pick<Scene, "audio"
 export type SectionId = "picture" | "text" | "voice" | "timing" | "layers" | "avatar";
 
 export const SECTION_TITLE: Record<SectionId, string> = {
-  picture: "画面",
-  text: "文字",
-  voice: "声音",
-  timing: "时长与编排",
-  layers: "图层",
-  avatar: "数字人",
+  picture: "Picture",
+  text: "Text",
+  voice: "Audio",
+  timing: "Timing",
+  layers: "Layers",
+  avatar: "Narrator avatar",
 };
 
 /** Open unless the user closed it (remembered per section on this machine). */
@@ -143,9 +143,9 @@ const baseName = (ref: string): string => ref.split(/[\\/]/).pop() || ref;
 
 const sec = (ms: number): string => (ms / 1000).toFixed(1);
 
-const FIT_TIME: Record<string, string> = { freeze: "定格", loop: "循环", stretch: "拉伸" };
-const MOTION: Record<string, string> = { zoom_in: "推近", zoom_out: "拉远", pan_left: "左移", pan_right: "右移" };
-const MODE: Record<DurationMode | "auto", string> = { auto: "自动", speech: "随旁白", clip: "随素材", fixed: "固定" };
+const FIT_TIME: Record<string, string> = { freeze: "Freeze", loop: "Loop", stretch: "Stretch" };
+const MOTION: Record<string, string> = { zoom_in: "Zoom in", zoom_out: "Zoom out", pan_left: "Pan left", pan_right: "Pan right" };
+const MODE: Record<DurationMode | "auto", string> = { auto: "Auto", speech: "Follows narration", clip: "Follows media", fixed: "Fixed" };
 
 export type SummaryContext = {
   /** A media reference's display name (a project file named by id shows its file name). */
@@ -166,18 +166,18 @@ const join = (parts: (string | null | undefined | false)[]): string => parts.fil
 
 export const pictureSummary = (s: Scene, c: SummaryContext = {}): string => {
   const name = c.nameOf ?? baseName;
-  const moves = s.keyframes?.length ? `${s.keyframes.length} 个关键帧` : MOTION[s.motion] ?? null;
-  if (s.video) return join(["视频", name(s.video.src) || "未选文件", FIT_TIME[s.video.fit_time ?? "freeze"], moves]);
-  if (s.image) return join(["图片", name(s.image), moves]);
-  return join([s.template ? "模板画面" : "纯色背景", moves]);
+  const moves = s.keyframes?.length ? `${s.keyframes.length} keyframes` : MOTION[s.motion] ?? null;
+  if (s.video) return join(["Video", name(s.video.src) || "No file chosen", FIT_TIME[s.video.fit_time ?? "freeze"], moves]);
+  if (s.image) return join(["Image", name(s.image), moves]);
+  return join([s.template ? "Template picture" : "Solid background", moves]);
 };
 
 export const textSummary = (s: Scene, c: SummaryContext = {}): string => {
   const line = (s.text ?? "").replace(/\s+/g, " ").trim();
   const snippet = line ? `“${[...line].length > 14 ? [...line].slice(0, 14).join("") + "…" : line}”` : null;
-  const highlights = s.highlights?.length ? `${s.highlights.length} 处高亮` : null;
-  if (s.template) return join([`模板 ${c.templateLabel ?? s.template.name}`, snippet, highlights]);
-  return snippet ? join([snippet, highlights]) : "无文字";
+  const highlights = s.highlights?.length ? `${s.highlights.length} highlights` : null;
+  if (s.template) return join([`Template ${c.templateLabel ?? s.template.name}`, snippet, highlights]);
+  return snippet ? join([snippet, highlights]) : "No text";
 };
 
 const looksKokoro = (voice: string) => /^[a-z]{2}_[a-z0-9]+$/i.test(voice);
@@ -190,40 +190,40 @@ export const voiceSummary = (s: Scene, c: SummaryContext = {}): string => {
     case "tts": {
       const voice = s.narration?.voice ?? null;
       const engine = voice ? (looksKokoro(voice) ? "Kokoro" : "say") : c.engine === "say" ? "say" : "Kokoro";
-      main = join([`旁白 · ${engine} ${voice ?? "默认音色"}`, s.narration?.text?.trim() ? "台词" : null]);
+      main = join([`Narration · ${engine} ${voice ?? "default voice"}`, s.narration?.text?.trim() ? "script" : null]);
       break;
     }
     case "recording":
-      main = `录音 · ${name(s.audio!.source)}`;
+      main = `Recording · ${name(s.audio!.source)}`;
       break;
     case "file":
-      main = join([`音频 · ${s.audio!.source.trim() ? name(s.audio!.source) : "未选文件"}`, s.audio!.offset_ms ? `偏移 ${sec(s.audio!.offset_ms)} 秒` : null]);
+      main = join([`Audio · ${s.audio!.source.trim() ? name(s.audio!.source) : "No file chosen"}`, s.audio!.offset_ms ? `offset ${sec(s.audio!.offset_ms)} s` : null]);
       break;
     case "none":
       main = null;
   }
-  const clip = s.video?.volume ? `视频原声 ${Math.round(s.video.volume * 100)}%` : null;
-  const sfx = s.sfx?.length ? `${s.sfx.length} 个音效` : null;
-  return join([main, clip, sfx]) || "无声音";
+  const clip = s.video?.volume ? `Video audio ${Math.round(s.video.volume * 100)}%` : null;
+  const sfx = s.sfx?.length ? `${s.sfx.length} sound effects` : null;
+  return join([main, clip, sfx]) || "No audio";
 };
 
 export const timingSummary = (s: Scene, c: SummaryContext = {}): string => {
   const mode = s.duration_mode ?? "auto";
   const flexible = mode === "speech" || mode === "clip";
-  const own = flexible ? `${MODE[mode]} · 最短 ${sec(s.duration_ms)} 秒` : `${MODE[mode]} · ${sec(s.duration_ms)} 秒`;
-  const shown = c.shownMs !== undefined && Math.abs(c.shownMs - s.duration_ms) >= 50 ? `成片 ${sec(c.shownMs)} 秒` : null;
+  const own = flexible ? `${MODE[mode]} · min ${sec(s.duration_ms)} s` : `${MODE[mode]} · ${sec(s.duration_ms)} s`;
+  const shown = c.shownMs !== undefined && Math.abs(c.shownMs - s.duration_ms) >= 50 ? `final ${sec(c.shownMs)} s` : null;
   return join([own, shown]);
 };
 
-export const layersSummary = (s: Scene): string => (s.layers?.length ? `${s.layers.length} 个图层` : "无图层");
+export const layersSummary = (s: Scene): string => (s.layers?.length ? `${s.layers.length} layers` : "No layers");
 
 export const avatarSummary = (s: Scene, c: SummaryContext = {}): string => {
   const a = s.avatar;
-  if (a?.enabled === false) return "本幕不显示";
-  const own = join([a?.photo ? "换照片" : null, a?.corner ? `位置 ${a.corner.replace("_", " ")}` : null]);
+  if (a?.enabled === false) return "Hidden in this scene";
+  const own = join([a?.photo ? "Custom photo" : null, a?.corner ? `position ${a.corner.replace("_", " ")}` : null]);
   if (own) return own;
-  if (a?.enabled) return "本幕显示";
-  return c.avatarDefault ? "跟随全片" : "未设置";
+  if (a?.enabled) return "Shown in this scene";
+  return c.avatarDefault ? "Follows whole video" : "Not set";
 };
 
 export const sectionSummary = (id: SectionId, s: Scene, c: SummaryContext = {}): string => {

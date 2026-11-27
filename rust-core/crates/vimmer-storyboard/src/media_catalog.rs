@@ -298,7 +298,7 @@ impl Fitted {
         }
         if self.unanalyzed > 0 {
             parts.push(format!(
-                "{} file{} marked NOT ANALYZED: you know only {} name, length and transcript, not what {} show{}. When the request depends on what they show, say so and that analysing them (素材面板 → 分析素材) would help.",
+                "{} file{} marked NOT ANALYZED: you know only {} name, length and transcript, not what {} show{}. When the request depends on what they show, say so and that analysing them (in the asset panel) would help.",
                 self.unanalyzed,
                 if self.unanalyzed == 1 { " is" } else { "s are" },
                 if self.unanalyzed == 1 { "its" } else { "their" },

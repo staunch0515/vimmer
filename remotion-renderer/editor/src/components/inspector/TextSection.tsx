@@ -33,7 +33,7 @@ export const TextSection = ({
       <Field label="Text" hint={scene.template ? "drawn over the template" : undefined}>
         <textarea rows={3} data-scene-text value={scene.text ?? ""} onChange={(e) => patch({ text: e.target.value || null })} />
       </Field>
-      <Field label="关键词高亮 Highlights" hint="逗号分隔；中文里也可以只高亮几个字">
+      <Field label="Keyword highlights" hint="Comma-separated; you can also highlight just a few characters">
         <input
           data-highlights
           value={(scene.highlights ?? []).join(", ")}
@@ -44,7 +44,7 @@ export const TextSection = ({
             type="button"
             className="btn small"
             data-highlight-selection
-            title="先在上面的文字里选中几个字，再点这里"
+            title="Select some text above first, then click here"
             // Keep the text box's selection: the click must not take the focus.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
@@ -54,12 +54,12 @@ export const TextSection = ({
               if (next.length !== (scene.highlights ?? []).length) patch({ highlights: next });
             }}
           >
-            ★ 高亮选中的字
+            ★ Highlight selection
           </button>
           {(scene.highlights ?? []).map((w) => (
             <span key={w} className="chip" data-highlight-chip={w} style={{ color: timeline.brand?.colors?.accent ?? undefined }}>
               {w}{" "}
-              <button type="button" className="btn ghost small" aria-label={`取消高亮 ${w}`} onClick={() => patch({ highlights: removeHighlight(scene.highlights, w) })}>
+              <button type="button" className="btn ghost small" aria-label={`Remove highlight ${w}`} onClick={() => patch({ highlights: removeHighlight(scene.highlights, w) })}>
                 ×
               </button>
             </span>
@@ -67,7 +67,7 @@ export const TextSection = ({
         </div>
         {(timeline.brand?.colors?.accent ?? "").toLowerCase() !== KEYWORD_YELLOW && (
           <div className="row dim" style={{ marginTop: 4 }}>
-            高亮颜色 = 样式的 Accent 色
+            Highlight color = the style’s Accent color
             <button
               type="button"
               className="btn ghost small"
@@ -79,7 +79,7 @@ export const TextSection = ({
                 })
               }
             >
-              <span style={{ display: "inline-block", width: 10, height: 10, background: KEYWORD_YELLOW, borderRadius: 2 }} /> 关键词用黄色
+              <span style={{ display: "inline-block", width: 10, height: 10, background: KEYWORD_YELLOW, borderRadius: 2 }} /> Use yellow for keywords
             </button>
           </div>
         )}
@@ -106,12 +106,12 @@ export const TextSection = ({
         );
       })()}
       <Advanced
-        label="高级：版式、描边与底框"
-        hint={[ownLayout ? "本幕版式" : null, ownStyle ? "本幕样式" : null].filter(Boolean).join(" · ") || "跟随样式页"}
+        label="Advanced: layout, outline and box"
+        hint={[ownLayout ? "Scene layout" : null, ownStyle ? "Scene style" : null].filter(Boolean).join(" · ") || "Follows the Style tab"}
         hasValues={ownLayout || ownStyle}
         data-advanced="text"
       >
-        <div className="section-title">文字版式 Layout</div>
+        <div className="section-title">Text layout</div>
         <TextLayoutFields
           name="scene"
           layout={scene.text_layout}

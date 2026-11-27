@@ -97,21 +97,21 @@ const run = (scenes: string[], ready: boolean, estimate_s = 366) => ({ scenes, p
 
 test("status lines: per run, or one line when this timeline was never generated", () => {
   assert.deepEqual(statusLines(null), []);
-  assert.deepEqual(statusLines(status({ known: false, missing_estimate_s: 69 })), [{ ready: false, label: "○ 未生成 · 约 69 秒", scenes: [] }]);
+  assert.deepEqual(statusLines(status({ known: false, missing_estimate_s: 69 })), [{ ready: false, label: "○ Not generated · about 69 s", scenes: [] }]);
   assert.deepEqual(
     statusLines(status({ runs: [run(["a", "b"], true), run(["c"], false)] })).map((l) => l.label),
-    ["✓ 已生成", "○ 未生成 · 约 6 分钟"],
+    ["✓ Generated", "○ Not generated · about 6 min"],
   );
   assert.deepEqual(statusLines({ ok: false, error: "x" }), []);
-  assert.equal(aboutTime(366), "约 6 分钟");
+  assert.equal(aboutTime(366), "about 6 min");
 });
 
 test("progress: frames per run, the drift log line does not reset it", () => {
   let p = parseProgress(null, "Synthesizing narration");
   assert.equal(progressFraction(p), 0);
-  p = parseProgress(p, "Narrator avatar 1/2: preparing speech (31 s, about 6 min (约 6 分钟))");
+  p = parseProgress(p, "Narrator avatar 1/2: preparing speech (31 s, about 6 min)");
   assert.deepEqual([p.run, p.runs, p.done], [1, 2, 0]);
-  p = parseProgress(p, "Narrator avatar 1/2: 400/800 frames, about 3 min (约 3 分钟) left");
+  p = parseProgress(p, "Narrator avatar 1/2: 400/800 frames, about 3 min left");
   assert.deepEqual([p.done, p.total], [400, 800]);
   assert.equal(progressFraction(p), 0.25);
   p = parseProgress(p, "Narrator avatar 1/2: head pose pitch [-0.5, 0.4]° raw, [-0.7, 0.3]° after the drift fix (800 frames)");
@@ -128,18 +128,18 @@ test("preview: the dimmed photo with a badge before generation, the clip at its 
   const a = before.scenes[0].avatar_clip!;
   assert.equal(a.src, "");
   assert.equal(a.preview_photo, "me.png");
-  assert.equal(a.preview_badge, "未生成 · 约 69 秒");
+  assert.equal(a.preview_badge, "Not generated · about 69 s");
   assert.deepEqual([a.corner, a.size, a.border_width, a.border_color], ["top_left", 0.3, 0.03, "#FFFFFF"]);
   assert.equal(before.scenes[2].avatar_clip, undefined, "a scene with the avatar off draws nothing");
   // The browser editor (no status): still the photo, plain badge.
-  assert.equal(withPreviewAvatars(t, null).scenes[1].avatar_clip!.preview_badge, "未生成");
+  assert.equal(withPreviewAvatars(t, null).scenes[1].avatar_clip!.preview_badge, "Not generated");
   // Generated run a+b: b plays from 2 s into the clip (60 frames at 30 fps).
   const after = withPreviewAvatars(t, status({ runs: [run(["a", "b"], true)] }));
   assert.deepEqual([after.scenes[0].avatar_clip!.src, after.scenes[0].avatar_clip!.offset_frames], ["generated/avatar/a.mp4", 0]);
   assert.equal(after.scenes[1].avatar_clip!.offset_frames, 60);
   assert.equal(after.scenes[1].avatar_clip!.preview_photo, undefined);
   // A run not ready yet shows its own estimate.
-  assert.equal(withPreviewAvatars(t, status({ runs: [run(["a", "b"], false, 120)] })).scenes[0].avatar_clip!.preview_badge, "未生成 · 约 2 分钟");
+  assert.equal(withPreviewAvatars(t, status({ runs: [run(["a", "b"], false, 120)] })).scenes[0].avatar_clip!.preview_badge, "Not generated · about 2 min");
   // No avatar: the very same timeline object.
   const plain = tl();
   assert.equal(withPreviewAvatars(plain, null), plain);
@@ -148,7 +148,7 @@ test("preview: the dimmed photo with a badge before generation, the clip at its 
 test("render panel: warn when clips are missing, block when they are required", () => {
   const t = tl({ avatar: { photo: "me.png" } });
   const missing = status({ known: false, missing_estimate_s: 69 });
-  assert.deepEqual(avatarRenderWarning(t, missing, false), { level: "warn", text: "数字人还没生成，这次渲染不会显示讲解人" });
+  assert.deepEqual(avatarRenderWarning(t, missing, false), { level: "warn", text: "The narrator avatar is not generated yet; this render will not show the narrator" });
   assert.equal(avatarRenderWarning(t, missing, true)?.level, "block");
   assert.equal(avatarRenderWarning(t, status({ runs: [run(["a"], true)] }), true), null);
   assert.equal(avatarRenderWarning(tl(), missing, false), null, "no avatar, no warning");

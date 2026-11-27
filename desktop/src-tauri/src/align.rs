@@ -71,7 +71,7 @@ pub async fn align_in(
     let mut timeline: VideoTimeline =
         serde_json::from_str(&args.timeline_json).map_err(|e| format!("The timeline is not valid JSON: {e}"))?;
     if timeline.voiceover.is_empty() {
-        return Err("There is no voice-over to align to: record or add one on the 旁白 track first.".into());
+        return Err("There is no voice-over to align to: record or add one on the Narration track first.".into());
     }
     // The render's whisper settings (model, language, binary) through the render's own builder:
     // the language from the timeline's `settings.subtitles.language` when it has one.

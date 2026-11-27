@@ -49,30 +49,29 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
 
   return (
     <div className="form" data-voiceover-panel>
-      <div className="section-title">旁白音轨 Voice-over</div>
+      <div className="section-title">Voice-over</div>
       <p className="hint-block dim">
-        旁白按整段视频的时间播放，不会在场景切换时被截断；背景音乐会在旁白时自动压低。
         A voice-over plays on the video's clock across scene cuts; the music ducks under it.
       </p>
       {voice.onRecordAll && (
         <button className="btn primary small" onClick={voice.onRecordAll} data-record-all>
-          🎙 录制整段旁白（提词器）
+          🎙 Record the whole voice-over (teleprompter)
         </button>
       )}
-      <Field label="添加音频 Add a file" hint={`在播放头 ${timecode(playheadMs)} 处加入`}>
+      <Field label="Add a file" hint={`Added at the playhead, ${timecode(playheadMs)}`}>
         <MediaInput kind="audio" value={source} placeholder="assets/recordings/voice.wav" onChange={setSource} />
       </Field>
       <div className="button-row">
         <button className="btn small" disabled={!source.trim()} onClick={add} data-add-voiceover>
-          ＋ 加到旁白音轨
+          + Add to voice-over
         </button>
       </div>
       {error && <span className="field-error" role="alert">{error}</span>}
       {voice.alignControls}
 
-      <div className="section-title">片段 Clips <span className="count">{clips.length}</span></div>
+      <div className="section-title">Clips <span className="count">{clips.length}</span></div>
       {clips.length === 0 ? (
-        <p className="dim">还没有旁白。录一段，或从素材里拖一个音频到时间线的「旁白」轨道。</p>
+        <p className="dim">No voice-over yet. Record one, or drag an audio file from the media onto the timeline’s Voice-over track.</p>
       ) : (
         <ul className="vo-list">
           {clips.map((c, i) => (
@@ -95,12 +94,12 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
 
       {selected && (
         <>
-          <div className="section-title">片段 {selected.id}</div>
-          <Field label="文件 File">
+          <div className="section-title">Clip {selected.id}</div>
+          <Field label="File">
             <span className="mono small-text">{refTitle(selected.source)}</span>
           </Field>
           <CommitNumField
-            label="开始 Start"
+            label="Start"
             suffix="ms"
             hint={timecode(selected.start_ms)}
             value={selected.start_ms}
@@ -110,7 +109,7 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
             onCommit={(v) => dispatch({ type: "moveVoiceover", index, startMs: v, lengths })}
           />
           <CommitNumField
-            label="剪掉开头 Trim start"
+            label="Trim start"
             suffix="ms"
             value={selected.trim_start_ms ?? 0}
             step={50}
@@ -119,7 +118,7 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
             onCommit={(v) => dispatch({ type: "trimVoiceover", index, edge: "start", trimMs: v, lengths })}
           />
           <CommitNumField
-            label="剪掉结尾 Trim end"
+            label="Trim end"
             suffix="ms"
             value={selected.trim_end_ms ?? 0}
             step={50}
@@ -127,7 +126,7 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
             validate={(v) => (Number.isInteger(v) && v >= 0 ? null : "A whole number, 0 or more.")}
             onCommit={(v) => dispatch({ type: "trimVoiceover", index, edge: "end", trimMs: v, lengths })}
           />
-          <Field label="音量 Gain" hint={`×${(selected.gain ?? 1).toFixed(2)}`}>
+          <Field label="Gain" hint={`×${(selected.gain ?? 1).toFixed(2)}`}>
             <input
               type="range"
               min={0}
@@ -139,14 +138,14 @@ export const VoiceoverPanel = ({ timeline, selection, playheadMs, dispatch, onSe
             />
           </Field>
           <div className="button-row">
-            <button className="btn ghost small" onClick={() => onSeekMs?.(selected.start_ms)}>⏮ 跳到开头</button>
+            <button className="btn ghost small" onClick={() => onSeekMs?.(selected.start_ms)}>⏮ Jump to start</button>
             <button className="btn ghost small danger" onClick={() => dispatch({ type: "deleteVoiceover", index })} data-delete-voiceover>
-              删除片段
+              Delete clip
             </button>
           </div>
           <p className="dim small-text">
-            时长 {(vo.playedMs(selected, lengths) / 1000).toFixed(2)} 秒（文件 {lengths[selected.source] !== undefined ? `${(lengths[selected.source] / 1000).toFixed(2)} 秒` : "长度未知"}），
-            覆盖场景：{vo.scenesUnder(timeline, selected, lengths).map((i) => timeline.scenes[i].id).join("、") || "无"}
+            Length {(vo.playedMs(selected, lengths) / 1000).toFixed(2)} s (file {lengths[selected.source] !== undefined ? `${(lengths[selected.source] / 1000).toFixed(2)} s` : "length unknown"}),
+            Covers scenes: {vo.scenesUnder(timeline, selected, lengths).map((i) => timeline.scenes[i].id).join(", ") || "none"}
           </p>
         </>
       )}

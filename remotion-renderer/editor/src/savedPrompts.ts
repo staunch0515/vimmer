@@ -41,10 +41,10 @@ export const MAX_IMPORT_CHARS = 200_000;
 
 /** Starters shown the first time (normal entries: the user can edit or delete them). */
 export const STARTERS: ReadonlyArray<PromptData> = [
-  { name: "按句子拆幕", text: "把{场景}按句子拆成几幕，每幕一句，用同一张图", scope: "one", category: "拆分" },
-  { name: "节奏快一点", text: "{场景}节奏快一点", scope: "one", category: "节奏" },
-  { name: "全部淡入转场", text: "给所有场景加淡入转场", scope: "all", category: "转场" },
-  { name: "温暖色调", text: "整体调成温暖色调", scope: "all", category: "调色" },
+  { name: "Split by sentence", text: "Split {scene} into scenes by sentence, one sentence per scene, using the same image", scope: "one", category: "Split" },
+  { name: "Faster pace", text: "Make the pace of {scene} faster", scope: "one", category: "Pace" },
+  { name: "Fade-in transitions", text: "Add fade-in transitions to all scenes", scope: "all", category: "Transitions" },
+  { name: "Warm tone", text: "Give the whole video a warm color tone", scope: "all", category: "Color" },
 ];
 
 export const starterPrompts = (): SavedPrompt[] => STARTERS.map((s, i) => ({ ...s, id: `starter-${i + 1}` }));
@@ -79,8 +79,8 @@ const withOptional = <T extends object>(p: T, category: string | undefined, scop
 
 export type ListResult = { ok: true; list: SavedPrompt[] } | { ok: false; error: string };
 
-const EMPTY = "提示词是空的 The prompt is empty.";
-const TOO_LONG = `提示词太长（最多 ${MAX_TEXT} 字）Too long.`;
+const EMPTY = "The prompt is empty.";
+const TOO_LONG = `The prompt is too long (at most ${MAX_TEXT} characters).`;
 
 export const addPrompt = (
   list: SavedPrompt[],
@@ -90,7 +90,7 @@ export const addPrompt = (
   const text = input.text.trim();
   if (!text) return { ok: false, error: EMPTY };
   if (text.length > MAX_TEXT) return { ok: false, error: TOO_LONG };
-  if (list.length >= MAX_PROMPTS) return { ok: false, error: `最多保存 ${MAX_PROMPTS} 条 At most ${MAX_PROMPTS} prompts.` };
+  if (list.length >= MAX_PROMPTS) return { ok: false, error: `You can save at most ${MAX_PROMPTS} prompts.` };
   const added = withOptional({ id, name: cleanName(input.name, text), text }, cleanCategory(input.category), isScopeMode(input.scope) ? input.scope : undefined);
   return { ok: true, list: [...list, added] };
 };
@@ -247,7 +247,7 @@ export type ParsedImport = { ok: true; prompts: PromptData[] } | { ok: false; er
  * lengths must be right, or the whole file is refused (nothing half-imported).
  */
 export const parseImport = (raw: string): ParsedImport => {
-  const bad = (why: string): ParsedImport => ({ ok: false, error: `无法导入 Cannot import: ${why}` });
+  const bad = (why: string): ParsedImport => ({ ok: false, error: `Cannot import: ${why}` });
   if (raw.length > MAX_IMPORT_CHARS) return bad("file too large");
   let data: unknown;
   try {

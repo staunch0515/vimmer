@@ -273,7 +273,7 @@ impl RunReport {
 
     /// 「复用 9 块，渲染 3 块」.
     pub fn chunk_line(&self) -> String {
-        format!("复用 {} 块，渲染 {} 块", self.reused_chunks, self.rendered_chunks())
+        format!("Reused {} chunks, rendered {}", self.reused_chunks, self.rendered_chunks())
     }
 }
 

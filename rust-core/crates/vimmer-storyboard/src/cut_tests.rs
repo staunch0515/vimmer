@@ -60,9 +60,9 @@ fn all_analyzed_means_analyzed_videos_and_pictures_only() {
     assert_eq!(
         reasons,
         [
-            ("m_song", "音频文件不作为画面使用（按素材出片只用视频和图片）"),
-            ("m_gone", "文件不在项目里了"),
-            ("m_nope", "素材清单里没有这个文件"),
+            ("m_song", "Audio files are not used as pictures (cut from media uses only videos and images)"),
+            ("m_gone", "The file is no longer in the project"),
+            ("m_nope", "This file is not in the media list"),
         ]
     );
 }
@@ -214,7 +214,7 @@ fn the_total_is_checked_against_the_target_once() {
     // After one repair the length is a warning.
     let ok = check(&short, &c, false).unwrap();
     assert_eq!(ok.warnings.len(), 1);
-    assert!(ok.warnings[0].contains("与目标 30.0 秒相差超过 4.5 秒"));
+    assert!(ok.warnings[0].contains("differs from the 30.0 s target by more than 4.5 s"));
     // Within the tolerance: fine.
     let fits = reply(json!([piece("asset:m_sea", 0, 20_000, ""), piece("asset:m_talk", 1000, 9200, "")]));
     let ok = check(&fits, &c, true).unwrap();
@@ -377,7 +377,7 @@ fn nothing_is_sent_without_a_key_an_intent_or_usable_files() {
     assert!(none(&CutOptions::new("  ", Language::Zh), true).message.contains("intent is empty"));
     let mut o = opts(None);
     o.ids = Some(vec!["m_song".into()]);
-    assert!(none(&o, true).message.contains("none of the selected files can be used (m_song: 音频文件"));
+    assert!(none(&o, true).message.contains("none of the selected files can be used (m_song: Audio files"));
     assert_eq!(fx.runs(), 0);
 }
 

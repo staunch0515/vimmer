@@ -37,7 +37,7 @@ export const SceneRecorder = ({
   if (!open) {
     return (
       <button className="btn small" onClick={() => setOpen(true)} data-scene-record>
-        🎙 录这一幕 Record this scene
+        🎙 Record this scene
       </button>
     );
   }
@@ -68,14 +68,14 @@ export const SceneRecorder = ({
   return (
     <div className="rec-panel" data-scene-recorder>
       <div className="rec-head">
-        <strong>🎙 录这一幕</strong>
-        <button className="btn ghost small" onClick={() => { rec.discard(); setOpen(false); }}>关闭</button>
+        <strong>🎙 Record this scene</strong>
+        <button className="btn ghost small" onClick={() => { rec.discard(); setOpen(false); }}>Close</button>
       </div>
-      <p className={script ? "rec-script" : "rec-script dim"}>{script || "这一幕没有文字。可以直接说，或者先写好台词。"}</p>
+      <p className={script ? "rec-script" : "rec-script dim"}>{script || "This scene has no text. Just speak, or write the lines first."}</p>
       <RecordControls
         rec={rec}
-        startLabel="开始录音（倒数 3 秒）"
-        keepLabel="保留，作为本幕音频"
+        startLabel="Start recording (3 s countdown)"
+        keepLabel="Keep as this scene’s audio"
         onKeep={keep}
         saving={saving}
         saveError={saveError}
@@ -84,13 +84,13 @@ export const SceneRecorder = ({
             <label className="check small-text">
               <input type="checkbox" checked={stretch} onChange={(e) => setStretch(e.target.checked)} />
               <span>
-                比这一幕长（{(scene.duration_ms / 1000).toFixed(1)} 秒），会被截断；同时把这一幕拉长到 {(needed / 1000).toFixed(1)} 秒
+                Longer than this scene ({(scene.duration_ms / 1000).toFixed(1)} s) and would be cut off; also lengthen the scene to {(needed / 1000).toFixed(1)} s
               </span>
             </label>
           ) : null
         }
       />
-      {scene.audio && <p className="dim small-text">保留后会替换现在的本幕音频（可撤销）。</p>}
+      {scene.audio && <p className="dim small-text">Keeping it replaces the scene’s current audio (can be undone).</p>}
     </div>
   );
 };

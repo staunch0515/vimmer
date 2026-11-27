@@ -449,10 +449,10 @@ const useProxyNotes = (timeline: VideoTimeline, media: ClipMedia | null): string
     if (!m) continue;
     const name = fileName(m.file);
     if (m.state === "pending") {
-      const pct = m.progress > 0 && m.progress < 1 ? `（${Math.round(m.progress * 100)}%）` : "";
-      pending.push(`正在为 ${name} 生成预览代理…${pct}`);
+      const pct = m.progress > 0 && m.progress < 1 ? ` (${Math.round(m.progress * 100)}%)` : "";
+      pending.push(`Creating a preview proxy for ${name}…${pct}`);
     } else if (m.state === "failed" && !shownFailures.current.has(m.file)) {
-      failedNow.push({ file: m.file, note: `${name} 的预览代理没有生成：${m.error ?? "未知错误"}。预览改用原文件。` });
+      failedNow.push({ file: m.file, note: `The preview proxy for ${name} could not be created: ${m.error ?? "unknown error"}. The preview uses the original file instead.` });
     }
   }
   const failedKey = failedNow.map((f) => f.file).join("\n");
@@ -473,7 +473,7 @@ const useProxyNotes = (timeline: VideoTimeline, media: ClipMedia | null): string
     return () => window.clearTimeout(t);
   }, [hung]);
   return [
-    ...(hung ? ["上次在预览中播放视频时程序没有响应，已关闭“流畅预览（代理）”。可在预览下方重新打开。"] : []),
+    ...(hung ? ["The app stopped responding the last time video played in the preview, so “Smooth preview (proxy)” was turned off. You can turn it back on below the preview."] : []),
     ...pending,
     ...failures,
   ];
@@ -486,10 +486,10 @@ export const ProxyToggle = () => {
   return (
     <label
       className="proxy-toggle"
-      title="开：视频片段在预览里播放轻量代理文件，正常速度播放更流畅。关：逐帧定位原文件（与以前相同）。导出不受影响。"
+      title="On: video clips play a lightweight proxy file in the preview, which is smoother at normal speed. Off: seeks the original file frame by frame (as before). Exports are not affected."
     >
       <input type="checkbox" checked={on} onChange={(e) => setProxyPlayback(e.currentTarget.checked)} data-proxy-toggle />
-      流畅预览（代理）
+      Smooth preview (proxy)
     </label>
   );
 };

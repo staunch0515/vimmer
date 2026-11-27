@@ -136,37 +136,37 @@ test("switching file → recording → file restores each from memory", () => {
 
 test("section summaries", () => {
   const sum = (id: SectionId, p: Partial<Scene>, c = {}) => sectionSummary(id, scene(p), c);
-  assert.equal(sum("picture", { video: { src: "assets/clips/IMG_3103.mp4", fit_time: "loop" } }), "视频 · IMG_3103.mp4 · 循环");
-  assert.equal(sum("picture", { video: { src: "asset:9", fit_time: "stretch" } }, { nameOf: () => "IMG_1.mov" }), "视频 · IMG_1.mov · 拉伸");
-  assert.equal(sum("picture", { video: { src: "a/b.mp4" }, motion: "zoom_in" }), "视频 · b.mp4 · 定格 · 推近");
-  assert.equal(sum("picture", { image: "assets/sample.png", keyframes: [{ at_ms: 0 }, { at_ms: 500 }] }), "图片 · sample.png · 2 个关键帧");
-  assert.equal(sum("picture", {}), "纯色背景");
+  assert.equal(sum("picture", { video: { src: "assets/clips/IMG_3103.mp4", fit_time: "loop" } }), "Video · IMG_3103.mp4 · Loop");
+  assert.equal(sum("picture", { video: { src: "asset:9", fit_time: "stretch" } }, { nameOf: () => "IMG_1.mov" }), "Video · IMG_1.mov · Stretch");
+  assert.equal(sum("picture", { video: { src: "a/b.mp4" }, motion: "zoom_in" }), "Video · b.mp4 · Freeze · Zoom in");
+  assert.equal(sum("picture", { image: "assets/sample.png", keyframes: [{ at_ms: 0 }, { at_ms: 500 }] }), "Image · sample.png · 2 keyframes");
+  assert.equal(sum("picture", {}), "Solid background");
 
-  assert.equal(sum("text", { text: "Hello world", highlights: ["world"] }), "“Hello world” · 1 处高亮");
+  assert.equal(sum("text", { text: "Hello world", highlights: ["world"] }), "“Hello world” · 1 highlights");
   assert.equal(sum("text", { text: "一二三四五六七八九十一二三四五" }), "“一二三四五六七八九十一二三四…”");
-  assert.equal(sum("text", { text: null }), "无文字");
-  assert.equal(sum("text", { text: null, template: { name: "title_card", params: {} } }, { templateLabel: "标题卡" }), "模板 标题卡");
+  assert.equal(sum("text", { text: null }), "No text");
+  assert.equal(sum("text", { text: null, template: { name: "title_card", params: {} } }, { templateLabel: "标题卡" }), "Template 标题卡");
 
-  assert.equal(sum("voice", { narration: { voice: "zf_001" } }), "旁白 · Kokoro zf_001");
-  assert.equal(sum("voice", { narration: { voice: null } }, { engine: "say" }), "旁白 · say 默认音色");
-  assert.equal(sum("voice", { narration: { voice: "Tingting", text: "台词" } }), "旁白 · say Tingting · 台词");
-  assert.equal(sum("voice", { audio: { source: "assets/recordings/intro-1.wav", offset_ms: 0 } }), "录音 · intro-1.wav");
-  assert.equal(sum("voice", { audio: { source: "assets/v.m4a", offset_ms: 1500 } }), "音频 · v.m4a · 偏移 1.5 秒");
-  assert.equal(sum("voice", { audio: { source: "", offset_ms: 0 } }), "音频 · 未选文件");
-  assert.equal(sum("voice", { video: { src: "c.mp4", volume: 0.5 }, sfx: [{ src: "a.wav", at_ms: 0 }] as Scene["sfx"] }), "视频原声 50% · 1 个音效");
-  assert.equal(sum("voice", {}), "无声音");
+  assert.equal(sum("voice", { narration: { voice: "zf_001" } }), "Narration · Kokoro zf_001");
+  assert.equal(sum("voice", { narration: { voice: null } }, { engine: "say" }), "Narration · say default voice");
+  assert.equal(sum("voice", { narration: { voice: "Tingting", text: "台词" } }), "Narration · say Tingting · script");
+  assert.equal(sum("voice", { audio: { source: "assets/recordings/intro-1.wav", offset_ms: 0 } }), "Recording · intro-1.wav");
+  assert.equal(sum("voice", { audio: { source: "assets/v.m4a", offset_ms: 1500 } }), "Audio · v.m4a · offset 1.5 s");
+  assert.equal(sum("voice", { audio: { source: "", offset_ms: 0 } }), "Audio · No file chosen");
+  assert.equal(sum("voice", { video: { src: "c.mp4", volume: 0.5 }, sfx: [{ src: "a.wav", at_ms: 0 }] as Scene["sfx"] }), "Video audio 50% · 1 sound effects");
+  assert.equal(sum("voice", {}), "No audio");
 
-  assert.equal(sum("timing", { duration_mode: "speech", duration_ms: 1000 }), "随旁白 · 最短 1.0 秒");
-  assert.equal(sum("timing", { duration_mode: "fixed", duration_ms: 4000 }), "固定 · 4.0 秒");
-  assert.equal(sum("timing", { duration_ms: 4000 }, { shownMs: 5230 }), "自动 · 4.0 秒 · 成片 5.2 秒");
-  assert.equal(sum("timing", { duration_mode: "clip", duration_ms: 1000 }, { shownMs: 1000 }), "随素材 · 最短 1.0 秒");
+  assert.equal(sum("timing", { duration_mode: "speech", duration_ms: 1000 }), "Follows narration · min 1.0 s");
+  assert.equal(sum("timing", { duration_mode: "fixed", duration_ms: 4000 }), "Fixed · 4.0 s");
+  assert.equal(sum("timing", { duration_ms: 4000 }, { shownMs: 5230 }), "Auto · 4.0 s · final 5.2 s");
+  assert.equal(sum("timing", { duration_mode: "clip", duration_ms: 1000 }, { shownMs: 1000 }), "Follows media · min 1.0 s");
 
-  assert.equal(sum("layers", {}), "无图层");
-  assert.equal(sum("layers", { layers: [{}, {}] as Scene["layers"] }), "2 个图层");
-  assert.equal(sum("avatar", {}), "未设置");
-  assert.equal(sum("avatar", {}, { avatarDefault: true }), "跟随全片");
-  assert.equal(sum("avatar", { avatar: { enabled: false } }), "本幕不显示");
-  assert.equal(sum("avatar", { avatar: { photo: "p.png", corner: "top_left" } }), "换照片 · 位置 top left");
+  assert.equal(sum("layers", {}), "No layers");
+  assert.equal(sum("layers", { layers: [{}, {}] as Scene["layers"] }), "2 layers");
+  assert.equal(sum("avatar", {}), "Not set");
+  assert.equal(sum("avatar", {}, { avatarDefault: true }), "Follows whole video");
+  assert.equal(sum("avatar", { avatar: { enabled: false } }), "Hidden in this scene");
+  assert.equal(sum("avatar", { avatar: { photo: "p.png", corner: "top_left" } }), "Custom photo · position top left");
 
   // Every section has a title and a default; the heavy ones start closed.
   for (const id of Object.keys(SECTION_TITLE) as SectionId[]) assert.equal(typeof SECTION_DEFAULT_OPEN[id], "boolean");

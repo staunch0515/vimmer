@@ -50,18 +50,18 @@ test("search looks in names, summaries, tags, shots and transcripts", () => {
 });
 
 test("state labels", () => {
-  assert.equal(understandingLabel(beach).text, "已分析");
-  assert.equal(understandingLabel(cafe).text, "未分析");
-  assert.equal(understandingLabel(asset("a.mp4", { understandingState: "analyzing" })).text, "分析中…");
-  assert.equal(understandingLabel(asset("a.mp4", { understandingState: "stale" })).text, "需重新分析");
+  assert.equal(understandingLabel(beach).text, "Analyzed");
+  assert.equal(understandingLabel(cafe).text, "Not analyzed");
+  assert.equal(understandingLabel(asset("a.mp4", { understandingState: "analyzing" })).text, "Analyzing…");
+  assert.equal(understandingLabel(asset("a.mp4", { understandingState: "stale" })).text, "Needs re-analysis");
   assert.equal(understandingLabel(asset("a.mp4", { understandingState: "failed" })).tone, "bad");
   // An older shell: no state, worked out from the field.
   assert.equal(understandingStateOf(asset("a.mp4")), "none");
-  assert.equal(transcriptLabel(asset("a.mp4", { transcriptState: "unavailable" }))?.text, "无法转写（未找到 whisper）");
+  assert.equal(transcriptLabel(asset("a.mp4", { transcriptState: "unavailable" }))?.text, "Cannot transcribe (whisper not found)");
   assert.equal(transcriptLabel(asset("a.mp4", { transcriptState: "pending" }))?.tone, "busy");
   assert.equal(transcriptLabel(asset("a.jpg")), null);
   assert.equal(transcriptLabel(asset("a.jpg", { transcriptState: "none" })), null, "a picture never has sound");
-  assert.equal(transcriptLabel(asset("a.mp4", { transcriptState: "none" }))?.text, "无声音");
+  assert.equal(transcriptLabel(asset("a.mp4", { transcriptState: "none" }))?.text, "No audio");
 });
 
 test("one-line summary and transcript excerpt", () => {
@@ -93,7 +93,7 @@ test("the confirmation says what is sent and what it costs", () => {
       { id: "m_2", images: 1, inputTokens: 2300, transcript: false },
     ],
     totalUsd: 0.00174,
-    skipped: [{ id: "m_3", reason: "字体不分析" }],
+    skipped: [{ id: "m_3", reason: "Fonts are not analyzed" }],
     problem: null,
   };
   const f = confirmFacts(e, { m_1: "beach.mp4", m_2: "cafe.jpg", m_3: "f.ttf" });
@@ -101,18 +101,18 @@ test("the confirmation says what is sent and what it costs", () => {
   assert.equal(f.images, 7);
   assert.equal(f.cost, "$0.0017");
   assert.equal(f.model, "Claude Haiku 5.5");
-  assert.deepEqual(f.lines, ["beach.mp4：6 张图＋转写文字", "cafe.jpg：1 张图"]);
-  assert.deepEqual(f.skipped, ["f.ttf：字体不分析"]);
-  assert.match(f.statement, /7 张画面截图/);
-  assert.match(f.statement, /1 段本机转写文字/);
-  assert.match(f.statement, /发送到 Anthropic 接口（/);
+  assert.deepEqual(f.lines, ["beach.mp4: 6 images + transcript text", "cafe.jpg: 1 image"]);
+  assert.deepEqual(f.skipped, ["f.ttf: Fonts are not analyzed"]);
+  assert.match(f.statement, /7 frame screenshots/);
+  assert.match(f.statement, /1 on-device transcript/);
+  assert.match(f.statement, /to the Anthropic endpoint \(/);
   assert.match(f.statement, /\$0\.0017/);
   const custom = confirmFacts(
     { ...e, endpoint: { custom: true, endpoint: "localhost:11434", malformed: false, baseUrlOrigin: "environment", credentialVar: "ANTHROPIC_AUTH_TOKEN", credentialPresent: true, credentialOrigin: "environment", apiKeyPresent: true, shellOnly: [] } },
     { m_1: "beach.mp4", m_2: "cafe.jpg", m_3: "f.ttf" },
   );
-  assert.match(custom.statement, /发送到 你配置的接口 localhost:11434（来自 ANTHROPIC_BASE_URL，不是 Anthropic 官方）/);
-  assert.doesNotMatch(custom.statement, /Anthropic 接口/);
+  assert.match(custom.statement, /to the endpoint you configured, localhost:11434 \(from ANTHROPIC_BASE_URL; not official Anthropic\)/);
+  assert.doesNotMatch(custom.statement, /the Anthropic endpoint/);
   assert.equal(formatUsd(0), "$0");
   assert.equal(formatUsd(0.25), "$0.25");
 });

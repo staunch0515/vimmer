@@ -140,13 +140,13 @@ const Insight = ({ asset }: { asset: AssetInfo }) => {
       )}
       {u?.quality && (!u.quality.usable || u.quality.notes) && (
         <div className={u.quality.usable ? "dim" : "st-insight-error"}>
-          {u.quality.usable ? "" : "可能不可用。"}
+          {u.quality.usable ? "" : "May be unusable."}
           {u.quality.notes}
         </div>
       )}
       {asset.transcript?.text ? (
         <details className="st-transcript">
-          <summary>转写：{transcriptExcerpt(asset, 40)}</summary>
+          <summary>Transcript: {transcriptExcerpt(asset, 40)}</summary>
           <div>
             {asset.transcript.segments.length
               ? asset.transcript.segments.map((s) => (
@@ -158,7 +158,7 @@ const Insight = ({ asset }: { asset: AssetInfo }) => {
           </div>
         </details>
       ) : asset.transcript && asset.transcriptState === "done" ? (
-        <div className="dim">转写：没有语音</div>
+        <div className="dim">Transcript: no speech</div>
       ) : null}
     </div>
   );
@@ -203,9 +203,9 @@ const AnalyzeDialog = ({
     }
   };
   return (
-    <Modal title="分析素材" onClose={onClose} dismissible={!starting}>
+    <Modal title="Analyze media" onClose={onClose} dismissible={!starting}>
       <div className="st-form st-analyze" data-analyze-dialog>
-        {!estimate && !error && <span className="dim">正在估算（不发送任何内容）…</span>}
+        {!estimate && !error && <span className="dim">Estimating (nothing is sent)…</span>}
         {error && <span className="field-error">{error}</span>}
         {facts && estimate && (
           <>
@@ -221,14 +221,14 @@ const AnalyzeDialog = ({
             )}
             {facts.skipped.length > 0 && (
               <div className="dim small-text">
-                不分析：
+                Not analyzed:
                 {facts.skipped.map((l) => (
                   <div key={l}>{l}</div>
                 ))}
               </div>
             )}
             <div className="dim small-text">
-              模型 {facts.model}（在偏好设置里更换）。本机转写只在本机进行；分析结果写进工程的 media.json，助手据此按内容选素材。实际费用以接口返回为准。
+              Model {facts.model} (change it in Preferences). On-device transcription stays on this machine; the results are written to the project's media.json, which the assistant uses to pick media by content. The actual cost is whatever the endpoint reports.
             </div>
             {estimate.problem && (
               <div className="field-error" data-analyze-problem>
@@ -239,7 +239,7 @@ const AnalyzeDialog = ({
         )}
         <div className="st-actions end">
           <button className="btn ghost" onClick={onClose} disabled={starting}>
-            取消
+            Cancel
           </button>
           <button
             className="btn primary"
@@ -247,7 +247,7 @@ const AnalyzeDialog = ({
             disabled={!estimate || !!estimate.problem || estimate.items.length === 0 || starting}
             onClick={() => void start()}
           >
-            {starting ? "正在开始…" : `发送并分析（约 ${facts?.cost ?? "…"}）`}
+            {starting ? "Starting…" : `Send and analyze (about ${facts?.cost ?? "…"})`}
           </button>
         </div>
       </div>
@@ -352,7 +352,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         if (p.state === "finished") {
           setRun(null);
           setRunNote(
-            `分析完成：${p.done} 个成功${p.failed ? `，${p.failed} 个失败` : ""}${p.cancelled ? `，${p.cancelled} 个已取消` : ""}。实际费用 ${formatUsd(p.usd)}。`,
+            `Analysis finished: ${p.done} succeeded${p.failed ? `, ${p.failed} failed` : ""}${p.cancelled ? `, ${p.cancelled} cancelled` : ""}. Actual cost ${formatUsd(p.usd)}.`,
           );
           void load();
           return;
@@ -398,7 +398,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       if (!takeAnalysisRequest()) return;
       if (runningRef.current) return;
       if (pendingRef.current.length) setAnalyzing(pendingRef.current);
-      else setRunNote("所有能分析的素材都已分析。");
+      else setRunNote("All analyzable media has been analyzed.");
     };
     if (assets !== null) open();
     return subscribeAnalysis(open);
@@ -488,7 +488,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
           <input
             type="search"
             value={query}
-            placeholder="搜索文件名、描述、标签、转写…"
+            placeholder="Search file names, descriptions, tags, transcripts…"
             aria-label="Search assets"
             data-asset-search
             onChange={(e) => setQuery(e.target.value)}
@@ -497,30 +497,30 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             <button
               className="btn small"
               data-analyze-all
-              title="把未分析的文件的画面截图和转写发送给 Claude 生成描述（先显示将发送的内容和费用）"
+              title="Send frame screenshots and transcripts of unanalyzed files to Claude to generate descriptions (shows what will be sent and the cost first)"
               onClick={() => setAnalyzing(pendingAnalysis)}
             >
-              分析 {pendingAnalysis.length} 个未分析的…
+              Analyze {pendingAnalysis.length} unanalyzed…
             </button>
           )}
           {(assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
             <button
               className="btn small"
               data-cut-from-media
-              title="按素材出片：用已分析的素材（可改选）和一句话要求剪出一条视频；只发送文字描述和转写，先显示费用"
+              title="Cut from media: build a video from the analyzed media (you can change the selection) and a one-line request; only text descriptions and transcripts are sent, and the cost is shown first"
               onClick={() => openCutFromMedia(dir, null)}
             >
-              按素材出片…
+              Cut from media…
             </button>
           )}
         </div>
       )}
       {run && (
         <div className="st-inline st-analyze-progress" data-analyze-progress>
-          分析中 {run.done + run.failed}/{run.ids.length}
-          {run.failed ? `（${run.failed} 个失败）` : ""}，已花 {formatUsd(run.usd)}
+          Analyzing {run.done + run.failed}/{run.ids.length}
+          {run.failed ? `(${run.failed} failed)` : ""}, {formatUsd(run.usd)} spent
           <button className="btn small ghost" data-analyze-cancel onClick={() => void api.understandingCancel(run.job)}>
-            取消
+            Cancel
           </button>
         </div>
       )}
@@ -543,7 +543,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
           </div>
         ) : (
           <div className="st-asset-grid">
-            {shown.length === 0 && <p className="dim st-pad">没有匹配“{query}”的文件。</p>}
+            {shown.length === 0 && <p className="dim st-pad">No files match "{query}".</p>}
             {shown.map((a) => (
               <button
                 key={a.path}
@@ -614,45 +614,45 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               <button
                 className="btn small"
                 onClick={() => onSpread(current)}
-                title="把这段视频从头连续铺到所选的相邻场景：一段长镜头接着放，每个场景按自己的长度取下一段"
+                title="Spread this video from the start across the selected adjacent scenes: one long shot played on, each scene taking the next part for its own length"
                 data-spread-asset
               >
-                铺到所选 {spreadCount ?? ""} 个场景
+                Spread across {spreadCount ?? ""} selected scenes
               </button>
             )}
             {describable(current) && understandingStateOf(current) !== "analyzing" && !run && (
               <button
                 className="btn small"
                 data-analyze-one
-                title="把这个文件的画面截图和转写发送给 Claude 生成描述（先显示将发送的内容和费用）"
+                title="Send this file's frame screenshots and transcript to Claude to generate a description (shows what will be sent and the cost first)"
                 onClick={() => setAnalyzing([current])}
               >
-                {understandingStateOf(current) === "done" ? "重新分析…" : "分析素材…"}
+                {understandingStateOf(current) === "done" ? "Re-analyze…" : "Analyze media…"}
               </button>
             )}
             {current.id && (current.transcriptState === "failed" || current.transcriptState === "unavailable" || current.transcriptState === "stale") && (
-              <button className="btn small" title="用本机 whisper 再转写一次（不外发）" onClick={() => void run_(() => api.transcribeAssets(dir, [current.id!]))}>
-                重新转写
+              <button className="btn small" title="Transcribe again with on-device whisper (nothing leaves this machine)" onClick={() => void run_(() => api.transcribeAssets(dir, [current.id!]))}>
+                Re-transcribe
               </button>
             )}
             {current.id && (current.kind === "video" || current.kind === "image") && (
               <button
                 className="btn small"
                 data-cut-from-asset
-                title="按素材出片：从这个文件（可再勾选其他文件）剪出一条视频；只发送文字描述和转写，先显示费用"
+                title="Cut from media: build a video from this file (you can tick other files too); only text descriptions and transcripts are sent, and the cost is shown first"
                 onClick={() => openCutFromMedia(dir, [current.id!])}
               >
-                按素材出片…
+                Cut from media…
               </button>
             )}
             {current.kind === "video" && current.hasAudio !== false && (
               <button
                 className="btn small"
                 data-talk-edit
-                title="按识别出的文字删改这段视频：删字即删画面，可一键去掉停顿和口头禅（全部在本机完成）"
+                title="Edit this video by its recognized text: delete words to delete picture, and remove pauses and filler words in one click (all done on this machine)"
                 onClick={() => openTalkEditor(current.id ? assetRef(current.id) : current.path)}
               >
-                ✎ 口播剪辑
+                ✎ Talk edit
               </button>
             )}
             <button className="btn small" onClick={() => void run_(() => api.reveal(current.file))}>

@@ -50,12 +50,12 @@ fn home() -> Option<PathBuf> {
 /// Whether this Mac can generate: `{"state": "ready"|"not_installed"|"unsupported", "message", "zh"}`.
 pub fn env_value(cap: &AvatarCapability) -> Value {
     let (state, zh) = match cap {
-        AvatarCapability::Ready { .. } => ("ready", "数字人引擎已就绪，可以生成。"),
+        AvatarCapability::Ready { .. } => ("ready", "The avatar engine is ready; you can generate."),
         AvatarCapability::NotInstalled { .. } => {
-            ("not_installed", "这台 Mac 还没安装数字人引擎：请先安装（见说明），或在 iMac 上生成。")
+            ("not_installed", "The avatar engine is not installed on this Mac: install it first (see the instructions), or generate on the iMac.")
         }
         AvatarCapability::Unsupported { .. } => {
-            ("unsupported", "这台电脑不能生成数字人（需要 Apple 芯片的 Mac）：请在 iMac 上生成。")
+            ("unsupported", "This computer cannot generate an avatar (it needs a Mac with Apple silicon): generate on the iMac.")
         }
     };
     json!({ "state": state, "message": cap.message(), "zh": zh })
@@ -149,18 +149,18 @@ pub fn locate_photo(photo: &str, project: Option<&Path>, public_dir: &Path) -> O
 /// Looks for one clear face in the photo: `{"ok": true, "state": "found"|"no_face"|"unavailable"|"missing", "zh"}`.
 pub fn probe_with(engine: Result<AvatarEngine, String>, photo: Option<PathBuf>) -> Value {
     let Some(photo) = photo else {
-        return json!({ "ok": true, "state": "missing", "zh": "找不到这张照片。" });
+        return json!({ "ok": true, "state": "missing", "zh": "Can't find this photo." });
     };
     let engine = match engine {
         Ok(e) => e,
         Err(message) => {
             return json!({ "ok": true, "state": "unavailable", "message": message,
-                "zh": "这台电脑不能检查人脸；在 iMac 上生成时会再检查。" })
+                "zh": "This computer cannot check faces; it is checked again when you generate on the iMac." })
         }
     };
     match engine.probe_face(&photo) {
-        Ok(p) if p.found => json!({ "ok": true, "state": "found", "width": p.width, "height": p.height, "zh": "✓ 找到清晰的正脸" }),
-        Ok(_) => json!({ "ok": true, "state": "no_face", "zh": "没找到清晰的正脸" }),
+        Ok(p) if p.found => json!({ "ok": true, "state": "found", "width": p.width, "height": p.height, "zh": "✓ Found a clear, front-facing face" }),
+        Ok(_) => json!({ "ok": true, "state": "no_face", "zh": "No clear, front-facing face found" }),
         Err(e) => json!({ "ok": false, "error": e.to_string() }),
     }
 }
@@ -270,7 +270,7 @@ pub fn start_avatar_generate(app: AppHandle, state: State<'_, AvatarState>, args
     {
         let mut current = state.current.lock().unwrap_or_else(|e| e.into_inner());
         if current.is_some() {
-            return Err("数字人已经在生成了。".into());
+            return Err("The avatar is already being generated.".into());
         }
         *current = Some(cancel.clone());
     }

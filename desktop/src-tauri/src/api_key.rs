@@ -343,11 +343,11 @@ fn anthropic_report(env: &dyn Fn(&str) -> Option<String>, shell: &dyn Fn(&str) -
             Some((h, _)) if h == ANTHROPIC_HOST => {}
             Some((h, p)) => {
                 ignored.push(ENV_BASE_URL);
-                parts.push(format!("{ENV_BASE_URL}（{h}:{p}）"));
+                parts.push(format!("{ENV_BASE_URL} ({h}:{p})"));
             }
             None => {
                 ignored.push(ENV_BASE_URL);
-                parts.push(format!("{ENV_BASE_URL}（无法解析的地址）"));
+                parts.push(format!("{ENV_BASE_URL} (unparseable address)"));
             }
         }
     }
@@ -356,7 +356,7 @@ fn anthropic_report(env: &dyn Fn(&str) -> Option<String>, shell: &dyn Fn(&str) -
         parts.push(ENV_AUTH_TOKEN.to_string());
     }
     let note = (!parts.is_empty()).then(|| {
-        format!("已忽略环境里的 {}，请求发送到 Anthropic 官方接口（{ANTHROPIC_HOST}），使用 {ENV_API_KEY}。", parts.join("和 "))
+        format!("Ignored {} from the environment; requests go to Anthropic's own endpoint ({ANTHROPIC_HOST}) using {ENV_API_KEY}.", parts.join(" and "))
     });
     let (key, origin) = match nonblank(env(ENV_API_KEY)) {
         Some(k) => (Some(k), Origin::Environment),
@@ -455,15 +455,15 @@ pub fn endpoint_report_for(mode: EndpointMode) -> EndpointReport {
     endpoint_report_with(mode, &env, &shell)
 }
 
-/// `host:port` and its source, e.g. `localhost:11434（来自 ANTHROPIC_BASE_URL）`, for messages.
+/// `host:port` and its source, e.g. `localhost:11434 (from ANTHROPIC_BASE_URL)`, for messages.
 fn describe(r: &EndpointReport) -> String {
     let source = match r.base_url_origin {
-        crate::prefs::Origin::LoginShell => format!("登录 shell 的 {ENV_BASE_URL}"),
+        crate::prefs::Origin::LoginShell => format!("{ENV_BASE_URL} from the login shell"),
         _ => ENV_BASE_URL.to_string(),
     };
     match &r.endpoint {
-        Some(e) => format!("{e}（来自 {source}）"),
-        None => format!("无法解析的地址（来自 {source}）"),
+        Some(e) => format!("{e} (from {source})"),
+        None => format!("unparseable address (from {source})"),
     }
 }
 
@@ -473,7 +473,7 @@ pub fn with_endpoint_note(message: &str, r: &EndpointReport) -> String {
     if !r.custom {
         return message.to_string();
     }
-    format!("{message}\n连接失败：当前使用自定义接口 {}。请确认该服务正在运行，或取消设置 {ENV_BASE_URL} 以使用 Anthropic 官方接口。", describe(r))
+    format!("{message}\nConnection failed: a custom endpoint is in use ({}). Make sure that service is running, or unset {ENV_BASE_URL} to use Anthropic's own endpoint.", describe(r))
 }
 
 /// For a rejected key (`auth`): `message` plus a hint when the key does not look like an
@@ -488,7 +488,7 @@ pub fn with_key_note(message: &str, r: &EndpointReport) -> String {
 /// "The key does not look like an Anthropic key" (no part of the key).
 pub fn key_format_hint(r: &EndpointReport) -> String {
     format!(
-        "{} 看起来不是 Anthropic 的密钥（Anthropic 的密钥以 {ANTHROPIC_KEY_PREFIX} 开头），可能是其他服务的密钥。",
+        "{} does not look like an Anthropic key (Anthropic keys start with {ANTHROPIC_KEY_PREFIX}); it may be a key for another service.",
         r.credential_var
     )
 }
@@ -512,17 +512,17 @@ pub fn probe(host: &str, port: u16, timeout: std::time::Duration) -> Reachabilit
     let mk = |state: &'static str, detail: &str| Reachability { state, endpoint: Some(target.clone()), detail: detail.to_string() };
     let addrs: Vec<_> = match (host.trim_matches(['[', ']']), port).to_socket_addrs() {
         Ok(a) => a.collect(),
-        Err(_) => return mk("unresolved", "找不到这个主机名"),
+        Err(_) => return mk("unresolved", "Host name not found"),
     };
-    let mut last = mk("unresolved", "找不到这个主机名");
+    let mut last = mk("unresolved", "Host name not found");
     for addr in addrs {
         match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(_) => return mk("reachable", "可以连上（只做了 TCP 连接，没有发送任何内容）"),
+            Ok(_) => return mk("reachable", "Reachable (only a TCP connection was made; nothing was sent)"),
             Err(e) => {
                 last = match e.kind() {
-                    ErrorKind::ConnectionRefused => mk("refused", "连接被拒绝：该端口没有服务在监听"),
-                    ErrorKind::TimedOut | ErrorKind::WouldBlock => mk("timedOut", "连接超时"),
-                    _ => mk("error", "无法连接"),
+                    ErrorKind::ConnectionRefused => mk("refused", "Connection refused: nothing is listening on that port"),
+                    ErrorKind::TimedOut | ErrorKind::WouldBlock => mk("timedOut", "Connection timed out"),
+                    _ => mk("error", "Could not connect"),
                 }
             }
         }
@@ -541,12 +541,12 @@ pub fn check_reachability(r: &EndpointReport, timeout: std::time::Duration) -> R
 /// The host and port the check tries: the effective endpoint (Anthropic's with `anthropic`).
 fn reachability_target(r: &EndpointReport) -> Result<(String, u16), Reachability> {
     if r.malformed {
-        return Err(Reachability { state: "unusable", endpoint: None, detail: format!("{ENV_BASE_URL} 不是有效的 http(s) 地址") });
+        return Err(Reachability { state: "unusable", endpoint: None, detail: format!("{ENV_BASE_URL} is not a valid http(s) address") });
     }
     match &r.endpoint {
         Some(e) => match e.rsplit_once(':').and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?))) {
             Some((h, p)) => Ok((h.to_string(), p)),
-            None => Err(Reachability { state: "unusable", endpoint: None, detail: "没有可连接的地址".into() }),
+            None => Err(Reachability { state: "unusable", endpoint: None, detail: "No address to connect to".into() }),
         },
         None => Ok((ANTHROPIC_HOST.to_string(), 443)),
     }
@@ -634,7 +634,7 @@ mod tests {
         let note = with_endpoint_note("could not reach the API: x", &custom);
         assert!(note.contains("localhost:11434") && note.contains("ANTHROPIC_BASE_URL"));
         let shell = endpoint_report_with(EndpointMode::Environment, &lookup(&[]), &lookup(&[(ENV_BASE_URL, "http://localhost:11434")]));
-        assert!(with_endpoint_note("m", &shell).contains("登录 shell 的 ANTHROPIC_BASE_URL"));
+        assert!(with_endpoint_note("m", &shell).contains("ANTHROPIC_BASE_URL from the login shell"));
         let default = endpoint_report_with(EndpointMode::Environment, &lookup(&[]), &lookup(&[]));
         assert_eq!(with_endpoint_note("m", &default), "m");
         assert_eq!(custom.base_url_origin, Origin::Environment);
@@ -703,7 +703,7 @@ mod tests {
                 present: true,
                 origin: Origin::Environment,
                 ignored: vec![ENV_BASE_URL, ENV_AUTH_TOKEN],
-                note: Some("已忽略环境里的 ANTHROPIC_BASE_URL（localhost:11434）和 ANTHROPIC_AUTH_TOKEN"),
+                note: Some("Ignored ANTHROPIC_BASE_URL (localhost:11434) and ANTHROPIC_AUTH_TOKEN"),
                 looks_wrong: false,
             },
             Case {
@@ -713,12 +713,12 @@ mod tests {
                 present: true,
                 origin: Origin::LoginShell,
                 ignored: vec![ENV_BASE_URL, ENV_AUTH_TOKEN],
-                note: Some("ANTHROPIC_BASE_URL（localhost:11434）"),
+                note: Some("ANTHROPIC_BASE_URL (localhost:11434)"),
                 looks_wrong: false,
             },
             Case { name: "anthropic base url is not ignored", env: vec![(ENV_BASE_URL, "https://api.anthropic.com/"), (ENV_API_KEY, ANT)], shell: vec![], present: true, origin: Origin::Environment, ignored: vec![], note: None, looks_wrong: false },
-            Case { name: "token only", env: vec![(ENV_AUTH_TOKEN, TOKEN)], shell: vec![], present: false, origin: Origin::Default, ignored: vec![ENV_AUTH_TOKEN], note: Some("已忽略环境里的 ANTHROPIC_AUTH_TOKEN，"), looks_wrong: false },
-            Case { name: "malformed base url", env: vec![(ENV_BASE_URL, "localhost:11434 sk-leak"), (ENV_API_KEY, ANT)], shell: vec![], present: true, origin: Origin::Environment, ignored: vec![ENV_BASE_URL], note: Some("无法解析的地址"), looks_wrong: false },
+            Case { name: "token only", env: vec![(ENV_AUTH_TOKEN, TOKEN)], shell: vec![], present: false, origin: Origin::Default, ignored: vec![ENV_AUTH_TOKEN], note: Some("Ignored ANTHROPIC_AUTH_TOKEN"), looks_wrong: false },
+            Case { name: "malformed base url", env: vec![(ENV_BASE_URL, "localhost:11434 sk-leak"), (ENV_API_KEY, ANT)], shell: vec![], present: true, origin: Origin::Environment, ignored: vec![ENV_BASE_URL], note: Some("unparseable address"), looks_wrong: false },
             Case { name: "a key of another service", env: vec![(ENV_API_KEY, KEY)], shell: vec![], present: true, origin: Origin::Environment, ignored: vec![], note: None, looks_wrong: true },
             Case { name: "a key of another service from the shell", env: vec![], shell: vec![(ENV_API_KEY, KEY)], present: true, origin: Origin::LoginShell, ignored: vec![], note: None, looks_wrong: true },
         ];
@@ -773,7 +773,7 @@ mod tests {
             assert_eq!(r.key_looks_wrong, wrong, "case {i}");
             if wrong {
                 let m = with_key_note("Claude rejected the API key", &r);
-                assert!(m.contains("看起来不是 Anthropic 的密钥") && m.contains(r.credential_var), "case {i}: {m}");
+                assert!(m.contains("does not look like an Anthropic key") && m.contains(r.credential_var), "case {i}: {m}");
             }
             let all = format!("{} {r:?} {}", serde_json::to_string(&r).unwrap(), with_key_note("x", &r));
             for secret in [TOKEN, KEY, ANT, "fake-padded", "fake-secret"] {

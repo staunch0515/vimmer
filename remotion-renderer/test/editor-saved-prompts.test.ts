@@ -77,12 +77,12 @@ test("move up / down, stopping at the ends", () => {
 });
 
 test("placeholder: {场景} and {scene} become the selected scene's label", () => {
-  assert.equal(sceneLabel(2, "scene-03"), "第 3 幕 (scene-03)");
+  assert.equal(sceneLabel(2, "scene-03"), "Scene 3 (scene-03)");
   assert.equal(needsScene("把{场景}拆开"), true);
   assert.equal(needsScene("make {Scene} slower"), true);
   assert.equal(needsScene("整体调成温暖色调"), false);
   const r = fillPlaceholders("把{场景}按句子拆成几幕，{ scene }也一样", { index: 2, id: "scene-03" });
-  assert.deepEqual(r, { ok: true, text: "把第 3 幕 (scene-03)按句子拆成几幕，第 3 幕 (scene-03)也一样" });
+  assert.deepEqual(r, { ok: true, text: "把Scene 3 (scene-03)按句子拆成几幕，Scene 3 (scene-03)也一样" });
   assert.deepEqual(fillPlaceholders("{场景}节奏快一点", null), { ok: false, reason: "needsScene" });
   assert.deepEqual(fillPlaceholders("整体调成温暖色调", null), { ok: true, text: "整体调成温暖色调" });
   // Called repeatedly (global regex state must not leak).
@@ -90,11 +90,11 @@ test("placeholder: {场景} and {scene} become the selected scene's label", () =
   assert.equal(needsScene("{场景}"), true);
 });
 
-test("starters: 3-5 Chinese prompts, valid entries with unique ids", () => {
+test("starters: 3-5 prompts, valid entries with unique ids", () => {
   assert.ok(STARTERS.length >= 3 && STARTERS.length <= 5);
   const s = starterPrompts();
   assert.equal(new Set(s.map((c) => c.id)).size, s.length);
-  assert.ok(s.some((c) => c.text === "把{场景}按句子拆成几幕，每幕一句，用同一张图"));
+  assert.ok(s.some((c) => c.text === "Split {scene} into scenes by sentence, one sentence per scene, using the same image"));
   for (const c of s) assert.equal(needsScene(c.text), c.scope === "one");
 });
 
@@ -177,9 +177,9 @@ test("merge import: appends, skips same text, stops at the maximum", () => {
 test("saving a sent message can turn its scene label back into {场景}", () => {
   const sent = fillPlaceholders("把{场景}按句子拆成几幕", { index: 2, id: "scene-03" });
   assert.ok(sent.ok);
-  assert.equal(generalizeScene(sent.text), "把{场景}按句子拆成几幕");
+  assert.equal(generalizeScene(sent.text), "把{scene}按句子拆成几幕");
   assert.equal(generalizeScene("第 3 幕也这样"), "第 3 幕也这样"); // the user's own words are left alone
-  assert.equal(generalizeScene("把第 2 幕 (scene-02)、第 5 幕 (scene-05)放慢"), "把{场景}放慢"); // a list is one placeholder
+  assert.equal(generalizeScene("把第 2 幕 (scene-02)、第 5 幕 (scene-05)放慢"), "把{scene}放慢"); // a list is one placeholder
 });
 
 test("category is optional: set, trimmed, capped, removed by empty; old entries without it stay valid", () => {

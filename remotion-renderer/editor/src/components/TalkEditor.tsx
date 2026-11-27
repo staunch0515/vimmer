@@ -93,13 +93,13 @@ export const TalkEditor = (p: TalkEditorProps) => {
     const probe = tc.probeTimeline(p.settingsTimeline, src);
     void sendRecognize({ timelineJson: JSON.stringify(probe), projectDir: p.projectDir, tts: null }).then((answer) => {
       if (!live) return;
-      if ("unavailable" in answer) return setLoad({ state: "error", error: `没有识别服务：${answer.unavailable}` });
-      if (!answer.ok) return setLoad({ state: "error", error: answer.errors.join("；") });
+      if ("unavailable" in answer) return setLoad({ state: "error", error: `No recognition service: ${answer.unavailable}` });
+      if (!answer.ok) return setLoad({ state: "error", error: answer.errors.join("; ") });
       const got = tc.wordsFromResolution(answer as never, src);
       if (!got.words) {
         const heardNothing = (answer.measurements as Record<string, unknown>)?.speech_sources as Record<string, { heard_nothing?: boolean }> | undefined;
         const silent = heardNothing?.[`clip:${src}`]?.heard_nothing;
-        return setLoad({ state: "error", error: silent ? "这个文件里没有识别出说话。" : "没有拿到这个文件的识别结果（whisper 不可用，或文件没有声音）。" });
+        return setLoad({ state: "error", error: silent ? "No speech was recognized in this file." : "Could not get a recognition result for this file (whisper is unavailable, or the file has no sound)." });
       }
       setLoad({ state: "ready", words: got.words, fileMs: got.fileMs });
     });
@@ -136,7 +136,7 @@ export const TalkEditor = (p: TalkEditorProps) => {
         }
       }
       if (fileMs == null || fileMs > DECODE_MAX_MS || typeof AudioContext === "undefined") {
-        if (live) setWaveNote(fileMs != null && fileMs > DECODE_MAX_MS ? "文件太长，不在浏览器里解码波形：按识别时间剪" : "没有波形：按识别时间剪");
+        if (live) setWaveNote(fileMs != null && fileMs > DECODE_MAX_MS ? "The file is too long to decode a waveform in the browser: cutting by recognized timing" : "No waveform: cutting by recognized timing");
         return;
       }
       try {
@@ -147,7 +147,7 @@ export const TalkEditor = (p: TalkEditorProps) => {
         const chans = Array.from({ length: audio.numberOfChannels }, (_, k) => audio.getChannelData(k));
         if (live) setWave({ wave: tc.peaksFromSamples(chans, audio.sampleRate), from: "decoded" });
       } catch (e) {
-        if (live) setWaveNote(`读不出波形（${String(e).slice(0, 80)}）：按识别时间剪`);
+        if (live) setWaveNote(`Could not read the waveform (${String(e).slice(0, 80)}): cutting by recognized timing`);
       }
     };
     void run();
@@ -407,7 +407,7 @@ export const TalkEditor = (p: TalkEditorProps) => {
         key={`p${i}`}
         className={cls}
         data-pause={i}
-        title={`停顿 ${sec(gap, 2)}${keptMs < gap - 20 ? `，剪后剩 ${sec(keptMs, 2)}` : ""}${proposed ? `；去停顿将删 ${sec(proposed, 2)}` : ""}（点一下：缩短 / 恢复）`}
+        title={`Pause ${sec(gap, 2)}${keptMs < gap - 20 ? `, ${sec(keptMs, 2)} left after cutting` : ""}${proposed ? `; Remove pauses would delete ${sec(proposed, 2)}` : ""} (click: shorten / restore)`}
         onClick={() => togglePause(i)}
         tabIndex={-1}
       >
@@ -418,53 +418,53 @@ export const TalkEditor = (p: TalkEditorProps) => {
 
   const title = refPath(src).split("/").pop() ?? src;
   return (
-    <div className="talk-layer" role="dialog" aria-label="口播剪辑" data-talk-editor>
+    <div className="talk-layer" role="dialog" aria-label="Talk edit" data-talk-editor>
       <div className="talk-panel" ref={rootRef} tabIndex={0} onKeyDown={onKeyDown}>
         <header className="talk-head">
-          <strong>口播剪辑</strong>
+          <strong>Talk edit</strong>
           <span className="dim" title={src}>{title}</span>
           {doc && (
             <span className="dim mono" data-talk-summary>
-              {sec(doc.fileMs)} → {sec(cutMs)} · {plan?.segments.length ?? 0} 幕 · 保留 {keptWords}/{doc.words.length} 字
+              {sec(doc.fileMs)} → {sec(cutMs)} · {plan?.segments.length ?? 0} scenes · keeping {keptWords}/{doc.words.length} words
             </span>
           )}
           <span className="spacer" />
-          {run ? <span className="dim" data-talk-run>时间线里：场景 {run.from + 1}–{run.to + 1}</span> : <span className="dim" data-talk-run>还没放进时间线：应用后插在场景 {p.insertAfter + 1} 之后</span>}
-          <button className="btn ghost small" onClick={p.onClose} data-talk-close title="关闭（Esc）">关闭</button>
+          {run ? <span className="dim" data-talk-run>In the timeline: scenes {run.from + 1}–{run.to + 1}</span> : <span className="dim" data-talk-run>Not in the timeline yet: applying inserts it after scene {p.insertAfter + 1}</span>}
+          <button className="btn ghost small" onClick={p.onClose} data-talk-close title="Close (Esc)">Close</button>
         </header>
         <div className="talk-tools">
-          <button className="btn small" disabled={!doc} onClick={showPauses} data-talk-pauses>去停顿…</button>
-          <label className="dim">长于 <input type="number" min={200} max={5000} step={50} value={opts.silenceMs} onChange={(e) => setOpts({ ...opts, silenceMs: Math.max(200, Number(e.target.value) || 600) })} data-talk-silence /> ms</label>
-          <label className="dim">保留 <input type="number" min={0} max={2000} step={50} value={opts.keepPauseMs} onChange={(e) => setOpts({ ...opts, keepPauseMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-keep /> ms 换气</label>
+          <button className="btn small" disabled={!doc} onClick={showPauses} data-talk-pauses>Remove pauses…</button>
+          <label className="dim">Longer than <input type="number" min={200} max={5000} step={50} value={opts.silenceMs} onChange={(e) => setOpts({ ...opts, silenceMs: Math.max(200, Number(e.target.value) || 600) })} data-talk-silence /> ms</label>
+          <label className="dim">Keep <input type="number" min={0} max={2000} step={50} value={opts.keepPauseMs} onChange={(e) => setOpts({ ...opts, keepPauseMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-keep /> ms for breath</label>
           <span className="sep" />
-          <button className="btn small" disabled={!doc} onClick={showFillers} data-talk-fillers>去口头禅…</button>
+          <button className="btn small" disabled={!doc} onClick={showFillers} data-talk-fillers>Remove filler words…</button>
           <details className="talk-fillers">
-            <summary className="dim">词表（{lang}）</summary>
-            <label>总是算：<textarea rows={2} value={fillers.always.join("、")} onChange={(e) => saveFillers({ ...fillers, always: tc.parseFillerText(e.target.value) })} data-talk-filler-always /></label>
-            <label>单独成句才算：<textarea rows={2} value={fillers.alone.join("、")} onChange={(e) => saveFillers({ ...fillers, alone: tc.parseFillerText(e.target.value) })} data-talk-filler-alone /></label>
-            <button className="btn ghost small" onClick={() => saveFillers(tc.DEFAULT_FILLERS[lang])}>恢复默认</button>
+            <summary className="dim">Word list ({lang})</summary>
+            <label>Always count: <textarea rows={2} value={fillers.always.join(", ")} onChange={(e) => saveFillers({ ...fillers, always: tc.parseFillerText(e.target.value) })} data-talk-filler-always /></label>
+            <label>Only when alone in a sentence: <textarea rows={2} value={fillers.alone.join(", ")} onChange={(e) => saveFillers({ ...fillers, alone: tc.parseFillerText(e.target.value) })} data-talk-filler-alone /></label>
+            <button className="btn ghost small" onClick={() => saveFillers(tc.DEFAULT_FILLERS[lang])}>Restore default</button>
           </details>
           <span className="sep" />
-          <label className="dim" title="切点前后多留的声音，避免吃字">留白 前 <input type="number" min={0} max={300} step={10} value={opts.padBeforeMs} onChange={(e) => setOpts({ ...opts, padBeforeMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-pad-before /> 后 <input type="number" min={0} max={300} step={10} value={opts.padAfterMs} onChange={(e) => setOpts({ ...opts, padAfterMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-pad-after /> ms</label>
-          <label><input type="checkbox" checked={opts.bySentence} onChange={(e) => setOpts({ ...opts, bySentence: e.target.checked })} data-talk-by-sentence /> 按句分幕</label>
-          <label title={autoOn ? "按校正后的文字写字幕（替换这一段原有的字幕）" : "自动字幕关着；勾上则仍写入这一段的字幕"}><input type="checkbox" checked={writeSubs} onChange={(e) => setWriteSubs(e.target.checked)} data-talk-subs /> 写入字幕</label>
+          <label className="dim" title="Extra sound kept around each cut, so words are not clipped">Padding before <input type="number" min={0} max={300} step={10} value={opts.padBeforeMs} onChange={(e) => setOpts({ ...opts, padBeforeMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-pad-before /> after <input type="number" min={0} max={300} step={10} value={opts.padAfterMs} onChange={(e) => setOpts({ ...opts, padAfterMs: Math.max(0, Number(e.target.value) || 0) })} data-talk-pad-after /> ms</label>
+          <label><input type="checkbox" checked={opts.bySentence} onChange={(e) => setOpts({ ...opts, bySentence: e.target.checked })} data-talk-by-sentence /> Split scenes by sentence</label>
+          <label title={autoOn ? "Write subtitles from the corrected text (replacing this section’s existing subtitles)" : "Auto subtitles are off; tick to still write subtitles for this section"}><input type="checkbox" checked={writeSubs} onChange={(e) => setWriteSubs(e.target.checked)} data-talk-subs /> Write subtitles</label>
         </div>
         {preview && (
           <div className="talk-preview" role="status" data-talk-preview={preview.kind}>
             {preview.kind === "pauses"
-              ? `将删 ${preview.cuts.length} 处停顿，共 ${sec(tc.spanTotal(preview.cuts))}（长于 ${opts.silenceMs} ms 的停顿只留 ${opts.keepPauseMs} ms）`
-              : `将删 ${preview.hits.length} 处口头禅：${[...new Set(preview.hits.map((h) => tc.bare(h.text)))].join("、") || "（没有）"}`}
+              ? `Will remove ${preview.cuts.length} ${preview.cuts.length === 1 ? "pause" : "pauses"}, ${sec(tc.spanTotal(preview.cuts))} in all (pauses longer than ${opts.silenceMs} ms keep only ${opts.keepPauseMs} ms)`
+              : `Will remove ${preview.hits.length} filler ${preview.hits.length === 1 ? "word" : "words"}: ${[...new Set(preview.hits.map((h) => tc.bare(h.text)))].join(", ") || "(none)"}`}
             <span className="spacer" />
-            <button className="btn small" onClick={confirmPreview} data-talk-confirm>删掉（Enter）</button>
-            <button className="btn ghost small" onClick={() => setPreview(null)}>取消</button>
+            <button className="btn small" onClick={confirmPreview} data-talk-confirm>Delete (Enter)</button>
+            <button className="btn ghost small" onClick={() => setPreview(null)}>Cancel</button>
           </div>
         )}
         <div className="talk-body">
           <div className="talk-text" ref={textRef} data-talk-text onPointerLeave={() => (dragging.current = false)}>
-            {load.state === "loading" && <p className="dim" data-talk-loading>正在识别（本机 whisper，结果按文件内容缓存；第一次可能要一会儿）…</p>}
+            {load.state === "loading" && <p className="dim" data-talk-loading>Recognizing (local whisper; results are cached by file content; the first time may take a while)…</p>}
             {load.state === "error" && (
               <p className="warn" data-talk-error>
-                {load.error} <button className="btn ghost small" onClick={() => setReload((n) => n + 1)}>重试</button>
+                {load.error} <button className="btn ghost small" onClick={() => setReload((n) => n + 1)}>Retry</button>
               </p>
             )}
             {doc && state &&
@@ -484,8 +484,8 @@ export const TalkEditor = (p: TalkEditorProps) => {
                       const g = retakes[take.g];
                       out.push(
                         <span key={`r${i}`} className="talk-take" data-talk-take={`${take.g}:${take.k}`}>
-                          重复 {take.k + 1}/{g.takes.length}
-                          <button className="linklike" onClick={() => push(tc.keepTake(doc, state, g, take.k))} data-talk-keep-take title="保留这一遍，删掉其他几遍">只留这遍</button>
+                          Retake {take.k + 1}/{g.takes.length}
+                          <button className="linklike" onClick={() => push(tc.keepTake(doc, state, g, take.k))} data-talk-keep-take title="Keep this take and delete the others">Keep this take</button>
                         </span>,
                       );
                     }
@@ -520,7 +520,7 @@ export const TalkEditor = (p: TalkEditorProps) => {
                           key={i}
                           className={cls}
                           data-w={i}
-                          title={`${sec(w.start, 2)}–${sec(w.end, 2)}${fixed ? `（识别为“${w.text.trim()}”）` : ""}${Math.abs(w.start - w.heard.start) > 200 ? `；识别时间 ${sec(w.heard.start, 2)}，已按声音对齐` : ""}`}
+                          title={`${sec(w.start, 2)}–${sec(w.end, 2)}${fixed ? ` (recognized as “${w.text.trim()}”)` : ""}${Math.abs(w.start - w.heard.start) > 200 ? `; recognized at ${sec(w.heard.start, 2)}, aligned to the sound` : ""}`}
                           onPointerDown={(e) => {
                             if (e.button !== 0) return;
                             dragging.current = true;
@@ -550,29 +550,29 @@ export const TalkEditor = (p: TalkEditorProps) => {
           <aside className="talk-side">
             <video ref={videoRef} src={videoUrl} className="talk-video" playsInline preload="auto" onPause={() => setPlaying(false)} data-talk-video />
             <div className="talk-play">
-              <button className="btn small" onClick={togglePlay} disabled={!plan} data-talk-play>{playing ? "❚❚ 暂停" : "▶ 播放剪后（Space）"}</button>
+              <button className="btn small" onClick={togglePlay} disabled={!plan} data-talk-play>{playing ? "❚❚ Pause" : "▶ Play the cut (Space)"}</button>
             </div>
             {doc && (
               <p className="dim small" data-talk-align>
                 {doc.alignment === "sound"
-                  ? `已按声音对齐（${wave?.from === "decoded" ? "浏览器解码的波形" : "素材波形"}）：${doc.moved} 个字的识别时间偏差超过 0.2 秒，已校正`
-                  : waveNote ?? (p.waveHint === "pending" || (!wave && !waveNote) ? "等待波形…" : "按识别时间剪")}
+                  ? `Aligned to the sound (${wave?.from === "decoded" ? "waveform decoded in the browser" : "media waveform"}): ${doc.moved} ${doc.moved === 1 ? "word" : "words"} had recognized timing off by more than 0.2 s and were corrected`
+                  : waveNote ?? (p.waveHint === "pending" || (!wave && !waveNote) ? "Waiting for the waveform…" : "Cutting by recognized timing")}
               </p>
             )}
-            {retakes.length > 0 && <p className="small" data-talk-retakes>发现 {retakes.length} 处重复的句子（下划虚线）：在“只留这遍”里挑一遍，不会自动删除。</p>}
+            {retakes.length > 0 && <p className="small" data-talk-retakes>Found {retakes.length} repeated {retakes.length === 1 ? "sentence" : "sentences"} (dotted underline): pick one with “Keep this take”; nothing is deleted automatically.</p>}
             <ul className="talk-keys dim small">
-              <li>点字：跳到那里 · 拖动 / ⇧点：选一段</li>
-              <li>Delete：删去 / 恢复所选（不删文件）</li>
-              <li>双击或 Enter：改错字（只改字幕，不改时间）</li>
-              <li>⌘Z / ⇧⌘Z：撤销 / 重做（应用前）</li>
+              <li>Click a word: jump there · Drag / ⇧-click: select a range</li>
+              <li>Delete: remove / restore the selection (the file is not deleted)</li>
+              <li>Double-click or Enter: fix a wrong word (changes the subtitle only, not the timing)</li>
+              <li>⌘Z / ⇧⌘Z: undo / redo (before applying)</li>
             </ul>
-            {plan && plan.notes.length > 0 && <p className="dim small" data-talk-plan-notes>{plan.notes.join("；")}</p>}
+            {plan && plan.notes.length > 0 && <p className="dim small" data-talk-plan-notes>{plan.notes.join("; ")}</p>}
             <div className="talk-apply">
               <button className="btn primary" disabled={!plan || !plan.segments.length || !dirty} onClick={apply} data-talk-apply>
-                {applied ? "更新时间线" : "应用到时间线"}
+                {applied ? "Update the timeline" : "Apply to the timeline"}
               </button>
-              {!dirty && applied && <span className="dim small" data-talk-applied>时间线已是这个剪辑</span>}
-              {run && <button className="btn ghost small" onClick={reread} title="按时间线里现在的场景重新读出剪辑（保留改过的字）">从时间线重读</button>}
+              {!dirty && applied && <span className="dim small" data-talk-applied>The timeline already has this cut</span>}
+              {run && <button className="btn ghost small" onClick={reread} title="Re-read the cut from the scenes now in the timeline (keeps corrected words)">Re-read from timeline</button>}
             </div>
           </aside>
         </div>

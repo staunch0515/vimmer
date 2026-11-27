@@ -60,19 +60,19 @@ export type ToolStatus = {
 };
 
 export const TOOL_FIELDS: { key: ToolKey; label: string; kind: "program" | "file" | "folder"; hint: string }[] = [
-  { key: "ffmpeg", label: "ffmpeg", kind: "program", hint: "转码、探测、预览代理、录音转换" },
-  { key: "whisperCli", label: "whisper-cli", kind: "program", hint: "语音识别（自动字幕、逐字字幕、对齐）" },
-  { key: "whisperModel", label: "whisper 模型文件", kind: "file", hint: "ggml-*.bin" },
-  { key: "kokoroPython", label: "Kokoro Python", kind: "program", hint: "合成旁白（Kokoro 引擎）" },
-  { key: "kokoroModels", label: "Kokoro 模型文件夹", kind: "folder", hint: "含 kokoro-v1.0 等模型" },
-  { key: "llmPython", label: "Claude 助手 Python", kind: "program", hint: "文案生成、编辑助手（装有 anthropic SDK）" },
+  { key: "ffmpeg", label: "ffmpeg", kind: "program", hint: "Transcoding, probing, preview proxies, recording conversion" },
+  { key: "whisperCli", label: "whisper-cli", kind: "program", hint: "Speech recognition (auto subtitles, word-level subtitles, alignment)" },
+  { key: "whisperModel", label: "Whisper model file", kind: "file", hint: "ggml-*.bin" },
+  { key: "kokoroPython", label: "Kokoro Python", kind: "program", hint: "Narration synthesis (Kokoro engine)" },
+  { key: "kokoroModels", label: "Kokoro models folder", kind: "folder", hint: "Contains models such as kokoro-v1.0" },
+  { key: "llmPython", label: "Claude assistant Python", kind: "program", hint: "Script generation, editing assistant (with the anthropic SDK installed)" },
 ];
 
 export const ORIGIN_LABEL: Record<Origin, string> = {
-  preference: "偏好设置",
-  environment: "环境变量",
-  loginShell: "登录 shell",
-  default: "默认",
+  preference: "Preferences",
+  environment: "Environment variable",
+  loginShell: "Login shell",
+  default: "Default",
 };
 
 /** "环境变量 $VIMMER_KOKORO_PYTHON" etc. */

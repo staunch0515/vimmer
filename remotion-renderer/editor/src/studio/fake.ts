@@ -196,14 +196,14 @@ export type FakeOptions = {
 // ---- P3: canned descriptions and transcripts (docs/P3-接口约定.md) ----
 
 const CANNED: Record<string, { summary: string; tags: string[]; shots?: { startMs: number; endMs: number; text: string }[]; notes?: string }> = {
-  "sample.jpeg": { summary: "城市黄昏的街景，远处有高楼，路灯刚亮。", tags: ["城市", "黄昏", "街景", "远景"] },
-  "design.png": { summary: "深色背景上的产品界面设计稿，中间是一张数据卡片。", tags: ["界面", "设计稿", "产品", "深色"] },
-  "sample.png": { summary: "浅色背景上的示意插图，一个人坐在书桌前。", tags: ["插图", "人物", "书桌", "室内"] },
-  "quizbuks-taker-cover-center.png": { summary: "答题应用的封面图，标题居中，周围是彩色几何图形。", tags: ["封面", "应用", "标题", "彩色"] },
+  "sample.jpeg": { summary: "A city street at dusk, tall buildings in the distance, street lamps just coming on.", tags: ["city", "dusk", "street", "wide shot"] },
+  "design.png": { summary: "A product interface mockup on a dark background, with a data card in the middle.", tags: ["interface", "mockup", "product", "dark"] },
+  "sample.png": { summary: "An illustration on a light background of a person sitting at a desk.", tags: ["illustration", "person", "desk", "indoor"] },
+  "quizbuks-taker-cover-center.png": { summary: "The cover image of a quiz app, with a centered title surrounded by colorful geometric shapes.", tags: ["cover", "app", "title", "colorful"] },
   "counter-6s.mp4": {
-    summary: "彩色测试图上一个不断增加的计数器，画面没有切换。",
-    tags: ["测试图", "计数器", "彩条", "静态机位"],
-    shots: [{ startMs: 0, endMs: 6000, text: "测试图与计数器，固定画面" }],
+    summary: "A counter that keeps increasing on a color test pattern; the picture never changes.",
+    tags: ["test pattern", "counter", "color bars", "static camera"],
+    shots: [{ startMs: 0, endMs: 6000, text: "Test pattern and counter, fixed frame" }],
   },
 };
 
@@ -295,7 +295,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     for (const id of ids) {
       const a = p.assets.find((x) => x.id === id);
       if (!a) {
-        skipped.push({ id, reason: "素材清单里没有这个文件" });
+        skipped.push({ id, reason: "This file is not in the media list" });
         continue;
       }
       const facts = CLIP_FACTS[baseName(a.path)];
@@ -306,11 +306,11 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       else if (a.kind === "image") [images, edge] = [1, 1024];
       else if (a.kind === "audio") {
         if (!a.transcript?.text) {
-          skipped.push({ id, reason: a.transcript ? "没有语音，音频只按转写文字分析" : "还没有本机转写（音频只按转写文字分析）" });
+          skipped.push({ id, reason: a.transcript ? "No speech; audio is analyzed from its transcript only" : "No on-device transcript yet (audio is analyzed from its transcript only)" });
           continue;
         }
       } else {
-        skipped.push({ id, reason: a.kind === "icon" ? "SVG 图标不分析" : "字体不分析" });
+        skipped.push({ id, reason: a.kind === "icon" ? "SVG icons are not analyzed" : "Fonts are not analyzed" });
         continue;
       }
       const w = facts?.width ?? a.width ?? 1280;
@@ -620,8 +620,8 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
             continue;
           }
           const canned = CANNED[a.name] ?? {
-            summary: a.kind === "audio" ? `一段${a.transcript?.text ? "讲话" : "声音"}：${a.transcript?.text.slice(0, 30) ?? ""}` : `${a.name} 的画面（模拟描述）。`,
-            tags: [a.kind === "video" ? "视频" : a.kind === "audio" ? "音频" : "图片", "模拟"],
+            summary: a.kind === "audio" ? `A ${a.transcript?.text ? "speech clip" : "sound"}: ${a.transcript?.text.slice(0, 30) ?? ""}` : `The picture of ${a.name} (mock description).`,
+            tags: [a.kind === "video" ? "video" : a.kind === "audio" ? "audio" : "image", "mock"],
           };
           const facts = CLIP_FACTS[a.name];
           const durationMs = facts?.durationMs ?? a.durationMs ?? 0;

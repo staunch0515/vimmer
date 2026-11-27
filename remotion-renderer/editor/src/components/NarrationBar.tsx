@@ -37,20 +37,20 @@ export const NarrationBar = ({ counts, narratable, status, onListenAll }: Props)
       >
         {status.busy ? (
           <>
-            <span className="spinner" aria-hidden /> 正在合成旁白…
+            <span className="spinner" aria-hidden /> Synthesizing narration…
           </>
         ) : (
-          "🔊 试听全部 Listen to all"
+          "🔊 Listen to all"
         )}
       </button>
       {counts && total > 0 && (
         <span data-narration-counts className={counts.estimated > 0 ? "warn" : undefined}>
-          旁白：已合成 {counts.measured} / 估算 {counts.estimated}
+          Narration: {counts.measured} synthesized / {counts.estimated} estimated
           {counts.estimated > 0
             ? auto
-              ? "（≈ 估算的场景长度在合成后会变，后台自动合成）"
-              : "（≈ 估算的场景长度在合成后会变，点「试听全部」合成）"
-            : "，预览时长与渲染一致"}
+              ? " (≈ estimated scene lengths will change once synthesized; synthesizing in the background)"
+              : " (≈ estimated scene lengths will change once synthesized; click “Listen to all” to synthesize)"
+            : ", preview length matches the render"}
         </span>
       )}
       {line && (
@@ -59,12 +59,12 @@ export const NarrationBar = ({ counts, narratable, status, onListenAll }: Props)
         </span>
       )}
       {bg.enabled !== null && (
-        <label className="check" title="编辑停止 2 秒后，在后台合成还只是估算的旁白（应用偏好）" style={{ marginLeft: "auto" }}>
+        <label className="check" title="2 seconds after you stop editing, synthesize any estimated narration in the background (app preference)" style={{ marginLeft: "auto" }}>
           <input type="checkbox" data-background-toggle checked={auto} onChange={(e) => void setBackgroundNarration(e.target.checked)} />
-          自动合成 Auto
+          Auto-synthesize
         </label>
       )}
-      {!counts && narratable && !status.busy && !status.error && <span className="dim">点「试听全部」合成旁白并从头播放</span>}
+      {!counts && narratable && !status.busy && !status.error && <span className="dim">Click “Listen to all” to synthesize the narration and play from the start</span>}
       {status.error && <span className="error" title={status.error}>{status.error}</span>}
       {status.warnings.map((w) => (
         <span key={w} className="warn" title={w}>

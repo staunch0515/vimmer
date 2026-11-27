@@ -105,12 +105,12 @@ export const ListenButton = ({ scene, listen }: { scene: Scene; listen: ListenPr
         >
           {status.kind === "busy" ? (
             <>
-              <span className="spinner" aria-hidden /> 合成中…
+              <span className="spinner" aria-hidden /> Synthesizing…
             </>
           ) : status.kind === "playing" ? (
-            "■ 停止 Stop"
+            "■ Stop"
           ) : (
-            "▶ 试听 Listen"
+            "▶ Listen"
           )}
         </button>
         <span className="dim small">{listen.engine === "kokoro" ? "Kokoro" : "say"}</span>

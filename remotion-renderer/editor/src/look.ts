@@ -7,21 +7,21 @@
 import type { Grade, Look, Overlay, OverlayKind } from "../../src/types/timeline";
 
 export const GRADE_CHOICES: { value: string; label: string }[] = [
-  { value: "none", label: "无 None" },
-  { value: "auto", label: "自动 Auto (from the music mood)" },
-  { value: "warm", label: "温暖文艺 Warm" },
-  { value: "tech_blue", label: "科技蓝 Tech blue" },
-  { value: "moody", label: "悬疑暗调 Moody" },
-  { value: "noir", label: "黑白 Noir" },
-  { value: "vintage", label: "复古 Vintage" },
-  { value: "vivid", label: "鲜艳 Vivid" },
+  { value: "none", label: "None" },
+  { value: "auto", label: "Auto (from the music mood)" },
+  { value: "warm", label: "Warm" },
+  { value: "tech_blue", label: "Tech blue" },
+  { value: "moody", label: "Moody" },
+  { value: "noir", label: "Noir" },
+  { value: "vintage", label: "Vintage" },
+  { value: "vivid", label: "Vivid" },
 ];
 
 export const OVERLAY_CHOICES: { value: OverlayKind; label: string }[] = [
-  { value: "snow", label: "雪花 Snow" },
-  { value: "dust", label: "尘埃 Dust" },
-  { value: "bokeh", label: "光斑 Bokeh" },
-  { value: "film_grain", label: "胶片颗粒 Film grain" },
+  { value: "snow", label: "Snow" },
+  { value: "dust", label: "Dust" },
+  { value: "bokeh", label: "Bokeh" },
+  { value: "film_grain", label: "Film grain" },
 ];
 
 const TINTED: OverlayKind[] = ["dust", "bokeh"];

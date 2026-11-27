@@ -10,18 +10,18 @@ import { isTextPoint } from "../../../src/textPages";
 // drag is one undo step (App.tsx fieldDispatch); a select or button is one step.
 
 const POSITIONS: { value: TextPosition; label: string }[] = [
-  { value: "top", label: "上方 Top" },
-  { value: "middle", label: "中间 Middle" },
-  { value: "bottom", label: "底部 Bottom" },
+  { value: "top", label: "Top" },
+  { value: "middle", label: "Middle" },
+  { value: "bottom", label: "Bottom" },
 ];
 const PAGINGS: { value: Paging; label: string }[] = [
-  { value: "off", label: "不分页 Off" },
-  { value: "auto", label: "自动分页（按句子）Auto" },
-  { value: "manual", label: "手动分页（空一行换页）Manual" },
+  { value: "off", label: "Off" },
+  { value: "auto", label: "Auto (by sentence)" },
+  { value: "manual", label: "Manual (blank line starts a page)" },
 ];
 const label = <T extends string>(list: { value: T; label: string }[], v: T) => list.find((x) => x.value === v)?.label ?? v;
 const POINT = "point";
-const placeLabel = (p: TextLayout["position"]) => (isTextPoint(p) ? `自由位置 y ${p.y}` : label(POSITIONS, p ?? "bottom"));
+const placeLabel = (p: TextLayout["position"]) => (isTextPoint(p) ? `Custom position y ${p.y}` : label(POSITIONS, p ?? "bottom"));
 
 type Props = {
   name: "scene" | "brand";
@@ -36,11 +36,11 @@ export const TextLayoutFields = ({ name, layout, inherited, onChange }: Props) =
   const fallbackSize = inherited?.size ?? DEFAULT_TEXT_PX;
   const fallbackPosition = inherited?.position ?? "bottom";
   const fallbackPaging = inherited?.paging ?? "off";
-  const from = inherited?.size != null || inherited?.position != null || inherited?.paging != null ? "品牌 brand" : "默认 default";
+  const from = inherited?.size != null || inherited?.position != null || inherited?.paging != null ? "brand" : "default";
   const size = own.size ?? fallbackSize;
   return (
     <>
-      <Field label="字号 Size" suffix={`${size} px`} hint={own.size == null ? `${from}` : "at 1080p"}>
+      <Field label="Size" suffix={`${size} px`} hint={own.size == null ? `${from}` : "at 1080p"}>
         <div className="row">
           <input
             type="range"
@@ -53,12 +53,12 @@ export const TextLayoutFields = ({ name, layout, inherited, onChange }: Props) =
           />
           {own.size != null && (
             <button type="button" className="btn small" data-layout-size-reset={name} onClick={() => onChange("size", undefined)}>
-              重置
+              Reset
             </button>
           )}
         </div>
       </Field>
-      <Field label="位置 Position">
+      <Field label="Position">
         <select
           data-layout-position={name}
           value={isTextPoint(own.position) ? POINT : (own.position ?? "")}
@@ -74,12 +74,12 @@ export const TextLayoutFields = ({ name, layout, inherited, onChange }: Props) =
               {p.label}
             </option>
           ))}
-          <option value={POINT}>自由位置（上下/左右拖动）Custom</option>
+          <option value={POINT}>Custom (drag up/down and left/right)</option>
         </select>
       </Field>
       {isTextPoint(own.position) && (
         <>
-          <Field label="上下 Y" suffix={`${Math.round(own.position.y * 100)}%`} hint="0 = 顶部, 100% = 底部（文字中心）">
+          <Field label="Vertical Y" suffix={`${Math.round(own.position.y * 100)}%`} hint="0 = top, 100% = bottom (text center)">
             <input
               type="range"
               min={0}
@@ -90,7 +90,7 @@ export const TextLayoutFields = ({ name, layout, inherited, onChange }: Props) =
               onChange={(e) => onChange("position", withPointAxis(own.position as TextPoint, "y", Number(e.target.value)))}
             />
           </Field>
-          <Field label="左右 X" suffix={`${Math.round((own.position.x ?? 0.5) * 100)}%`} hint="50% = 居中">
+          <Field label="Horizontal X" suffix={`${Math.round((own.position.x ?? 0.5) * 100)}%`} hint="50% = centered">
             <input
               type="range"
               min={0}
@@ -103,7 +103,7 @@ export const TextLayoutFields = ({ name, layout, inherited, onChange }: Props) =
           </Field>
         </>
       )}
-      <Field label="文字分页 Paging" hint={name === "scene" ? "长文字分几页显示，背景和镜头不断" : "每一幕的默认"}>
+      <Field label="Text paging" hint={name === "scene" ? "Long text is shown over several pages; the background and shot carry on" : "Default for every scene"}>
         <select
           data-layout-paging={name}
           value={own.paging ?? ""}
@@ -146,24 +146,24 @@ export const PageList = ({
     {paging === "manual" && (
       <div className="row">
         <button type="button" className="btn small" data-insert-page-break onClick={onInsertBreak}>
-          ＋ 在光标处分页 Insert page break
+          + Insert page break at cursor
         </button>
-        <span className="dim">或在文字里空一行 (a blank line starts a page)</span>
+        <span className="dim">or leave a blank line in the text (a blank line starts a page)</span>
       </div>
     )}
     {pages.length === 0 ? (
       <div className="dim">
-        {paging === "manual" ? "还没有分页：在文字里空一行就是新的一页。" : "文字一页就放得下，不用分页。"}
+        {paging === "manual" ? "No pages yet: a blank line in the text starts a new page." : "The text fits on one page; no paging needed."}
       </div>
     ) : (
       <>
         <div className="dim">
-          {pages.length} 页 ·{" "}
+          {pages.length} {pages.length === 1 ? "page" : "pages"} ·{" "}
           {narrated
             ? heard
-              ? "按试听的旁白长度预估；渲染时在念到这一页时换页"
-              : "预览按字数估算；渲染时在旁白念到这一页时换页（试听后预览更准）"
-            : "按字数分配本场景的时长"}
+              ? "Estimated from the narration length you listened to; when rendering, the page changes as this page is read aloud"
+              : "The preview estimates from character count; when rendering, the page changes as the narration reaches it (more accurate after listening)"
+            : "The scene’s time is split by character count"}
         </div>
         <ol className="pages">
           {pages.map((p, k) => (

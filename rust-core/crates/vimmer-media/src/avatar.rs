@@ -55,10 +55,10 @@ pub fn estimate_seconds(audio_ms: u64) -> u64 {
 /// "约 11 分钟" style text for an estimate, in both languages the app uses.
 pub fn describe_estimate(secs: u64) -> String {
     if secs < 90 {
-        format!("about {secs} s (约 {secs} 秒)")
+        format!("about {secs} s")
     } else {
         let m = (secs + 30) / 60;
-        format!("about {m} min (约 {m} 分钟)")
+        format!("about {m} min")
     }
 }
 
@@ -128,7 +128,7 @@ fn capability_on(apple_silicon: bool, home: &Path) -> Capability {
     if !apple_silicon {
         return Capability::Unsupported {
             reason: format!(
-                "the narrator avatar (数字人) needs an Apple-silicon Mac (M1 or newer); this {} {} Mac is not supported (it would take hours per minute even if it ran). Generate it on the Mac that renders videos.",
+                "the narrator avatar needs an Apple-silicon Mac (M1 or newer); this {} {} Mac is not supported (it would take hours per minute even if it ran). Generate it on the Mac that renders videos.",
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ),
@@ -354,7 +354,7 @@ impl AvatarEngine {
         let stderr = err_reader.join().unwrap_or_default();
         if let Some((code, message)) = error {
             return Err(MediaError::Avatar(match code.as_str() {
-                "no_face" => "no face found in the photo; use a clear, front-facing photo of one person (照片里没有检测到人脸)".to_string(),
+                "no_face" => "no face found in the photo; use a clear, front-facing photo of one person".to_string(),
                 _ => format!("{code}: {message}"),
             }));
         }
@@ -533,7 +533,7 @@ echo '{"event":"done","frames":3,"out":"x","seconds":0.1}'
                 &mut |_| {},
             )
             .unwrap_err();
-        assert!(err.to_string().contains("没有检测到人脸"), "{err}");
+        assert!(err.to_string().contains("no face found"), "{err}");
         assert!(!out.exists());
         assert!(!e.probe_face(Path::new("noface.png")).unwrap().found);
         assert!(e.probe_face(Path::new("me.png")).unwrap().found);
@@ -597,8 +597,8 @@ echo '{"event":"done","frames":3,"out":"x","seconds":0.1}'
     #[test]
     fn estimates_follow_the_measured_speed() {
         assert_eq!(estimate_seconds(60_000), 685);
-        assert!(describe_estimate(685).contains("11 分钟"));
-        assert!(describe_estimate(40).contains("40 秒"));
+        assert!(describe_estimate(685).contains("11 min"));
+        assert!(describe_estimate(40).contains("40 s"));
         assert_ne!(
             AvatarSettings::default().key(),
             AvatarSettings {

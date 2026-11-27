@@ -14,8 +14,8 @@ const resolved = (r: ReturnType<typeof resolveScope>) => {
 };
 
 test("scope line lists the chosen scenes in timeline order", () => {
-  assert.equal(sceneList([s5, s2, s3]), "第 2 幕 (scene-02)、第 3 幕 (scene-03)、第 5 幕 (scene-05)");
-  assert.equal(scopeLine([s3, s2]), "只修改这些场景：第 2 幕 (scene-02)、第 3 幕 (scene-03)。其它场景不要改。");
+  assert.equal(sceneList([s5, s2, s3]), "Scene 2 (scene-02), Scene 3 (scene-03), Scene 5 (scene-05)");
+  assert.equal(scopeLine([s3, s2]), "Only change these scenes: Scene 2 (scene-02), Scene 3 (scene-03). Do not change any other scene.");
 });
 
 test("全部: no scene id, text as typed, {场景} becomes 所有场景", () => {
@@ -26,7 +26,7 @@ test("全部: no scene id, text as typed, {场景} becomes 所有场景", () => 
 
 test("当前这一幕: scene id of the selected scene, {场景} filled; text otherwise unchanged", () => {
   const v = resolved(resolveScope({ mode: "one", text: "把{场景}按句子拆成几幕", current: s3, chosen: [s2] }));
-  assert.deepEqual(v, { mode: "one", instruction: "把第 3 幕 (scene-03)按句子拆成几幕", sceneId: "scene-03", line: null, scopeIds: ["scene-03"] });
+  assert.deepEqual(v, { mode: "one", instruction: "把Scene 3 (scene-03)按句子拆成几幕", sceneId: "scene-03", line: null, scopeIds: ["scene-03"] });
   assert.equal(resolved(resolveScope({ mode: "one", text: "慢一点", current: s3, chosen: [] })).instruction, "慢一点");
 });
 
@@ -39,11 +39,11 @@ test("当前这一幕 with no scene selected: like the old unticked checkbox, un
 test("选几幕: no scene id, the scope line first, {场景} becomes the same list", () => {
   const v = resolved(resolveScope({ mode: "selected", text: "把{场景}的节奏放慢", current: s2, chosen: [s5, s2] }));
   assert.equal(v.sceneId, null);
-  assert.equal(v.line, "只修改这些场景：第 2 幕 (scene-02)、第 5 幕 (scene-05)。其它场景不要改。");
-  assert.equal(v.instruction, `${v.line}\n把第 2 幕 (scene-02)、第 5 幕 (scene-05)的节奏放慢`);
+  assert.equal(v.line, "Only change these scenes: Scene 2 (scene-02), Scene 5 (scene-05). Do not change any other scene.");
+  assert.equal(v.instruction, `${v.line}\n把Scene 2 (scene-02), Scene 5 (scene-05)的节奏放慢`);
   assert.deepEqual(v.scopeIds, ["scene-02", "scene-05"]);
   // Text without a placeholder is kept as typed after the line.
-  assert.equal(resolved(resolveScope({ mode: "selected", text: "加淡入", current: null, chosen: [s3] })).instruction, "只修改这些场景：第 3 幕 (scene-03)。其它场景不要改。\n加淡入");
+  assert.equal(resolved(resolveScope({ mode: "selected", text: "加淡入", current: null, chosen: [s3] })).instruction, "Only change these scenes: Scene 3 (scene-03). Do not change any other scene.\n加淡入");
   assert.deepEqual(resolveScope({ mode: "selected", text: "加淡入", current: s2, chosen: [] }), { ok: false, error: "noScenesChosen" });
 });
 
@@ -66,7 +66,7 @@ test("out-of-scope: existing scenes changed or removed outside the scope; new sc
   assert.deepEqual(outOfScope(summary, ["scene-02"], known), ["scene-03", "scene-01"]);
   assert.deepEqual(outOfScope(summary, ["scene-01", "scene-02", "scene-03"], known), []);
   assert.deepEqual(outOfScope(summary, null, known), []); // 全部
-  assert.equal(outOfScopeWarning(["scene-03", "scene-01"]).startsWith("这个方案改动了范围以外的场景：scene-03、scene-01"), true);
+  assert.equal(outOfScopeWarning(["scene-03", "scene-01"]).startsWith("This proposal changes scenes outside the scope: scene-03, scene-01"), true);
 });
 
 test("scene options: number, id and first words; chosen ids pruned to existing scenes", () => {
