@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type CSS
 import { Freeze, Internals, OffthreadVideo, useVideoConfig } from "remotion";
 import { AssetUrlContext, resolveAsset } from "../assets";
 import { clipTimeAt } from "../motion/video";
-import { proxyAction, proxyPlanAt } from "../motion/proxy";
+import { proxyAction, proxyPlanAt, proxySeekTime } from "../motion/proxy";
 import type { VideoClip } from "../types/timeline";
 
 // File lengths in ms by src, when the host knows them (the editor learns them from the browser, so
@@ -87,6 +87,8 @@ const ProxyClipVideo: React.FC<{
   // A seek asked while the element is still seeking waits for `seeked` (scrubbing stays responsive).
   const pendingSeek = useRef<number | null>(null);
   const plan = proxyPlanAt(clip, frame, span, fps, fileMs, playbackRate);
+  const planTime = useRef(plan.time);
+  planTime.current = plan.time;
   const sync = useRef<() => void>(() => undefined);
   sync.current = () => {
     const el = ref.current;
@@ -130,15 +132,23 @@ const ProxyClipVideo: React.FC<{
     // Once the file's length is known, the target can be clamped into it; once it can play, a
     // play that was declined while it loaded is asked again.
     const again = () => sync.current();
+    // A paused element that has just loaded is seeked to its frame once more, even when it
+    // already reports that time: WebKit (the desktop app) paints nothing for a video that was
+    // never played until a seek completes, so the preview stayed black at the start of a clip.
+    const onLoaded = () => {
+      if (el.paused && !el.seeking) el.currentTime = proxySeekTime(planTime.current, el.duration);
+    };
     const onError = () => host.broken(clip.src, el.error?.message || `media error ${el.error?.code ?? "?"}`);
     el.addEventListener("seeked", onSeeked);
     el.addEventListener("loadedmetadata", again);
     el.addEventListener("canplay", again);
+    el.addEventListener("loadeddata", onLoaded);
     el.addEventListener("error", onError);
     return () => {
       el.removeEventListener("seeked", onSeeked);
       el.removeEventListener("loadedmetadata", again);
       el.removeEventListener("canplay", again);
+      el.removeEventListener("loadeddata", onLoaded);
       el.removeEventListener("error", onError);
       el.pause();
     };

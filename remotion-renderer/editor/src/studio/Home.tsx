@@ -13,7 +13,9 @@ type Props = {
   /** The project open in the editor: it cannot be renamed or deleted from here. */
   currentDir?: string | null;
   /** Opens a plain timeline file outside any project, as the editor always could. */
-  onOpenFile?: () => void;
+  /** Bumped by the editor's "New": opens the New project dialog. */
+  startNew?: number;
+  onStartedNew?: () => void;
   /** Goes back to the editor without opening anything (when one is already open). */
   onBack?: () => void;
 };
@@ -159,7 +161,7 @@ const NewProjectDialog = ({ onClose, onCreate }: { onClose: () => void; onCreate
   );
 };
 
-export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
+export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }: Props) => {
   const api = useStudioApi();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [settings, setSettings] = useState<StudioSettings | null>(null);
@@ -168,7 +170,14 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ dir: string; name: string } | null>(null);
-  const [dialog, setDialog] = useState<"new" | "generate" | "cut" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "generate" | "cut" | null>(startNew > 0 ? "new" : null);
+  // One request opens the dialog once, also when this screen is shown again later.
+  useEffect(() => {
+    if (startNew > 0) {
+      setDialog("new");
+      onStartedNew?.();
+    }
+  }, [startNew]);
   const [busy, setBusy] = useState<string | null>(null);
   const now = useMemo(() => Date.now(), [projects]);
 
@@ -263,11 +272,6 @@ export const Home = ({ onOpen, onOpenFile, onBack, currentDir }: Props) => {
           aria-label="Search projects"
         />
         <span className="spacer" />
-        {onOpenFile && (
-          <button className="btn ghost" onClick={onOpenFile} title="Open a timeline file without making a project">
-            Open file…
-          </button>
-        )}
         {/* 偏好设置; the projects folder may change there. */}
         <PreferencesButton onClosed={() => void refresh()} />
         <button className="btn ghost" onClick={() => void importTimeline()} title="Make a project from a timeline file and the files it uses">

@@ -857,3 +857,8 @@ input.ref-name.missing { color: var(--bad, #f87171); }
    out of it (where the last ones could not be reached). */
 .tabs { flex-wrap: wrap; }
 .tab { white-space: nowrap; padding: 7px 10px; }
+
+/* The playhead's cap is a handle: it can be dragged from anywhere, also at 0 where half of it
+   lies left of the ruler. An invisible box over the cap takes the pointer (the cap's clip-path
+   would clip a larger hit area of its own). */
+.playhead-grab { position: absolute; top: 0; left: -9px; width: 20px; height: 18px; pointer-events: auto; cursor: ew-resize; touch-action: none; }

@@ -84,6 +84,8 @@ const SceneVisual: React.FC<{ scene: Scene; durationInFrames: number; look: Look
 };
 
 // Plays the incoming scene over the held last frame of the previous one (see motion/transitions.ts).
+const sceneHasVideo = (scene: Scene): boolean => Boolean(scene.video) || (scene.layers ?? []).some((l) => l.kind === "video");
+
 // Rendered inside the incoming scene's own Sequence, so its frame counts from the scene start.
 const TransitionIn: React.FC<{ transition: Transition; children: React.ReactNode }> = ({ transition, children }) => {
   const frame = useCurrentFrame();
@@ -156,7 +158,11 @@ export const Timeline: React.FC<VideoTimeline & { chunk?: ChunkSubtitles | null 
                 look={lookAt(hold.from)}
               />
             ) : null}
-            <Sequence from={from} durationInFrames={durationInFrames} name={scene.id}>
+            {/* A scene with video is mounted a second early in the Player (invisible, held on its
+                first frame), so its <video> has loaded and stands on the right frame at the cut:
+                otherwise the preview shows black between two scenes cut from one file. Remotion
+                ignores premounting while rendering, so a render is unchanged. */}
+            <Sequence from={from} durationInFrames={durationInFrames} name={scene.id} premountFor={sceneHasVideo(scene) ? timeline.fps : undefined}>
               {transition ? (
                 <TransitionIn transition={transition}>
                   <SceneVisual scene={scene} durationInFrames={durationInFrames} look={lookAt(from)} />

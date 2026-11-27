@@ -34,10 +34,15 @@ export const Toolbar = (p: Props) => {
       {p.onHome && <button className="btn ghost" onClick={p.onHome} title="All projects">Projects</button>}
       {/* 偏好设置: the desktop app only (where there is a Projects button). */}
       {p.onHome && <PreferencesButton />}
-      <button className="btn ghost" onClick={p.onNew} title="New (⌘N)">New</button>
-      <button className="btn ghost" onClick={p.onOpen} title="Open (⌘O)">Open</button>
-      <button className="btn ghost" onClick={p.onSave} title="Save (⌘S)">Save</button>
-      <button className="btn ghost" onClick={p.onSaveAs} title="Save as (⇧⌘S)">Save as</button>
+      {/* Desktop app: a video is a project; New and Open go to the projects screen. */}
+      <button className="btn ghost" onClick={p.onNew} title={p.onHome ? "New project (⌘N)" : "New (⌘N)"}>New</button>
+      <button className="btn ghost" onClick={p.onOpen} title={p.onHome ? "Open a project (⌘O)" : "Open (⌘O)"}>Open</button>
+      <button className="btn ghost" onClick={p.onSave} title={p.onHome ? "Save the project (⌘S)" : "Save (⌘S)"}>Save</button>
+      {p.onHome ? (
+        <button className="btn ghost" onClick={p.onSaveAs} title="Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)" data-export>Export…</button>
+      ) : (
+        <button className="btn ghost" onClick={p.onSaveAs} title="Save as (⇧⌘S)">Save as</button>
+      )}
       <div className="divider" />
       <button className="btn ghost" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (⌘Z)">Undo</button>
       <button className="btn ghost" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (⇧⌘Z)">Redo</button>

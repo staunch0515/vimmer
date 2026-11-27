@@ -99,6 +99,7 @@ import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
+import { Modal } from "./studio/Modal";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
 import type { AssetInfo, ChangedAsset, OpenedProject, ProjectSummary } from "./studio/types";
@@ -528,6 +529,7 @@ export const App = () => {
       ? timeline.scenes[state.selection.sceneIndex]?.layers?.[state.selection.index] ?? null
       : null;
 
+  const [naming, setNaming] = useState<{ resolve: (name: string | null) => void } | null>(null);
   const discardOk = async () => !dirtyRef.current || (await confirmDiscard("Discard unsaved changes?"));
 
   /** The editor now holds a plain file (or nothing saved yet), not a project. */
@@ -536,7 +538,16 @@ export const App = () => {
     setProject(null);
   };
 
+  // In the desktop app a video is a project (a folder with its timeline, media and renders):
+  // New and Open go to the projects screen. A lone timeline file is only imported there, or
+  // exported from a project. The browser build has no projects and keeps plain files.
+  const [homeNew, setHomeNew] = useState(0);
   const doNew = async () => {
+    if (inTauri()) {
+      setHomeNew((n) => n + 1);
+      setScreen("home");
+      return;
+    }
     if (!(await discardOk())) return;
     const t = newTimeline();
     dispatch({ type: "load", timeline: t });
@@ -549,6 +560,10 @@ export const App = () => {
 
   /** Opens a plain timeline file. Resolves to whether one was opened. */
   const doOpen = async (): Promise<boolean> => {
+    if (inTauri()) {
+      setScreen("home");
+      return false;
+    }
     if (!(await discardOk())) return false;
     try {
       const picked = await pickToOpen();
@@ -596,6 +611,28 @@ export const App = () => {
         const said = exportSummary(await tauriApi.exportTimeline(project.dir, target, text));
         setError(said.problem ? said.text : null);
         setSaveNote(said.problem ? null : said.text);
+        return true;
+      }
+      // Not a project yet (a draft, or a timeline file opened by an older version): Save makes it
+      // one. A file on disk is written first and imported with the files it names; a draft asks
+      // for a name. "Export" (saveAs) still writes a lone JSON.
+      if (!project && !saveAs && inTauri()) {
+        if (path) {
+          await saveTimeline(text, { path }, { saveAs: false });
+          const got = await tauriApi.importTimeline(path);
+          await showProject(await tauriApi.openProject(got.project.dir));
+          if (got.missing.length) setError(`Not found, so not copied into the project: ${got.missing.join(", ")}`);
+          else setSaveNote(`Saved as the project “${got.project.name}”. The files it uses were copied into it.`);
+          return true;
+        }
+        const name = await new Promise<string | null>((resolve) => setNaming({ resolve }));
+        setNaming(null);
+        if (name === null) return false;
+        const { width, height } = state.timeline.resolution;
+        const made = await tauriApi.createProject(name, null, height > width ? "portrait" : "landscape");
+        await tauriApi.saveProject(made.dir, text);
+        await showProject(await tauriApi.openProject(made.dir));
+        setSaveNote(`Saved as the project “${made.name}”.`);
         return true;
       }
       const result = await saveTimeline(text, { path: project ? null : path }, { saveAs });
@@ -717,18 +754,6 @@ export const App = () => {
       dispatch({ type: "patchLayer", sceneIndex: index, index: scene.layers?.length ?? 0, patch: { src: ref } });
     } else return;
     if (asset.kind !== "icon") select({ kind: "scene", index });
-  };
-
-  /** A plain file becomes a project: the saved timeline and the files it names are copied. */
-  const makeProject = async () => {
-    if (!path) return;
-    try {
-      const got = await tauriApi.importTimeline(path);
-      await showProject(await tauriApi.openProject(got.project.dir));
-      if (got.missing.length) setError(`Not found, so not copied into the project: ${got.missing.join(", ")}`);
-    } catch (e) {
-      setError(`Could not make a project: ${errorText(e)}`);
-    }
   };
 
   // Arrow keys nudge the subtitle box while a subtitle is selected: 1 px, 10 px with Shift.
@@ -1299,7 +1324,7 @@ export const App = () => {
               onHome={() => setScreen("home")}
             />
           ) : (
-            <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={path && !dirty ? () => void makeProject() : undefined} />
+            <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={() => void doSave(false)} />
           )
         }
         center={
@@ -1510,10 +1535,12 @@ export const App = () => {
           onOpen={openProject}
           currentDir={project?.dir ?? null}
           onBack={() => setScreen("editor")}
-          onOpenFile={() => void doOpen().then((opened) => opened && setScreen("editor"))}
+          startNew={homeNew}
+          onStartedNew={() => setHomeNew(0)}
         />
       </div>
     )}
+    {naming && <NameProjectDialog onDone={naming.resolve} />}
     {leave && (
       <LeaveDialog
         name={docName}
@@ -1538,5 +1565,37 @@ export const App = () => {
       />
     )}
     </>
+  );
+};
+
+
+/** Asks for the name of the project a draft is saved as. `onDone(null)`: cancelled. */
+const NameProjectDialog = ({ onDone }: { onDone: (name: string | null) => void }) => {
+  const [name, setName] = useState("");
+  return (
+    <Modal title="Save as a project" onClose={() => onDone(null)}>
+      <form
+        className="st-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onDone(name);
+        }}
+      >
+        <p className="dim">A project is a folder that keeps the video's timeline, the media you import and its renders together.</p>
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input data-autofocus data-project-name value={name} placeholder="Untitled" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="st-modal-foot">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={() => onDone(null)}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary">
+            Save project
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 };
