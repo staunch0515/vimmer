@@ -1403,9 +1403,18 @@ beside it) keeps `public/` first, as before; its own folder is only tried for a 
 `public/` does not have. A timeline that rendered before projects existed renders the same.
 
 **Templates** (Home → **From a template…**). A template is a whole video with named places to
-fill. The dialog shows the template's fields (texts, a number, a color); each shows the template's
-own example as its placeholder, and a field left empty keeps that example, so **Create project**
-with nothing typed gives the sample video. The project is an ordinary one: every scene, layer and
+fill. The dialog opens on a **gallery** of the templates: a card each with its picture, name,
+format (16:9 or 9:16), length and one line, and beside the cards a larger look at the selected
+one: its short moving preview (muted, looping; the still picture when the system asks for reduced
+motion), the full description, what it is good for and what there is to fill. Click a card to look
+at it; double-click it, press Enter or **Use …** to open its form. Arrow keys move between cards.
+With four or more templates in both formats, an All / 16:9 / 9:16 switch filters them. **←
+Templates** in the form always goes back to the gallery, and what was typed for a template is
+kept while the dialog is open (its card says **Started**).
+
+The form shows the template's fields (texts, numbers, a color); each shows the template's own
+example as its placeholder, and a field left empty keeps that example, so **Create project** with
+nothing typed gives the sample video. The project is an ordinary one: every scene, layer and
 keyframe can be edited afterwards. A template's pictures start as its placeholders; swap in your
 own in the asset panel (**Replace file…** keeps every scene that uses it). **Write it for me**
 asks Claude to write the fields from your description: it only fills those fields within their
@@ -1413,31 +1422,75 @@ limits and cannot change the video's structure, the cost is shown first, and onl
 and the template's field list are sent, after you confirm. What it writes lands in the form to
 read and change; values that do not fit are listed and not used.
 
+Three templates ship:
+
+| template | format | about | what it is | look |
+|---|---|---|---|---|
+| `product-intro` **Product intro** | 16:9 | 35 s, 7 scenes | name and hero image, the problem, three features, one number that proves it, a call to action | dark, glowing accent, animated panels and icons, a counter inside a drawn ring, a progress bar; upbeat music |
+| `photo-story` **Photo story** (图文故事) | 16:9 | 40 s, 7 scenes | a title over a stack of prints, five pictures each with a caption and a spoken line, an ending line with all five pictures | full-screen pictures with slow camera moves (push in, drift, pull out; scene keyframes), the third as a framed print, crossfades and a wipe; calm music |
+| `tips-list` **Tips list** (知识要点) | 9:16 | 36 s, 7 scenes | a title card that counts to five, five numbered points (headline + one sentence), a wrap-up with a button | bold type on cream, progress segments at the top, a timer bar, typewriter details, elastic numbers; playful music |
+
+Photo story's slots: `title` (40), `subtitle` (where and when, 50, optional), `photo_1`..`photo_5`
+(images; placeholders in its `assets/`), `caption_1`..`caption_5` (70), `ending` (50), `credit`
+(50, optional), `accent_color`, and the spoken `narration_intro`, `narration_1`..`narration_5`,
+`narration_end`. Tips list's slots: `kicker` (the line above the title, 32), `title` (the topic,
+40), `point_1_title`..`point_5_title` (36) and `point_1_body`..`point_5_body` (100), `wrap_title`
+(36), `wrap_body` (80, optional), `cta` (22), `accent_color`, and the spoken `narration_intro`,
+`narration_1`..`narration_5`, `narration_wrap`. Tips list always has five points (the format has
+no optional scenes). Both are written by `scripts/templates/write_template_timelines.py` (edit it
+and run it again rather than the JSON); the placeholder pictures by
+`scripts/templates/photo-story/draw_placeholders.py` (SVG drawn there, rasterized with
+`vimmer rasterize`, so they carry no third-party licence).
+
 A template is a folder under `templates/`:
 
 ```text
 <id>/template.json   schema "vimmer-template/1": name, description, orientation, duration_s,
-                     guidance (for the model) and the slots
+                     summary, good_for, poster_ms, guidance (for the model) and the slots
      timeline.json   a timeline whose strings hold {{slot_id}} where a slot's value goes
      assets/         files the timeline names, copied into the new project
+     thumb.jpg       the gallery's picture (made by `vimmer template previews`)
+     preview.mp4     the gallery's moving preview (same)
 ```
+
+`summary` is the card's one line (at most 90 characters; without it the card shows the first
+sentence of the description), `good_for` up to four short tags (24 characters each), `poster_ms`
+the moment of the sample video the picture shows (2500 ms without it; frame 0 is usually still
+empty). All three are optional, so older template files load unchanged. `thumb.jpg` and
+`preview.mp4` stay in the template: they are not copied into a project.
 
 A slot is `{ id, label, kind, example, hint?, max?, min?, required?, spoken? }` with kind `text`
 (`max` characters, 200 by default), `number` (`min`..`max`; a string that is exactly its
 placeholder becomes a JSON number), `color` or `image` (a file of the project). A blank value takes
 the `example`; an optional text (`required: false`) may be emptied. Loading a template checks it:
-every placeholder names a slot, every slot is used, and the examples alone make a valid timeline.
-`templates/product-intro` (16:9, about 35 s, 7 scenes) is the first one and doubles as a sample of
-layer keyframes, enter and exit animations, the typewriter, a counter, a progress ring, sound
-effects and transitions. From the command line: `vimmer template list`, and
+every placeholder names a slot, every slot is used, the examples alone make a valid timeline, and
+the gallery fields keep their limits. From the command line: `vimmer template list`, and
 `vimmer template fill <id> [--values values.json] -o <dir>` writes `<dir>/timeline.json` and the
 template's files, ready for `vimmer <dir>/timeline.json -o out.mp4`.
-Adding `--describe "<what the video is about>" [--language zh|en|ja] [--model …]` asks Claude for
-the values first (`--estimate` prints the cost and sends nothing); values from `--values` win over
-the model's. One fill of `product-intro` with Sonnet 5.5 was measured at $0.017 and 15 s (4 683
-input and 614 output tokens, a Chinese description of 80 characters). The model's reply is a
-required string per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only
-values that fit their slot, a rejected value is asked for once more, and anything else in the
+
+**Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
+repository root) renders each template filled with its examples (arguments after `--` go to the
+render) and writes into its folder:
+
+| file | what | size |
+|---|---|---|
+| `thumb.jpg` | the frame at `poster_ms`, 640 px on the long side (640x360 or 360x640), JPEG quality 3 | 15–25 KB; the command fails above 80 KB |
+| `preview.mp4` | the whole sample at twice the speed, at most 18 s, 480 px on the long side, 15 fps, H.264 CRF 26, no sound, `+faststart` | 130–175 KB; the command fails above 900 KB |
+
+`--from <video>` takes an existing render of one template instead of rendering, and `--keep <dir>`
+keeps the sample render. All three shipped templates render in about two minutes together on the
+Intel Mac here. Run it again after changing a template's look. The desktop app serves the files
+through its asset protocol (`list_templates` adds the templates folder to the scope, as project
+folders are added); the mocked shell (`studio/fake.ts`) imports every shipped template and Vite
+serves their files (`editor/vite.config.ts` allows `../../templates`).
+
+Adding `--describe "<what the video is about>" [--language zh|en|ja] [--model …]` to `fill` asks
+Claude for the values first (`--estimate` prints the cost and sends nothing); values from
+`--values` win over the model's. One fill of `product-intro` with Sonnet 5.5 was measured at
+$0.017 and 15 s (4 683 input and 614 output tokens, a Chinese description of 80 characters); the
+two newer templates have not been filled by a model yet. The model's reply is a required string
+per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only values that fit
+their slot, a rejected value is asked for once more, and anything else in the
 reply is ignored.
 
 **Old timelines and videos.** **Import timeline…** makes a project from a timeline JSON: every

@@ -1396,11 +1396,11 @@
           "width": 0.26,
           "height": 0.462,
           "anchor": "center",
-          "value": 0.86,
-          "duration_ms": 2200,
+          "value": 1.0,
+          "duration_ms": 1600,
           "color": "{{accent_color}}",
           "show_label": false,
-          "thickness": 0.08,
+          "thickness": 0.06,
           "start_ms": 300,
           "enter": {
             "kind": "pop",
@@ -1409,12 +1409,56 @@
           "keyframes": [
             {
               "at_ms": 300,
-              "rotation": -30,
+              "rotation": -90,
               "ease": "ease_out"
             },
             {
-              "at_ms": 2500,
+              "at_ms": 1900,
               "rotation": 0
+            }
+          ],
+          "ease": "ease_in_out"
+        },
+        {
+          "id": "trend",
+          "kind": "icon",
+          "src": "assets/icons/arrow-right.svg",
+          "color": "{{accent_color}}",
+          "x": 0.27,
+          "y": 0.5,
+          "width": 0.11,
+          "height": 0.196,
+          "anchor": "center",
+          "rotation": -45,
+          "start_ms": 1500,
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 500,
+            "ease": "elastic_out"
+          },
+          "keyframes": [
+            {
+              "at_ms": 1500,
+              "x": -1.5,
+              "y": 1.5,
+              "ease": "back_out"
+            },
+            {
+              "at_ms": 2300,
+              "x": 0,
+              "y": 0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 3600,
+              "x": 0.6,
+              "y": -0.6,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 5000,
+              "x": 0,
+              "y": 0
             }
           ]
         },

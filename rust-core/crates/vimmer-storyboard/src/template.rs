@@ -26,6 +26,17 @@ use vimmer_dsl::VideoTimeline;
 pub const SCHEMA: &str = "vimmer-template/1";
 /// Text slots without a `max` hold at most this many characters.
 pub const DEFAULT_TEXT_MAX: usize = 200;
+/// Longest gallery line (`summary`), in characters.
+pub const MAX_SUMMARY: usize = 90;
+/// Most `good_for` tags, and the longest one in characters.
+pub const MAX_GOOD_FOR: usize = 4;
+pub const MAX_TAG: usize = 24;
+/// The poster frame's time when a template does not say (frame 0 is usually still empty).
+pub const DEFAULT_POSTER_MS: u64 = 2500;
+/// The picture and the moving preview a template folder may hold, made by
+/// `vimmer template previews` from the sample video.
+pub const THUMB_FILE: &str = "thumb.jpg";
+pub const PREVIEW_FILE: &str = "preview.mp4";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,6 +93,18 @@ pub struct TemplateMeta {
     pub orientation: String,
     /// About how long the filled video is.
     pub duration_s: u32,
+    /// One line for the template's card in the gallery (at most [`MAX_SUMMARY`] characters).
+    /// Empty: the gallery shows the start of `description`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// What the template is good for, as a few short tags ("Launches", "App stores"): at most
+    /// [`MAX_GOOD_FOR`] of at most [`MAX_TAG`] characters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub good_for: Vec<String>,
+    /// The moment of the sample video that `thumb.jpg` shows (`vimmer template previews`).
+    /// Absent: [`DEFAULT_POSTER_MS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster_ms: Option<u64>,
     /// What a model is told about writing for this template.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
@@ -209,6 +232,26 @@ impl Template {
         }
     }
 
+    /// `thumb.jpg` of the folder, when it has one.
+    pub fn thumb(&self) -> Option<PathBuf> {
+        Some(self.dir.join(THUMB_FILE)).filter(|p| p.is_file())
+    }
+
+    /// `preview.mp4` of the folder, when it has one.
+    pub fn preview(&self) -> Option<PathBuf> {
+        Some(self.dir.join(PREVIEW_FILE)).filter(|p| p.is_file())
+    }
+
+    /// How many scenes the template's video has.
+    pub fn scene_count(&self) -> usize {
+        self.timeline["scenes"].as_array().map_or(0, Vec::len)
+    }
+
+    /// When the poster frame is taken, in ms from the start of the sample video.
+    pub fn poster_ms(&self) -> u64 {
+        self.meta.poster_ms.unwrap_or(DEFAULT_POSTER_MS)
+    }
+
     pub fn slot(&self, id: &str) -> Option<&Slot> {
         self.meta.slots.iter().find(|s| s.id == id)
     }
@@ -226,6 +269,15 @@ impl Template {
         }
         if !matches!(m.orientation.as_str(), "landscape" | "portrait") {
             return Err(self.invalid("orientation must be `landscape` or `portrait`"));
+        }
+        if m.summary.chars().count() > MAX_SUMMARY {
+            return Err(self.invalid(format!("its summary is longer than {MAX_SUMMARY} characters")));
+        }
+        if m.good_for.len() > MAX_GOOD_FOR {
+            return Err(self.invalid(format!("it has more than {MAX_GOOD_FOR} `good_for` tags")));
+        }
+        if let Some(tag) = m.good_for.iter().find(|t| t.trim().is_empty() || t.chars().count() > MAX_TAG) {
+            return Err(self.invalid(format!("the `good_for` tag `{tag}` must be 1 to {MAX_TAG} characters")));
         }
         let mut ids = BTreeSet::new();
         for s in &m.slots {
@@ -533,8 +585,19 @@ mod tests {
     fn every_shipped_template_is_valid_and_its_examples_make_a_video() {
         let (found, skipped) = list(&shipped());
         assert_eq!(skipped, Vec::<String>::new());
-        assert!(found.iter().any(|t| t.meta.id == "product-intro"), "product-intro ships");
+        let ids: Vec<&str> = found.iter().map(|t| t.meta.id.as_str()).collect();
+        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert!(found.iter().any(|t| t.meta.orientation == "portrait"), "both formats ship");
         for t in &found {
+            // The gallery's card and look: a line, tags, a picture and a preview made from the sample.
+            assert!(!t.meta.summary.is_empty() && !t.meta.good_for.is_empty(), "{}: summary and good_for", t.meta.id);
+            assert!(t.thumb().is_some() && t.preview().is_some(), "{}: run `vimmer template previews {}`", t.meta.id, t.meta.id);
+            assert!(t.poster_ms() < u64::from(t.meta.duration_s) * 1000, "{}: the poster is inside the video", t.meta.id);
+            assert!(t.scene_count() >= 3, "{}", t.meta.id);
+            // Narration is marked, and there is an accent color to make it one's own.
+            assert!(t.meta.slots.iter().any(|s| s.spoken) && t.meta.slots.iter().any(|s| s.kind == SlotKind::Color), "{}", t.meta.id);
+            // The gallery files are not part of a project made from it.
+            assert!(t.asset_files().iter().all(|f| f.starts_with("assets/")), "{}", t.meta.id);
             let filled = t.fill(&Map::new()).unwrap_or_else(|e| panic!("{}: {e}", t.meta.id));
             assert!(!filled.to_string().contains("{{"), "{}: a placeholder is left", t.meta.id);
             // Every file the examples name is one the template brings or the shared library has.
@@ -544,6 +607,16 @@ mod tests {
             }
             assert!(!ai_slots(&t.meta).is_empty());
         }
+    }
+
+    #[test]
+    fn the_gallery_fields_are_optional_and_the_poster_has_a_default() {
+        let t = tiny(scene("{{title}}"), slots());
+        assert_eq!((t.meta.summary.as_str(), t.meta.good_for.len(), t.poster_ms()), ("", 0, DEFAULT_POSTER_MS));
+        assert_eq!((t.thumb(), t.preview(), t.scene_count()), (None, None, 1));
+        // Written back without the empty fields, so older template files stay as they were.
+        let text = serde_json::to_string(&t.meta).unwrap();
+        assert!(!text.contains("summary") && !text.contains("good_for") && !text.contains("poster_ms"), "{text}");
     }
 
     #[test]
@@ -586,6 +659,15 @@ mod tests {
         let mut t = tiny(scene("{{title}}"), slots());
         t.meta.schema = "other/9".into();
         assert!(why(t).contains("schema is `other/9`"));
+        let mut t = tiny(scene("{{title}}"), slots());
+        t.meta.summary = "x".repeat(MAX_SUMMARY + 1);
+        assert!(why(t).contains("summary is longer than 90"));
+        let mut t = tiny(scene("{{title}}"), slots());
+        t.meta.good_for = vec!["a".into(), "b".into(), "c".into(), "d".into(), "e".into()];
+        assert!(why(t).contains("more than 4 `good_for` tags"));
+        let mut t = tiny(scene("{{title}}"), slots());
+        t.meta.good_for = vec![" ".into()];
+        assert!(why(t).contains("must be 1 to 24 characters"));
     }
 
     #[test]
