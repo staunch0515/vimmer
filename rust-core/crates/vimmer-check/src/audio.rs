@@ -91,8 +91,13 @@ pub fn parse_channels(stderr: &str) -> usize {
     }
 }
 
-/// Measures `path` (any file ffmpeg can decode; for a video, its first audio stream).
+/// Measures `path` (any file ffmpeg can decode; for a video, its first audio stream). Inside a
+/// check run, once per file.
 pub fn analyze(ffmpeg: &Path, path: &Path) -> Result<AudioStats, String> {
+    crate::memo::audio(path, || analyze_uncached(ffmpeg, path))
+}
+
+fn analyze_uncached(ffmpeg: &Path, path: &Path) -> Result<AudioStats, String> {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-nostats", "-nostdin", "-i"])
         .arg(path)

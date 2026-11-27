@@ -14,8 +14,8 @@
 //! video piece lies inside its file (end up to [`END_SLACK_MS`] past the end is clamped), lasts
 //! [`MIN_PIECE_MS`]..60 s; a picture is shown 1.5–10 s; a piece where someone speaks has no
 //! narration; a narration line is at most [`MAX_NARRATION_RATIO`] times as long as its piece; the
-//! total is under 200 s and — once — within the target's tolerance ([`tolerance_ms`]); a second
-//! miss on length only is accepted with a warning.
+//! total is within the DSL's length cap ([`MAX_TOTAL_MS`], 10 minutes) and — once — within the
+//! target's tolerance ([`tolerance_ms`]); a second miss on length only is accepted with a warning.
 //!
 //! **Conversion** ([`to_timeline`]), deterministic:
 //!
@@ -50,7 +50,8 @@ pub const DEFAULT_EFFORT: &str = "medium";
 pub const DEFAULT_MAX_RETRIES: u32 = 2;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 pub const MAX_INTENT_CHARS: usize = 1_000;
-pub const MAX_SCENES: usize = 40;
+/// Most pieces in one cut: a 10-minute video of 3 s pieces.
+pub const MAX_SCENES: usize = 200;
 /// Shortest piece of a video.
 pub const MIN_PIECE_MS: u64 = 700;
 /// Longest piece (a scene's `duration_ms` limit).
@@ -66,7 +67,7 @@ pub const AMBIENT_VOLUME: f64 = 0.6;
 /// A narration line may need at most this many times its piece's length (the clip is slowed).
 pub const MAX_NARRATION_RATIO: f64 = 1.6;
 /// Longest video (the DSL's limit).
-pub const MAX_TOTAL_MS: u64 = 200_000;
+pub const MAX_TOTAL_MS: u64 = vimmer_dsl::MAX_DURATION_MS;
 /// The render's padding after narration that [`estimate_duration_ms`] includes beyond the
 /// scene's own 300 ms tail.
 const NARRATION_PAD_MS: u64 = 300;

@@ -17,6 +17,7 @@ pub mod resolve;
 pub mod settings;
 pub mod srt;
 pub mod subtitles_auto;
+pub mod synthetic;
 pub mod template;
 pub mod text_layout;
 pub mod text_style;
@@ -58,7 +59,7 @@ pub use model::{
     AudioMapping, BeatGrid, BeatSync, Duck, Easing, Keyframe, LayerEvent, MotionType, Music,
     AutoCue, AutoFrom, MusicPick, Narration, Resolution, Scene, SfxTrigger, SnapMode, SoundEffect, SubtitleBox,
     SubtitleCue, Transition, TransitionKind, VideoTimeline, WordTiming, MAX_DURATION_MS,
-    MAX_FRAMES, TARGET_FPS,
+    MAX_DURATION_SECS, MAX_FRAMES, TARGET_FPS,
 };
 pub use resolve::{
     clip_play_ms, resolve as resolve_timeline, speech_length_ms, will_be_narrated, Beats,

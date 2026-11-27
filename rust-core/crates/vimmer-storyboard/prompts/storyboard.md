@@ -41,7 +41,7 @@ You are a video storyboard writer. Turn the source text into a short narrated vi
 Unknown field names are rejected. Do not add fields.
 
 ## Hard constraints
-1. Total video length must not exceed **200 seconds**; aim for {{TARGET_SECONDS}}. Prefer 3-12 scenes.
+1. Total video length must not exceed **600 seconds** (10 minutes); aim for {{TARGET_SECONDS}}. Prefer 3-12 scenes for a video of up to a minute or two; a longer one gets about one scene per 5-8 seconds.
 2. Every scene needs non-empty `text`.
 3. The **first scene must not have** `transition` (it is ignored with a warning).
 4. `camera` and `transition` must be one of the listed values; anything else is replaced by `static` / `none`.

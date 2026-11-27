@@ -123,7 +123,7 @@ fn bad_values_never_reach_the_helper() {
     for (a, want) in [
         (CutArgs { intent: " ".into(), ..args(None) }, "Say what the video should be"),
         (CutArgs { model: "gpt-9".into(), ..args(None) }, "Unknown model gpt-9."),
-        (CutArgs { target_seconds: Some(900), ..args(None) }, "between 3 and 200 seconds"),
+        (CutArgs { target_seconds: Some(601), ..args(None) }, "between 3 and 600 seconds"),
         (CutArgs { orientation: Some("square".into()), ..args(None) }, "Unknown orientation `square`."),
         (CutArgs { ids: Some(vec![]), ..args(None) }, "Select between 1 and 200 files."),
     ] {

@@ -6,6 +6,7 @@
 pub mod align_scenes;
 pub mod audio;
 pub mod avatar;
+pub mod chunk_cache;
 pub mod control;
 pub mod duck;
 pub mod localize;
@@ -37,9 +38,10 @@ pub use resolution::{
     failure_json as resolve_failure_json, measure_and_resolve, resolve_without_render, Problem,
     ProblemSource, Resolution, RESOLVE_SCHEMA,
 };
+pub use chunk_cache::{ChunkCacheConfig, ChunkStore};
 pub use run::{
-    render_timeline, render_timeline_with, resolve_music, RunReport, SchedulerConfig,
-    SchedulerError,
+    render_timeline, render_timeline_with, resolve_music, ChunkRenderer, RenderJob, RunReport,
+    SchedulerConfig, SchedulerError,
 };
 pub use recognize::{RecognitionReport, SpeechStatus, RECOGNITION_DIR};
 pub use wordsubs::{AutoSubtitles, WordSubtitleConfig};

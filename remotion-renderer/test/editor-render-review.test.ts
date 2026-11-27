@@ -139,3 +139,35 @@ test("the mocked shell compares like the render: within tolerance goes on, beyon
   assert.equal(r.kind, "review");
   assert.deepEqual((r as { review: { reasons: unknown[] } }).review.reasons, [{ kind: "measured_changed", scene: "a" }]);
 });
+
+// ---- P4: reused chunks and resuming (editor/src/render.ts) ----------------------------------------
+
+test("chunk counts follow progress and the finished payload; a stopped render says what it keeps", async () => {
+  const { nextChunks, resumeNote, chunkLine, applyProgress, cacheText, sizeText } = await import("../editor/src/render.ts");
+  assert.equal(chunkLine({ reused: 9, rendered: 3 }), "复用 9 块，渲染 3 块");
+  let c = nextChunks(null, { kind: "stage", name: "Rendering video" });
+  assert.equal(c, null);
+  c = nextChunks(c, { kind: "chunks", done: 4, total: 7, reused: 4 });
+  assert.deepEqual(c, { done: 4, total: 7, reused: 4, finished: null });
+  assert.equal(resumeNote(c), "已完成的 4 块来自渲染缓存，再次渲染仍会复用。");
+  c = nextChunks(c, { kind: "chunks", done: 6, total: 7, reused: 4 });
+  assert.equal(resumeNote(c), "已完成的 6 块（其中新渲染 2 块）已存入渲染缓存，再次渲染会接着来，只渲染剩下的 1 块。");
+  // An older shell sends no `reused`.
+  assert.deepEqual(nextChunks(null, { kind: "chunks", done: 1, total: 2 }), { done: 1, total: 2, reused: 0, finished: null });
+  // A failure without chunk counts keeps the progress; a finished render has its counts.
+  const failed: RenderFinished = { ok: false, cancelled: false, output: null, error: "boom" };
+  assert.deepEqual(nextChunks(c, failed), c);
+  const done = nextChunks(c, { ok: true, cancelled: false, output: "/o.mp4", error: null, chunks: { reused: 4, rendered: 3 } });
+  assert.deepEqual(done, { done: 7, total: 7, reused: 4, finished: { reused: 4, rendered: 3 } });
+  assert.equal(resumeNote(done), null);
+  assert.equal(resumeNote(nextChunks(null, { kind: "chunks", done: 0, total: 7, reused: 0 })), null);
+
+  const running = applyProgress({ status: "idle" }, { kind: "chunks", done: 2, total: 5, reused: 2 });
+  assert.deepEqual(running, { status: "running", stage: "Starting", chunks: { done: 2, total: 5, reused: 2 } });
+  assert.deepEqual(applyProgress(running, { kind: "chunks", done: 3, total: 5 }), { status: "running", stage: "Starting", chunks: { done: 3, total: 5 } });
+
+  const GB = 1024 ** 3;
+  assert.equal(sizeText(350 * 1024 ** 2), "350 MB");
+  assert.equal(cacheText({ dir: "/c", entries: 12, bytes: 350 * 1024 ** 2, maxBytes: 4 * GB }), "渲染缓存：12 块，350 MB / 4.0 GB");
+  assert.equal(cacheText({ dir: "/c", entries: 0, bytes: 0, maxBytes: 0 }), "渲染缓存已关闭（每次都渲染全部分块）");
+});

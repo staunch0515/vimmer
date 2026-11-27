@@ -15,14 +15,17 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
+use vimmer_dsl::MAX_DURATION_SECS;
+
 use crate::studio::{blocking, studio};
 
 /// Where takes go, relative to the project (or public) folder.
 pub const RECORDINGS_DIR: &str = "assets/recordings";
 /// Format every saved take has.
 pub const RATE: u32 = 48_000;
-/// Largest take accepted: 200 s of 48 kHz stereo 32-bit, with room to spare.
-pub const MAX_BYTES: usize = 80 * 1024 * 1024;
+/// Largest take accepted: the longest video (10 minutes) of 48 kHz stereo 32-bit (about 220 MiB;
+/// the editor sends mono 16-bit, a quarter of that), with room to spare.
+pub const MAX_BYTES: usize = MAX_DURATION_SECS as usize * RATE as usize * 2 * 4 + 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -159,7 +162,7 @@ pub fn decode_base64(text: &str) -> Result<Vec<u8>, String> {
 /// carries the final name.
 pub fn save_into(base: &Path, stem: &str, wav: &[u8], ffmpeg: &Path) -> Result<SavedRecording, String> {
     if wav.len() > MAX_BYTES {
-        return Err("The recording is too long to save (more than 200 seconds).".into());
+        return Err(format!("The recording is too long to save (more than {} minutes).", MAX_DURATION_SECS / 60));
     }
     let format = wav_format(wav)?;
     if format.data_bytes == 0 {

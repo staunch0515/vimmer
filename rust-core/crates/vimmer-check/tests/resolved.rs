@@ -323,13 +323,13 @@ fn the_cuts_are_the_resolutions_and_estimated_ones_say_so() {
 
 #[test]
 fn resolve_issues_without_a_check_are_reported_once() {
-    // 199 s saved; narration stretches the first scene by 2 s, over the 200 s cap.
+    // 599 s saved; narration stretches the first scene by 2 s, over the 600 s cap.
     let t = |first_ms: u64| {
         timeline(serde_json::json!({
             "fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
             "scenes": [
                 {"id": "a", "duration_ms": first_ms, "text": "Talk.", "narration": {"voice": null}},
-                {"id": "b", "duration_ms": 100000, "text": "Still."}
+                {"id": "b", "duration_ms": 500000, "text": "Still."}
             ]
         }))
     };

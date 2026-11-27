@@ -679,11 +679,11 @@ fn template_layers_follow_the_policy_length() {
     assert_eq!(scene(&r).length_by, Some(LengthBy::Minimum));
 }
 
-/// B.3 "200 秒上限": a cap passed only through an estimated driver is a warning.
+/// B.3 "200 秒上限" (600 s since P4): a cap passed only through an estimated driver is a warning.
 #[test]
 fn length_cap_counts_estimated_drivers_as_a_warning() {
     let tl = timeline(json!([
-        { "id": "a", "duration_ms": 150_000, "text": "A" },
+        { "id": "a", "duration_ms": 550_000, "text": "A" },
         { "id": "s", "duration_ms": 1000, "text": "S", "duration_mode": "speech", "narration": {} }
     ]));
     let est = resolve_timeline(
@@ -699,6 +699,20 @@ fn length_cap_counts_estimated_drivers_as_a_warning() {
         .find(|i| i.code == "validation.too_long")
         .unwrap();
     assert_eq!((cap.severity, cap.estimated), (Warning, true));
+    assert_eq!(
+        cap.message,
+        "timeline is 610300 ms; maximum is 600000 ms (estimated: the narration is not synthesized yet)"
+    );
+    // 599 s in all, measured: no cap issue at all.
+    let under = resolve_timeline(
+        &tl,
+        &measurements(Facts {
+            speech: Some((48_700, false)),
+            ..Facts::default()
+        }),
+    );
+    assert_eq!(under.timeline.total_duration_ms(), 599_000);
+    assert!(under.issues.iter().all(|i| !i.code.starts_with("validation.too_")), "{:?}", under.issues);
     let real = resolve_timeline(
         &tl,
         &measurements(Facts {

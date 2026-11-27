@@ -18,7 +18,6 @@
 use std::path::Path;
 
 use vimmer_dsl::{clip_frames, FitTime, ImageFit, LayerContent, VideoClip, VideoTimeline};
-use vimmer_media::probe_video;
 
 use crate::assets::{UPSCALE_INFO, UPSCALE_WARN};
 use crate::{is_url, scene_path, scene_starts_ms, secs, Finding, Severity, Suggestion};
@@ -171,7 +170,7 @@ pub fn check_resolved(
             ));
             continue;
         }
-        let info = match probe_video(ffmpeg, &path) {
+        let info = match crate::memo::probe_video(ffmpeg, &path) {
             Ok(info) => info,
             Err(e) => {
                 out.push(finding(

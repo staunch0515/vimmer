@@ -516,7 +516,9 @@ const runCliStoppable = (bin: string, args: string[], stdin: string, timeoutMs: 
 // app does the same in the open project with its `save_recording` command.
 const RECORDING_ENDPOINT = "/__vimmer/recording";
 export const RECORDINGS_DIR = "assets/recordings";
-const MAX_RECORDING_BODY = 40 * 1024 * 1024;
+// The longest take (MAX_RECORD_MS, 10 min) as base64 in JSON: 48 kHz mono 16-bit is 96 kB a
+// second, about 58 MB a take and 77 MB once encoded; with room for the rest of the body.
+const MAX_RECORDING_BODY = 84 * 1024 * 1024;
 
 /** Mirrors `safe_stem` in desktop/src-tauri/src/recording.rs. */
 export const safeStem = (stem: string): string => {

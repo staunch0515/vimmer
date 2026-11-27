@@ -8,8 +8,9 @@ import type { Scene, VideoTimeline } from "../../src/types/timeline";
 
 export const RECORD_RATE = 48_000;
 export const COUNTDOWN_S = 3;
-/** Longest recording (the render's whole-video limit). */
-export const MAX_RECORD_MS = 200_000;
+/** Longest recording: the render's whole-video limit, `MAX_DURATION_MS` of limits.ts (kept equal
+ * by test/editor-limits.test.ts; a literal so this module imports nothing at run time). */
+export const MAX_RECORD_MS = 600_000;
 
 /** Linear resampling of mono samples from `from` Hz to `to` Hz. */
 export const resample = (input: Float32Array, from: number, to: number): Float32Array => {

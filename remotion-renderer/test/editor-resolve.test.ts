@@ -342,11 +342,11 @@ test("a resolve problem the editor already shows is not shown twice; others are 
 });
 
 test("length checks: the resolution of this timeline knows the rendered length; an older one does not", () => {
-  // 210 s saved; the editor says too long. The resolution (estimated narration) says so too, as a warning.
-  const long = timeline(Array.from({ length: 21 }, (_, i) => scene({ id: `s${i}`, duration_ms: 10_000 })));
+  // 610 s saved; the editor says too long. The resolution (estimated narration) says so too, as a warning.
+  const long = timeline(Array.from({ length: 61 }, (_, i) => scene({ id: `s${i}`, duration_ms: 10_000 })));
   const local = checkTimelineTagged(long);
   assert.ok(local.some((p) => p.topic === "too_long"));
-  const verdict = problem({ code: "validation.too_long", severity: "warning", estimated: true, message: "timeline is 210000 ms; maximum is 200000 ms (estimated)" });
+  const verdict = problem({ code: "validation.too_long", severity: "warning", estimated: true, message: "timeline is 610000 ms; maximum is 600000 ms (estimated)" });
   const current = mergeProblems(local, [verdict], true);
   assert.deepEqual(current.map((p) => p.message), [verdict.message]);
   assert.ok(current[0].estimated);

@@ -182,6 +182,8 @@ const renderTime = (timelineJson: string, seen: unknown) => {
 // 偏好设置, in memory (fake.ts).
 const prefs = createFakePreferences();
 const log: string[] = [];
+/** The pretend render cache (`render_cache_info` and friends). */
+let devCache = { dir: "/repo/remotion-renderer/public/generated/render-cache", entries: 12, bytes: 350 * 1024 ** 2, maxBytes: 4 * 1024 ** 3 };
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
 
 const dialogOpen = (options: Args) => {
@@ -281,6 +283,17 @@ const handlers: Record<string, (a: Args) => unknown> = {
   render_defaults: () => ({ tts: "say", ttsFromEnv: false, chunkMs: 30000, preprocessJobs: 4, renderJobs: 2 }),
   check_before_render: () => ({ schema: "vimmer-check/1", summary: { errors: 0, warnings: 0, infos: 0 }, findings: [] }),
   cancel_render: () => true,
+  // The render cache (P4): a pretend cache of 12 chunks.
+  render_cache_info: () => ({ ...devCache }),
+  clear_render_cache: () => {
+    const freedBytes = devCache.bytes;
+    devCache = { ...devCache, entries: 0, bytes: 0 };
+    return { ...devCache, freedBytes };
+  },
+  set_render_cache_max: (a) => {
+    devCache = { ...devCache, maxBytes: a.maxBytes == null ? 4 * 1024 ** 3 : Number(a.maxBytes) };
+    return { ...devCache };
+  },
   reveal_in_finder: () => null,
   read_project_file: (a) => (String(a.path).endsWith(".txt") ? "Why the sea is salty\n\nRain dissolves minerals out of rock." : JSON.stringify(sample)),
   write_project_file: () => null,
@@ -331,15 +344,15 @@ const handlers: Record<string, (a: Args) => unknown> = {
     const timeChanges = time.kind === "adjusted" ? { timeChanges: time.changes } : {};
     step(1800, () => background.rendering(false));
     step(200, () => void emit("render-progress", { kind: "stage", name: "Preparing images" }));
-    step(600, () => void emit("render-progress", { kind: "chunks", done: 0, total: 1 }));
-    step(1400, () => void emit("render-progress", { kind: "chunks", done: 1, total: 1 }));
+    step(600, () => void emit("render-progress", { kind: "chunks", done: 0, total: 1, reused: 0 }));
+    step(1400, () => void emit("render-progress", { kind: "chunks", done: 1, total: 1, reused: 0 }));
     step(1800, async () => {
-      if (!projectDir) return void emit("render-finished", { ok: true, cancelled: false, output: output ?? "/fake/out.mp4", error: null, ...timeChanges });
+      if (!projectDir) return void emit("render-finished", { ok: true, cancelled: false, output: output ?? "/fake/out.mp4", error: null, chunks: { reused: 0, rendered: 1 }, ...timeChanges });
       const changed = await fake.addExistingRender(projectDir, "/assets/clips/counter-6s.mp4");
       const newest = changed.renders[0];
       void emit("render-finished", {
         ok: true, cancelled: false, output: newest.path, error: null,
-        render: { ...newest, imported: false }, project: changed.project, notes: [], ...timeChanges,
+        render: { ...newest, imported: false }, project: changed.project, notes: [], chunks: { reused: 0, rendered: 1 }, ...timeChanges,
       });
     });
     return null;

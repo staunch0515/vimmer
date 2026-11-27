@@ -358,6 +358,35 @@ pub struct Finished {
     /// asks "按新的时长渲染" / "取消"; the measurements are cached, so it resolves again first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needs_review: Option<vimmer_scheduler::resolution::TimeReview>,
+    /// A finished render: how many chunks came from the render cache and how many were rendered
+    /// (「复用 9 块，渲染 3 块」).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunks: Option<ChunkCounts>,
+}
+
+/// Chunks of a finished render: taken from the render cache, and rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChunkCounts {
+    pub reused: usize,
+    pub rendered: usize,
+}
+
+impl ChunkCounts {
+    pub fn of(report: &vimmer_scheduler::RunReport) -> Self {
+        Self { reused: report.reused_chunks, rendered: report.rendered_chunks() }
+    }
+}
+
+/// The render panel's options as the history keeps them, with the chunk counts under
+/// `chunkCache` (`{"reused": 9, "rendered": 3}`).
+pub fn history_options(panel: serde_json::Value, counts: ChunkCounts) -> serde_json::Value {
+    let mut map = match panel {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    };
+    map.insert("chunkCache".into(), serde_json::to_value(counts).unwrap_or_default());
+    serde_json::Value::Object(map)
 }
 
 /// Where the render goes: the path given, else the project's `renders/` folder.
@@ -414,6 +443,9 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
         }
         let path = user_path();
         cfg.ffmpeg = crate::prefs::ffmpeg();
+        // Rendered chunks are kept under the public folder (`render_cache_dir`), bounded by the
+        // preference; `0` renders every chunk.
+        cfg.chunk_cache.max_bytes = crate::prefs::render_cache_max();
         let speech: Arc<dyn Speech> = Arc::new(SaySpeech {
             say: find_in_path("say", &path),
             ffmpeg: cfg.ffmpeg.clone(),
@@ -456,16 +488,19 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
             notes: Vec::new(),
             time_changes: None,
             needs_review: None,
+            chunks: None,
         };
         let finished = match result {
             Ok(report) => {
+                let counts = ChunkCounts::of(&report);
                 // A project render goes into the project's history; a problem there must not
                 // turn a finished render into a failed one.
                 let recorded = match project {
                     Some(dir) => {
                         let out = report.output.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            let record = crate::renders::record_render(&studio, &dir, &out, panel_options, false).ok()?;
+                            let options = history_options(panel_options, counts);
+                            let record = crate::renders::record_render(&studio, &dir, &out, options, false).ok()?;
                             let meta = crate::studio::read_meta(&dir).ok()?;
                             Some((record, crate::studio::summary(&dir, &meta)))
                         })
@@ -486,6 +521,7 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
                     notes: report.notes,
                     time_changes: report.time_changes,
                     needs_review: None,
+                    chunks: Some(counts),
                 }
             }
             Err(SchedulerError::Cancelled) => failed(true, None),
@@ -509,6 +545,80 @@ pub const NEEDS_REVIEW_ERROR: &str =
 pub fn seen_digest(seen: Option<&serde_json::Value>) -> Result<Option<vimmer_scheduler::resolution::SeenDigest>, String> {
     seen.map(|v| vimmer_scheduler::resolution::SeenDigest::parse(&v.to_string()).map_err(|e| format!("`seen`: {e}")))
         .transpose()
+}
+
+/// The render cache folder of the app's renders: under the Remotion public folder, on the
+/// repository's disk (`vimmer_scheduler::chunk_cache::CACHE_DIR`).
+pub fn render_cache_dir() -> PathBuf {
+    default_remotion_dir().join("public").join(vimmer_scheduler::chunk_cache::CACHE_DIR)
+}
+
+/// What the render panel shows about the render cache.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderCacheInfo {
+    pub dir: String,
+    pub entries: usize,
+    pub bytes: u64,
+    /// The bound; `0`: the cache is off.
+    pub max_bytes: u64,
+    /// Bytes the last clear freed (only from `clear_render_cache`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub freed_bytes: Option<u64>,
+}
+
+pub fn render_cache_info_in(dir: &Path, max_bytes: u64) -> Result<RenderCacheInfo, String> {
+    let stats = vimmer_scheduler::ChunkStore::new(dir.to_path_buf(), max_bytes)
+        .stats()
+        .map_err(|e| format!("The render cache cannot be read: {e}"))?;
+    Ok(RenderCacheInfo {
+        dir: dir.display().to_string(),
+        entries: stats.entries,
+        bytes: stats.bytes,
+        max_bytes,
+        freed_bytes: None,
+    })
+}
+
+/// Empties the render cache folder; refused while a render runs (it is storing chunks there).
+pub fn clear_render_cache_in(dir: &Path, max_bytes: u64) -> Result<RenderCacheInfo, String> {
+    let freed = vimmer_scheduler::ChunkStore::new(dir.to_path_buf(), max_bytes)
+        .clear()
+        .map_err(|e| format!("The render cache could not be cleared: {e}"))?;
+    Ok(RenderCacheInfo { freed_bytes: Some(freed), ..render_cache_info_in(dir, max_bytes)? })
+}
+
+#[tauri::command]
+pub async fn render_cache_info() -> Result<RenderCacheInfo, String> {
+    tauri::async_runtime::spawn_blocking(|| render_cache_info_in(&render_cache_dir(), crate::prefs::render_cache_max()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 「清除渲染缓存」.
+#[tauri::command]
+pub async fn clear_render_cache(state: State<'_, RenderState>) -> Result<RenderCacheInfo, String> {
+    if state.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return Err("渲染进行中，结束后再清除渲染缓存 (a render is running).".into());
+    }
+    tauri::async_runtime::spawn_blocking(|| clear_render_cache_in(&render_cache_dir(), crate::prefs::render_cache_max()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Sets the render cache's bound (`None`: the default, `0`: off) and trims the cache to it.
+#[tauri::command]
+pub async fn set_render_cache_max(max_bytes: Option<u64>) -> Result<RenderCacheInfo, String> {
+    let max = crate::prefs::set_render_cache_max(max_bytes)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = render_cache_dir();
+        if max > 0 {
+            let _ = vimmer_scheduler::ChunkStore::new(dir.clone(), max).trim(&Default::default());
+        }
+        render_cache_info_in(&dir, max)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -826,6 +936,7 @@ mod tests {
             notes: Vec::new(),
             time_changes: None,
             needs_review: Some(review),
+            chunks: None,
         };
         let v = serde_json::to_value(&finished).unwrap();
         assert_eq!(v["needsReview"]["changes"]["scenes"][0]["seen_ms"], 3000);
@@ -1021,5 +1132,56 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 4);
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn the_history_records_reused_and_rendered_chunks() {
+        let counts = ChunkCounts { reused: 9, rendered: 3 };
+        let options = history_options(serde_json::json!({"tts": "say", "chunkMs": 3000}), counts);
+        assert_eq!(options, serde_json::json!({"tts": "say", "chunkMs": 3000, "chunkCache": {"reused": 9, "rendered": 3}}));
+        // An older or empty panel object still gets the counts.
+        assert_eq!(history_options(serde_json::Value::Null, counts)["chunkCache"]["rendered"], 3);
+        let finished = serde_json::to_value(Finished {
+            ok: true,
+            cancelled: false,
+            output: Some("/o.mp4".into()),
+            error: None,
+            render: None,
+            project: None,
+            notes: Vec::new(),
+            time_changes: None,
+            needs_review: None,
+            chunks: Some(counts),
+        })
+        .unwrap();
+        assert_eq!(finished["chunks"], serde_json::json!({"reused": 9, "rendered": 3}));
+    }
+
+    #[test]
+    fn the_cache_info_and_clear_read_the_cache_folder() {
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("render-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = base.join("cache");
+        let info = render_cache_info_in(&dir, 1 << 30).unwrap();
+        assert_eq!((info.entries, info.bytes, info.max_bytes), (0, 0, 1 << 30));
+        let src = base.join("chunk.mp4");
+        std::fs::write(&src, vec![1u8; 100]).unwrap();
+        let store = vimmer_scheduler::ChunkStore::new(dir.clone(), 1 << 30);
+        store.insert("k", "m", &src, 1, &Default::default()).unwrap();
+        let info = render_cache_info_in(&dir, 1 << 30).unwrap();
+        assert_eq!((info.entries, info.bytes), (1, 101));
+        let json = serde_json::to_value(&info).unwrap();
+        assert_eq!(json["maxBytes"], 1u64 << 30);
+        assert!(json.get("freedBytes").is_none());
+        let cleared = clear_render_cache_in(&dir, 1 << 30).unwrap();
+        assert_eq!((cleared.entries, cleared.bytes, cleared.freed_bytes), (0, 0, Some(101)));
+        assert!(render_cache_dir().ends_with("remotion-renderer/public/generated/render-cache"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

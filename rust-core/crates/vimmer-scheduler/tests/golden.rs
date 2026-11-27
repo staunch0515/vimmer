@@ -1065,17 +1065,17 @@ fn without_images(raw: &mut Value) {
 
 /// Renders that fail say why, with the message they always gave (pinned whole, sandbox paths
 /// scrubbed): a timeline invalid before narration stretches it (and after: only the first failing
-/// stage speaks), one that only the stretch makes invalid (over 200 s), a beat detection that
+/// stage speaks), one that only the stretch makes invalid (over the 600 s cap), a beat detection that
 /// fails, and a clip trim past its file.
 #[test]
 fn failing_renders_say_why() {
     type Edit = fn(&mut Value);
     type Tweak = fn(&mut SchedulerConfig, &Sandbox);
     fn no_tweak(_: &mut SchedulerConfig, _: &Sandbox) {}
-    // A 199 s scene, then a narrated one the stretch takes past 200 s in all.
+    // A 599 s scene, then a narrated one the stretch takes past 600 s in all.
     fn too_long_once_narrated(t: &mut Value) {
         t["scenes"] = json!([
-            {"id": "long", "duration_ms": 199_000, "text": "Long"},
+            {"id": "long", "duration_ms": 599_000, "text": "Long"},
             {"id": "said", "duration_ms": 1_000, "text": "Hello there, all of you", "narration": {}}
         ]);
     }
@@ -1098,8 +1098,8 @@ fn failing_renders_say_why() {
             "sample-timeline",
             too_long_once_narrated,
             no_tweak,
-            "timeline is invalid: timeline is 201",
-            "timeline is invalid: timeline is 201810 ms; maximum is 200000 ms; timeline is 6054 frames; maximum is 6000 frames",
+            "timeline is invalid: timeline is 601",
+            "timeline is invalid: timeline is 601810 ms; maximum is 600000 ms; timeline is 18054 frames; maximum is 18000 frames",
         ),
         (
             "beats-detection-fails",

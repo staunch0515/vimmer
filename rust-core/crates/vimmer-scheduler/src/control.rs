@@ -17,7 +17,13 @@ use crate::run::SchedulerError;
 pub enum Progress {
     Stage { name: String },
     Images { done: usize, total: usize },
-    Chunks { done: usize, total: usize },
+    /// `done` counts every finished chunk, `reused` the ones taken from the render cache
+    /// (`chunk_cache.rs`) instead of being rendered: `done - reused` were rendered.
+    Chunks {
+        done: usize,
+        total: usize,
+        reused: usize,
+    },
     Done { output: String },
 }
 

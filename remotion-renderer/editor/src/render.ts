@@ -11,7 +11,8 @@ import { seenFor, type SeenDigest } from "./resolve";
 export type RenderProgress =
   | { kind: "stage"; name: string }
   | { kind: "images"; done: number; total: number }
-  | { kind: "chunks"; done: number; total: number }
+  // `reused`: chunks taken from the render cache (an older shell sends none).
+  | { kind: "chunks"; done: number; total: number; reused?: number }
   | { kind: "done"; output: string };
 
 // Mirrors `vimmer_scheduler::resolution::{TimeChanges, TimeReview}` (snake_case inside).
@@ -35,7 +36,93 @@ export type RenderFinished = {
   timeChanges?: TimeChanges;
   /** Stopped before rendering: the measured time needs a look ("按新的时长渲染" / "取消"). */
   needsReview?: TimeReview;
+  /** A finished render: chunks taken from the render cache, and rendered. */
+  chunks?: ChunkCounts;
 };
+
+// ---- The render cache (P4): reused chunks, resuming, the cache itself ---------------------------
+
+export type ChunkCounts = { reused: number; rendered: number };
+
+/** 「复用 9 块，渲染 3 块」. */
+export const chunkLine = (c: ChunkCounts): string => `复用 ${c.reused} 块，渲染 ${c.rendered} 块`;
+
+/** What the last render did with its chunks: progress while it runs, the counts once finished. */
+export type LastChunks = { done: number; total: number; reused: number; finished: ChunkCounts | null };
+
+/** Applies a progress event or a finished payload to the last render's chunk counts. */
+export const nextChunks = (last: LastChunks | null, e: RenderProgress | RenderFinished): LastChunks | null => {
+  if ("kind" in e) {
+    if (e.kind !== "chunks") return last;
+    return { done: e.done, total: e.total, reused: e.reused ?? 0, finished: null };
+  }
+  if (!e.chunks) return last;
+  const total = e.chunks.reused + e.chunks.rendered;
+  return { done: total, total, reused: e.chunks.reused, finished: e.chunks };
+};
+
+/** After a failed or cancelled render: what stays in the cache for the next one (null: nothing). */
+export const resumeNote = (last: LastChunks | null): string | null => {
+  if (!last || last.finished || last.done === 0) return null;
+  const rendered = last.done - last.reused;
+  return rendered > 0
+    ? `已完成的 ${last.done} 块（其中新渲染 ${rendered} 块）已存入渲染缓存，再次渲染会接着来，只渲染剩下的 ${last.total - last.done} 块。`
+    : `已完成的 ${last.done} 块来自渲染缓存，再次渲染仍会复用。`;
+};
+
+let lastChunks: LastChunks | null = null;
+const chunkListeners = new Set<() => void>();
+const setLastChunks = (c: LastChunks | null) => {
+  if (c === lastChunks) return;
+  lastChunks = c;
+  chunkListeners.forEach((l) => l());
+};
+/** The last render's chunk counts, for the render panel. */
+export const useLastChunks = (): LastChunks | null =>
+  useSyncExternalStore(
+    (l) => {
+      chunkListeners.add(l);
+      return () => void chunkListeners.delete(l);
+    },
+    () => lastChunks,
+    () => lastChunks,
+  );
+/** A new render starts: forget the last one's counts. */
+export const resetChunks = () => setLastChunks(null);
+
+// Mirrors `RenderCacheInfo` in desktop/src-tauri/src/render.rs.
+export type RenderCacheInfo = { dir: string; entries: number; bytes: number; maxBytes: number; freedBytes?: number };
+
+const GB = 1024 ** 3;
+/** The bounds the panel offers (bytes; 0: off). The default is 4 GB. */
+export const CACHE_BOUNDS: { value: number; label: string }[] = [
+  { value: 0, label: "关闭 Off" },
+  { value: 1 * GB, label: "1 GB" },
+  { value: 2 * GB, label: "2 GB" },
+  { value: 4 * GB, label: "4 GB（默认）" },
+  { value: 8 * GB, label: "8 GB" },
+  { value: 16 * GB, label: "16 GB" },
+  { value: 32 * GB, label: "32 GB" },
+];
+
+export const sizeText = (bytes: number): string => {
+  const mb = bytes / 1024 ** 2;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+};
+
+/** 「渲染缓存：12 块，350 MB / 4.0 GB」. */
+export const cacheText = (i: RenderCacheInfo): string =>
+  i.maxBytes === 0
+    ? `渲染缓存已关闭（每次都渲染全部分块）${i.entries > 0 ? `；仍有 ${i.entries} 块，${sizeText(i.bytes)}` : ""}`
+    : `渲染缓存：${i.entries} 块，${sizeText(i.bytes)} / ${sizeText(i.maxBytes)}`;
+
+export const loadRenderCacheInfo = (): Promise<RenderCacheInfo> => invoke<RenderCacheInfo>("render_cache_info");
+/** 「清除渲染缓存」 (refused while a render runs). */
+export const clearRenderCache = (): Promise<RenderCacheInfo> => invoke<RenderCacheInfo>("clear_render_cache");
+/** Sets the bound (`null`: the default) and trims the cache to it. */
+export const setRenderCacheMax = (maxBytes: number | null): Promise<RenderCacheInfo> =>
+  invoke<RenderCacheInfo>("set_render_cache_max", { maxBytes });
 
 // ---- What the editor showed vs what the render measured (step 8) ---------------------------------
 
@@ -136,12 +223,16 @@ export const pickRenderOutput = async (defaultName: string): Promise<string | nu
 /** Starts a render of a timeline file. `seen` (the time on screen) is added when it is of this timeline. */
 export const startRender = (timelineJson: string, output: string, options: RenderOptions, avatarOff = false): Promise<void> => {
   lastOutput = output;
+  resetChunks();
   const seen = takeSeen(timelineJson, null);
   return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, avatarOff), ...(seen ? { seen } : {}) } });
 };
 
 /** `seen` for a project render (studio/projectRender.ts). */
-export const seenForProjectStart = (projectDir: string, timelineJson: string): SeenDigest | undefined => takeSeen(timelineJson, projectDir);
+export const seenForProjectStart = (projectDir: string, timelineJson: string): SeenDigest | undefined => {
+  resetChunks();
+  return takeSeen(timelineJson, projectDir);
+};
 
 /** The engine and job counts a render uses without a choice (from the desktop shell). */
 export const loadRenderDefaults = async (): Promise<RenderDefaults> => {
@@ -168,9 +259,13 @@ export const listenRender = async (
   onFinished: (f: RenderFinished) => void,
 ): Promise<() => void> => {
   const unlisteners: UnlistenFn[] = await Promise.all([
-    listen<RenderProgress>("render-progress", (e) => onProgress(e.payload)),
+    listen<RenderProgress>("render-progress", (e) => {
+      setLastChunks(nextChunks(lastChunks, e.payload));
+      onProgress(e.payload);
+    }),
     listen<RenderFinished>("render-finished", (e) => {
       setOutcome(outcomeOf(e.payload));
+      setLastChunks(nextChunks(lastChunks, e.payload));
       onFinished(e.payload);
     }),
   ]);
@@ -181,7 +276,7 @@ export const listenRender = async (
 export type RenderView =
   | { status: "idle" }
   | { status: "setup" }
-  | { status: "running"; stage: string; images?: { done: number; total: number }; chunks?: { done: number; total: number } }
+  | { status: "running"; stage: string; images?: { done: number; total: number }; chunks?: { done: number; total: number; reused?: number } }
   | { status: "done"; output: string }
   | { status: "cancelled" }
   | { status: "failed"; error: string };
@@ -204,7 +299,7 @@ export const applyProgress = (view: RenderView, p: RenderProgress): RenderView =
     case "images":
       return { ...running, images: { done: p.done, total: p.total } };
     case "chunks":
-      return { ...running, chunks: { done: p.done, total: p.total } };
+      return { ...running, chunks: { done: p.done, total: p.total, ...(p.reused ? { reused: p.reused } : {}) } };
     case "done":
       return running;
   }

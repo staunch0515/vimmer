@@ -7,6 +7,7 @@ import type { StudioApi } from "./api";
 import { kindOfFile } from "./format";
 import { msToFrames } from "../../../src/layout";
 import { TAIL_MS } from "../narration";
+import { MAX_DURATION_MS } from "../limits";
 import { assetIdOf, forEachMediaRef, toIds, toPaths } from "../mediaRefs";
 import type {
   AssetInfo,
@@ -828,8 +829,8 @@ export const fakeResolution = (timelineJson: string, measured: ReadonlyMap<strin
   const sync = !!t.music?.beat_sync?.enabled && t.scenes.length > 1;
   if (sync) problems.push({ code: "beat_sync.pending", severity: "warning", estimated: true, from: "measure", message: "beat sync: the beats are not known yet (mocked shell)" });
   const totalMs = frameMs(start);
-  if (totalMs > 200_000) {
-    problems.push({ code: "validation.too_long", severity: "warning", estimated: true, from: "resolve", message: `timeline is ${totalMs} ms; maximum is 200000 ms (estimated: the narration is not synthesized yet)` });
+  if (totalMs > MAX_DURATION_MS) {
+    problems.push({ code: "validation.too_long", severity: "warning", estimated: true, from: "resolve", message: `timeline is ${totalMs} ms; maximum is ${MAX_DURATION_MS} ms (estimated: the narration is not synthesized yet)` });
   }
   const timeline = { ...t, scenes: t.scenes.map((s, i) => ({ ...s, duration_ms: scenes[i].ms })) };
   const estimatedCount = Object.values(speech).filter((m) => (m as { estimated: boolean }).estimated).length;

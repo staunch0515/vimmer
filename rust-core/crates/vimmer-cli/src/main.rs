@@ -225,6 +225,18 @@ pub(crate) struct RenderArgs {
     /// Parallel Remotion render jobs.
     #[arg(long, default_value_t = 2)]
     render_jobs: usize,
+    /// Render every chunk, neither reusing nor keeping rendered chunks (the render cache, on by
+    /// default: chunks whose props, files, Remotion project, browser and system are unchanged are
+    /// copied from it instead of being rendered, and a failed or stopped render resumes there).
+    #[arg(long)]
+    no_chunk_cache: bool,
+    /// Where rendered chunks are kept (default: <remotion-dir>/public/generated/render-cache).
+    #[arg(long)]
+    chunk_cache_dir: Option<PathBuf>,
+    /// Most the render cache keeps, e.g. 4G, 500M; least recently used chunks go first. `0` turns
+    /// the cache off.
+    #[arg(long, default_value = "4G", value_parser = vimmer_scheduler::chunk_cache::parse_size)]
+    chunk_cache_max: u64,
     /// Time subtitles word by word from synthesized narration, using local speech recognition
     /// (whisper.cpp). Falls back to plain subtitles with a warning when whisper-cli or the model
     /// is missing. Without this flag: the timeline's `settings.subtitles.word_timing`, else on.
@@ -478,6 +490,10 @@ pub(crate) fn render_config(
     }
     cfg.avatar.mode = avatar_mode;
     cfg.avatar.home = avatar_home;
+    cfg.chunk_cache = vimmer_scheduler::ChunkCacheConfig {
+        max_bytes: if args.no_chunk_cache { 0 } else { args.chunk_cache_max },
+        dir: args.chunk_cache_dir.clone(),
+    };
     Ok(cfg)
 }
 
@@ -518,8 +534,9 @@ async fn render_with(
         println!("{}", changes.note());
     }
     println!(
-        "rendered {} chunk(s), normalized {} image(s) -> {}",
+        "rendered {} chunk(s) ({}), normalized {} image(s) -> {}",
         report.chunks,
+        report.chunk_line(),
         report.normalized_images,
         report.output.display()
     );

@@ -8,7 +8,9 @@ import { lookProblems } from "../../src/motion/look";
 import { layoutProblems } from "./textLayout";
 import { voiceoverProblems } from "./voiceover";
 
-export const MAX_DURATION_MS = 200_000;
+import { MAX_DURATION_LABEL, MAX_DURATION_MS } from "./limits";
+
+export { MAX_DURATION_MS };
 export const ALLOWED_RESOLUTIONS = [
   { width: 1920, height: 1080, label: "Landscape 1080p" },
   { width: 1080, height: 1920, label: "Vertical 1080p" },
@@ -141,7 +143,7 @@ export const checkTimelineTagged = (t: VideoTimeline): LocalProblem[] => {
   if (t.look) problems.push(...lookProblems(t.look).map((p) => `Look: ${p}`));
   const total = totalMs(t);
   on("too_long");
-  if (total > MAX_DURATION_MS) problems.push(`Timeline is ${(total / 1000).toFixed(1)} s; the limit is 200 s.`);
+  if (total > MAX_DURATION_MS) problems.push(`Timeline is ${(total / 1000).toFixed(1)} s; the limit is ${MAX_DURATION_MS / 1000} s (${MAX_DURATION_LABEL}).`);
   on("music");
   if (t.music) {
     const hasFile = !!t.music.source?.trim();

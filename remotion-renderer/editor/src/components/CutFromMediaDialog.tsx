@@ -8,6 +8,7 @@ import {
   type ApplyMode, type CutArgs, type CutEstimate, type CutModel, type CutProposal, type CutResult,
 } from "../cutFromMedia";
 import type { CutRequest } from "../cutOpen";
+import { MAX_DURATION_S } from "../limits";
 import { errorText, useStudioApi } from "../studio/api";
 import { formatUsd, understandingStateOf } from "../studio/assetInsight";
 import { Modal } from "../studio/Modal";
@@ -194,7 +195,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
               <label className="field st-narrow">
                 <span className="field-label">目标长度（秒）</span>
                 <input inputMode="numeric" value={seconds} placeholder="自动" aria-invalid={targetBad} onChange={(e) => setSeconds(e.target.value.replace(/[^\d]/g, ""))} data-cut-seconds />
-                {targetBad && <span className="field-error">3 到 200 之间。</span>}
+                {targetBad && <span className="field-error">3 到 {MAX_DURATION_S} 之间。</span>}
               </label>
               <div className="field">
                 <span className="field-label">画幅</span>

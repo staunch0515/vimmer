@@ -9,10 +9,14 @@ use crate::text_style::TextStyle;
 
 /// Target frame rate for every render.
 pub const TARGET_FPS: u32 = 30;
-/// Hard ceiling on total timeline length.
-pub const MAX_DURATION_MS: u64 = 200_000;
-/// `MAX_DURATION_MS` expressed in frames at `TARGET_FPS` (6,000).
-pub const MAX_FRAMES: u32 = 6_000;
+/// Hard ceiling on total timeline length: 10 minutes. The one source of truth for the cap: the
+/// editor mirrors it (`remotion-renderer/editor/src/model.ts`, kept equal by a test that reads
+/// this file), the prompts are filled from it, and every message states it from here.
+pub const MAX_DURATION_MS: u64 = 600_000;
+/// `MAX_DURATION_MS` expressed in frames at `TARGET_FPS` (18,000).
+pub const MAX_FRAMES: u32 = (MAX_DURATION_MS * TARGET_FPS as u64 / 1000) as u32;
+/// `MAX_DURATION_MS` in whole seconds, for messages and prompts (600).
+pub const MAX_DURATION_SECS: u64 = MAX_DURATION_MS / 1000;
 
 /// Pixel dimensions of the output video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
