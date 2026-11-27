@@ -25,6 +25,7 @@ mod resolve;
 mod studio;
 mod synth;
 mod template_ai;
+mod scene_templates;
 mod templates;
 mod understanding;
 
@@ -90,6 +91,8 @@ fn main() {
             studio::list_projects,
             studio::create_project,
             templates::list_templates,
+            scene_templates::scene_library,
+            scene_templates::fill_scene_template,
             templates::create_from_template,
             studio::open_project,
             studio::save_project,

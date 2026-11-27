@@ -1,0 +1,74 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "comparison",
+  "name": "Before and after",
+  "summary": "Two cards side by side: how it was, and how it is.",
+  "description": "Compares two things: a quiet card for the first (before, them, the old way) and an accented card with a check for the second (after, us, the new way), side by side in 16:9 and one above the other in 9:16.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 4000,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 36,
+      "example": "What changes",
+      "hint": "Above both cards.",
+      "required": false
+    },
+    {
+      "id": "left_title",
+      "label": "First heading",
+      "kind": "text",
+      "max": 20,
+      "example": "Before",
+      "hint": "The old way, in a word or two."
+    },
+    {
+      "id": "left_body",
+      "label": "First text",
+      "kind": "text",
+      "max": 90,
+      "example": "Notes in five apps, and an hour a week spent looking for them.",
+      "hint": "One or two short sentences."
+    },
+    {
+      "id": "right_title",
+      "label": "Second heading",
+      "kind": "text",
+      "max": 20,
+      "example": "After",
+      "hint": "The new way, in a word or two."
+    },
+    {
+      "id": "right_body",
+      "label": "Second text",
+      "kind": "text",
+      "max": 90,
+      "example": "One place that files every note by itself, and finds it in seconds.",
+      "hint": "One or two short sentences."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

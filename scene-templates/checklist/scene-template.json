@@ -1,0 +1,65 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "checklist",
+  "name": "Checklist",
+  "summary": "Three items that tick themselves off one by one.",
+  "description": "A short checklist: a title and three items, each with an empty circle that a check pops into, one after another, as its item brightens.",
+  "category": "Lists and steps",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4800,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 36,
+      "example": "Before you start",
+      "hint": "Above the list."
+    },
+    {
+      "id": "item_1",
+      "label": "Item 1",
+      "kind": "text",
+      "max": 40,
+      "example": "Charge the camera",
+      "hint": "A few words."
+    },
+    {
+      "id": "item_2",
+      "label": "Item 2",
+      "kind": "text",
+      "max": 40,
+      "example": "Clear the memory card",
+      "hint": "A few words."
+    },
+    {
+      "id": "item_3",
+      "label": "Item 3",
+      "kind": "text",
+      "max": 40,
+      "example": "Pack a spare battery",
+      "hint": "A few words."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#22c55e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

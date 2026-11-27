@@ -292,3 +292,9 @@
 .st-color input[type="color"] { width: 34px; height: 30px; padding: 0; border: 1px solid var(--border-strong); border-radius: 6px; background: transparent; flex: none; }
 .st-inline.warn { color: var(--amber); }
 .st-inline ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* ---- The scene library ("+ Scene"; SceneLibraryDialog.tsx): the template gallery's cards and detail, plus category tabs. */
+.st-scene-cats { flex-wrap: wrap; margin-bottom: 10px; }
+.st-scene-blank { display: grid; place-items: center; background: transparent; border: 1.5px dashed var(--border-strong); border-bottom: 0; box-sizing: border-box; }
+.st-scene-blank span { font-size: 34px; font-weight: 300; color: var(--text-2); line-height: 1; }
+.st-scene-fit { display: block; margin-top: 6px; font-size: 12px; }

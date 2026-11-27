@@ -1,0 +1,57 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "numbered-point",
+  "name": "Numbered point",
+  "summary": "A big number, a headline and a typed-out sentence.",
+  "description": "One point of a list: a big number pops in and sways, the headline comes word by word, an accent rule, a sentence typed out, and a thin bar across the bottom that runs out with the scene.",
+  "category": "Lists and steps",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 4500,
+  "slots": [
+    {
+      "id": "number",
+      "label": "Number",
+      "kind": "text",
+      "max": 3,
+      "example": "01",
+      "hint": "The point's number."
+    },
+    {
+      "id": "title",
+      "label": "Headline",
+      "kind": "text",
+      "max": 36,
+      "example": "Buy whole beans",
+      "hint": "The point, as a short headline."
+    },
+    {
+      "id": "body",
+      "label": "Detail",
+      "kind": "text",
+      "max": 100,
+      "example": "Ground coffee goes stale within days. Grind just before you brew.",
+      "hint": "One sentence that explains or proves it."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

@@ -82,6 +82,72 @@ fn is_yes(b: &bool) -> bool {
     *b
 }
 
+impl Slot {
+    /// The value a slot gets: `given` when it says something, else the example. Checked against
+    /// the slot's limits.
+    pub fn value(&self, given: Option<&Value>) -> Result<Value, TemplateError> {
+        let slot = self;
+        let bad = |why: String| TemplateError::Value {
+            slot: slot.id.clone(),
+            label: slot.label.clone(),
+            why,
+        };
+        let blank = match given {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            _ => false,
+        };
+        // An optional text may be left empty on purpose (the key is there, the text is blank).
+        if blank && !slot.required && matches!(given, Some(Value::String(_))) && slot.kind == SlotKind::Text {
+            return Ok(Value::String(String::new()));
+        }
+        let v = if blank { &slot.example } else { given.expect("not blank") };
+        match slot.kind {
+            SlotKind::Text => {
+                let s = match v {
+                    Value::String(s) => s.trim().to_string(),
+                    Value::Number(n) => n.to_string(),
+                    _ => return Err(bad("must be text".into())),
+                };
+                let max = slot.max.map_or(DEFAULT_TEXT_MAX, |m| m as usize);
+                let n = s.chars().count();
+                if n > max {
+                    return Err(bad(format!("is {n} characters; at most {max} fit")));
+                }
+                if s.contains("{{") {
+                    return Err(bad("must not contain `{{`".into()));
+                }
+                Ok(Value::String(s))
+            }
+            SlotKind::Number => {
+                let n = match v {
+                    Value::Number(n) => n.as_f64(),
+                    Value::String(s) => s.trim().replace(',', "").parse::<f64>().ok(),
+                    _ => None,
+                }
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| bad("must be a number".into()))?;
+                if let Some(min) = slot.min.filter(|min| n < *min) {
+                    return Err(bad(format!("is {n}; the smallest allowed is {min}")));
+                }
+                if let Some(max) = slot.max.filter(|max| n > *max) {
+                    return Err(bad(format!("is {n}; the largest allowed is {max}")));
+                }
+                Ok(serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null))
+            }
+            SlotKind::Color => match v {
+                Value::String(s) if is_color(s.trim()) => Ok(Value::String(s.trim().to_string())),
+                _ => Err(bad("must be a color like #6366f1".into())),
+            },
+            SlotKind::Image => match v {
+                Value::String(s) if is_safe_path(s.trim()) => Ok(Value::String(s.trim().to_string())),
+                _ => Err(bad("must be a file of the project".into())),
+            },
+        }
+    }
+
+}
+
 /// `template.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TemplateMeta {
@@ -187,7 +253,7 @@ pub fn list(root: &Path) -> (Vec<Template>, Vec<String>) {
 }
 
 /// Every `{{id}}` in `text`, in order.
-fn placeholders(text: &str) -> Vec<&str> {
+pub fn placeholders(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
@@ -199,7 +265,7 @@ fn placeholders(text: &str) -> Vec<&str> {
     out
 }
 
-fn walk_strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+pub fn walk_strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
     match v {
         Value::String(s) => out.push(s),
         Value::Array(a) => a.iter().for_each(|i| walk_strings(i, out)),
@@ -208,7 +274,7 @@ fn walk_strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-fn is_color(s: &str) -> bool {
+pub fn is_color(s: &str) -> bool {
     let Some(hex) = s.strip_prefix('#') else { return false };
     matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -279,106 +345,19 @@ impl Template {
         if let Some(tag) = m.good_for.iter().find(|t| t.trim().is_empty() || t.chars().count() > MAX_TAG) {
             return Err(self.invalid(format!("the `good_for` tag `{tag}` must be 1 to {MAX_TAG} characters")));
         }
-        let mut ids = BTreeSet::new();
-        for s in &m.slots {
-            if s.id.is_empty() || !s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                return Err(self.invalid(format!("slot id `{}` must be letters, digits and `_`", s.id)));
-            }
-            if !ids.insert(s.id.as_str()) {
-                return Err(self.invalid(format!("slot `{}` is defined twice", s.id)));
-            }
-        }
-        let mut strings = Vec::new();
-        walk_strings(&self.timeline, &mut strings);
-        let mut used = BTreeSet::new();
-        for text in strings {
-            for id in placeholders(text) {
-                if !ids.contains(id) {
-                    return Err(self.invalid(format!("the timeline uses `{{{{{id}}}}}`, which is not a slot")));
-                }
-                used.insert(id);
-            }
-        }
-        if let Some(unused) = m.slots.iter().find(|s| !used.contains(s.id.as_str())) {
-            return Err(self.invalid(format!("slot `{}` is not used by the timeline", unused.id)));
-        }
+        check_slots(&m.slots, &self.timeline, "timeline", &[]).map_err(|why| self.invalid(why))?;
         // The examples alone make a valid timeline (and each fits its slot).
         self.fill(&Map::new()).map(|_| ()).map_err(|e| self.invalid(format!("its examples do not fill it: {e}")))
-    }
-
-    /// The value a slot gets: `given` when it says something, else the example. Checked against
-    /// the slot's limits.
-    fn value_of(&self, slot: &Slot, given: Option<&Value>) -> Result<Value, TemplateError> {
-        let bad = |why: String| TemplateError::Value {
-            slot: slot.id.clone(),
-            label: slot.label.clone(),
-            why,
-        };
-        let blank = match given {
-            None | Some(Value::Null) => true,
-            Some(Value::String(s)) => s.trim().is_empty(),
-            _ => false,
-        };
-        // An optional text may be left empty on purpose (the key is there, the text is blank).
-        if blank && !slot.required && matches!(given, Some(Value::String(_))) && slot.kind == SlotKind::Text {
-            return Ok(Value::String(String::new()));
-        }
-        let v = if blank { &slot.example } else { given.expect("not blank") };
-        match slot.kind {
-            SlotKind::Text => {
-                let s = match v {
-                    Value::String(s) => s.trim().to_string(),
-                    Value::Number(n) => n.to_string(),
-                    _ => return Err(bad("must be text".into())),
-                };
-                let max = slot.max.map_or(DEFAULT_TEXT_MAX, |m| m as usize);
-                let n = s.chars().count();
-                if n > max {
-                    return Err(bad(format!("is {n} characters; at most {max} fit")));
-                }
-                if s.contains("{{") {
-                    return Err(bad("must not contain `{{`".into()));
-                }
-                Ok(Value::String(s))
-            }
-            SlotKind::Number => {
-                let n = match v {
-                    Value::Number(n) => n.as_f64(),
-                    Value::String(s) => s.trim().replace(',', "").parse::<f64>().ok(),
-                    _ => None,
-                }
-                .filter(|n| n.is_finite())
-                .ok_or_else(|| bad("must be a number".into()))?;
-                if let Some(min) = slot.min.filter(|min| n < *min) {
-                    return Err(bad(format!("is {n}; the smallest allowed is {min}")));
-                }
-                if let Some(max) = slot.max.filter(|max| n > *max) {
-                    return Err(bad(format!("is {n}; the largest allowed is {max}")));
-                }
-                Ok(serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null))
-            }
-            SlotKind::Color => match v {
-                Value::String(s) if is_color(s.trim()) => Ok(Value::String(s.trim().to_string())),
-                _ => Err(bad("must be a color like #6366f1".into())),
-            },
-            SlotKind::Image => match v {
-                Value::String(s) if is_safe_path(s.trim()) => Ok(Value::String(s.trim().to_string())),
-                _ => Err(bad("must be a file of the project".into())),
-            },
-        }
     }
 
     /// The template's timeline with every slot filled: `values` by slot id, the example where a
     /// value is missing or blank. Unknown keys in `values` are an error (a typo would otherwise
     /// silently leave the example). The result is a valid timeline.
     pub fn fill(&self, values: &Map<String, Value>) -> Result<Value, TemplateError> {
-        if let Some(unknown) = values.keys().find(|k| self.slot(k).is_none()) {
-            return Err(self.invalid(format!("`{unknown}` is not one of its slots")));
-        }
-        let mut resolved = Map::new();
-        for slot in &self.meta.slots {
-            resolved.insert(slot.id.clone(), self.value_of(slot, values.get(&slot.id))?);
-        }
+        let resolved = resolve_values(&self.meta.slots, values).map_err(|e| match e {
+            Unknown::Key(k) => self.invalid(format!("`{k}` is not one of its slots")),
+            Unknown::Value(e) => e,
+        })?;
         let filled = substitute(&self.timeline, &resolved);
         let parsed: VideoTimeline =
             serde_json::from_value(filled.clone()).map_err(|e| TemplateError::Timeline(e.to_string()))?;
@@ -390,50 +369,117 @@ impl Template {
 
     /// The template's own files (under `assets/`), relative to its folder, sorted.
     pub fn asset_files(&self) -> Vec<String> {
-        fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
-            let Ok(entries) = fs::read_dir(dir) else { return };
-            for e in entries.flatten() {
-                let path = e.path();
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.starts_with("._") || name == ".DS_Store" {
-                    continue;
-                }
-                if path.is_dir() {
-                    walk(&path, root, out);
-                } else if let Ok(rel) = path.strip_prefix(root) {
-                    out.push(rel.to_string_lossy().replace('\\', "/"));
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.dir.join("assets"), &self.dir, &mut out);
-        out.sort();
-        out
+        asset_files(&self.dir)
     }
 
     /// Copies the template's own files into `project_dir` (same relative paths), never over a
     /// file that is already there. Returns what was copied.
     pub fn copy_assets(&self, project_dir: &Path) -> std::io::Result<Vec<String>> {
-        let mut copied = Vec::new();
-        for rel in self.asset_files() {
-            let to = project_dir.join(&rel);
-            if to.exists() {
+        copy_assets(&self.dir, project_dir)
+    }
+}
+
+/// The files under `<dir>/assets/`, relative to `dir`, sorted (macOS `._*` and `.DS_Store` left out).
+pub fn asset_files(dir: &Path) -> Vec<String> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("._") || name == ".DS_Store" {
                 continue;
             }
-            if let Some(parent) = to.parent() {
-                fs::create_dir_all(parent)?;
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
             }
-            fs::copy(self.dir.join(&rel), &to)?;
-            copied.push(rel);
         }
-        Ok(copied)
     }
+    let mut out = Vec::new();
+    walk(&dir.join("assets"), dir, &mut out);
+    out.sort();
+    out
+}
+
+/// Copies the files under `<dir>/assets/` into `project_dir` (same relative paths), never over a
+/// file that is already there. Returns what was copied.
+pub fn copy_assets(dir: &Path, project_dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut copied = Vec::new();
+    for rel in asset_files(dir) {
+        let to = project_dir.join(&rel);
+        if to.exists() {
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(dir.join(&rel), &to)?;
+        copied.push(rel);
+    }
+    Ok(copied)
+}
+
+/// Slot ids are letters, digits and `_`, each defined once; every `{{id}}` in `body` (the `what`) names a slot
+/// or one of `reserved` (placeholders the caller fills itself), and every slot is used.
+pub fn check_slots(slots: &[Slot], body: &Value, what: &str, reserved: &[&str]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for s in slots {
+        if s.id.is_empty() || !s.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!("slot id `{}` must be letters, digits and `_`", s.id));
+        }
+        if reserved.contains(&s.id.as_str()) {
+            return Err(format!("slot id `{}` is reserved", s.id));
+        }
+        if !ids.insert(s.id.as_str()) {
+            return Err(format!("slot `{}` is defined twice", s.id));
+        }
+    }
+    let mut strings = Vec::new();
+    walk_strings(body, &mut strings);
+    let mut used = BTreeSet::new();
+    for text in strings {
+        for id in placeholders(text) {
+            if reserved.contains(&id) {
+                continue;
+            }
+            if !ids.contains(id) {
+                return Err(format!("the {what} uses `{{{{{id}}}}}`, which is not a slot"));
+            }
+            used.insert(id);
+        }
+    }
+    if let Some(unused) = slots.iter().find(|s| !used.contains(s.id.as_str())) {
+        return Err(format!("slot `{}` is not used by the {what}", unused.id));
+    }
+    Ok(())
+}
+
+/// Why [`resolve_values`] failed: a key that is no slot, or a value that does not fit its slot.
+#[derive(Debug)]
+pub enum Unknown {
+    Key(String),
+    Value(TemplateError),
+}
+
+/// Every slot's value ([`Slot::value`]): `values` by slot id, the example where a value is
+/// missing or blank. A key of `values` that is not a slot is an error (a typo would otherwise
+/// silently leave the example).
+pub fn resolve_values(slots: &[Slot], values: &Map<String, Value>) -> Result<Map<String, Value>, Unknown> {
+    if let Some(unknown) = values.keys().find(|k| !slots.iter().any(|s| &s.id == *k)) {
+        return Err(Unknown::Key(unknown.clone()));
+    }
+    let mut resolved = Map::new();
+    for slot in slots {
+        resolved.insert(slot.id.clone(), slot.value(values.get(&slot.id)).map_err(Unknown::Value)?);
+    }
+    Ok(resolved)
 }
 
 /// `v` with every placeholder replaced. A string that is exactly one placeholder takes the
 /// value itself (so a number slot gives a JSON number); inside a longer string the value is
 /// written as text.
-fn substitute(v: &Value, values: &Map<String, Value>) -> Value {
+pub fn substitute(v: &Value, values: &Map<String, Value>) -> Value {
     match v {
         Value::String(s) => {
             let trimmed = s.trim();
@@ -532,7 +578,7 @@ pub fn accept_reply(template: &Template, reply: &Value) -> Accepted {
             out.rejected.push(format!("{}: only you can set this", slot.label));
             continue;
         }
-        match template.value_of(slot, Some(given)) {
+        match slot.value(Some(given)) {
             Ok(v) => {
                 out.values.insert(slot.id.clone(), v);
             }

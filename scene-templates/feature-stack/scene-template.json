@@ -1,0 +1,57 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "feature-stack",
+  "name": "Feature card (stacked)",
+  "summary": "A numbered feature on a panel under a big icon.",
+  "description": "One feature or point for vertical videos: a star pops in a turning halo, and a panel rises under it with a number, a headline revealed word by word and a sentence.",
+  "category": "Lists and steps",
+  "formats": [
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2600,
+  "slots": [
+    {
+      "id": "number",
+      "label": "Number",
+      "kind": "text",
+      "max": 3,
+      "example": "01",
+      "hint": "A short number or label.",
+      "required": false
+    },
+    {
+      "id": "title",
+      "label": "Headline",
+      "kind": "text",
+      "max": 32,
+      "example": "Capture in one tap",
+      "hint": "A benefit in a few words."
+    },
+    {
+      "id": "body",
+      "label": "Detail",
+      "kind": "text",
+      "max": 110,
+      "example": "Text, voice or a photo: it lands in the right notebook by itself.",
+      "hint": "One sentence that makes it concrete."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

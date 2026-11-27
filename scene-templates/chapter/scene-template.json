@@ -1,0 +1,49 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "chapter",
+  "name": "Chapter divider",
+  "summary": "Marks a new part: a label and a title between two lines.",
+  "description": "Separates the parts of a longer video: two hairlines sweep in, a small label (Part 2, Chapter 3) and the part's title appear in the middle, with an accent mark under them.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2400,
+  "slots": [
+    {
+      "id": "label",
+      "label": "Label",
+      "kind": "text",
+      "max": 20,
+      "example": "Part 2",
+      "hint": "Which part this is."
+    },
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 36,
+      "example": "Getting started",
+      "hint": "What this part is about."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

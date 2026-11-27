@@ -297,3 +297,44 @@ export type TemplateFillEstimate = { usd: number; inputTokens: number; outputTok
 export type TemplateFilled = { values: TemplateValues; rejected: string[]; note: string | null; usd: number; model: string };
 
 export type TemplateFillArgs = { templateId: string; description: string; language: Lang; model: string };
+
+// ---- The scene library ("+ Scene"; desktop `scene_templates.rs`) ----------------------------
+
+export type SceneFormat = "landscape" | "portrait";
+
+/** One format's version of a scene template. */
+export type SceneVariant = { durationMs: number; thumb: string | null; preview: string | null };
+
+/** A ready-made scene with places to fill (`vimmer_storyboard::scene_template`). */
+export type SceneTemplateInfo = {
+  id: string;
+  name: string;
+  summary: string;
+  description: string;
+  category: string;
+  /** Its own look, used when the video says nothing. */
+  look: "dark" | "light";
+  slots: TemplateSlot[];
+  /** Its versions; it is offered only for these formats. */
+  formats: Partial<Record<SceneFormat, SceneVariant>>;
+};
+
+/** What a scene inserted at a place takes from the video (`scene_template::Fit`). */
+export type SceneFit = {
+  /** The background it will use; null: the template's own. */
+  bg: string | null;
+  /** A scene id, `brand` or `frame` (the default color behind a scene that draws nothing). */
+  bgFrom: string | null;
+  ink: string | null;
+  soft: string | null;
+  /** The accent a blank accent field takes; null: the template's own. */
+  accent: string | null;
+  accentFrom: "brand" | "video" | null;
+};
+
+export type SceneLibrary = { templates: SceneTemplateInfo[]; format: SceneFormat; fit: SceneFit };
+
+/** A filled scene, for the editor to insert. */
+export type FilledScene = { scene: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
+
+export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null };

@@ -213,6 +213,8 @@ const handlers: Record<string, (a: Args) => unknown> = {
   create_from_template: (a) => fake.createFromTemplate(a.templateId, a.name, a.values),
   template_fill_estimate: (a) => fake.templateFillEstimate(a as never),
   template_fill: (a) => fake.templateFill(a as never),
+  scene_library: (a) => fake.sceneLibrary(a.timelineJson, a.after ?? null),
+  fill_scene_template: (a) => fake.fillSceneTemplate(a as never),
   open_project: (a) => fake.openProject(a.dir),
   save_project: (a) => fake.saveProject(a.dir, a.timelineJson),
   rename_project: (a) => fake.renameProject(a.dir, a.name),
@@ -384,6 +386,7 @@ mockIPC(
 );
 // Files are served by the dev server from the renderer's public folder.
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string } }).__TAURI_INTERNALS__;
+// (A scene template's own files, `assets/scene-library/…`, are served there from the library: vite.config.ts.)
 internals.convertFileSrc = (path) => path.replace(/^.*?\/(assets|generated)\//, "/$1/");
 
 // The fake reports a generation through its own listeners; the app listens to Tauri events.

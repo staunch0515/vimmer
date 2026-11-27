@@ -1,0 +1,57 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "speaker-card",
+  "name": "Speaker card",
+  "summary": "A round portrait in an accent ring, with a name and a role.",
+  "description": "Introduces a person on a plain background: their picture pops in as a circle inside a breathing accent ring, their name comes word by word and their role slides in under an accent rule.",
+  "category": "People",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3500,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/speaker-card/photo.jpg",
+      "hint": "A head-and-shoulders shot works best; it is cropped to a circle."
+    },
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 30,
+      "example": "Maya Lindqvist",
+      "hint": "Their name."
+    },
+    {
+      "id": "role",
+      "label": "Role",
+      "kind": "text",
+      "max": 60,
+      "example": "Head of design, Northwind",
+      "hint": "Their role or why they are here.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

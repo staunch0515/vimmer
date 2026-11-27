@@ -80,7 +80,15 @@ struct Sample {
 /// frame background), or `None` when a picture may be behind it.
 pub(crate) fn behind(scene: &Scene, index: usize, base: Option<[u8; 3]>) -> Option<[u8; 3]> {
     let layer = &scene.layers[index];
-    let target = frac_box(layer).unwrap_or((layer.x, layer.y, layer.x + layer.width, layer.y));
+    // Without a height the box is its text's height: at least its width, placed by its anchor.
+    let target = frac_box(layer).unwrap_or_else(|| {
+        let left = if layer.anchor == Anchor::Center {
+            layer.x - layer.width / 2.0
+        } else {
+            layer.x
+        };
+        (left, layer.y, left + layer.width, layer.y)
+    });
     // Draw order: z, then list order. Layers drawn before this one that are opaque-ish shapes
     // covering it determine its background, the latest one winning.
     let mut order: Vec<usize> = (0..scene.layers.len()).collect();
@@ -658,6 +666,18 @@ mod tests {
             f[0].suggestion.path.as_deref(),
             Some("/scenes/0/layers/1/color")
         );
+    }
+
+    #[test]
+    fn a_centered_text_without_a_height_is_checked_against_the_shape_under_it() {
+        let mut t = timeline("");
+        t.scenes[0].layers = serde_json::from_str(
+            r##"[{"id":"bg","kind":"shape","x":0,"y":0,"width":1,"height":1,"fill":"#f4efe6","z":-10},
+                 {"id":"t","kind":"text","x":0.5,"y":0.5,"width":0.8,"anchor":"center","text":"hi","font_size":0.06,"color":"#161412"}]"##,
+        )
+        .unwrap();
+        // Dark text on the light shape reads; it is not compared with the dark frame behind.
+        assert!(contrast(&t).is_empty(), "{:?}", contrast(&t));
     }
 
     #[test]

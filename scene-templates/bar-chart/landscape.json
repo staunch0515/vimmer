@@ -1,0 +1,77 @@
+{
+  "id": "bar-chart",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 500
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.1,
+      "width": 0.84,
+      "text": "{{title}}",
+      "font_size": 0.06,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "weight": 800,
+      "align": "left",
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "chart",
+      "kind": "bar_chart",
+      "bars": [
+        {
+          "label": "{{label_1}}",
+          "value": "{{value_1}}"
+        },
+        {
+          "label": "{{label_2}}",
+          "value": "{{value_2}}"
+        },
+        {
+          "label": "{{label_3}}",
+          "value": "{{value_3}}"
+        }
+      ],
+      "orientation": "vertical",
+      "color": "{{accent_color}}",
+      "label_color": "{{look.soft}}",
+      "suffix": "{{suffix}}",
+      "grow_ms": 900,
+      "stagger_ms": 250,
+      "ease": "back_out",
+      "start_ms": 500,
+      "x": 0.12,
+      "y": 0.26,
+      "width": 0.76,
+      "height": 0.64,
+      "font_size": 0.036
+    }
+  ]
+}

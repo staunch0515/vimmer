@@ -1,0 +1,359 @@
+// "+ Scene" in a project: the scene library.
+//
+// The picker shows the ready-made scenes that suit the video's format (16:9 or 9:16), by category:
+// a card each (picture, name, length, one line) and, for the selected one, its moving preview, its
+// description and what there is to fill. The first card is "Blank scene", which does what the
+// button always did. Choosing a scene opens its short form, with the template dialog's rules: every
+// field shows the example as its placeholder and a field left empty keeps it, limits are shown, the
+// accent field shows the color the scene will take from the video. "Insert scene" asks the shell
+// for the filled scene (fitted to the video, with a free id, its files copied into the project);
+// the editor inserts it after the selected scene (or the one at the playhead) as one undo step.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { errorText, useStudioApi } from "./api";
+import { Modal } from "./Modal";
+import { BLANK, categoriesOf, fitNote, imageChoices, inCategory, scenePlaceholder, sceneFillSummary, scenesFor, secondsLabel } from "./sceneLibrary";
+import { moveInGrid, slotProblem, typedValues } from "./templateForm";
+import { SlotField, TemplatePicture, type PictureSource } from "./TemplateParts";
+import type { AssetInfo, FilledScene, SceneFormat, SceneLibrary, SceneTemplateInfo } from "./types";
+
+type Props = {
+  /** The open project's folder (the scene's files are copied into it). */
+  dir: string;
+  /** The timeline as it is now, serialized. */
+  timelineJson: string;
+  /** The new scene goes after this scene (its index). */
+  after: number;
+  onClose: () => void;
+  /** Adds an empty scene, as "+ Scene" did before. */
+  onBlank: () => void;
+  /** Inserts the filled scene (one undo step). */
+  onInsert: (filled: FilledScene, name: string) => void;
+};
+
+const picture = (t: SceneTemplateInfo, format: SceneFormat): PictureSource => ({
+  name: t.name,
+  orientation: format,
+  thumb: t.formats[format]?.thumb ?? null,
+  preview: t.formats[format]?.preview ?? null,
+});
+
+const formatName = (f: SceneFormat) => (f === "portrait" ? "9:16" : "16:9");
+
+export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank, onInsert }: Props) => {
+  const api = useStudioApi();
+  const [library, setLibrary] = useState<SceneLibrary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string>(BLANK);
+  const [chosen, setChosen] = useState<SceneTemplateInfo | null>(null);
+  // What was typed per scene template, kept while the dialog is open.
+  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+  const [assets, setAssets] = useState<AssetInfo[]>([]);
+
+  useEffect(() => {
+    api
+      .sceneLibrary(timelineJson, Math.max(0, after))
+      .then(setLibrary)
+      .catch((e) => {
+        setError(errorText(e));
+        setLibrary({ templates: [], format: "landscape", fit: { bg: null, bgFrom: null, ink: null, soft: null, accent: null, accentFrom: null } });
+      });
+    api.listAssets(dir, timelineJson).then(setAssets).catch(() => setAssets([]));
+    // The library is read once per opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const blank = () => {
+    onBlank();
+    onClose();
+  };
+
+  if (chosen && library) {
+    return (
+      <SceneForm
+        key={chosen.id}
+        template={chosen}
+        library={library}
+        assets={assets}
+        typed={typed[chosen.id] ?? {}}
+        onType={(id, v) => setTyped((all) => ({ ...all, [chosen.id]: { ...all[chosen.id], [id]: v } }))}
+        onBack={() => {
+          setSelected(chosen.id);
+          setChosen(null);
+        }}
+        onClose={onClose}
+        insert={async (values) => {
+          const filled = await api.fillSceneTemplate({ dir, templateId: chosen.id, values, timelineJson, after: Math.max(0, after) });
+          onInsert(filled, chosen.name);
+          onClose();
+        }}
+      />
+    );
+  }
+  return <Picker library={library} error={error} selected={selected} typed={typed} onSelect={setSelected} onUse={setChosen} onBlank={blank} onClose={onClose} />;
+};
+
+// ---------------------------------------------------------------------------------------------
+// The picker
+
+type PickerProps = {
+  library: SceneLibrary | null;
+  error: string | null;
+  selected: string;
+  typed: Record<string, Record<string, string>>;
+  onSelect: (id: string) => void;
+  onUse: (t: SceneTemplateInfo) => void;
+  onBlank: () => void;
+  onClose: () => void;
+};
+
+const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onClose }: PickerProps) => {
+  const [category, setCategory] = useState("All");
+  const grid = useRef<HTMLDivElement>(null);
+  const format = library?.format ?? "landscape";
+  const offered = useMemo(() => (library ? scenesFor(library.templates, format) : []), [library, format]);
+  const categories = categoriesOf(offered);
+  const shown = inCategory(offered, category);
+  // The cards in order: "Blank scene" first (under All), then the scenes.
+  const ids = [...(category === "All" ? [BLANK] : []), ...shown.map((t) => t.id)];
+  const currentId = ids.includes(selected) ? selected : ids[0] ?? BLANK;
+  const current = shown.find((t) => t.id === currentId) ?? null;
+
+  const focusCard = (id: string) => grid.current?.querySelector<HTMLElement>(`[data-scene-card="${CSS.escape(id)}"]`)?.focus();
+  const loaded = library !== null;
+  useLayoutEffect(() => {
+    if (loaded) focusCard(currentId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, category]);
+
+  const use = (id: string) => {
+    if (id === BLANK) onBlank();
+    else {
+      const t = shown.find((x) => x.id === id);
+      if (t) onUse(t);
+    }
+  };
+  const columns = () => (grid.current ? getComputedStyle(grid.current).gridTemplateColumns.split(" ").filter(Boolean).length || 1 : 1);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      use(currentId);
+      return;
+    }
+    const index = ids.indexOf(currentId);
+    const next = moveInGrid(index, e.key, columns(), ids.length);
+    if (next !== index && next >= 0) {
+      e.preventDefault();
+      onSelect(ids[next]);
+      focusCard(ids[next]);
+    }
+  };
+  const started = (id: string) => Object.values(typed[id] ?? {}).some((v) => v.trim() !== "");
+
+  return (
+    <Modal key="scene-picker" title="Add a scene" onClose={onClose} size="xwide">
+      <div className="st-gallery" data-scene-library>
+        <div className="st-gallery-main">
+          <div className="st-gallery-intro">
+            <p className="dim">Ready-made scenes for {formatName(format)} videos. Pick one, fill in a few words, and it takes your video's colors.</p>
+          </div>
+          {categories.length > 1 && (
+            <div className="st-seg st-scene-cats" role="tablist" aria-label="Category">
+              {["All", ...categories].map((c) => (
+                <button key={c} role="tab" className={`st-seg-btn${category === c ? " on" : ""}`} aria-selected={category === c} onClick={() => setCategory(c)} data-scene-category={c}>
+                  {c}
+                </button>
+              ))}
+            </div>
+          )}
+          {library === null && <p className="dim">Loading scenes…</p>}
+          {error && <div className="st-inline bad" role="alert">{error} You can still add a blank scene.</div>}
+          <div className="st-tgrid st-scene-grid" ref={grid} role="listbox" aria-label="Scenes" onKeyDown={onKey}>
+            {category === "All" && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={currentId === BLANK}
+                tabIndex={currentId === BLANK ? 0 : -1}
+                className={`st-tcard${currentId === BLANK ? " on" : ""}`}
+                onClick={() => onSelect(BLANK)}
+                onDoubleClick={onBlank}
+                data-scene-card={BLANK}
+              >
+                <span className={`st-tpic st-scene-blank ${format}`}>
+                  <span aria-hidden>+</span>
+                </span>
+                <span className="st-tcard-body">
+                  <span className="st-tcard-name">Blank scene</span>
+                  <span className="st-tcard-line dim">An empty scene to build yourself.</span>
+                </span>
+              </button>
+            )}
+            {shown.map((t) => {
+              const on = currentId === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  tabIndex={on ? 0 : -1}
+                  className={`st-tcard${on ? " on" : ""}`}
+                  onClick={() => onSelect(t.id)}
+                  onDoubleClick={() => onUse(t)}
+                  data-scene-card={t.id}
+                >
+                  <span className="st-tpic">
+                    <TemplatePicture t={picture(t, format)} />
+                    <span className="st-duration mono">{secondsLabel(t.formats[format]?.durationMs ?? 0)}</span>
+                  </span>
+                  <span className="st-tcard-body">
+                    <span className="st-tcard-name">
+                      {t.name}
+                      {started(t.id) && <span className="st-tag ok">Started</span>}
+                    </span>
+                    <span className="st-tcard-line dim">{t.summary}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <aside className="st-tdetail" data-scene-detail={currentId} aria-live="polite">
+          {current ? (
+            <>
+              <div className={`st-tdetail-media ${format}`}>
+                <TemplatePicture key={current.id} t={picture(current, format)} large />
+              </div>
+              <div className="st-tdetail-text">
+                <h3 className="st-tdetail-name">{current.name}</h3>
+                <div className="st-tdetail-facts dim">
+                  {[current.category, formatName(format), `about ${secondsLabel(current.formats[format]?.durationMs ?? 0)}`].join(" · ")}
+                </div>
+                <p className="st-tdetail-desc">{current.description}</p>
+                <div className="st-tdetail-row">
+                  <span className="field-label">You fill in</span>
+                  <span>{sceneFillSummary(current.slots)}</span>
+                </div>
+                {library && <p className="dim st-scene-fit">{fitNote(library.fit, current.look)}</p>}
+              </div>
+            </>
+          ) : (
+            <div className="st-tdetail-text">
+              <h3 className="st-tdetail-name">Blank scene</h3>
+              <p className="st-tdetail-desc">An empty scene with a line of text, to build from scratch: the same as “+ Scene” without the library.</p>
+            </div>
+          )}
+        </aside>
+      </div>
+      <div className="st-modal-foot">
+        <span className="dim st-gallery-hint">Double-click a scene or press Enter to use it.</span>
+        <span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn primary" onClick={() => use(currentId)} data-scene-use>
+          {current ? `Use ${current.name}` : "Add blank scene"}
+        </button>
+      </div>
+    </Modal>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------
+// The form
+
+type FormProps = {
+  template: SceneTemplateInfo;
+  library: SceneLibrary;
+  assets: AssetInfo[];
+  typed: Record<string, string>;
+  onType: (id: string, v: string) => void;
+  onBack: () => void;
+  onClose: () => void;
+  insert: (values: Record<string, string | number>) => Promise<void>;
+};
+
+const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClose, insert }: FormProps) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const format = library.format;
+  const fields = t.slots.filter((s) => s.kind !== "image");
+  const images = t.slots.filter((s) => s.kind === "image");
+  const choices = imageChoices(assets);
+  const problems = fields.filter((s) => slotProblem(s, typed[s.id]));
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await insert(typedValues(t.slots, typed));
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal key="scene-form" title={`Add a scene: ${t.name}`} onClose={onClose} dismissible={!busy} size="wide">
+      <form
+        className="st-form"
+        data-scene-form={t.id}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="st-tform-head">
+          <span className={`st-tpic small ${format}`}>
+            <TemplatePicture t={picture(t, format)} />
+          </span>
+          <p className="dim">
+            <span className="st-tform-facts">{[t.category, formatName(format), `about ${secondsLabel(t.formats[format]?.durationMs ?? 0)}`].join(" · ")}</span>
+            {t.description} Leave a field empty to keep the sample shown in it; everything can be changed afterwards.
+            <span className="st-scene-fit" data-scene-fit>
+              {" "}
+              {fitNote(library.fit, t.look)}
+            </span>
+          </p>
+        </div>
+        <div className="st-template-fields">
+          {fields.map((slot, i) => (
+            <span key={slot.id} data-autofocus={i === 0 ? "" : undefined} style={{ display: "contents" }}>
+              <SlotField slot={slot} value={typed[slot.id] ?? ""} onChange={(v) => onType(slot.id, v)} placeholder={scenePlaceholder(slot, library.fit)} />
+            </span>
+          ))}
+          {images.map((slot) => (
+            <label key={slot.id} className="field" data-slot={slot.id}>
+              <span className="field-label">{slot.label}</span>
+              <select value={typed[slot.id] ?? ""} onChange={(e) => onType(slot.id, e.target.value)} title={slot.hint}>
+                {choices.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+        {images.length > 0 && choices.length === 1 && (
+          <p className="dim" data-scene-images>
+            The scene starts with its sample picture{images.length === 1 ? "" : "s"}; import your own in Assets to pick them here, or replace the file later.
+          </p>
+        )}
+        {error && <div className="st-inline bad" role="alert">{error}</div>}
+        <div className="st-modal-foot">
+          <button type="button" className="btn ghost" onClick={onBack} disabled={busy} data-scene-back>
+            ← Scenes
+          </button>
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={busy || problems.length > 0} data-scene-insert>
+            {busy ? "Adding…" : "Insert scene"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};

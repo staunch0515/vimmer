@@ -1,0 +1,81 @@
+{
+  "id": "full-photo",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 800
+  },
+  "layers": [
+    {
+      "id": "photo",
+      "kind": "image",
+      "src": "{{photo}}",
+      "fit": "cover",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "z": -10,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.02,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 6000,
+          "scale": 1.14
+        }
+      ]
+    },
+    {
+      "id": "caption",
+      "kind": "text",
+      "x": 0.06,
+      "y": 0.74,
+      "width": 0.62,
+      "text": "{{caption}}",
+      "font_size": 0.05,
+      "color": "#ffffff",
+      "weight": 600,
+      "align": "left",
+      "line_height": 1.2,
+      "background": {
+        "color": "#0c0b0acc",
+        "padding": 0.5,
+        "radius": 0.25
+      },
+      "start_ms": 600,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 700,
+        "ease": "ease_out"
+      }
+    },
+    {
+      "id": "rule",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.06,
+      "y": 0.69,
+      "width": 0.05,
+      "height": 0,
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "start_ms": 400,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 500
+      }
+    }
+  ]
+}

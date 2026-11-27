@@ -1,0 +1,58 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "quote",
+  "name": "Quote",
+  "summary": "A quotation revealed word by word, with who said it.",
+  "description": "A large accent quotation mark, the quote revealed word by word, then an accent rule with the name of who said it and a line about them.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4500,
+  "slots": [
+    {
+      "id": "quote",
+      "label": "Quote",
+      "kind": "text",
+      "max": 120,
+      "example": "It is the first tool that made our whole team faster, not just me.",
+      "hint": "The words, without quotation marks."
+    },
+    {
+      "id": "author",
+      "label": "Who said it",
+      "kind": "text",
+      "max": 40,
+      "example": "Maya Lindqvist",
+      "hint": "A name."
+    },
+    {
+      "id": "role",
+      "label": "About them",
+      "kind": "text",
+      "max": 50,
+      "example": "Head of design, Northwind",
+      "hint": "Their role, or where it was said.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#6366f1",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}
