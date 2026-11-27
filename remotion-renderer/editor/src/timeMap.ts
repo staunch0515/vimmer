@@ -71,6 +71,8 @@ export type Span = {
   offBeat: string | null;
   /** Shown from the saved length: no resolution describes this scene as it is now. */
   stale: boolean;
+  /** Stale, but nothing that sets its length was edited: it keeps its last resolved length until the next resolution, so typing does not move the timeline twice. */
+  held: boolean;
   /**
    * The scene's speech as the resolution has it, in any length rule (固定 too): what it needs, its
    * speech plus the 300 ms pause (`driver.ms` of kind "speech"), and whether that is an estimate.
@@ -129,12 +131,15 @@ export const buildTimeMap = (
     const driverKind = flexible && (known?.driver?.kind === "speech" || known?.driver?.kind === "clip") ? known.driver.kind : null;
     const floorMs = driverKind ? known!.driver!.ms : 0;
     const record = known ? policyOf(known) : {};
+    const before = good?.input.scenes[i];
+    // Edited, but not its length: the last resolved length stands until the next resolution.
+    const held = !!known && !unchanged && !!before && before.duration_ms === s.duration_ms && (before.duration_mode ?? null) === (s.duration_mode ?? null);
     let frames: number;
-    if (unchanged) frames = known!.frames;
+    if (unchanged || held) frames = known!.frames;
     else frames = msToFrames(Math.max(baseMs, floorMs), fps);
     const stale = !!res && !unchanged;
-    anyStale ||= stale;
-    const snapped = unchanged ? known!.snapped : undefined;
+    anyStale ||= stale && !held;
+    const snapped = unchanged || held ? known!.snapped : undefined;
     const moved = snapped && snapped.to_frame !== snapped.from_frame ? snapped : undefined;
     spans.push({
       index: i,
@@ -152,9 +157,9 @@ export const buildTimeMap = (
       driverKind,
       requested: s.duration_mode ?? null,
       innerFloorMs: unchanged && record.floor ? record.floor.ms : sceneFloorMs(s),
-      estimated: (unchanged ? known!.estimated : speech) || stale,
-      stretched: unchanged ? known!.policy_ms > known!.base_ms : floorMs > baseMs,
-      beatChanged: unchanged && known!.frames !== msToFrames(known!.policy_ms, fps),
+      estimated: (unchanged || held ? known!.estimated : speech) || (stale && !held),
+      stretched: unchanged || held ? known!.policy_ms > known!.base_ms : floorMs > baseMs,
+      beatChanged: (unchanged || held) && known!.frames !== msToFrames(known!.policy_ms, fps),
       snap: moved
         ? {
             deltaMs: frameMs(moved.to_frame, fps) - frameMs(moved.from_frame, fps),
@@ -163,9 +168,10 @@ export const buildTimeMap = (
             beatMs: moved.beat_ms ?? null,
           }
         : null,
-      offBeat: unchanged && snapped && !moved && snapped.reason ? snapped.reason : null,
+      offBeat: (unchanged || held) && snapped && !moved && snapped.reason ? snapped.reason : null,
       stale,
-      speechNeed: known?.driver?.kind === "speech" ? { driverMs: known.driver.ms, estimated: known.driver.estimated || stale } : null,
+      held,
+      speechNeed: known?.driver?.kind === "speech" ? { driverMs: known.driver.ms, estimated: known.driver.estimated || (stale && !held) } : null,
     });
     cursor += frames;
   });
@@ -357,7 +363,7 @@ export const spanLabel = (sp: Span): { short: string; title: string; differs: bo
   const driver = sp.driverKind === "clip" ? "素材" : "旁白";
   if (sp.stretched) why.push(sp.floorEstimated ? `${driver}，估算` : driver);
   if (sp.beatChanged) why.push("踩点");
-  if (sp.stale) why.push("待解析");
+  if (sp.stale && !sp.held) why.push("待解析");
   else if (sp.estimated && !sp.stretched) why.push("估算");
   // Within a frame of the saved length (whole-frame rounding) is "the same".
   const differs = Math.abs(shown - sp.savedMs) > ROUNDING_MS;

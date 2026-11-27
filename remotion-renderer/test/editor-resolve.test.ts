@@ -310,12 +310,22 @@ test("while a newer resolution is pending, edited scenes show their saved length
   assert.equal(p.scenes[2], spokenAnswer.resolved.timeline.scenes[2]);
   const frames = p.scenes.reduce((n, s) => n + Math.round((s.duration_ms * 30) / 1000), 0);
   assert.equal(frames, m.totalFrames);
+  // Editing what a scene shows, not its length: it keeps its resolved length (no jump while typing).
+  const typedDoc = timeline([spokenSaved.scenes[0], { ...spokenSaved.scenes[1], text: "typed" }, spokenSaved.scenes[2]]);
+  const typed = tm.buildTimeMap(typedDoc, good, false);
+  const whole = tm.buildTimeMap(spokenSaved, good, true);
+  assert.deepEqual(typed.spans.map((s) => [s.startFrame, s.frames]), whole.spans.map((s) => [s.startFrame, s.frames]));
+  assert.deepEqual([typed.spans[1].stale, typed.spans[1].held, typed.spans[1].estimated, typed.estimated], [true, true, whole.spans[1].estimated, whole.estimated]);
+  assert.equal(typed.source, "stale");
+  assert.equal(tm.previewTimeline(typedDoc, typedDoc, good, typed).scenes[1].text, "typed");
   // A new scene (no resolved counterpart) is at its saved length.
   const added = timeline([...spokenSaved.scenes, scene({ id: "new", duration_ms: 2000 })]);
   const ma = tm.buildTimeMap(added, good, false);
   assert.deepEqual([ma.spans[3].startFrame, ma.spans[3].frames, ma.spans[3].stale], [283, 60, true]);
   // A cue shift needs every scene as the resolution saw it.
-  assert.equal(tm.buildTimeMap(timeline([...beatsSaved.scenes.slice(0, 2), { ...beatsSaved.scenes[2], text: "x" }]), { input: beatsSaved, json: beatsAnswer }, false).shift, null);
+  assert.equal(tm.buildTimeMap(timeline([...beatsSaved.scenes.slice(0, 2), { ...beatsSaved.scenes[2], duration_ms: beatsSaved.scenes[2].duration_ms + 500 }]), { input: beatsSaved, json: beatsAnswer }, false).shift, null);
+  // Typing in a scene changes no length: the cues stay where the resolution put them.
+  assert.notEqual(tm.buildTimeMap(timeline([...beatsSaved.scenes.slice(0, 2), { ...beatsSaved.scenes[2], text: "x" }]), { input: beatsSaved, json: beatsAnswer }, false).shift, null);
 });
 
 // ---- problems ----------------------------------------------------------------------------------
@@ -351,15 +361,17 @@ test("length checks: the resolution of this timeline knows the rendered length; 
   assert.deepEqual(current.map((p) => p.message), [verdict.message]);
   assert.ok(current[0].estimated);
   assert.ok(!blocksRender(current[0]), "an estimated verdict does not block the render button");
+  // Between an edit and its resolution the last verdict stands (no flicker on every keystroke).
   const stale = mergeProblems(local, [verdict], false);
-  assert.deepEqual(stale.map((p) => p.from), ["editor"]);
+  assert.deepEqual(stale.map((p) => p.message), [verdict.message]);
   // Without any resolution (static build) the editor's checks stand alone.
   assert.deepEqual(mergeProblems(local, null, false).map((p) => p.from), ["editor"]);
   // A cue past the saved end but inside the stretched end: the current resolution has no such problem.
   const cue = timeline([scene({ id: "a", duration_ms: 3000, narration: { voice: null } })], [{ start_ms: 2000, end_ms: 3300, text: "x" } as SubtitleCue]);
   assert.ok(checkTimelineTagged(cue).some((p) => p.topic === "subtitle_out_of_range"));
   assert.deepEqual(mergeProblems(checkTimelineTagged(cue), [], true), []);
-  assert.equal(mergeProblems(checkTimelineTagged(cue), [], false).length, 1);
+  assert.deepEqual(mergeProblems(checkTimelineTagged(cue), [], false), [], "nor does an older one: the problem must not flash while typing");
+  assert.equal(mergeProblems(checkTimelineTagged(cue), null, false).length, 1);
 });
 
 test("the editor's checks carry topics; their messages are unchanged", async () => {

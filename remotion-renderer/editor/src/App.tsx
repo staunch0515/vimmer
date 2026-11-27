@@ -1265,6 +1265,32 @@ export const App = () => {
         onReveal={(p) => void revealInFinder(p).catch((e) => setError(String(e)))}
         onDismiss={() => setRender({ status: "idle" })}
       />
+      <StudioLayout
+        left={
+          !inTauri() ? undefined : project ? (
+            <ProjectSidebar
+              project={project}
+              timelineJson={text}
+              sceneLabel={timeline.scenes[currentSceneIndex()]?.id ?? null}
+              onUseAsset={applyAsset}
+              onSpreadAsset={spreadAsset}
+              spreadCount={pickedScenes.length}
+              assetsKey={assetsKey}
+              rendersKey={rendersKey}
+              onProjectChanged={setProject}
+              onAssets={onProjectAssets}
+              onNameByIds={nameFilesByIds}
+              onAssetChanged={onAssetChanged}
+              onHome={() => setScreen("home")}
+            />
+          ) : (
+            <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={path && !dirty ? () => void makeProject() : undefined} />
+          )
+        }
+        center={
+        <section className="stage" onDragOver={onAssetDrag} onDrop={onAssetDrop}>
+          {/* Notices lie over the top edge of the stage: one that appears or goes must not move the page. */}
+          <div className="notices">
       {error && (
         <div className="problems error" role="alert">
           <strong style={{ whiteSpace: "pre-line" }}>{error}</strong>
@@ -1311,30 +1337,7 @@ export const App = () => {
           </span>
         </div>
       )}
-      <StudioLayout
-        left={
-          !inTauri() ? undefined : project ? (
-            <ProjectSidebar
-              project={project}
-              timelineJson={text}
-              sceneLabel={timeline.scenes[currentSceneIndex()]?.id ?? null}
-              onUseAsset={applyAsset}
-              onSpreadAsset={spreadAsset}
-              spreadCount={pickedScenes.length}
-              assetsKey={assetsKey}
-              rendersKey={rendersKey}
-              onProjectChanged={setProject}
-              onAssets={onProjectAssets}
-              onNameByIds={nameFilesByIds}
-              onAssetChanged={onAssetChanged}
-              onHome={() => setScreen("home")}
-            />
-          ) : (
-            <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={path && !dirty ? () => void makeProject() : undefined} />
-          )
-        }
-        center={
-        <section className="stage" onDragOver={onAssetDrag} onDrop={onAssetDrop}>
+          </div>
           <Preview
             timeline={preview}
             durationInFrames={timeMap.totalFrames}
@@ -1355,7 +1358,7 @@ export const App = () => {
           />
           <div className="stage-meta">
             <span className="mono">{timecode(frameToMs(frame, fps))}</span>
-            <span className="dim mono" data-preview-total>/ {timeMap.estimated ? "≈" : ""}{timecode(timeMap.totalMs)}</span>
+            <span className="dim mono" data-preview-total>/ <span className="approx" style={{ visibility: timeMap.estimated ? "visible" : "hidden" }}>≈</span>{timecode(timeMap.totalMs)}</span>
             <span className="dim">frame {frame} of {timeMap.totalFrames}</span>
             {resolved.unavailable ? (
               <span className="dim resolve-note" data-resolve-note="unavailable" title={resolved.unavailable}>按保存的时长预览（无时间解析）</span>

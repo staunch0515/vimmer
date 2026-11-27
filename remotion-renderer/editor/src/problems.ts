@@ -66,19 +66,22 @@ export const topicOf = (p: Pick<ResolveProblem, "code" | "scene">): string | nul
  * The strip's problems: the editor's, then the resolution's that the editor does not already
  * show. `current`: the resolution is of exactly this timeline (else it is the last good one,
  * shown until the newer one arrives).
+ *
+ * Length checks follow the resolution whenever there is one, current or not: the editor's own
+ * answer comes from the saved lengths and often differs (a narrated scene runs longer than saved),
+ * so switching to it for the moment between an edit and its resolution made a problem appear and
+ * vanish on every keystroke. The last verdict stands for that moment instead.
  */
-export const mergeProblems = (local: LocalProblem[], resolved: ResolveProblem[] | null, current: boolean): ShownProblem[] => {
+export const mergeProblems = (local: LocalProblem[], resolved: ResolveProblem[] | null, _current: boolean): ShownProblem[] => {
   const fromResolve = resolved ?? [];
   // Timing checks: the resolution of this timeline knows the real length.
-  const keepLocal = local.filter((p) => !(current && resolved !== null && TIMING.has(familyOf(p.topic))));
+  const keepLocal = local.filter((p) => !(resolved !== null && TIMING.has(familyOf(p.topic))));
   const localTopics = new Set(keepLocal.map((p) => p.topic));
   const out: ShownProblem[] = keepLocal.map((p) => ({ severity: "error", message: p.message, estimated: false, from: "editor" }));
   const seen = new Set<string>();
   for (const p of fromResolve) {
     const topic = topicOf(p);
     if (topic && localTopics.has(topic)) continue;
-    // The editor's timing checks stand while the resolution is older than the timeline.
-    if (topic && !current && TIMING.has(familyOf(topic))) continue;
     const key = `${p.code}\n${p.scene ?? ""}\n${p.layer ?? ""}\n${p.message}`;
     if (seen.has(key)) continue;
     seen.add(key);

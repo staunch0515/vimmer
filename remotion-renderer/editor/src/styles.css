@@ -59,6 +59,16 @@ body {
   min-width: 0;
 }
 .studio > .toolbar, .studio > .problems { flex: none; }
+/* Notices (problems, save and edit notes) lie over the top edge of the stage instead of taking a
+   row of their own: one that appears or goes while typing must not push the whole page down and
+   up again. */
+.stage { position: relative; }
+.notices { position: absolute; top: 0; left: 0; right: 0; z-index: 6; display: flex; flex-direction: column; }
+.notices:empty { display: none; }
+/* "更新时间…" shows only when a resolution takes a while, not on every keystroke. */
+.resolve-note[data-resolve-note="pending"] { animation: resolve-note-in 0.01s linear 0.7s both; }
+@keyframes resolve-note-in { from { visibility: hidden; } to { visibility: visible; } }
+
 .studio-shell { flex: 1 1 0; }
 .stage { min-width: 0; }
 .timeline { min-width: 0; }
@@ -827,3 +837,18 @@ input.ref-name.missing { color: var(--bad, #f87171); }
 .clip-readout { position: absolute; top: -1px; font-size: 10px; color: var(--text-2); background: rgba(0,0,0,0.65); padding: 0 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; z-index: 3; }
 .clip-readout.live { color: #fbbf24; background: rgba(0,0,0,0.8); padding: 0 4px; border-radius: 3px; }
 .clip-respread { position: absolute; top: 10px; z-index: 3; }
+
+/* Notices lie over the stage (see .notices): opaque, so the preview does not show through. */
+.notices > .problems { background: linear-gradient(rgba(251, 191, 36, 0.08), rgba(251, 191, 36, 0.08)), var(--canvas); }
+.notices > .problems.error { background: linear-gradient(rgba(248, 113, 113, 0.08), rgba(248, 113, 113, 0.08)), var(--canvas); }
+
+/* The lines under the preview keep one height whatever they say. Their text changes while you
+   edit (narration being made, lengths updating); a line that wrapped or grew made the preview
+   above it shrink and grow each time. Long text is cut with an ellipsis; hover shows it whole. */
+.stage-meta { flex: none; height: 26px; white-space: nowrap; overflow: hidden; }
+.stage-meta > * { flex: none; }
+.stage-meta > .resolve-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stage-meta > .spacer { flex: 1 1 0; }
+.narration-bar { flex: none; flex-wrap: nowrap; height: 40px; overflow: hidden; white-space: nowrap; }
+.narration-bar > * { flex: none; }
+.narration-bar > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
