@@ -165,6 +165,17 @@ export const speechWaiting = (r: ResolveOk): { waiting: number; clips: number } 
   return { waiting: waiting.length, clips: waiting.filter((s) => s.kind === "clip").length };
 };
 
+/**
+ * What background recognition would work on: the speech still waiting, as one string (null when
+ * automatic subtitles are off or nothing waits). The editor recognizes each such set once, so
+ * speech that stays unrecognized (no recognizer installed, a failure) is not tried again and again.
+ */
+export const recognizeKey = (r: ResolveOk | null, autoOn: boolean): string | null => {
+  if (!r || !autoOn) return null;
+  const waiting = (r.speech ?? []).filter((s) => !s.recognized);
+  return waiting.length ? JSON.stringify(waiting) : null;
+};
+
 /** The resolution on screen: recorded by `useResolved` whenever it is the current timeline's. */
 export type Shown = { timelineJson: string; projectDir: string | null; json: ResolveOk };
 let shown: Shown | null = null;

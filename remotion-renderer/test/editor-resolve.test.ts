@@ -464,3 +464,19 @@ test("按旁白对齐 writes fixed + the new length on the scenes it changes (B.
   const next = reducer(state(t), { type: "setSceneDurations", durations: [3500, 2000, 4200], ids: ["a", "b", "c"] });
   assert.deepEqual(next.timeline.scenes.map((s) => [s.duration_ms, s.duration_mode ?? null]), [[3500, "fixed"], [2000, "speech"], [4200, "fixed"]]);
 });
+
+test("background recognition: the waiting speech is one key, null when nothing waits or auto subtitles are off", async () => {
+  const { recognizeKey } = await import("../editor/src/resolve.ts");
+  const speech = [
+    { key: "a", scene: "s1", kind: "clip", recognized: false },
+    { key: "b", scene: "s2", kind: "narration", recognized: true },
+  ];
+  const r = { speech } as never;
+  assert.equal(recognizeKey(r, false), null);
+  assert.equal(recognizeKey(null, true), null);
+  assert.equal(recognizeKey({ speech: [speech[1]] } as never, true), null);
+  const key = recognizeKey(r, true);
+  assert.ok(key && key.includes('"a"') && !key.includes('"b"'));
+  assert.equal(recognizeKey({ speech: [...speech].reverse() } as never, true), key, "the same waiting speech is the same key");
+  assert.notEqual(recognizeKey({ speech: [{ ...speech[0], key: "a2" }] } as never, true), key);
+});

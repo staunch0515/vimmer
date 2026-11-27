@@ -152,7 +152,7 @@ const SubtitleEditor = ({ timeline, selection, playheadMs, dispatch, onSelect, o
           {derived.pending && (
             <p className="hint warn" data-subtitles-pending>
               Subtitles pending: {derived.waiting.waiting > 0 ? `${derived.waiting.waiting} speech segments not yet recognized` : "narration not yet synthesized"}
-              {derived.waiting.clips > 0 ? ` (${derived.waiting.clips} of them are video audio)` : ""}. When rendering, speech is recognized and subtitles follow the result.
+              {derived.waiting.clips > 0 ? ` (${derived.waiting.clips} of them are video audio)` : ""}. Speech is recognized in the background a moment after you stop editing (and in any case when rendering); subtitles follow the result.
             </p>
           )}
           {derived.stale && <p className="hint dim">Timing is updating; the list may still change.</p>}

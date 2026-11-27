@@ -78,7 +78,7 @@ import { resolveAutoGrades } from "../../src/motion/look";
 import { loadMusicLibrary, musicForBeats, pickKey, pickMusic, resolvedMusic, type MusicLibrary, type PickedTrack } from "./music";
 import type { BeatStatus } from "./components/SoundPanel";
 import { listenKey, rememberClips, type HeardClips, type ListenClip, type TtsChoice } from "./narration";
-import { sendRecognize, speechCounts, speechWaiting, useResolved } from "./resolve";
+import { recognizeKey, sendRecognize, speechCounts, speechWaiting, useBackgroundNarration, useResolved } from "./resolve";
 import { hasHeardClips } from "./derivedSubtitles";
 import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneIndexAt } from "./timeMap";
 import { blocksRender, isNote, mergeProblems } from "./problems";
@@ -420,6 +420,21 @@ export const App = () => {
     setResolveRefresh((n) => n + 1);
   };
   const autoOn = (timeline.settings?.subtitles?.auto ?? "off") !== "off";
+  // Speech that automatic subtitles wait for is recognized in the background once edits settle,
+  // so the cues are there before a render (the button stays for doing it at once). Each set of
+  // waiting speech is tried once; off with the background preference ("Auto-synthesize").
+  const background = useBackgroundNarration();
+  const waitingKey = recognizeKey(resolved.current && good ? good.json : null, autoOn);
+  const rendering = render.status === "running"; // the render recognizes for itself
+  const recognizeTried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!waitingKey || recognizing.busy || rendering || background.enabled === false || recognizeTried.current.has(waitingKey)) return;
+    const timer = window.setTimeout(() => {
+      recognizeTried.current.add(waitingKey);
+      void doRecognize();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [waitingKey, recognizing.busy, rendering, background.enabled]);
   const derived = {
     on: autoOn,
     pending: Boolean(good?.json.resolved.subtitles_pending),
