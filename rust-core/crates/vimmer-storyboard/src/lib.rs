@@ -13,6 +13,7 @@ pub mod generate;
 pub mod illustrate;
 pub mod media_catalog;
 mod model;
+pub mod template;
 pub mod understand;
 
 pub use convert::{

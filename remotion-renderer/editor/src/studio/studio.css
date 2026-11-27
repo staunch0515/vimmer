@@ -217,3 +217,9 @@
 .st-plain .btn { align-self: flex-start; margin-top: 4px; }
 .st-drop-target { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .st-sidebar-head .btn { flex: none; white-space: nowrap; }
+
+/* A file's details never take the whole panel: the list above keeps room, the details scroll,
+   and their bar (back to the list) stays in view. */
+.st-asset-scroll { min-height: 96px; }
+.st-asset-detail { max-height: 64%; overflow-y: auto; flex: none; }
+.st-asset-detail-bar { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 6px 6px 4px; background: var(--panel, var(--canvas)); border-bottom: 1px solid var(--border); }
