@@ -995,6 +995,16 @@ export const EditorTimeline = ({
           )}
           <div className="playhead" style={{ left: labelW + playheadPx }} aria-hidden>
             <span className="playhead-cap" />
+            {/* The cap can be grabbed itself (at 0 half of it lies outside the ruler). */}
+            <span
+              className="playhead-grab"
+              data-playhead-grab
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDrag({ kind: "scrub" });
+              }}
+            />
           </div>
           {guide !== null && <div className="snap-guide" style={{ left: labelW + (guide / 1000) * pps }} aria-hidden />}
         </div>
