@@ -77,7 +77,7 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
                 content,
             } = layer;
             match content {
-                LayerContent::Image(ImageLayer { src, fit: _, corner_radius: _ }) => {} // FILE
+                LayerContent::Image(ImageLayer { src, fit: _, pan: _, corner_radius: _ }) => {} // FILE
                 LayerContent::Icon(IconLayer { src, color: _ }) => {}                    // FILE
                 LayerContent::Video(clip) => video_clip(clip),
                 // No files in these (text, colors, numbers).

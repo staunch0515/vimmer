@@ -63,7 +63,7 @@ test("a field says why its text does not fit", () => {
 });
 
 test("every shipped template's examples fit their own fields, and it has a picture and a preview", () => {
-  assert.deepEqual([...shippedIds].sort(), ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "talking-head", "testimonials", "tips-list"]);
+  assert.deepEqual([...shippedIds].sort(), ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "property-listing", "talking-head", "testimonials", "tips-list"]);
   for (const id of shippedIds) {
     const meta = JSON.parse(readFileSync(new URL(`${id}/template.json`, templatesDir), "utf8")) as { slots: TemplateSlot[]; summary?: string; groups?: TemplateGroup[] };
     // (An example may name a group's count; the form shows it with the count.)

@@ -408,10 +408,13 @@ impl Template {
         resolved.extend(groups::count_values(&counts));
         let mut filled = substitute(&groups::prune_timeline(&self.timeline, &counts), &resolved);
         // An optional text left empty takes its text layer with it (an empty caption would still
-        // draw its box), as in the scene library.
+        // draw its box), and an empty spoken line the narration, as in the scene library.
         for scene in filled["scenes"].as_array_mut().into_iter().flatten() {
             if let Some(layers) = scene.get_mut("layers").and_then(Value::as_array_mut) {
                 layers.retain(|l| !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty())));
+            }
+            if scene["narration"]["text"].as_str().is_some_and(|t| t.trim().is_empty()) {
+                scene.as_object_mut().map(|o| o.remove("narration"));
             }
         }
         let parsed: VideoTimeline =
@@ -759,7 +762,7 @@ mod tests {
         let (found, skipped) = list(&shipped());
         assert_eq!(skipped, Vec::<String>::new());
         let ids: Vec<&str> = found.iter().map(|t| t.meta.id.as_str()).collect();
-        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "talking-head", "testimonials", "tips-list"], "by name");
+        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "property-listing", "talking-head", "testimonials", "tips-list"], "by name");
         assert!(found.iter().any(|t| t.meta.orientation == "portrait"), "both formats ship");
         for t in &found {
             // The gallery's card and look: a line, tags, a picture and a preview made from the sample.

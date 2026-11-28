@@ -165,7 +165,9 @@ Common fields (every kind):
 Kind fields (lengths that are not positions are fractions of the **frame height**):
 
 - `image`: `src` (path under `public/`), `fit` `cover` (default, crops to fill) or `contain`,
-  `corner_radius`. Layer images are drawn as they are (not normalized like `scene.image`), so
+  `pan` `forward` / `back` (fills the box and moves across what is cropped off over the layer's
+  time: a wide picture in a tall box from side to side, a tall one from top to bottom, eased; for
+  pictures of any shape, nothing to measure), `corner_radius`. Layer images are drawn as they are (not normalized like `scene.image`), so
   PNG transparency works.
 - `text`: `text` (≤ 400 characters), `font_size` (0.06), `color` (`#fafafa`), `weight`
   (100..900, 600), `align` (`left`/`center`/`right`, center), `line_height` (1.2),
@@ -1598,6 +1600,7 @@ shows its All / 16:9 / 9:16 switch):
 | `testimonials` **Testimonials** (客户评价) | 9:16 | 27 s, 5 scenes | an opening over your own picture with five stars, three customers (round photo, their words, name, a rating that counts up), a button | warm cream, progress segments, a large quote mark; warm music |
 | `talking-head` **Talking head** (口播) | 9:16 | about 34 s with the sample, 3–9 scenes | an opening card (title, your name), your opening take with a lower third, 0 to 3 key points (a card, then your take for it with the point pinned on top), an ending card with a button | your clips full screen with their own sound and automatic subtitles from their speech, accent cards between takes; quiet music that ducks under the speech |
 | `footage-montage` **Footage montage** (素材混剪) | 16:9 | about 22 s, 5–8 scenes | a title card, 3 to 6 of your clips each with an optional caption, an ending card | muted clips cut to upbeat music with beat sync, slow pushes and drifts, mostly hard cuts; boxed captions |
+| `property-listing` **Property listing** (房源) | 9:16 | about 60 s with every part, 7–17 scenes | one listing or room: the building with its name and the line that sells it, the rent counting up with 1–4 facts (間取り, 床面積, 階数, 敷金…), the floor plan whole on white (or none), 2 to 8 more pictures with captions, 0–8 feature tags, address and 1–3 ways to get there, 1–3 highlights, the terms and whom to call | made to be filled from a table (`vimmer template batch`); every picture fills the frame and pans across (`pan`), wide ones sideways, tall ones up and down; every heading (家賃, アクセス…) is a field, so it works in any language; Japanese examples; upbeat music |
 
 The counts in the first three are their most: tips list takes 3 to 5 points, photo story 3 to 5
 pictures, and product intro's proof scene is optional (0 or 1).
@@ -1702,7 +1705,8 @@ A slot is `{ id, label, kind, example, hint?, max?, min?, required?, spoken? }` 
 placeholder becomes a JSON number), `color`, `image` (a file of the project) or `video` (a video
 file of the project: `.mp4`, `.mov`, `.m4v`, `.webm`). A blank value takes the `example`; an
 optional text (`required: false`) may be emptied, and a text layer left empty is then left out (an
-empty caption would still draw its box). Loading a template checks it: every placeholder names a
+empty caption would still draw its box), as is a scene's narration whose spoken line is left
+empty (the scene is silent). Loading a template checks it: every placeholder names a
 slot, every slot is used, the examples alone make a valid timeline (also with every optional text
 emptied, and at every count of its groups), and the gallery fields keep their limits.
 
@@ -1745,6 +1749,28 @@ From the command line: `vimmer template list`, and
 `vimmer template fill <id> [--values values.json] -o <dir>` writes `<dir>/timeline.json` and the
 template's files, ready for `vimmer <dir>/timeline.json -o out.mp4` (`--values` may hold a
 group's count, `{"point": 3}`).
+
+**Many videos from a table.** `vimmer template batch <id> --rows table.csv -o <dir> [--render]`
+makes one video per row (`vimmer_storyboard::template_batch`): a CSV with a header row of slot
+ids (UTF-8; quoted cells may hold commas and line breaks) or a JSON array of objects. Each row
+is filled into `<dir>/<name>/` (`_name` names it, else `<template>-<row>`); with `--render` it
+is also rendered to `<dir>/<name>.mp4` (arguments after `--` go to the render).
+- Columns that are not slots (the rest of an export) are left out and listed once.
+- An empty cell leaves an optional slot empty (its text goes); an empty required slot is an
+  error.
+- A group whose columns the table has (pictures, facts, features, a floor plan): the row's
+  items with a value are its items, moved up in order, so a listing with three pictures gets
+  three and one without a floor plan gets none; an empty caption stays empty. A group the table
+  has no column of keeps the template's sample.
+- Numbers may be written as in a listing (`76,100`, `¥76,100`, `76,100円`).
+- A picture or clip is a file, relative to the table's folder; it is copied into the video's
+  folder under `assets/rows/`. Web addresses are refused: fetch the files first.
+- A row that does not fit is reported and skipped, the others are made. Run again after
+  changing the table: a video whose timeline and files did not change is neither written nor
+  rendered again, so only the changed listings are re-rendered.
+
+`fixtures/batch/listings.csv` makes three listings with Property listing (one with the facts of
+a real UR listing, two samples; the template's placeholder pictures).
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the

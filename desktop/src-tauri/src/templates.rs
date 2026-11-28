@@ -185,7 +185,7 @@ mod tests {
             assert!(v.scenes > 2 && !v.summary.is_empty() && !v.good_for.is_empty(), "{}", v.id);
         }
         let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
-        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "talking-head", "testimonials", "tips-list"], "by name");
+        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "profile", "property-listing", "talking-head", "testimonials", "tips-list"], "by name");
         // Optional parts reach the form: their range, and the shortest video's scenes.
         let tips = views.iter().find(|v| v.id == "tips-list").unwrap();
         let groups = serde_json::to_value(&tips.groups).unwrap();
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn a_project_from_each_template_has_its_files_but_not_the_gallery_files() {
         let fixture = crate::studio::tests::Fixture::new("from-each-template");
-        for id in ["photo-story", "tips-list", "by-the-numbers", "event-invite", "before-after", "profile", "field-report", "testimonials", "talking-head", "footage-montage"] {
+        for id in ["photo-story", "tips-list", "by-the-numbers", "event-invite", "before-after", "profile", "field-report", "testimonials", "talking-head", "footage-montage", "property-listing"] {
             let made = create(&fixture.studio, &templates_dir(), id, "", &Map::new(), None).unwrap();
             let dir = PathBuf::from(&made.dir);
             let timeline = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
@@ -217,6 +217,7 @@ mod tests {
                 "profile" => &["assets/portrait.jpg", "assets/milestone-1.jpg", "assets/milestone-2.jpg", "assets/milestone-3.jpg", "assets/closing.jpg"],
                 "field-report" => &["assets/cover.jpg", "assets/photo-1.jpg", "assets/photo-2.jpg", "assets/photo-3.jpg", "assets/photo-4.jpg"],
                 "testimonials" => &["assets/background.jpg", "assets/customer-1.jpg", "assets/customer-2.jpg", "assets/customer-3.jpg"],
+                "property-listing" => &["assets/photo-1.jpg", "assets/photo-6.jpg"],
                 _ => &[],
             };
             for p in pictures {

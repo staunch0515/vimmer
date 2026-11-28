@@ -487,6 +487,13 @@ const KindFields = ({ layer, patch, brand }: { layer: Layer; patch: (p: Record<s
                 <option value="contain">contain</option>
               </select>
             </Field>
+            <Field label="Pan">
+              <select value={layer.pan ?? ""} onChange={(e) => patch({ pan: e.target.value || undefined })} title="Fill the box and move across what is cropped off">
+                <option value="">none</option>
+                <option value="forward">across →</option>
+                <option value="back">across ←</option>
+              </select>
+            </Field>
             <NumField
               label="Corner radius"
               value={layer.corner_radius ?? 0}

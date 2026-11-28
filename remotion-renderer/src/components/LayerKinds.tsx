@@ -32,8 +32,16 @@ import { borderCss, layerTextStyle, outlineCss, shadowCss, styleScale, withGlow 
 
 type Ctx = { frameHeight: number; frame: number; span: number; fps: number };
 
-export const ImageLayerView: React.FC<{ layer: ImageLayer } & Ctx> = ({ layer, frameHeight }) => {
+/** Where a panned picture is at `frame` of `span`: 0 → 100 (% of what is cropped off), eased. */
+export const panPercent = (pan: ImageLayer["pan"], frame: number, span: number): number => {
+  const t = applyEasing("ease_in_out", Math.min(1, Math.max(0, span > 1 ? frame / (span - 1) : 0)));
+  return (pan === "back" ? 1 - t : t) * 100;
+};
+
+export const ImageLayerView: React.FC<{ layer: ImageLayer } & Ctx> = ({ layer, frameHeight, frame, span }) => {
   const url = resolveAsset(layer.src, useContext(AssetUrlContext));
+  // Panned: cover, and the crop's position moves (a percentage moves along whichever side is cut).
+  const at = layer.pan ? panPercent(layer.pan, frame, span) : null;
   return (
     <Img
       src={url}
@@ -41,7 +49,8 @@ export const ImageLayerView: React.FC<{ layer: ImageLayer } & Ctx> = ({ layer, f
         display: "block",
         width: "100%",
         height: "100%",
-        objectFit: layer.fit ?? "cover",
+        objectFit: at === null ? (layer.fit ?? "cover") : "cover",
+        objectPosition: at === null ? undefined : `${at}% ${at}%`,
         borderRadius: (layer.corner_radius ?? 0) * frameHeight,
       }}
     />

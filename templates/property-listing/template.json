@@ -1,0 +1,680 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "property-listing",
+  "name": "Property listing",
+  "description": "A vertical video for one property listing or room: the building with its name and the line that sells it, the rent counting up with up to four facts (layout, size, floor, deposit), the floor plan, up to eight more pictures (rooms, bath, view) that pan across, up to eight feature tags, how to get there, three highlights, and whom to call. About 60 seconds with every part; the parts a listing has no data for are left out. Made to be filled from a table, one row per listing (vimmer template batch); every heading is a field, so it works in any language.",
+  "orientation": "portrait",
+  "duration_s": 60,
+  "summary": "One listing or room: rent and facts, floor plan, pictures, features, access, who to call.",
+  "good_for": [
+    "Real estate listings",
+    "Rentals",
+    "Videos from a table"
+  ],
+  "poster_ms": 2600,
+  "guidance": "Write a short, factual video for one property listing, in the language of the description. Use only facts the description gives (name, area, rent, layout, size, access, terms, contact); never invent numbers, distances or features. The catch line and the highlights come from what the description says makes the place good. Captions say plainly what a picture shows. Leave optional fields empty when the description does not say.",
+  "slots": [
+    {
+      "id": "name",
+      "label": "Property name",
+      "kind": "text",
+      "example": "希望ヶ丘",
+      "hint": "The listing's name, as on the listing (two lines at most).",
+      "max": 16
+    },
+    {
+      "id": "kana",
+      "label": "Reading",
+      "kind": "text",
+      "example": "きぼうがおか",
+      "hint": "How the name is read (kana), shown small above it.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "area",
+      "label": "Area",
+      "kind": "text",
+      "example": "東京都世田谷区",
+      "hint": "Prefecture and city or ward.",
+      "max": 24
+    },
+    {
+      "id": "catch",
+      "label": "Line that sells it",
+      "kind": "text",
+      "example": "「新宿」駅まで直通。緑に囲まれた街。",
+      "hint": "One short line from the listing: what makes it worth a look.",
+      "max": 34
+    },
+    {
+      "id": "badge",
+      "label": "Badge",
+      "kind": "text",
+      "example": "UR賃貸住宅",
+      "hint": "A small label at the top: the brand or the kind of listing.",
+      "max": 16,
+      "required": false
+    },
+    {
+      "id": "photo_1",
+      "label": "Cover picture",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "The building or the best picture; it fills the screen."
+    },
+    {
+      "id": "label_rent",
+      "label": "Word for rent",
+      "kind": "text",
+      "example": "家賃",
+      "hint": "The heading over the rent, in the video's language.",
+      "max": 12
+    },
+    {
+      "id": "rent",
+      "label": "Rent (number)",
+      "kind": "number",
+      "example": 76100,
+      "hint": "The rent as a number (the lowest, when it is a range).",
+      "min": 0,
+      "max": 100000000
+    },
+    {
+      "id": "rent_suffix",
+      "label": "After the rent",
+      "kind": "text",
+      "example": "円～",
+      "hint": "What follows the number: the currency, and ～ for 'from'.",
+      "max": 8
+    },
+    {
+      "id": "fee",
+      "label": "Fees line",
+      "kind": "text",
+      "example": "共益費 3,600円",
+      "hint": "Service charges or other costs, one line.",
+      "max": 40,
+      "required": false
+    },
+    {
+      "id": "fact_label_1",
+      "label": "Fact 1 heading",
+      "kind": "text",
+      "example": "間取り",
+      "hint": "A short heading: layout, size, floor, deposit…",
+      "max": 10
+    },
+    {
+      "id": "fact_1",
+      "label": "Fact 1",
+      "kind": "text",
+      "example": "2DK",
+      "hint": "Its value, as the listing gives it.",
+      "max": 14
+    },
+    {
+      "id": "fact_label_2",
+      "label": "Fact 2 heading",
+      "kind": "text",
+      "example": "床面積",
+      "hint": "A short heading: layout, size, floor, deposit…",
+      "max": 10
+    },
+    {
+      "id": "fact_2",
+      "label": "Fact 2",
+      "kind": "text",
+      "example": "46㎡",
+      "hint": "Its value, as the listing gives it.",
+      "max": 14
+    },
+    {
+      "id": "fact_label_3",
+      "label": "Fact 3 heading",
+      "kind": "text",
+      "example": "階数",
+      "hint": "A short heading: layout, size, floor, deposit…",
+      "max": 10
+    },
+    {
+      "id": "fact_3",
+      "label": "Fact 3",
+      "kind": "text",
+      "example": "6階 / 11階",
+      "hint": "Its value, as the listing gives it.",
+      "max": 14
+    },
+    {
+      "id": "fact_label_4",
+      "label": "Fact 4 heading",
+      "kind": "text",
+      "example": "敷金",
+      "hint": "A short heading: layout, size, floor, deposit…",
+      "max": 10
+    },
+    {
+      "id": "fact_4",
+      "label": "Fact 4",
+      "kind": "text",
+      "example": "2か月",
+      "hint": "Its value, as the listing gives it.",
+      "max": 14
+    },
+    {
+      "id": "units",
+      "label": "Extra fact",
+      "kind": "text",
+      "example": "入居可能時期 随時",
+      "hint": "One more fact as a tag: when it is free, number of units, year built…",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "label_plan",
+      "label": "Word for floor plan",
+      "kind": "text",
+      "example": "間取り図",
+      "hint": "The heading over the floor plan.",
+      "max": 12
+    },
+    {
+      "id": "plan_caption",
+      "label": "Floor plan line",
+      "kind": "text",
+      "example": "2DK / 46㎡",
+      "hint": "The layout and size, above the plan.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "floor_plan",
+      "label": "Floor plan",
+      "kind": "image",
+      "example": "assets/plan.png",
+      "hint": "The floor plan; it is shown whole on white."
+    },
+    {
+      "id": "label_features",
+      "label": "Word for features",
+      "kind": "text",
+      "example": "設備・特徴",
+      "hint": "The heading over the feature tags.",
+      "max": 16
+    },
+    {
+      "id": "feature_1",
+      "label": "Feature 1",
+      "kind": "text",
+      "example": "バス・トイレ別",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_2",
+      "label": "Feature 2",
+      "kind": "text",
+      "example": "南向き",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_3",
+      "label": "Feature 3",
+      "kind": "text",
+      "example": "エアコン",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_4",
+      "label": "Feature 4",
+      "kind": "text",
+      "example": "追い焚き",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_5",
+      "label": "Feature 5",
+      "kind": "text",
+      "example": "2階以上",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_6",
+      "label": "Feature 6",
+      "kind": "text",
+      "example": "敷地内駐車場",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_7",
+      "label": "Feature 7",
+      "kind": "text",
+      "example": "独立洗面所",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "feature_8",
+      "label": "Feature 8",
+      "kind": "text",
+      "example": "エレベーター",
+      "hint": "A feature of the room, in a few words.",
+      "max": 14
+    },
+    {
+      "id": "photo_2",
+      "label": "Picture 2",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_2",
+      "label": "Caption 2",
+      "kind": "text",
+      "example": "陽当たりのいいリビング",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_3",
+      "label": "Picture 3",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_3",
+      "label": "Caption 3",
+      "kind": "text",
+      "example": "使いやすいキッチン",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_4",
+      "label": "Picture 4",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_4",
+      "label": "Caption 4",
+      "kind": "text",
+      "example": "すぐそばに大きな公園",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_5",
+      "label": "Picture 5",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_5",
+      "label": "Caption 5",
+      "kind": "text",
+      "example": "駅前には商店街",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_6",
+      "label": "Picture 6",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_6",
+      "label": "Caption 6",
+      "kind": "text",
+      "example": "高台からの眺め",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_7",
+      "label": "Picture 7",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_7",
+      "label": "Caption 7",
+      "kind": "text",
+      "example": "陽当たりのいいリビング",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_8",
+      "label": "Picture 8",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_8",
+      "label": "Caption 8",
+      "kind": "text",
+      "example": "使いやすいキッチン",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "photo_9",
+      "label": "Picture 9",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A picture of the rooms, the building or the neighbourhood."
+    },
+    {
+      "id": "caption_9",
+      "label": "Caption 9",
+      "kind": "text",
+      "example": "すぐそばに大きな公園",
+      "hint": "What the picture shows, in a few words.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "label_access",
+      "label": "Word for access",
+      "kind": "text",
+      "example": "アクセス",
+      "hint": "The heading over the address and the trains.",
+      "max": 12
+    },
+    {
+      "id": "address",
+      "label": "Address",
+      "kind": "text",
+      "example": "世田谷区船橋6ほか",
+      "hint": "The address, as much as the listing gives.",
+      "max": 30
+    },
+    {
+      "id": "access_1",
+      "label": "Access 1",
+      "kind": "text",
+      "example": "小田急線「千歳船橋」駅 バス4～10分",
+      "hint": "A station and how long it takes.",
+      "max": 34
+    },
+    {
+      "id": "access_2",
+      "label": "Access 2",
+      "kind": "text",
+      "example": "京王線「八幡山」駅 バス5～8分",
+      "hint": "Another way to get there.",
+      "max": 34
+    },
+    {
+      "id": "access_3",
+      "label": "Access 3",
+      "kind": "text",
+      "example": "「千歳船橋」駅 徒歩16～20分",
+      "hint": "A third way to get there.",
+      "max": 34
+    },
+    {
+      "id": "label_points",
+      "label": "Word for highlights",
+      "kind": "text",
+      "example": "おすすめポイント",
+      "hint": "The heading over the three highlights.",
+      "max": 16
+    },
+    {
+      "id": "point_1",
+      "label": "Highlight 1",
+      "kind": "text",
+      "example": "新宿まで乗り換えなし",
+      "hint": "A reason to live there, from the listing.",
+      "max": 22
+    },
+    {
+      "id": "point_2",
+      "label": "Highlight 2",
+      "kind": "text",
+      "example": "芦花公園など緑がいっぱい",
+      "hint": "Another reason.",
+      "max": 22
+    },
+    {
+      "id": "point_3",
+      "label": "Highlight 3",
+      "kind": "text",
+      "example": "小・中学校がすぐ近く",
+      "hint": "A third reason.",
+      "max": 22
+    },
+    {
+      "id": "perks",
+      "label": "Terms that sell",
+      "kind": "text",
+      "example": "礼金・仲介手数料・更新料・保証人 ナシ",
+      "hint": "The terms worth saying out loud, one line.",
+      "max": 40,
+      "required": false
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "example": "お問い合わせはこちら",
+      "hint": "What to do next.",
+      "max": 24
+    },
+    {
+      "id": "shop",
+      "label": "Shop or agent",
+      "kind": "text",
+      "example": "UR賃貸ショップ経堂",
+      "hint": "Who to contact.",
+      "max": 24
+    },
+    {
+      "id": "phone",
+      "label": "Phone",
+      "kind": "text",
+      "example": "03-5450-2071",
+      "hint": "The number to call.",
+      "max": 20
+    },
+    {
+      "id": "hours",
+      "label": "Hours",
+      "kind": "text",
+      "example": "10:00～18:00（水曜定休）",
+      "hint": "Opening hours or another line.",
+      "max": 40,
+      "required": false
+    },
+    {
+      "id": "narration_intro",
+      "label": "Spoken opening",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over the first part. Left empty: no narration.",
+      "max": 120,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "narration_end",
+      "label": "Spoken ending",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over the last part. Left empty: no narration.",
+      "max": 120,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#237a5c",
+      "hint": "Tags, the rent, the phone number."
+    }
+  ],
+  "groups": [
+    {
+      "id": "photo",
+      "label": "Pictures",
+      "item": "picture",
+      "min": 2,
+      "items": [
+        [
+          "photo_2",
+          "caption_2"
+        ],
+        [
+          "photo_3",
+          "caption_3"
+        ],
+        [
+          "photo_4",
+          "caption_4"
+        ],
+        [
+          "photo_5",
+          "caption_5"
+        ],
+        [
+          "photo_6",
+          "caption_6"
+        ],
+        [
+          "photo_7",
+          "caption_7"
+        ],
+        [
+          "photo_8",
+          "caption_8"
+        ],
+        [
+          "photo_9",
+          "caption_9"
+        ]
+      ]
+    },
+    {
+      "id": "fact",
+      "label": "Facts",
+      "item": "fact",
+      "items": [
+        [
+          "fact_label_1",
+          "fact_1"
+        ],
+        [
+          "fact_label_2",
+          "fact_2"
+        ],
+        [
+          "fact_label_3",
+          "fact_3"
+        ],
+        [
+          "fact_label_4",
+          "fact_4"
+        ]
+      ]
+    },
+    {
+      "id": "plan",
+      "label": "Floor plan",
+      "item": "floor plan",
+      "min": 0,
+      "items": [
+        [
+          "floor_plan",
+          "plan_caption"
+        ]
+      ]
+    },
+    {
+      "id": "feature",
+      "label": "Features",
+      "item": "feature",
+      "min": 0,
+      "items": [
+        [
+          "feature_1"
+        ],
+        [
+          "feature_2"
+        ],
+        [
+          "feature_3"
+        ],
+        [
+          "feature_4"
+        ],
+        [
+          "feature_5"
+        ],
+        [
+          "feature_6"
+        ],
+        [
+          "feature_7"
+        ],
+        [
+          "feature_8"
+        ]
+      ]
+    },
+    {
+      "id": "access",
+      "label": "Ways to get there",
+      "item": "way",
+      "items": [
+        [
+          "access_1"
+        ],
+        [
+          "access_2"
+        ],
+        [
+          "access_3"
+        ]
+      ]
+    },
+    {
+      "id": "point",
+      "label": "Highlights",
+      "item": "highlight",
+      "items": [
+        [
+          "point_1"
+        ],
+        [
+          "point_2"
+        ],
+        [
+          "point_3"
+        ]
+      ]
+    }
+  ]
+}

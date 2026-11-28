@@ -525,6 +525,7 @@ impl Ctx<'_> {
             LayerContent::Image(ImageLayer {
                 src: logo.src.clone(),
                 fit: ImageFit::Contain,
+                pan: None,
                 corner_radius: 0.0,
             }),
         ));

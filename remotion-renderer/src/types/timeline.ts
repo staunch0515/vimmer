@@ -224,6 +224,9 @@ export type ImageLayer = LayerCommon & {
   kind: "image";
   src: string;
   fit?: "cover" | "contain"; // default cover
+  /** Fills the box and moves across what is cropped off over the layer's time (a wide picture
+   *  left → right with `forward`, a tall one top → bottom), or back. */
+  pan?: "forward" | "back";
   corner_radius?: number; // fraction of the frame height
 };
 
