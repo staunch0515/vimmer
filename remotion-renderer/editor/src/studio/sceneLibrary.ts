@@ -41,8 +41,10 @@ export const secondsLabel = (ms: number): string => {
 export const sceneFillSummary = (slots: TemplateSlot[]): string => {
   const texts = slots.filter((s) => (s.kind === "text" || s.kind === "number") && !s.spoken).length;
   const pictures = slots.filter((s) => s.kind === "image").length;
+  const clips = slots.filter((s) => s.kind === "video").length;
   const parts = [`${texts} ${texts === 1 ? "text" : "texts"}`];
   if (pictures) parts.push(`${pictures} ${pictures === 1 ? "picture" : "pictures"}`);
+  if (clips) parts.push(`${clips} ${clips === 1 ? "clip" : "clips"}`);
   return parts.join(", ") + (slots.some((s) => s.spoken) ? " · optional narration" : "");
 };
 
@@ -77,10 +79,13 @@ export const scenePlaceholder = (slot: TemplateSlot, fit: SceneFit | null): stri
   return String(slot.example);
 };
 
-/** An image field's choices: the template's own placeholder, then the project's pictures. */
-export const imageChoices = (assets: { path: string; id?: string | null; kind: string; name: string }[]): { value: string; label: string }[] => [
-  { value: "", label: "The scene's sample picture" },
-  ...assets.filter((a) => a.kind === "image").map((a) => ({ value: a.id ? `asset:${a.id}` : a.path, label: a.name })),
+/** An image (or video) field's choices: the template's own placeholder, then the project's pictures (or clips). */
+export const imageChoices = (
+  assets: { path: string; id?: string | null; kind: string; name: string }[],
+  kind: "image" | "video" = "image",
+): { value: string; label: string }[] => [
+  { value: "", label: kind === "video" ? "The scene's sample clip" : "The scene's sample picture" },
+  ...assets.filter((a) => a.kind === kind).map((a) => ({ value: a.id ? `asset:${a.id}` : a.path, label: a.name })),
 ];
 
 /** The blank-scene choice's card id (no template has it: ids are lowercase words). */

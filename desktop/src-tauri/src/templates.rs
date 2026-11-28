@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager};
-use vimmer_storyboard::template::{self, Slot, Template};
+use vimmer_storyboard::template::{self, Group, Slot, SlotKind, Template};
 
 use crate::studio::{blocking, studio, ProjectSummary, Studio};
 
@@ -39,6 +39,10 @@ pub struct TemplateView {
     pub good_for: Vec<String>,
     /// How many scenes the video has.
     pub scenes: usize,
+    /// Its optional and repeated parts (empty: every scene is always there).
+    pub groups: Vec<Group>,
+    /// How many scenes it has with every group at its least (`scenes` when it has no groups).
+    pub min_scenes: usize,
     /// `thumb.jpg` of the template, when it has one (absolute path; served by the asset protocol).
     pub thumb: Option<String>,
     /// `preview.mp4` of the template, when it has one (absolute path).
@@ -56,6 +60,8 @@ pub fn view(t: &Template) -> TemplateView {
         summary: t.meta.summary.clone(),
         good_for: t.meta.good_for.clone(),
         scenes: t.scene_count(),
+        groups: t.meta.groups.clone(),
+        min_scenes: t.min_scene_count(),
         thumb: t.thumb().map(|p| p.display().to_string()),
         preview: t.preview().map(|p| p.display().to_string()),
     }
@@ -70,15 +76,64 @@ pub fn find(root: &Path, id: &str) -> Result<Template, String> {
 }
 
 /// A new project named `name` from template `id`: its timeline filled with `values` (slot id to
-/// value; a slot left out or blank takes its example) and its files copied in.
+/// value; a slot left out or blank takes its example; a group's id gives how many of its items
+/// are used) and its files copied in.
 pub fn create(studio: &Studio, root: &Path, id: &str, name: &str, values: &Map<String, Value>, engine: Option<&str>) -> Result<ProjectSummary, String> {
+    create_with_files(studio, root, id, name, values, &Map::new(), engine)
+}
+
+/// [`create`], and `files` (slot id to an absolute path on this computer) puts the user's own picture or clip in
+/// an image or video slot: the file is imported into the project like any import (a phone video
+/// that needs it is converted), and the slot names it. The placeholder it replaces is not kept.
+pub fn create_with_files(
+    studio: &Studio,
+    root: &Path,
+    id: &str,
+    name: &str,
+    values: &Map<String, Value>,
+    files: &Map<String, Value>,
+    engine: Option<&str>,
+) -> Result<ProjectSummary, String> {
     let t = find(root, id)?;
+    let mut picked: Vec<(String, String)> = Vec::new();
+    for (slot_id, source) in files {
+        let slot = t.slot(slot_id).ok_or_else(|| format!("`{slot_id}` is not one of the template's fields"))?;
+        if !matches!(slot.kind, SlotKind::Image | SlotKind::Video) {
+            return Err(format!("{}: only a picture or a clip can be chosen as a file", slot.label));
+        }
+        let source = source.as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| format!("{}: no file chosen", slot.label))?;
+        if !Path::new(source).is_file() {
+            return Err(format!("{}: {source} was not found", slot.label));
+        }
+        picked.push((slot_id.clone(), source.to_string()));
+    }
+    // Checked before anything is made (the chosen files are checked once they are in).
     let mut filled = t.fill(values).map_err(|e| e.to_string())?;
     crate::prefs::stamp_engine(&mut filled, engine);
     let display = if name.trim().is_empty() { t.meta.name.as_str() } else { name.trim() };
     let json = serde_json::to_string_pretty(&filled).expect("serializes") + "\n";
     let dir = studio.create_with(display, &json, None, "template", None)?;
     t.copy_assets(&dir).map_err(|e| format!("Could not copy the template's files: {e}"))?;
+    if !picked.is_empty() {
+        let sources: Vec<String> = picked.iter().map(|(_, s)| s.clone()).collect();
+        let imported = studio.import_assets(&dir.to_string_lossy(), &sources)?;
+        let mut with_files = values.clone();
+        for ((slot_id, _), asset) in picked.iter().zip(&imported) {
+            with_files.insert(slot_id.clone(), Value::String(asset.path.clone()));
+        }
+        let mut filled = t.fill(&with_files).map_err(|e| e.to_string())?;
+        crate::prefs::stamp_engine(&mut filled, engine);
+        let json = serde_json::to_string_pretty(&filled).expect("serializes") + "\n";
+        crate::studio::write_atomic(&dir.join(crate::studio::TIMELINE_FILE), json.as_bytes())?;
+        // A placeholder nothing uses any more is not left in the project.
+        for (slot_id, _) in &picked {
+            if let Some(example) = t.slot(slot_id).and_then(|s| s.example.as_str()) {
+                if !json.contains(&format!("\"{example}\"")) {
+                    let _ = std::fs::remove_file(dir.join(example));
+                }
+            }
+        }
+    }
     studio.touch_thumbnail(&dir)
 }
 
@@ -91,10 +146,17 @@ pub async fn list_templates(app: AppHandle) -> Result<Vec<TemplateView>, String>
 }
 
 #[tauri::command]
-pub async fn create_from_template(app: AppHandle, template_id: String, name: String, values: Map<String, Value>) -> Result<ProjectSummary, String> {
+pub async fn create_from_template(
+    app: AppHandle,
+    template_id: String,
+    name: String,
+    values: Map<String, Value>,
+    files: Option<Map<String, Value>>,
+) -> Result<ProjectSummary, String> {
     let studio = studio(&app)?;
     let engine = crate::prefs::new_project_engine();
-    let made = blocking(move || create(&studio, &templates_dir(), &template_id, &name, &values, engine.as_deref())).await?;
+    let files = files.unwrap_or_default();
+    let made = blocking(move || create_with_files(&studio, &templates_dir(), &template_id, &name, &values, &files, engine.as_deref())).await?;
     crate::studio::allow_root(&app);
     Ok(made)
 }
@@ -123,14 +185,21 @@ mod tests {
             assert!(v.scenes > 2 && !v.summary.is_empty() && !v.good_for.is_empty(), "{}", v.id);
         }
         let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
-        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert_eq!(ids, ["footage-montage", "photo-story", "product-intro", "talking-head", "tips-list"], "by name");
+        // Optional parts reach the form: their range, and the shortest video's scenes.
+        let tips = views.iter().find(|v| v.id == "tips-list").unwrap();
+        let groups = serde_json::to_value(&tips.groups).unwrap();
+        assert_eq!((groups[0]["id"].as_str(), groups[0]["min"].as_u64(), groups[0]["items"].as_array().map(Vec::len)), (Some("point"), Some(3), Some(5)));
+        assert_eq!((tips.scenes, tips.min_scenes), (7, 5));
+        let text = serde_json::to_value(tips).unwrap();
+        assert!(text["minScenes"].is_number(), "camelCase for the editor: {text}");
         assert!(views.iter().any(|v| v.orientation == "portrait") && views.iter().any(|v| v.orientation == "landscape"));
     }
 
     #[test]
     fn a_project_from_each_template_has_its_files_but_not_the_gallery_files() {
         let fixture = crate::studio::tests::Fixture::new("from-each-template");
-        for id in ["photo-story", "tips-list"] {
+        for id in ["photo-story", "tips-list", "talking-head", "footage-montage"] {
             let made = create(&fixture.studio, &templates_dir(), id, "", &Map::new(), None).unwrap();
             let dir = PathBuf::from(&made.dir);
             let timeline = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
@@ -141,6 +210,15 @@ mod tests {
                 for i in 1..=5 {
                     assert!(dir.join(format!("assets/photo-{i}.jpg")).is_file(), "the placeholder pictures are copied");
                 }
+            }
+            // The placeholder clips are copied like any template file, and the sample uses them.
+            let clips: &[&str] = match id {
+                "talking-head" => &["assets/clips/talk-intro.mp4", "assets/clips/talk-1.mp4", "assets/clips/talk-3.mp4"],
+                "footage-montage" => &["assets/clips/clip-1.mp4", "assets/clips/clip-6.mp4"],
+                _ => &[],
+            };
+            for c in clips {
+                assert!(dir.join(c).is_file() && timeline.contains(c), "{id}: {c}");
             }
         }
     }
@@ -162,5 +240,40 @@ mod tests {
         let err = create(studio, &templates_dir(), "product-intro", "Bad", long.as_object().unwrap(), None).unwrap_err();
         assert!(err.starts_with("Call to action: is 200 characters"), "{err}");
         assert!(create(studio, &templates_dir(), "../etc", "x", &Map::new(), None).unwrap_err().contains("is not a template"));
+    }
+
+    #[test]
+    fn fewer_items_make_a_shorter_video_and_a_chosen_clip_replaces_its_placeholder() {
+        let fixture = crate::studio::tests::Fixture::new("template-groups");
+        let studio = &fixture.studio;
+        let scenes = |made: &ProjectSummary| -> Vec<String> {
+            let t: Value = serde_json::from_str(&std::fs::read_to_string(PathBuf::from(&made.dir).join("timeline.json")).unwrap()).unwrap();
+            t["scenes"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect()
+        };
+        // The form sends the count: three points, the third typed, the others the examples.
+        let values = json!({"point": 3, "point_3_title": "Mine"});
+        let made = create(studio, &templates_dir(), "tips-list", "", values.as_object().unwrap(), None).unwrap();
+        assert_eq!(scenes(&made), ["intro", "point-1", "point-2", "point-3", "wrap"]);
+        // No key points: the talking head is its title, the opening take and the end.
+        let made = create(studio, &templates_dir(), "talking-head", "", json!({"point": 0}).as_object().unwrap(), None).unwrap();
+        assert_eq!(scenes(&made), ["title", "talk", "ending"]);
+        // A clip chosen on this computer is imported and used; its placeholder is not kept.
+        let mine = fixture.root.join("my-take.mp4");
+        // (Not byte for byte a placeholder: an import reuses a file the project already has.)
+        let mut bytes = std::fs::read(templates_dir().join("talking-head/assets/clips/talk-2.mp4")).unwrap();
+        bytes.extend_from_slice(b"mine");
+        std::fs::write(&mine, bytes).unwrap();
+        let files = json!({"clip_intro": mine.to_string_lossy()});
+        let made = create_with_files(studio, &templates_dir(), "talking-head", "Mine", json!({"point": 1}).as_object().unwrap(), files.as_object().unwrap(), None).unwrap();
+        let dir = PathBuf::from(&made.dir);
+        let timeline = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
+        assert!(timeline.contains("\"assets/my-take.mp4\"") && dir.join("assets/my-take.mp4").is_file(), "{timeline}");
+        assert!(!timeline.contains("talk-intro.mp4") && !dir.join("assets/clips/talk-intro.mp4").exists());
+        assert!(dir.join("assets/clips/talk-1.mp4").is_file(), "the other placeholders stay");
+        // Only picture and clip fields take a file, and the file must exist.
+        let bad = json!({"title": mine.to_string_lossy()});
+        assert!(create_with_files(studio, &templates_dir(), "talking-head", "", &Map::new(), bad.as_object().unwrap(), None).unwrap_err().starts_with("Title: only a picture or a clip"));
+        let gone = json!({"clip_1": "/nowhere/take.mp4"});
+        assert!(create_with_files(studio, &templates_dir(), "talking-head", "", &Map::new(), gone.as_object().unwrap(), None).unwrap_err().contains("was not found"));
     }
 }

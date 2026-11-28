@@ -71,10 +71,13 @@ fn the_models_values_fill_the_timeline_and_the_users_values_win() {
     assert!(stdout.contains("not taken: Call to action: is 50 characters; at most 24 fit"), "{stdout}");
     assert!(stdout.contains("not taken: Accent color: only you can set this"), "{stdout}");
     assert!(stdout.contains("note: No number was given."), "{stdout}");
+    // The model wrote no proof number: the proof scene is left out (product intro's optional part).
+    assert!(stdout.contains("Proof: 0 (from 0 to 1)"), "{stdout}");
     let timeline = fs::read_to_string(out_dir.join("timeline.json")).unwrap();
     assert!(timeline.contains("Tidepool"));
     assert!(timeline.contains("My own tagline") && !timeline.contains("Budgeting that runs itself"), "--values wins");
     assert!(timeline.contains("Try it free"), "a rejected slot keeps its example");
+    assert!(!timeline.contains("\"id\": \"proof\""), "no proof scene without a number");
     assert!(!timeline.contains("#00ff00") && !timeline.contains("{{"));
     assert!(out_dir.join("assets/hero.jpg").is_file());
     // Only text went out: the slots and the description.

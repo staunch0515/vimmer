@@ -3,9 +3,9 @@
 // preview when large) and one field of a template's form (the example as placeholder, the count
 // against the limit, what does not fit).
 import { useState } from "react";
-import { useStudioApi } from "./api";
+import { errorText, useStudioApi } from "./api";
 import { cardHue } from "./format";
-import { slotProblem } from "./templateForm";
+import { fileName, slotProblem } from "./templateForm";
 import type { Orientation, TemplateSlot } from "./types";
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -87,5 +87,62 @@ export const SlotField = ({ slot, value, onChange, placeholder }: FieldProps) =>
       )}
       {problem && slot.kind !== "text" && <span className="st-count bad">{problem}</span>}
     </label>
+  );
+};
+
+type MediaProps = {
+  slot: TemplateSlot;
+  /** The file chosen on this computer, or null: the template's placeholder. */
+  file: string | null;
+  /** Whether a file can be chosen here (its placeholder is its own). */
+  canChoose: boolean;
+  onChoose: (path: string | null) => void;
+};
+
+/** A picture or clip field of a template's form: the placeholder it starts with, or a file chosen
+ *  on this computer (imported into the project when it is made). */
+export const MediaSlotField = ({ slot, file, canChoose, onChoose }: MediaProps) => {
+  const api = useStudioApi();
+  const [problem, setProblem] = useState<string | null>(null);
+  const video = slot.kind === "video";
+  const choose = async () => {
+    setProblem(null);
+    try {
+      if (video) {
+        const picked = await api.pickVideoFile();
+        if (picked) onChoose(picked);
+      } else {
+        const picked = (await api.pickMediaFiles()).find((p) => /\.(png|jpe?g|webp|gif|heic|avif)$/i.test(p));
+        if (picked) onChoose(picked);
+      }
+    } catch (e) {
+      setProblem(errorText(e));
+    }
+  };
+  return (
+    <div className="field" data-slot={slot.id} data-media-slot={slot.kind}>
+      <span className="field-label">
+        {slot.label}
+        <span className="dim"> · {video ? "clip" : "picture"}</span>
+      </span>
+      <span className="st-media-slot" title={slot.hint}>
+        {file ? (
+          <span className="st-media-name" data-media-chosen>{fileName(file)}</span>
+        ) : (
+          <span className="st-media-name dim">Placeholder: {fileName(String(slot.example))}</span>
+        )}
+        {canChoose && (
+          <button type="button" className="btn small" onClick={() => void choose()} data-media-choose>
+            {file ? "Change…" : "Choose file…"}
+          </button>
+        )}
+        {file && (
+          <button type="button" className="btn ghost small" onClick={() => onChoose(null)} aria-label={`Use the placeholder for ${slot.label}`}>
+            ×
+          </button>
+        )}
+      </span>
+      {problem && <span className="st-count bad">{problem}</span>}
+    </div>
   );
 };

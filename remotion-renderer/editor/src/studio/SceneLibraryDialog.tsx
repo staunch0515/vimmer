@@ -277,9 +277,9 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const format = library.format;
-  const fields = t.slots.filter((s) => s.kind !== "image");
-  const images = t.slots.filter((s) => s.kind === "image");
-  const choices = imageChoices(assets);
+  const fields = t.slots.filter((s) => s.kind !== "image" && s.kind !== "video");
+  const images = t.slots.filter((s) => s.kind === "image" || s.kind === "video");
+  const choicesOf = (kind: string) => imageChoices(assets, kind === "video" ? "video" : "image");
   const problems = fields.filter((s) => slotProblem(s, typed[s.id]));
 
   const submit = async () => {
@@ -326,7 +326,7 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
             <label key={slot.id} className="field" data-slot={slot.id}>
               <span className="field-label">{slot.label}</span>
               <select value={typed[slot.id] ?? ""} onChange={(e) => onType(slot.id, e.target.value)} title={slot.hint}>
-                {choices.map((c) => (
+                {choicesOf(slot.kind).map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
                   </option>
@@ -335,9 +335,10 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
             </label>
           ))}
         </div>
-        {images.length > 0 && choices.length === 1 && (
+        {images.length > 0 && images.every((s) => choicesOf(s.kind).length === 1) && (
           <p className="dim" data-scene-images>
-            The scene starts with its sample picture{images.length === 1 ? "" : "s"}; import your own in Assets to pick them here, or replace the file later.
+            The scene starts with its sample {images.some((s) => s.kind === "video") ? "clip" : "picture"}
+            {images.length === 1 ? "" : "s"}; import your own in Assets to pick them here, or replace the file later.
           </p>
         )}
         {error && <div className="st-inline bad" role="alert">{error}</div>}

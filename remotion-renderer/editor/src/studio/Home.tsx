@@ -216,9 +216,9 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
       setDialog(null);
       await onOpen(await api.openProject(made.dir));
     });
-  const createFromTemplate = async (templateId: string, name: string, values: TemplateValues) => {
+  const createFromTemplate = async (templateId: string, name: string, values: TemplateValues, files: Record<string, string>) => {
     // A value that does not fit is the dialog's to show: this throws with the shell's message.
-    const made = await api.createFromTemplate(templateId, name, values);
+    const made = await api.createFromTemplate(templateId, name, values, files);
     setDialog(null);
     await onOpen(await api.openProject(made.dir));
     await refresh();

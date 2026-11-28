@@ -334,3 +334,65 @@ fn the_prompt_is_embedded_with_its_rules() {
     let tokens = vimmer_media::rough_tokens(crate::generate::FILL_PROMPT);
     assert!(tokens.abs_diff(PROMPT_TOKENS) < 300, "PROMPT_TOKENS is {PROMPT_TOKENS}, the prompt is about {tokens}");
 }
+
+/// Two optional points (title + voice line each) after a title: a model fills groups whole.
+fn grouped() -> Template {
+    let point = |k: u32| json!({"$item": format!("point.{k}"), "id": format!("p{k}"), "duration_ms": 2000, "text": format!("{{{{t{k}}}}}"), "highlights": [], "image": null,
+        "motion": "static", "audio": null, "narration": {"voice": null, "text": format!("{{{{say{k}}}}}")}});
+    let t = Template {
+        dir: PathBuf::from("/nowhere"),
+        meta: serde_json::from_value(json!({
+            "schema": template::SCHEMA, "id": "grouped", "name": "Grouped", "description": "A title and up to two points.",
+            "orientation": "landscape", "duration_s": 6,
+            "slots": [
+                {"id": "title", "label": "Title", "kind": "text", "max": 10, "example": "Hello"},
+                {"id": "t1", "label": "Point 1", "kind": "text", "max": 10, "example": "One"},
+                {"id": "say1", "label": "Voice 1", "kind": "text", "max": 30, "example": "Say one", "spoken": true},
+                {"id": "t2", "label": "Point 2", "kind": "text", "max": 10, "example": "Two"},
+                {"id": "say2", "label": "Voice 2", "kind": "text", "max": 30, "example": "Say two", "spoken": true},
+            ],
+            "groups": [{"id": "point", "label": "Points", "item": "point", "min": 0, "items": [["t1", "say1"], ["t2", "say2"]]}],
+        }))
+        .unwrap(),
+        timeline: json!({"fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
+            "scenes": [{"id": "a", "duration_ms": 2000, "text": "{{title}}", "highlights": [], "image": null, "motion": "static", "audio": null}, point(1), point(2)]}),
+    };
+    t.check().unwrap();
+    t
+}
+
+#[test]
+fn the_request_carries_the_groups_and_a_reply_may_fill_fewer() {
+    let fx = Fixture::new("groups");
+    fx.reply(None, json!({"title": "Launch", "t1": "Fast", "say1": "It is fast.", "t2": "", "say2": ""}), "Only one point is given.");
+    let got = fx.run(&grouped(), &opts()).unwrap();
+    assert_eq!(fx.request(1)["groups"], json!([{"id": "point", "label": "Points", "min": 0, "max": 2, "items": [["t1", "say1"], ["t2", "say2"]]}]));
+    assert_eq!(Value::Object(got.values.clone()), json!({"title": "Launch", "t1": "Fast", "say1": "It is fast.", "point": 1}), "one point, counted");
+    assert_eq!(fx.runs(), 1);
+    let filled = grouped().fill(&got.values).unwrap();
+    assert_eq!(filled["scenes"].as_array().unwrap().len(), 2, "the second point is left out, not filled with its example");
+    // A request for a template without groups has no such key (unchanged).
+    assert!(request(&tiny(), &opts(), &[]).get("groups").is_none());
+}
+
+#[test]
+fn a_half_written_item_is_sent_back_whole_and_kept_when_corrected() {
+    let fx = Fixture::new("half");
+    // Point 2's voice line is too long: both of its slots are turned down and asked for again.
+    fx.reply(Some(1), json!({"title": "Launch", "t1": "Fast", "say1": "It is fast.", "t2": "Cheap", "say2": "x".repeat(40)}), "");
+    fx.reply(None, json!({"say2": "It costs little."}), "");
+    let got = fx.run(&grouped(), &opts()).unwrap();
+    assert_eq!(fx.runs(), 2);
+    let feedback = fx.request(2)["history"][0]["feedback"].as_str().unwrap().to_string();
+    assert_eq!(feedback, "`t2`: Point 2: left out, because point 2 is taken whole\n`say2`: Voice 2: is 40 characters; at most 30 fit");
+    // The correction gave only the voice line; the title from the first reply stands with it.
+    assert_eq!(Value::Object(got.values.clone()), json!({"title": "Launch", "t1": "Fast", "say1": "It is fast.", "t2": "Cheap", "say2": "It costs little.", "point": 2}));
+    assert_eq!(got.rejected, Vec::<String>::new());
+    // Still wrong after the retry: the whole item is left out and the video has one point.
+    let fx = Fixture::new("half-still");
+    fx.reply(None, json!({"title": "Launch", "t1": "Fast", "say1": "It is fast.", "t2": "Cheap", "say2": "x".repeat(40)}), "");
+    let got = fx.run(&grouped(), &opts()).unwrap();
+    assert_eq!(got.values["point"], json!(1));
+    assert!(!got.values.contains_key("t2") && !got.values.contains_key("say2"), "{:?}", got.values);
+    assert!(got.rejected.iter().any(|r| r.starts_with("Voice 2: is 40")), "{:?}", got.rejected);
+}

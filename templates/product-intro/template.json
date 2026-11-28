@@ -2,10 +2,10 @@
   "schema": "vimmer-template/1",
   "id": "product-intro",
   "name": "Product intro",
-  "description": "A 35-second product video: the name and a hero image, the problem, three features, one number that proves it, and a call to action. Animated panels, icons, a counter in a drawn ring, a progress bar; narration and upbeat music.",
+  "description": "A 35-second product video: the name and a hero image, the problem, three features, one number that proves it (left out when there is none), and a call to action. Animated panels, icons, a counter in a drawn ring, a progress bar; narration and upbeat music.",
   "orientation": "landscape",
   "duration_s": 35,
-  "guidance": "Write for a short product video. Plain, concrete language; no superlatives the description does not support. Every on-screen text must fit its limit. Narration lines are spoken, one sentence each, and say the same thing as the scene shows without repeating it word for word. Never invent facts: if the description gives no usable number, pick the closest claim it does support and keep the number honest.",
+  "guidance": "Write for a short product video. Plain, concrete language; no superlatives the description does not support. Every on-screen text must fit its limit. Narration lines are spoken, one sentence each, and say the same thing as the scene shows without repeating it word for word. Never invent facts: the proof is optional, so if the description gives no number that proves what it says, leave the whole proof empty (its number, unit, label and spoken line) and the video has no proof scene.",
   "summary": "Name, problem, three features, a proof number and a call to action.",
   "good_for": [
     "Product launches",
@@ -213,6 +213,22 @@
       "example": "Try Acme Notes free today.",
       "hint": "Spoken over the call to action.",
       "spoken": true
+    }
+  ],
+  "groups": [
+    {
+      "id": "proof",
+      "label": "Proof",
+      "item": "proof number",
+      "min": 0,
+      "items": [
+        [
+          "stat_value",
+          "stat_suffix",
+          "stat_label",
+          "narration_proof"
+        ]
+      ]
     }
   ]
 }

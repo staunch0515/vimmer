@@ -124,6 +124,13 @@ def build_user_message(req):
     out += ["", f"Language to write in: {LANGUAGE_NAMES.get(lang, lang)} ({lang}).", "", "Slots:"]
     for slot in req["slots"]:
         out += slot_lines(slot)
+    groups = req.get("groups") or []
+    if groups:
+        out += ["", "Groups (parts that repeat; write from min to max items, each item whole, unused items as \"\"):"]
+        for g in groups:
+            out.append(f"- {g['id']} ({g['label']}): from {g['min']} to {g['max']} items")
+            for k, item in enumerate(g["items"], 1):
+                out.append(f"    item {k}: {', '.join(item)}")
     out += ["", "<description>", str(req["description"]).strip(), "</description>"]
     return "\n".join(out)
 

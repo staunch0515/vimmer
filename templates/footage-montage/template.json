@@ -1,0 +1,189 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "footage-montage",
+  "name": "Footage montage",
+  "description": "Three to six of your clips cut to music (素材混剪): a title card, each clip for one beat-synced cut with a slow push or drift and an optional caption, and an ending card. The clips play muted under upbeat music, looped if they are shorter than their cut; the cuts snap to the beat.",
+  "orientation": "landscape",
+  "duration_s": 22,
+  "summary": "Three to six of your clips cut to the beat, with captions, a title and an ending.",
+  "good_for": [
+    "Trips and events",
+    "Recaps",
+    "Social posts"
+  ],
+  "poster_ms": 4200,
+  "guidance": "The clips are the user's footage and you cannot see them. Write one short caption per clip the description mentions, in its order, from three to six; a caption names the moment (a place, an action), a few words, no full sentence. Leave a caption empty when the description says nothing about that clip. The title is a few plain words; the line above it a place or a date only when the description gives one. The ending is a short line, not a summary.",
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 40,
+      "example": "A weekend in the hills",
+      "hint": "A few words over the opening."
+    },
+    {
+      "id": "kicker",
+      "label": "Line above the title",
+      "kind": "text",
+      "max": 40,
+      "example": "June 2026",
+      "hint": "A place, a date or who was there. Optional.",
+      "required": false
+    },
+    {
+      "id": "clip_1",
+      "label": "Clip 1",
+      "kind": "video",
+      "example": "assets/clips/clip-1.mp4",
+      "hint": "Your footage for cut 1: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_1",
+      "label": "Caption 1",
+      "kind": "text",
+      "max": 40,
+      "example": "First light on the ridge",
+      "hint": "A few words over clip 1. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "clip_2",
+      "label": "Clip 2",
+      "kind": "video",
+      "example": "assets/clips/clip-2.mp4",
+      "hint": "Your footage for cut 2: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_2",
+      "label": "Caption 2",
+      "kind": "text",
+      "max": 40,
+      "example": "A lake like glass",
+      "hint": "A few words over clip 2. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "clip_3",
+      "label": "Clip 3",
+      "kind": "video",
+      "example": "assets/clips/clip-3.mp4",
+      "hint": "Your footage for cut 3: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_3",
+      "label": "Caption 3",
+      "kind": "text",
+      "max": 40,
+      "example": "Through the pines",
+      "hint": "A few words over clip 3. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "clip_4",
+      "label": "Clip 4",
+      "kind": "video",
+      "example": "assets/clips/clip-4.mp4",
+      "hint": "Your footage for cut 4: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_4",
+      "label": "Caption 4",
+      "kind": "text",
+      "max": 40,
+      "example": "Sunset by the water",
+      "hint": "A few words over clip 4. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "clip_5",
+      "label": "Clip 5",
+      "kind": "video",
+      "example": "assets/clips/clip-5.mp4",
+      "hint": "Your footage for cut 5: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_5",
+      "label": "Caption 5",
+      "kind": "text",
+      "max": 40,
+      "example": "Dinner in the old town",
+      "hint": "A few words over clip 5. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "clip_6",
+      "label": "Clip 6",
+      "kind": "video",
+      "example": "assets/clips/clip-6.mp4",
+      "hint": "Your footage for cut 6: its first 2.6 seconds are used (looped if shorter), muted under the music. Replace it in Assets after the project is made (or choose a file here); turn its sound up in the scene inspector."
+    },
+    {
+      "id": "caption_6",
+      "label": "Caption 6",
+      "kind": "text",
+      "max": 40,
+      "example": "One more walk",
+      "hint": "A few words over clip 6. Optional: left empty, the clip has none.",
+      "required": false
+    },
+    {
+      "id": "ending",
+      "label": "Ending",
+      "kind": "text",
+      "max": 40,
+      "example": "Until next summer",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "credit",
+      "label": "Credit",
+      "kind": "text",
+      "max": 40,
+      "example": "Filmed by Alex",
+      "hint": "Under the ending. Optional.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "The film-frame bars, the line above the title and the rule at the end."
+    }
+  ],
+  "groups": [
+    {
+      "id": "clip",
+      "label": "Clips",
+      "item": "clip",
+      "min": 3,
+      "items": [
+        [
+          "clip_1",
+          "caption_1"
+        ],
+        [
+          "clip_2",
+          "caption_2"
+        ],
+        [
+          "clip_3",
+          "caption_3"
+        ],
+        [
+          "clip_4",
+          "caption_4"
+        ],
+        [
+          "clip_5",
+          "caption_5"
+        ],
+        [
+          "clip_6",
+          "caption_6"
+        ]
+      ]
+    }
+  ]
+}

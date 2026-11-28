@@ -48,8 +48,10 @@ export interface StudioApi {
   createProject(name: string, lang: Lang | null, orientation: Orientation): Promise<ProjectSummary>;
   /** The video templates that ship with the app. */
   listTemplates(): Promise<TemplateInfo[]>;
-  /** A new project from a template: slots left out or blank take the template's example. */
-  createFromTemplate(templateId: string, name: string, values: TemplateValues): Promise<ProjectSummary>;
+  /** A new project from a template: slots left out or blank take the template's example; a
+   *  group's id gives how many of its items are used. `files`: slot id to a picture or clip on
+   *  this computer, imported into the project for that slot. */
+  createFromTemplate(templateId: string, name: string, values: TemplateValues, files?: Record<string, string>): Promise<ProjectSummary>;
   /** The cost of asking a model to fill the template. Free: no API call is made. */
   templateFillEstimate(args: TemplateFillArgs): Promise<TemplateFillEstimate>;
   /** Asks a model for the template's texts (paid). Call only after the user confirmed the estimate. */
@@ -143,7 +145,7 @@ export const tauriApi: StudioApi = {
   listProjects: () => invoke("list_projects"),
   createProject: (name, lang, orientation) => invoke("create_project", { name, lang, orientation }),
   listTemplates: () => invoke("list_templates"),
-  createFromTemplate: (templateId, name, values) => invoke("create_from_template", { templateId, name, values }),
+  createFromTemplate: (templateId, name, values, files) => invoke("create_from_template", { templateId, name, values, files: files ?? {} }),
   templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
   templateFill: (args) => invoke("template_fill", { ...args }),
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),

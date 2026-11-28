@@ -1,0 +1,49 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "full-clip",
+  "name": "Full-screen clip",
+  "summary": "A video clip filling the screen, with a boxed caption.",
+  "description": "One of your clips fills the screen with a slow push in; a short accent rule and a caption in a dark box rise in at the bottom. The clip plays muted and loops if it is shorter than the scene (turn its sound up, or let the scene follow its length, in the scene inspector). Crossfades in.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2500,
+  "slots": [
+    {
+      "id": "clip",
+      "label": "Clip",
+      "kind": "video",
+      "example": "assets/scene-library/full-clip/clip.mp4",
+      "hint": "A video of the project; cropped to fill the screen, its start is used."
+    },
+    {
+      "id": "caption",
+      "label": "Caption",
+      "kind": "text",
+      "max": 70,
+      "example": "First light on the ridge",
+      "hint": "What the clip shows, in one short line.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f4a261",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

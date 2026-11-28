@@ -750,6 +750,69 @@ def photo_split():
              {L: build(L), P: build(P)}, {own(i, "photo.jpg"): PHOTOS / "photo-2.jpg"}, poster_ms=3500)
 
 
+CLIPS = REPO / "templates" / "footage-montage" / "assets" / "clips"
+
+
+def full_clip():
+    """full-photo with a video clip: muted, looped to the scene's length, a boxed caption."""
+    i = "full-clip"
+    ms = 5000
+
+    def build(fmt):
+        box = {"color": "#0c0b0acc", "padding": 0.5, "radius": 0.25}
+        if fmt == L:
+            cap = text("caption", 0.06, 0.74, 0.62, "{{caption}}", 0.05, "#ffffff", weight=600, align="left", line_height=1.2, background=box,
+                       start_ms=500, enter=enter("slide_up", 600, "ease_out"))
+            rule_ = line("rule", 0.06, 0.69, 0.05, sw=0.005, start_ms=300, enter=enter("slide_right", 500))
+        else:
+            cap = text("caption", 0.07, 0.72, 0.86, "{{caption}}", 0.036, "#ffffff", weight=600, align="left", line_height=1.25, background=box,
+                       start_ms=500, enter=enter("slide_up", 600, "ease_out"))
+            rule_ = line("rule", 0.07, 0.69, 0.1, sw=0.004, start_ms=300, enter=enter("slide_right", 500))
+        s = scene(i, ms, [cap, rule_], keyframes=[kf(0, "ease_in_out", scale=1.0), kf(ms, scale=1.06)], transition={"kind": "fade", "duration_ms": 500})
+        # The clip fills the frame, muted and looped if it is shorter than the scene.
+        s["video"] = {"src": "{{clip}}", "volume": 0, "fit": "cover", "fit_time": "loop"}
+        return s
+
+    template(i, "Full-screen clip", "Pictures", "dark", "A video clip filling the screen, with a boxed caption.",
+             "One of your clips fills the screen with a slow push in; a short accent rule and a caption in a dark box rise in at the bottom. The clip plays muted and loops if it is shorter than the scene (turn its sound up, or let the scene follow its length, in the scene inspector). Crossfades in.",
+             [slot("clip", "Clip", "video", own(i, "clip.mp4"), "A video of the project; cropped to fill the screen, its start is used."),
+              slot("caption", "Caption", "text", "First light on the ridge", "What the clip shows, in one short line.", max=70, required=False),
+              accent("#f4a261"), voice()],
+             {L: build(L), P: build(P)}, {own(i, "clip.mp4"): CLIPS / "clip-1.mp4"}, poster_ms=2500)
+
+
+def clip_text():
+    """photo-split with a video clip: the clip on one half, a headline and a sentence on the other."""
+    i = "clip-text"
+    ms = 6000
+
+    def build(fmt):
+        if fmt == L:
+            vid = {"id": "clip", "kind": "video", "src": "{{clip}}", "x": 0, "y": 0, "width": 0.5, "height": 1, "z": -5, "fit": "cover",
+                   "fit_time": "loop", "volume": 0, "enter": enter("slide_right", 700, "ease_out")}
+            t = [text("kicker", 0.56, 0.28, 0.38, "{{kicker}}", 0.03, ACC_T, weight=700, align="left", start_ms=400, enter=enter("fade", 500)),
+                 head("title", 0.56, 0.34, 0.38, "{{title}}", 0.068, weight=800, align="left", line_height=1.1, reveal="words", start_ms=600),
+                 line("rule", 0.56, 0.6, 0.08, start_ms=1200, enter=enter("slide_right", 500)),
+                 text("body", 0.56, 0.63, 0.38, "{{body}}", 0.034, SOFT, weight=500, align="left", line_height=1.4, start_ms=1400, enter=enter("slide_up", 500))]
+        else:
+            vid = {"id": "clip", "kind": "video", "src": "{{clip}}", "x": 0, "y": 0, "width": 1, "height": 0.48, "z": -5, "fit": "cover",
+                   "fit_time": "loop", "volume": 0, "enter": enter("slide_down", 700, "ease_out")}
+            t = [text("kicker", 0.08, 0.53, 0.84, "{{kicker}}", 0.026, ACC_T, weight=700, align="left", start_ms=400, enter=enter("fade", 500)),
+                 head("title", 0.08, 0.565, 0.84, "{{title}}", 0.054, weight=800, align="left", line_height=1.1, reveal="words", start_ms=600),
+                 line("rule", 0.08, 0.735, 0.16, start_ms=1200, enter=enter("slide_right", 500)),
+                 text("body", 0.08, 0.755, 0.84, "{{body}}", 0.03, SOFT, weight=500, align="left", line_height=1.4, start_ms=1400, enter=enter("slide_up", 500))]
+        return scene(i, ms, [rect("bg", 0, 0, 1, 1, fill=BG, z=-10), vid] + t, transition={"kind": "fade", "duration_ms": 600})
+
+    template(i, "Clip and text", "Pictures", "light", "A video clip on one half, a headline and a sentence on the other.",
+             "One of your clips plays on the left half (16:9) or the top half (9:16), muted and looped; beside it a small accent line, a headline revealed word by word, a rule and a sentence.",
+             [slot("clip", "Clip", "video", own(i, "clip.mp4"), "A video of the project; cropped to fill its half, muted."),
+              slot("kicker", "Line above", "text", "Day two", "A place, a time or a topic.", max=30, required=False),
+              slot("title", "Headline", "text", "A lake so still it looked like glass", "The point of the clip.", max=44),
+              slot("body", "Detail", "text", "We walked for an hour and did not meet a soul.", "One or two short sentences.", max=100, required=False),
+              accent("#d9381e"), voice()],
+             {L: build(L), P: build(P)}, {own(i, "clip.mp4"): CLIPS / "clip-2.mp4"}, poster_ms=3500)
+
+
 # ====================================================================== People
 
 def lower_third():
@@ -914,7 +977,7 @@ def photo_strip():
 
 def write():
     for fn in [opening_title, photo_title, count_title, chapter, statement, quote, comparison, lambda: feature("left"), lambda: feature("right"),
-               feature_stack, numbered_point, three_steps, checklist, key_number, bar_chart, stat_pair, full_photo, framed_print, photo_split,
+               feature_stack, numbered_point, three_steps, checklist, key_number, bar_chart, stat_pair, full_photo, framed_print, photo_split, full_clip, clip_text,
                lower_third, speaker_card, call_to_action, wrap_up, photo_strip]:
         fn()
     ROOT.mkdir(exist_ok=True)

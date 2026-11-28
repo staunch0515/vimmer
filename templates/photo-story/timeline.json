@@ -149,7 +149,12 @@
         {
           "id": "print-b",
           "kind": "image",
-          "src": "{{photo_5}}",
+          "src": {
+            "$by_count": "photo",
+            "3": "{{photo_3}}",
+            "4": "{{photo_4}}",
+            "5": "{{photo_5}}"
+          },
           "fit": "cover",
           "x": 0.83,
           "y": 0.495,
@@ -352,7 +357,7 @@
           "x": 0.06,
           "y": 0.08,
           "width": 0.1,
-          "text": "01 / 05",
+          "text": "01 / 0{{count.photo}}",
           "font_size": 0.03,
           "weight": 700,
           "align": "left",
@@ -445,7 +450,7 @@
           "x": 0.06,
           "y": 0.08,
           "width": 0.1,
-          "text": "02 / 05",
+          "text": "02 / 0{{count.photo}}",
           "font_size": 0.03,
           "weight": 700,
           "align": "left",
@@ -629,7 +634,7 @@
           "x": 0.06,
           "y": 0.08,
           "width": 0.1,
-          "text": "03 / 05",
+          "text": "03 / 0{{count.photo}}",
           "font_size": 0.03,
           "weight": 700,
           "align": "left",
@@ -664,6 +669,7 @@
       ]
     },
     {
+      "$item": "photo.4",
       "id": "photo-4",
       "duration_ms": 6000,
       "text": null,
@@ -724,7 +730,7 @@
           "x": 0.06,
           "y": 0.08,
           "width": 0.1,
-          "text": "04 / 05",
+          "text": "04 / 0{{count.photo}}",
           "font_size": 0.03,
           "weight": 700,
           "align": "left",
@@ -759,6 +765,7 @@
       ]
     },
     {
+      "$item": "photo.5",
       "id": "photo-5",
       "duration_ms": 6000,
       "text": null,
@@ -817,7 +824,7 @@
           "x": 0.06,
           "y": 0.08,
           "width": 0.1,
-          "text": "05 / 05",
+          "text": "05 / 0{{count.photo}}",
           "font_size": 0.03,
           "weight": 700,
           "align": "left",
@@ -893,7 +900,12 @@
           "kind": "image",
           "src": "{{photo_1}}",
           "fit": "cover",
-          "x": 0.15000000000000002,
+          "x": {
+            "$by_count": "photo",
+            "3": 0.325,
+            "4": 0.2375,
+            "5": 0.15000000000000002
+          },
           "y": 0.66,
           "width": 0.16,
           "height": 0.16,
@@ -922,7 +934,12 @@
           "kind": "image",
           "src": "{{photo_2}}",
           "fit": "cover",
-          "x": 0.325,
+          "x": {
+            "$by_count": "photo",
+            "3": 0.5,
+            "4": 0.4125,
+            "5": 0.325
+          },
           "y": 0.66,
           "width": 0.16,
           "height": 0.16,
@@ -951,7 +968,12 @@
           "kind": "image",
           "src": "{{photo_3}}",
           "fit": "cover",
-          "x": 0.5,
+          "x": {
+            "$by_count": "photo",
+            "3": 0.675,
+            "4": 0.5875,
+            "5": 0.5
+          },
           "y": 0.66,
           "width": 0.16,
           "height": 0.16,
@@ -976,11 +998,17 @@
           ]
         },
         {
+          "$item": "photo.4",
           "id": "thumb-4",
           "kind": "image",
           "src": "{{photo_4}}",
           "fit": "cover",
-          "x": 0.675,
+          "x": {
+            "$by_count": "photo",
+            "3": 0.85,
+            "4": 0.7625,
+            "5": 0.675
+          },
           "y": 0.66,
           "width": 0.16,
           "height": 0.16,
@@ -1005,11 +1033,17 @@
           ]
         },
         {
+          "$item": "photo.5",
           "id": "thumb-5",
           "kind": "image",
           "src": "{{photo_5}}",
           "fit": "cover",
-          "x": 0.85,
+          "x": {
+            "$by_count": "photo",
+            "3": 1.025,
+            "4": 0.9375,
+            "5": 0.85
+          },
           "y": 0.66,
           "width": 0.16,
           "height": 0.16,

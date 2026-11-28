@@ -15,6 +15,7 @@ pub mod media_catalog;
 mod model;
 pub mod scene_template;
 pub mod template;
+pub mod template_groups;
 pub mod template_ai;
 pub mod understand;
 
