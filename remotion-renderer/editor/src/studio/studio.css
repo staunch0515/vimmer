@@ -298,3 +298,8 @@
 .st-scene-blank { display: grid; place-items: center; background: transparent; border: 1.5px dashed var(--border-strong); border-bottom: 0; box-sizing: border-box; }
 .st-scene-blank span { font-size: 34px; font-weight: 300; color: var(--text-2); line-height: 1; }
 .st-scene-fit { display: block; margin-top: 6px; font-size: 12px; }
+
+/* ---- History tab (HistoryPanel.tsx) and the save state next to the file name. */
+.st-autosave { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.st-history-day { padding: 10px 12px 2px; }
+.save-state { margin-left: 8px; font-size: 12px; color: var(--text-3, var(--text-2)); white-space: nowrap; }

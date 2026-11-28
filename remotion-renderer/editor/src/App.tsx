@@ -102,9 +102,10 @@ import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinishe
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
 import { Modal } from "./studio/Modal";
 import { SceneLibraryDialog } from "./studio/SceneLibraryDialog";
+import { AUTOSAVE_IDLE_MS, autosaveEnabled, clockLabel, saveStateLabel, setAutosaveEnabled, shouldAutosave } from "./studio/history";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
-import type { AssetInfo, ChangedAsset, FilledScene, OpenedProject, ProjectSummary } from "./studio/types";
+import type { AssetInfo, ChangedAsset, FilledScene, OpenedProject, ProjectSummary, SaveKind, VersionInfo } from "./studio/types";
 import { mediaStore } from "./clipMedia";
 import { useTimelineMedia } from "./timelineMedia";
 import { consecutive, spreadClip } from "./clipTrim";
@@ -172,6 +173,17 @@ export const App = () => {
   // Asked before a document with unsaved changes is replaced by another one.
   const [leave, setLeave] = useState<{ action: string; then: () => void } | null>(null);
   const [leaveSaving, setLeaveSaving] = useState(false);
+  // Saving by itself (studio/history.ts): a project saves a moment after each change, and when the
+  // editor is left; every save is a version in the History tab.
+  const [autosave, setAutosave] = useState(() => autosaveEnabled(typeof window === "undefined" ? null : window.localStorage));
+  const autosaveRef = useRef(autosave);
+  autosaveRef.current = autosave;
+  const [savingNow, setSavingNow] = useState(false);
+  const savingRef = useRef(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
+  /** Set by a restore: the next save of the project is recorded as "restore". */
+  const nextKindRef = useRef<SaveKind | null>(null);
   const projectRef = useRef(project);
   projectRef.current = project;
   const screenRef = useRef(screen);
@@ -281,7 +293,7 @@ export const App = () => {
 
   useEffect(() => {
     let off: (() => void) | undefined;
-    void guardClose(() => dirtyRef.current, "You have unsaved changes. Close anyway?").then((f) => (off = f));
+    void guardClose(() => dirtyRef.current, "You have unsaved changes. Close anyway?", () => autoSaveNow()).then((f) => (off = f));
     return () => off?.();
   }, []);
 
@@ -532,7 +544,7 @@ export const App = () => {
       : null;
 
   const [naming, setNaming] = useState<{ resolve: (name: string | null) => void } | null>(null);
-  const discardOk = async () => !dirtyRef.current || (await confirmDiscard("Discard unsaved changes?"));
+  const discardOk = async () => !dirtyRef.current || (await autoSaveNow()) || (await confirmDiscard("Discard unsaved changes?"));
 
   /** The editor now holds a plain file (or nothing saved yet), not a project. */
   const leaveProject = () => {
@@ -584,25 +596,40 @@ export const App = () => {
     }
   };
 
-  /** Saves the document. Resolves to whether it is saved now. */
-  const doSave = async (saveAs: boolean): Promise<boolean> => {
+  /** Saves the document. Resolves to whether it is saved now. `kind`: why a project is saved (its history keeps the version). */
+  const doSave = async (saveAs: boolean, kind: SaveKind = "manual"): Promise<boolean> => {
     try {
       if (project && !saveAs) {
+        if (savingRef.current) return false;
+        savingRef.current = true;
+        setSavingNow(true);
+        // A restored version is recorded as such by the save that follows it, whatever starts it.
+        const why = nextKindRef.current ?? kind;
+        nextKindRef.current = null;
+        try {
         // Files of the project are saved by id (`asset:<id>`, mediaRefs.ts): references by path
         // that name one become ids first, here, so the document shown is the one written. The
         // shell does the same for anything this missed (its answer is the text it wrote).
         const named = toIds(state.timeline, idOfPath);
         const sent = named.changed ? serialize(named.timeline) : text;
-        const { timelineJson: written, converted, ...summary } = await tauriApi.saveProject(project.dir, sent);
+        const { timelineJson: written, converted, ...summary } = await tauriApi.saveProject(project.dir, sent, why);
         setProject(summary);
         const final = written ?? sent;
-        if (final !== text) dispatch({ type: "replaceRefs", timeline: parseTimeline(final) });
+        // Only when the document is still the one sent: edits made while it was saving stay (and
+        // are saved next), instead of being replaced by the text written.
+        if (final !== text && serialize(stateRef.current.timeline) === text) dispatch({ type: "replaceRefs", timeline: parseTimeline(final) });
         setSaved(final);
         setError(null);
         if (named.changed + (converted ?? 0) > 0) {
           setSaveNote("Saved. The project's files are now referenced by id, so renaming or replacing a file keeps the timeline working.");
         }
+        setSavedAt(Date.now());
+        setHistoryKey((k) => k + 1);
         return true;
+        } finally {
+          savingRef.current = false;
+          setSavingNow(false);
+        }
       }
       // In a project, "Save as" writes a copy of the timeline elsewhere, with the project files it
       // names (recordings, voice-over, pictures) in a "-files" folder next to it, so the copy can
@@ -650,6 +677,47 @@ export const App = () => {
     }
   };
 
+  const doSaveRef = useRef(doSave);
+  doSaveRef.current = doSave;
+  /** Saves the open project now if it saves by itself and has changes. Resolves to whether it is saved now. */
+  const autoSaveNow = async (): Promise<boolean> => {
+    if (!projectRef.current || !dirtyRef.current) return !dirtyRef.current;
+    if (!autosaveRef.current) return false;
+    return doSaveRef.current(false, "auto");
+  };
+  // A moment after the last change (at once after a restore), the project saves by itself.
+  useEffect(() => {
+    if (!shouldAutosave({ inProject: !!project, dirty, enabled: autosave, saving: savingNow })) return;
+    const handle = window.setTimeout(() => void doSaveRef.current(false, "auto"), nextKindRef.current ? 0 : AUTOSAVE_IDLE_MS);
+    return () => window.clearTimeout(handle);
+  }, [text, saved, project?.dir, autosave, savingNow, dirty]);
+  // ...and when the window loses focus or is hidden.
+  useEffect(() => {
+    const flush = () => void autoSaveNow();
+    const onVisibility = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("blur", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const changeAutosave = (on: boolean) => {
+    setAutosave(on);
+    setAutosaveEnabled(typeof window === "undefined" ? null : window.localStorage, on);
+  };
+  /** Brings a saved version back: the current state is saved first (so it is a version too), and the restore is one undo step. */
+  const restoreVersion = async (v: VersionInfo) => {
+    const p = projectRef.current;
+    if (!p) return;
+    if (dirtyRef.current && !(await doSaveRef.current(false, "auto"))) throw new Error("Could not save the current state first, so nothing was restored.");
+    const restored = parseTimeline(await tauriApi.readVersion(p.dir, v.id));
+    nextKindRef.current = "restore";
+    dispatch({ type: "commitTimeline", timeline: restored, selection: { kind: "none" } });
+    setEditNote({ text: `Restored the version of ${clockLabel(v.savedMs)}. Undo (⌘Z) goes back.`, warn: false });
+  };
+
   /** Shows a project in the editor. Throws when its timeline cannot be read. */
   const showProject = async (opened: OpenedProject) => {
     const t = parseTimeline(opened.timelineJson);
@@ -674,6 +742,8 @@ export const App = () => {
       return;
     }
     if (!dirtyRef.current) return showProject(opened);
+    // A project that saves by itself is saved now, without asking.
+    if (await autoSaveNow()) return showProject(opened);
     setLeave({ action: `Open “${opened.project.name}”`, then: () => void showProject(opened).catch((e) => setError(errorText(e))) });
   };
 
@@ -1277,9 +1347,10 @@ export const App = () => {
     <>
     <div className="studio" inert={screen === "home"}>
       <Toolbar
-        onHome={inTauri() ? () => setScreen("home") : undefined}
+        onHome={inTauri() ? () => (void autoSaveNow(), setScreen("home")) : undefined}
         fileName={docName}
         dirty={dirty}
+        saveState={project ? saveStateLabel({ saving: savingNow, dirty, savedAt, auto: autosave }) : null}
         problemCount={listed.length}
         format={timeline.resolution}
         formats={[...ALLOWED_RESOLUTIONS]}
@@ -1344,7 +1415,8 @@ export const App = () => {
               onAssets={onProjectAssets}
               onNameByIds={nameFilesByIds}
               onAssetChanged={onAssetChanged}
-              onHome={() => setScreen("home")}
+              onHome={() => (void autoSaveNow(), setScreen("home"))}
+              history={{ refreshKey: historyKey, dirty, autosave, onAutosave: changeAutosave, onRestore: restoreVersion }}
             />
           ) : (
             <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={() => void doSave(false)} />
@@ -1574,7 +1646,9 @@ export const App = () => {
         onInsert={(filled, name) => insertFromLibrary(filled, name, sceneLibraryAt)}
       />
     )}
-    {leave && (
+    {/* While "Save" asks for the draft's project name, the name dialog must be the one on top: the
+        leave dialog waits for that save, so drawn over it, it would block the very dialog it waits for. */}
+    {leave && !naming && (
       <LeaveDialog
         name={docName}
         action={leave.action}

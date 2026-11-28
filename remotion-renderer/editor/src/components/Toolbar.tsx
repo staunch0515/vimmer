@@ -3,6 +3,8 @@ import { PreferencesButton } from "../studio/PreferencesDialog";
 type Props = {
   fileName: string;
   dirty: boolean;
+  /** What saving did last ("Saved 14:03", "Saving…"); shown after the file name. */
+  saveState?: string | null;
   problemCount: number;
   format: { width: number; height: number };
   formats: { width: number; height: number; label: string }[];
@@ -61,6 +63,7 @@ export const Toolbar = (p: Props) => {
       <span className="file-name" title={p.fileName}>
         {p.fileName}
         {p.dirty && <span className="dirty" aria-label="unsaved changes"> •</span>}
+        {p.saveState && <span className="save-state" data-save-state>{p.saveState}</span>}
       </span>
       <span className="spacer" />
       <span className={`status ${p.problemCount ? "warn" : "ok"}`}>

@@ -20,6 +20,8 @@ import type {
   FilledScene,
   SceneFillArgs,
   SceneLibrary,
+  SaveKind,
+  VersionInfo,
   MediaAsset,
   MediaDerived,
   MediaProgress,
@@ -60,7 +62,11 @@ export interface StudioApi {
   fillSceneTemplate(args: SceneFillArgs): Promise<FilledScene>;
   openProject(dir: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
-  saveProject(dir: string, timelineJson: string): Promise<SavedProject>;
+  saveProject(dir: string, timelineJson: string, kind?: SaveKind): Promise<SavedProject>;
+  /** The project's saved versions, newest first (every save leaves one; see history.rs). */
+  projectHistory(dir: string): Promise<VersionInfo[]>;
+  /** The timeline text of a saved version. */
+  readVersion(dir: string, id: string): Promise<string>;
   renameProject(dir: string, name: string): Promise<ProjectSummary>;
   duplicateProject(dir: string): Promise<ProjectSummary>;
   /** Moves the project folder to the Trash. */
@@ -149,7 +155,9 @@ export const tauriApi: StudioApi = {
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
   fillSceneTemplate: (args) => invoke("fill_scene_template", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
-  saveProject: (dir, timelineJson) => invoke("save_project", { dir, timelineJson }),
+  saveProject: (dir, timelineJson, kind) => invoke("save_project", { dir, timelineJson, kind: kind ?? "manual" }),
+  projectHistory: (dir) => invoke("project_history", { dir }),
+  readVersion: (dir, id) => invoke("read_version", { dir, id }),
   renameProject: (dir, name) => invoke("rename_project", { dir, name }),
   duplicateProject: (dir) => invoke("duplicate_project", { dir }),
   trashProject: (dir) => invoke("trash_project", { dir }),

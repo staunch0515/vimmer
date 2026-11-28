@@ -99,9 +99,10 @@ export const setWindowTitle = (title: string): void => {
 };
 
 /** Asks before the window closes while `shouldBlock()` is true. Desktop only; a no-op in the browser. */
-export const guardClose = async (shouldBlock: () => boolean, message: string): Promise<() => void> => {
+export const guardClose = async (shouldBlock: () => boolean, message: string, trySave?: () => Promise<boolean>): Promise<() => void> => {
   if (!inTauri()) return () => undefined;
   return getCurrentWindow().onCloseRequested(async (event) => {
-    if (shouldBlock() && !(await confirmDiscard(message))) event.preventDefault();
+    // `trySave`: a project that saves by itself is saved instead of asking.
+    if (shouldBlock() && !(trySave && (await trySave().catch(() => false))) && !(await confirmDiscard(message))) event.preventDefault();
   });
 };

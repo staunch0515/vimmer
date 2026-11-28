@@ -29,7 +29,7 @@ import productIntroMeta from "../../../../templates/product-intro/template.json"
 import productIntroTimeline from "../../../../templates/product-intro/timeline.json";
 import tipsListMeta from "../../../../templates/tips-list/template.json";
 import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
-import type { TemplateInfo, TemplateSlot, TemplateValues } from "./types";
+import type { SaveKind, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
 
 type ShippedMeta = {
@@ -102,10 +102,27 @@ const HOUR = 3_600_000;
 
 const timelineWith = (name: string, images: string[], portrait = false): string =>
   JSON.stringify(
+  /** Saved versions, newest first (as history.rs keeps them). */
+  versions?: (VersionInfo & { text: string })[];
     {
       fps: 30,
       resolution: portrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
       scenes: (images.length ? images : [null]).map((image, i) => ({
+/** What history.rs does on a save, enough for the mock: a version per save, unchanged text skipped, automatic ones merged within 2 minutes. */
+const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
+  const versions = (p.versions ??= []);
+  if (versions[0]?.text === text) return;
+  const now = Date.now();
+  if (kind === "auto" && versions[0]?.kind === "auto" && now - versions[0].savedMs < 120_000) versions.shift();
+  let scenes: number | null = null;
+  try {
+    scenes = (JSON.parse(text) as { scenes?: unknown[] }).scenes?.length ?? null;
+  } catch {
+    /* not JSON: no facts */
+  }
+  versions.unshift({ id: `${now}-${kind}`, savedMs: now, kind, bytes: text.length, scenes, durationMs: durationOf(text) || null, text });
+};
+
         id: `scene-${i + 1}`,
         duration_ms: 4000,
         text: i === 0 ? name : `Scene ${i + 1}`,
@@ -546,7 +563,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       recent = [dir, ...recent.filter((d) => d !== dir)];
       return { project: p.summary, timelineJson: p.timelineJson };
     },
-    saveProject: async (dir, timelineJson) => {
+    saveProject: async (dir, timelineJson, kind = "manual") => {
       const p = find(dir);
       // As the shell: the project's files are named by id in what is written.
       const { timeline, changed } = toIds(JSON.parse(timelineJson) as unknown, (path) => p.assets.find((a) => a.path === path)?.id);
@@ -557,13 +574,22 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     renameProject: async (dir, name) => {
       const p = find(dir);
+      // As the shell: a project without history keeps what it held as its first version.
+      if (!p.versions?.length && p.timelineJson.trim()) recordVersion(p, p.timelineJson, "manual");
       const next = name.trim();
       if (!next) throw new Error("The name is empty.");
       if (projects.some((x) => x !== p && x.summary.name === next)) throw new Error(`A project named "${next}" already exists.`);
       const newDir = `${root}/${next}`;
       recent = recent.map((d) => (d === dir ? newDir : d));
+      recordVersion(p, written, kind);
       p.summary = { ...p.summary, name: next, dir: newDir, updatedMs: Date.now() };
       return p.summary;
+    projectHistory: async (dir) => (find(dir).versions ?? []).map(({ text, ...v }) => v),
+    readVersion: async (dir, id) => {
+      const v = (find(dir).versions ?? []).find((x) => x.id === id);
+      if (!v) throw new Error("That version is no longer in the project's history.");
+      return v.text;
+    },
     },
     duplicateProject: async (dir) => {
       const p = find(dir);

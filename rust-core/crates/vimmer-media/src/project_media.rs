@@ -14,8 +14,8 @@ use crate::media_manifest::{
 };
 
 /// Top-level names of a project folder that are not media: renders, generation sources, the
-/// thumbnail and the project's own files.
-pub const NOT_MEDIA: [&str; 6] = ["renders", "source", "thumb.jpg", "project.json", "timeline.json", MANIFEST_FILE];
+/// thumbnail, the timeline's saved versions (`history/`) and the project's own files.
+pub const NOT_MEDIA: [&str; 7] = ["renders", "source", "history", "thumb.jpg", "project.json", "timeline.json", MANIFEST_FILE];
 
 /// Hidden copy of a `media.json` that could not be read, kept before it is rebuilt.
 pub const UNREADABLE_MANIFEST: &str = ".media.json.unreadable";

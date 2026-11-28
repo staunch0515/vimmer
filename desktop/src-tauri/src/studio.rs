@@ -591,7 +591,7 @@ impl Studio {
         let root = dir.parent().ok_or("The project has no parent folder.")?;
         let name = format!("{} copy", meta.name);
         let target = unique_dir(root, &sanitize_name(&name));
-        copy_dir(&dir, &target, &[RENDERS_DIR]).map_err(|e| format!("Could not copy {}: {e}", dir.display()))?;
+        copy_dir(&dir, &target, &[RENDERS_DIR, crate::history::HISTORY_DIR]).map_err(|e| format!("Could not copy {}: {e}", dir.display()))?;
         fs::create_dir_all(target.join(RENDERS_DIR)).map_err(|e| e.to_string())?;
         let now = now_ms();
         meta.id = new_id();
@@ -882,9 +882,22 @@ pub async fn open_project(app: AppHandle, dir: String) -> Result<OpenedProject, 
 }
 
 #[tauri::command]
-pub async fn save_project(app: AppHandle, dir: String, timeline_json: String) -> Result<SavedProject, String> {
+pub async fn save_project(app: AppHandle, dir: String, timeline_json: String, kind: Option<crate::history::SaveKind>) -> Result<SavedProject, String> {
     let studio = studio(&app)?;
-    blocking(move || studio.save_with_ids(&dir, &timeline_json)).await
+    blocking(move || {
+        // A project without history yet: what it holds now becomes its first version, so the first
+        // save (often an automatic one) does not replace the only copy of the state it was opened in.
+        if let Ok(project) = studio.project(&dir) {
+            if let Ok(current) = fs::read_to_string(project.join(TIMELINE_FILE)) {
+                crate::history::keep_first(&project, &current);
+            }
+        }
+        let saved = studio.save_with_ids(&dir, &timeline_json)?;
+        // Every save is also a version the editor can go back to (history.rs; never fails the save).
+        crate::history::record(&studio.project(&dir)?, &saved.timeline_json, kind.unwrap_or(crate::history::SaveKind::Manual));
+        Ok(saved)
+    })
+    .await
 }
 
 #[tauri::command]

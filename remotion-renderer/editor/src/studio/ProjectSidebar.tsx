@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AssetPanel } from "./AssetPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { RendersPanel } from "./RendersPanel";
-import type { AssetInfo, ChangedAsset, ProjectSummary } from "./types";
+import type { AssetInfo, ChangedAsset, ProjectSummary, VersionInfo } from "./types";
 
 type Props = {
   project: ProjectSummary;
@@ -22,12 +23,14 @@ type Props = {
   onAssets?: (dir: string, assets: AssetInfo[]) => void;
   onNameByIds?: () => number;
   onAssetChanged?: (change: ChangedAsset, how: "rename" | "replace", dir: string) => void;
+  /** The History tab: saved versions and the autosave switch (absent: no tab). */
+  history?: { refreshKey: number; dirty: boolean; autosave: boolean; onAutosave: (on: boolean) => void; onRestore: (v: VersionInfo) => Promise<void> };
 };
 
-type Tab = "assets" | "renders";
+type Tab = "assets" | "renders" | "history";
 
 /** The editor's left sidebar for a project: its files and its renders. */
-export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, onSpreadAsset, spreadCount, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged }: Props) => {
+export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, onSpreadAsset, spreadCount, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged, history }: Props) => {
   const [tab, setTab] = useState<Tab>("assets");
   // A finished render brings its history forward once.
   const [seenRenders, setSeenRenders] = useState(rendersKey);
@@ -54,8 +57,15 @@ export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, 
         <button role="tab" aria-selected={tab === "renders"} className={`tab${tab === "renders" ? " active" : ""}`} onClick={() => setTab("renders")}>
           Renders{project.renders > 0 ? ` ${project.renders}` : ""}
         </button>
+        {history && (
+          <button role="tab" aria-selected={tab === "history"} className={`tab${tab === "history" ? " active" : ""}`} onClick={() => setTab("history")} data-history-tab>
+            History
+          </button>
+        )}
       </div>
-      {tab === "assets" ? (
+      {tab === "history" && history ? (
+        <HistoryPanel dir={project.dir} {...history} />
+      ) : tab === "assets" ? (
         <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} onSpread={onSpreadAsset} spreadCount={spreadCount} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
       ) : (
         <RendersPanel dir={project.dir} refreshKey={rendersKey} onProjectChanged={onProjectChanged} />

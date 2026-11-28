@@ -338,3 +338,10 @@ export type SceneLibrary = { templates: SceneTemplateInfo[]; format: SceneFormat
 export type FilledScene = { scene: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
 
 export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null };
+
+// ---- Versions of a project's timeline (desktop `history.rs`) ----------------------------------
+
+/** Why a version was saved: "Save", the editor by itself, or an older version brought back. */
+export type SaveKind = "manual" | "auto" | "restore";
+
+export type VersionInfo = { id: string; savedMs: number; kind: SaveKind; bytes: number; scenes: number | null; durationMs: number | null };

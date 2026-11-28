@@ -1303,8 +1303,31 @@ always a project: **New** (⌘N) opens the New project dialog, **Open** (⌘O) g
 file elsewhere, with the project files it uses, and stays in the project. A document that is not
 a project yet (a draft from an earlier version) becomes one on its first Save: a draft asks for a
 name; a timeline file is saved and imported with the files it names. Opening another
-project (or file) while there are unsaved changes asks: Save, Don't save or Cancel. When the app
-was closed with unsaved changes, it starts in the editor with that draft, in its project.
+project (or file) while there are unsaved changes asks: Save, Don't save or Cancel (a project
+that saves by itself is saved instead, see below; while Save asks a draft's name, the name dialog
+is the one on top). When the app was closed with unsaved changes, it starts in the editor with
+that draft, in its project.
+
+**Saving by itself, and History.** A project saves by itself two seconds after the last change,
+and at once when the editor is left (← Projects, opening another project, New / Open, closing the
+window) or the window loses focus; next to the file name the toolbar says "Unsaved changes,
+saving soon", "Saving…" or "Saved 14:03". Leaving a project that saves by itself never asks. Edits
+made while a save is running are kept and saved next. A draft that is not a project yet still
+asks for a name on its first Save (it has no folder to save into; it is kept in local storage
+meanwhile). The **History** tab of the project sidebar lists the saved versions by day (time,
+Saved / Autosaved / Restored, scenes and length) and has the **Save automatically** switch (on by
+default; remembered per machine). **Restore** brings a version back: the current state is saved
+first, the restore is one undo step (⌘Z goes back), and it is saved at once as a "Restored"
+version, so no state is ever lost by restoring.
+
+The versions are files in the project: `history/<saved ms>-<manual|auto|restore>.json`, the
+timeline exactly as saved (`desktop/src-tauri/src/history.rs`; commands `project_history`,
+`read_version`; `save_project` takes `kind`). Every Save adds one; saving by itself adds one at
+most every two minutes (a newer automatic version replaces one younger than that, so a long
+session leaves a point every couple of minutes, not one per edit); text equal to the newest
+version adds nothing. A project without any version yet first keeps what it holds as one, so the
+state it was opened in can always be restored. The newest 60 automatic and 60 other versions are kept. `history/` is not
+project media (`vimmer-media` `NOT_MEDIA`) and **Duplicate** starts the copy without it.
 
 A project is a folder under `~/Documents/Vimmer/` (change it at the bottom of Home; projects are
 not moved when you do):
