@@ -1,0 +1,1906 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "product-showcase",
+  "name": "Product showcase",
+  "description": "A landscape product video of one to two and a half minutes, made from a product page: the opening, the brand's concept, price and colours, one number that proves it, every feature in its own scene with its footnote, modes and attachments as cards, a grid of functions, reviews, stories, product photos, the spec table and the call to buy. Every part but the opening, concept, price, features and closing can be left out; every scene can be narrated.",
+  "orientation": "landscape",
+  "duration_s": 150,
+  "summary": "A full product video from its page: features, functions, reviews, specs.",
+  "good_for": [
+    "Product pages",
+    "Online shops",
+    "Product launches"
+  ],
+  "poster_ms": 2600,
+  "guidance": "Write a product video in the language of the page, using only what the page and the shop's data say: never invent numbers, awards, reviews or features. A claim keeps the footnote the page gives it (※本公司调查 …) in the matching note field. Reviews are quoted as the page quotes them, with the name and role it gives. Narration is spoken, one or two short sentences per part, adding to what is on screen rather than reading it out.",
+  "slots": [
+    {
+      "id": "brand",
+      "label": "Brand",
+      "kind": "text",
+      "example": "BRAND",
+      "hint": "The maker or the shop.",
+      "max": 24
+    },
+    {
+      "id": "name",
+      "label": "Product name",
+      "kind": "text",
+      "example": "Silk Dryer",
+      "hint": "The product's name (two lines at most).",
+      "max": 36
+    },
+    {
+      "id": "catch",
+      "label": "Line that sells it",
+      "kind": "text",
+      "example": "速干与光泽，一次拥有。",
+      "hint": "One line from the page: why it is worth it.",
+      "max": 40
+    },
+    {
+      "id": "hero_image",
+      "label": "Opening picture",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "The product in use, or its best picture; it fills the screen."
+    },
+    {
+      "id": "narration_opening",
+      "label": "Spoken opening",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "concept_image",
+      "label": "Concept picture",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A cut-out of the product or a person with it; shown whole."
+    },
+    {
+      "id": "concept_1",
+      "label": "Concept line 1",
+      "kind": "text",
+      "example": "把每天的吹发时光",
+      "hint": "A short line of the brand's words.",
+      "max": 22
+    },
+    {
+      "id": "concept_2",
+      "label": "Concept line 2",
+      "kind": "text",
+      "example": "变成幸福的享受。",
+      "hint": "A short line of the brand's words.",
+      "max": 22
+    },
+    {
+      "id": "concept_3",
+      "label": "Concept line 3",
+      "kind": "text",
+      "example": "从今天开始。",
+      "hint": "A short line of the brand's words.",
+      "max": 22
+    },
+    {
+      "id": "narration_concept",
+      "label": "Spoken concept",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "price_image",
+      "label": "Price picture",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "The product, its colours side by side if there are several."
+    },
+    {
+      "id": "label_price",
+      "label": "Word for price",
+      "kind": "text",
+      "example": "价格",
+      "hint": "The heading over the price.",
+      "max": 12
+    },
+    {
+      "id": "price",
+      "label": "Price (number)",
+      "kind": "number",
+      "example": 49500,
+      "hint": "The price as a number (the lowest when there are several).",
+      "min": 0,
+      "max": 100000000
+    },
+    {
+      "id": "price_prefix",
+      "label": "Before the price",
+      "kind": "text",
+      "example": "¥",
+      "hint": "The currency sign before the number, or nothing.",
+      "max": 4,
+      "required": false
+    },
+    {
+      "id": "price_suffix",
+      "label": "After the price",
+      "kind": "text",
+      "example": "",
+      "hint": "What follows the number (起, 円, tax).",
+      "max": 10,
+      "required": false
+    },
+    {
+      "id": "price_note",
+      "label": "Price note",
+      "kind": "text",
+      "example": "含税 · 2年保修",
+      "hint": "Tax, other versions' prices, warranty: one line or two.",
+      "max": 60,
+      "required": false
+    },
+    {
+      "id": "label_options",
+      "label": "Word for options",
+      "kind": "text",
+      "example": "颜色",
+      "hint": "The heading over the colours or sizes.",
+      "max": 12
+    },
+    {
+      "id": "option_1",
+      "label": "Option 1",
+      "kind": "text",
+      "example": "银色",
+      "hint": "A colour or a size.",
+      "max": 12
+    },
+    {
+      "id": "option_2",
+      "label": "Option 2",
+      "kind": "text",
+      "example": "棕色",
+      "hint": "A colour or a size.",
+      "max": 12
+    },
+    {
+      "id": "option_3",
+      "label": "Option 3",
+      "kind": "text",
+      "example": "白色",
+      "hint": "A colour or a size.",
+      "max": 12
+    },
+    {
+      "id": "option_4",
+      "label": "Option 4",
+      "kind": "text",
+      "example": "黑色",
+      "hint": "A colour or a size.",
+      "max": 12
+    },
+    {
+      "id": "narration_price",
+      "label": "Spoken price",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "proof_image",
+      "label": "Proof picture",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "Behind the number (dimmed)."
+    },
+    {
+      "id": "proof_number",
+      "label": "Proof number",
+      "kind": "number",
+      "example": 102,
+      "hint": "One number that proves it (the page's).",
+      "min": 0,
+      "max": 100000000
+    },
+    {
+      "id": "proof_unit",
+      "label": "After the number",
+      "kind": "text",
+      "example": "位",
+      "hint": "Its unit.",
+      "max": 8,
+      "required": false
+    },
+    {
+      "id": "proof_label",
+      "label": "What the number says",
+      "kind": "text",
+      "example": "发型师亲身体验认可",
+      "hint": "What it counts.",
+      "max": 30
+    },
+    {
+      "id": "proof_note",
+      "label": "Proof footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_proof",
+      "label": "Spoken proof",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "label_features",
+      "label": "Word for features",
+      "kind": "text",
+      "example": "FEATURES",
+      "hint": "The heading over the feature list.",
+      "max": 20
+    },
+    {
+      "id": "narration_overview",
+      "label": "Spoken overview",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_1_image",
+      "label": "Feature 1 picture",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_1_title",
+      "label": "Feature 1",
+      "kind": "text",
+      "example": "大风量速干",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_1_stat",
+      "label": "Feature 1 number",
+      "kind": "text",
+      "example": "2.7㎥/分",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_1_body",
+      "label": "Feature 1 words",
+      "kind": "text",
+      "example": "强劲气流，快速带走水分。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_1_note",
+      "label": "Feature 1 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_1",
+      "label": "Spoken feature 1",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_2_image",
+      "label": "Feature 2 picture",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_2_title",
+      "label": "Feature 2",
+      "kind": "text",
+      "example": "温和加热",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_2_stat",
+      "label": "Feature 2 number",
+      "kind": "text",
+      "example": "",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_2_body",
+      "label": "Feature 2 words",
+      "kind": "text",
+      "example": "热量均匀，不伤发质。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_2_note",
+      "label": "Feature 2 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_2",
+      "label": "Spoken feature 2",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_3_image",
+      "label": "Feature 3 picture",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_3_title",
+      "label": "Feature 3",
+      "kind": "text",
+      "example": "离子护理",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_3_stat",
+      "label": "Feature 3 number",
+      "kind": "text",
+      "example": "",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_3_body",
+      "label": "Feature 3 words",
+      "kind": "text",
+      "example": "抑制毛躁，顺滑有光泽。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_3_note",
+      "label": "Feature 3 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_3",
+      "label": "Spoken feature 3",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_4_image",
+      "label": "Feature 4 picture",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_4_title",
+      "label": "Feature 4",
+      "kind": "text",
+      "example": "智能感应",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_4_stat",
+      "label": "Feature 4 number",
+      "kind": "text",
+      "example": "",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_4_body",
+      "label": "Feature 4 words",
+      "kind": "text",
+      "example": "自动调节风量，省心省力。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_4_note",
+      "label": "Feature 4 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_4",
+      "label": "Spoken feature 4",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_5_image",
+      "label": "Feature 5 picture",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_5_title",
+      "label": "Feature 5",
+      "kind": "text",
+      "example": "轻量设计",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_5_stat",
+      "label": "Feature 5 number",
+      "kind": "text",
+      "example": "约392g",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_5_body",
+      "label": "Feature 5 words",
+      "kind": "text",
+      "example": "长时间使用也不累。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_5_note",
+      "label": "Feature 5 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_5",
+      "label": "Spoken feature 5",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "feature_6_image",
+      "label": "Feature 6 picture",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "What shows this feature; it fills half the screen and pans."
+    },
+    {
+      "id": "feature_6_title",
+      "label": "Feature 6",
+      "kind": "text",
+      "example": "易于清洁",
+      "hint": "The feature in a few words.",
+      "max": 18
+    },
+    {
+      "id": "feature_6_stat",
+      "label": "Feature 6 number",
+      "kind": "text",
+      "example": "",
+      "hint": "A number that shows it (2.7㎥/分, 392g), or nothing.",
+      "max": 14,
+      "required": false
+    },
+    {
+      "id": "feature_6_body",
+      "label": "Feature 6 words",
+      "kind": "text",
+      "example": "进气口可拆卸。",
+      "hint": "One or two sentences from the page.",
+      "max": 70
+    },
+    {
+      "id": "feature_6_note",
+      "label": "Feature 6 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_feature_6",
+      "label": "Spoken feature 6",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "cards_a_title",
+      "label": "Cards A heading",
+      "kind": "text",
+      "example": "三种模式",
+      "hint": "What the cards are (modes, attachments, steps).",
+      "max": 24
+    },
+    {
+      "id": "cards_a_image",
+      "label": "Cards A picture",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "Shown whole beside the cards."
+    },
+    {
+      "id": "card_a_1_title",
+      "label": "Card A1",
+      "kind": "text",
+      "example": "项目 1",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_a_1_body",
+      "label": "Card A1 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_a_2_title",
+      "label": "Card A2",
+      "kind": "text",
+      "example": "项目 2",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_a_2_body",
+      "label": "Card A2 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_a_3_title",
+      "label": "Card A3",
+      "kind": "text",
+      "example": "项目 3",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_a_3_body",
+      "label": "Card A3 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_a_4_title",
+      "label": "Card A4",
+      "kind": "text",
+      "example": "项目 4",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_a_4_body",
+      "label": "Card A4 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "cards_a_note",
+      "label": "Cards A footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_cards_a",
+      "label": "Spoken cards A",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "cards_b_title",
+      "label": "Cards B heading",
+      "kind": "text",
+      "example": "三种风嘴",
+      "hint": "What the cards are (modes, attachments, steps).",
+      "max": 24
+    },
+    {
+      "id": "cards_b_image",
+      "label": "Cards B picture",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "Shown whole beside the cards."
+    },
+    {
+      "id": "card_b_1_title",
+      "label": "Card B1",
+      "kind": "text",
+      "example": "项目 1",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_b_1_body",
+      "label": "Card B1 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_b_2_title",
+      "label": "Card B2",
+      "kind": "text",
+      "example": "项目 2",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_b_2_body",
+      "label": "Card B2 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_b_3_title",
+      "label": "Card B3",
+      "kind": "text",
+      "example": "项目 3",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_b_3_body",
+      "label": "Card B3 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "card_b_4_title",
+      "label": "Card B4",
+      "kind": "text",
+      "example": "项目 4",
+      "hint": "A card's heading.",
+      "max": 18
+    },
+    {
+      "id": "card_b_4_body",
+      "label": "Card B4 words",
+      "kind": "text",
+      "example": "一句话说明。",
+      "hint": "One sentence.",
+      "max": 60
+    },
+    {
+      "id": "cards_b_note",
+      "label": "Cards B footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_cards_b",
+      "label": "Spoken cards B",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "functions_title",
+      "label": "Functions heading",
+      "kind": "text",
+      "example": "FUNCTIONS",
+      "hint": "The heading over the function grid.",
+      "max": 24
+    },
+    {
+      "id": "function_1_image",
+      "label": "Function 1 picture",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_1_label",
+      "label": "Function 1",
+      "kind": "text",
+      "example": "功能 1",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_2_image",
+      "label": "Function 2 picture",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_2_label",
+      "label": "Function 2",
+      "kind": "text",
+      "example": "功能 2",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_3_image",
+      "label": "Function 3 picture",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_3_label",
+      "label": "Function 3",
+      "kind": "text",
+      "example": "功能 3",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_4_image",
+      "label": "Function 4 picture",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_4_label",
+      "label": "Function 4",
+      "kind": "text",
+      "example": "功能 4",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_5_image",
+      "label": "Function 5 picture",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_5_label",
+      "label": "Function 5",
+      "kind": "text",
+      "example": "功能 5",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_6_image",
+      "label": "Function 6 picture",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_6_label",
+      "label": "Function 6",
+      "kind": "text",
+      "example": "功能 6",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_7_image",
+      "label": "Function 7 picture",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_7_label",
+      "label": "Function 7",
+      "kind": "text",
+      "example": "功能 7",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "function_8_image",
+      "label": "Function 8 picture",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "A small picture for this function."
+    },
+    {
+      "id": "function_8_label",
+      "label": "Function 8",
+      "kind": "text",
+      "example": "功能 8",
+      "hint": "The function in a few words.",
+      "max": 16
+    },
+    {
+      "id": "functions_note",
+      "label": "Functions footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_functions",
+      "label": "Spoken functions",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_1_quote",
+      "label": "Review 1",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_1_name",
+      "label": "Reviewer 1",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_1_role",
+      "label": "Reviewer 1 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_1",
+      "label": "Spoken review 1",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_2_quote",
+      "label": "Review 2",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_2_name",
+      "label": "Reviewer 2",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_2_role",
+      "label": "Reviewer 2 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_2",
+      "label": "Spoken review 2",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_3_quote",
+      "label": "Review 3",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_3_name",
+      "label": "Reviewer 3",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_3_role",
+      "label": "Reviewer 3 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_3",
+      "label": "Spoken review 3",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_4_quote",
+      "label": "Review 4",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_4_name",
+      "label": "Reviewer 4",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_4_role",
+      "label": "Reviewer 4 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_4",
+      "label": "Spoken review 4",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_5_quote",
+      "label": "Review 5",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_5_name",
+      "label": "Reviewer 5",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_5_role",
+      "label": "Reviewer 5 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_5",
+      "label": "Spoken review 5",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "review_6_quote",
+      "label": "Review 6",
+      "kind": "text",
+      "example": "用了就回不去了，头发顺滑了很多。",
+      "hint": "What they said, from the page (shortened only where it says so).",
+      "max": 90
+    },
+    {
+      "id": "review_6_name",
+      "label": "Reviewer 6",
+      "kind": "text",
+      "example": "某某",
+      "hint": "Their name, as the page gives it.",
+      "max": 24
+    },
+    {
+      "id": "review_6_role",
+      "label": "Reviewer 6 role",
+      "kind": "text",
+      "example": "发型师",
+      "hint": "Who they are.",
+      "max": 30,
+      "required": false
+    },
+    {
+      "id": "narration_review_6",
+      "label": "Spoken review 6",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "reviews_note",
+      "label": "Reviews footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "story_1_image",
+      "label": "Story 1 picture",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "The story's picture."
+    },
+    {
+      "id": "story_1_title",
+      "label": "Story 1",
+      "kind": "text",
+      "example": "精致礼盒",
+      "hint": "A heading.",
+      "max": 20
+    },
+    {
+      "id": "story_1_text",
+      "label": "Story 1 words",
+      "kind": "text",
+      "example": "以适合送礼的礼盒配送。",
+      "hint": "One or two sentences.",
+      "max": 70
+    },
+    {
+      "id": "story_1_note",
+      "label": "Story 1 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_story_1",
+      "label": "Spoken story 1",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "story_2_image",
+      "label": "Story 2 picture",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "The story's picture."
+    },
+    {
+      "id": "story_2_title",
+      "label": "Story 2",
+      "kind": "text",
+      "example": "精致礼盒",
+      "hint": "A heading.",
+      "max": 20
+    },
+    {
+      "id": "story_2_text",
+      "label": "Story 2 words",
+      "kind": "text",
+      "example": "以适合送礼的礼盒配送。",
+      "hint": "One or two sentences.",
+      "max": 70
+    },
+    {
+      "id": "story_2_note",
+      "label": "Story 2 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_story_2",
+      "label": "Spoken story 2",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "story_3_image",
+      "label": "Story 3 picture",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "The story's picture."
+    },
+    {
+      "id": "story_3_title",
+      "label": "Story 3",
+      "kind": "text",
+      "example": "精致礼盒",
+      "hint": "A heading.",
+      "max": 20
+    },
+    {
+      "id": "story_3_text",
+      "label": "Story 3 words",
+      "kind": "text",
+      "example": "以适合送礼的礼盒配送。",
+      "hint": "One or two sentences.",
+      "max": 70
+    },
+    {
+      "id": "story_3_note",
+      "label": "Story 3 footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_story_3",
+      "label": "Spoken story 3",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "photo_1",
+      "label": "Photo 1",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_2",
+      "label": "Photo 2",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_3",
+      "label": "Photo 3",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_4",
+      "label": "Photo 4",
+      "kind": "image",
+      "example": "assets/photo-5.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_5",
+      "label": "Photo 5",
+      "kind": "image",
+      "example": "assets/photo-6.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_6",
+      "label": "Photo 6",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_7",
+      "label": "Photo 7",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "photo_8",
+      "label": "Photo 8",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A product photo; shown whole on white."
+    },
+    {
+      "id": "specs_title",
+      "label": "Specs heading",
+      "kind": "text",
+      "example": "产品规格",
+      "hint": "The heading over the spec table.",
+      "max": 20
+    },
+    {
+      "id": "spec_1_label",
+      "label": "Spec 1",
+      "kind": "text",
+      "example": "型号",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_1_value",
+      "label": "Spec 1 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_2_label",
+      "label": "Spec 2",
+      "kind": "text",
+      "example": "重量",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_2_value",
+      "label": "Spec 2 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_3_label",
+      "label": "Spec 3",
+      "kind": "text",
+      "example": "功率",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_3_value",
+      "label": "Spec 3 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_4_label",
+      "label": "Spec 4",
+      "kind": "text",
+      "example": "尺寸",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_4_value",
+      "label": "Spec 4 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_5_label",
+      "label": "Spec 5",
+      "kind": "text",
+      "example": "附件",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_5_value",
+      "label": "Spec 5 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_6_label",
+      "label": "Spec 6",
+      "kind": "text",
+      "example": "电源",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_6_value",
+      "label": "Spec 6 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_7_label",
+      "label": "Spec 7",
+      "kind": "text",
+      "example": "电源线",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_7_value",
+      "label": "Spec 7 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_8_label",
+      "label": "Spec 8",
+      "kind": "text",
+      "example": "温度",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_8_value",
+      "label": "Spec 8 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_9_label",
+      "label": "Spec 9",
+      "kind": "text",
+      "example": "风量",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_9_value",
+      "label": "Spec 9 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "spec_10_label",
+      "label": "Spec 10",
+      "kind": "text",
+      "example": "保修",
+      "hint": "A row's name.",
+      "max": 10
+    },
+    {
+      "id": "spec_10_value",
+      "label": "Spec 10 value",
+      "kind": "text",
+      "example": "—",
+      "hint": "Its value, as the page gives it.",
+      "max": 50
+    },
+    {
+      "id": "specs_note",
+      "label": "Specs footnote",
+      "kind": "text",
+      "example": "",
+      "hint": "A footnote the claims here need (※本公司调查…), as the page writes it.",
+      "max": 90,
+      "required": false
+    },
+    {
+      "id": "narration_specs",
+      "label": "Spoken specs",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "closing_image",
+      "label": "Closing picture",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "The product, in a setting; fills the screen."
+    },
+    {
+      "id": "closing_price",
+      "label": "Closing price line",
+      "kind": "text",
+      "example": "¥49,500",
+      "hint": "The price as it should read.",
+      "max": 24,
+      "required": false
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "example": "立即购买",
+      "hint": "What to do.",
+      "max": 16
+    },
+    {
+      "id": "shop",
+      "label": "Where to buy",
+      "kind": "text",
+      "example": "官方网店",
+      "hint": "The shop or its address.",
+      "max": 50
+    },
+    {
+      "id": "narration_closing",
+      "label": "Spoken closing",
+      "kind": "text",
+      "example": "",
+      "hint": "Spoken over this part. Left empty: no narration.",
+      "max": 160,
+      "required": false,
+      "spoken": true
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#87583a",
+      "hint": "Numbers, titles, buttons."
+    }
+  ],
+  "groups": [
+    {
+      "id": "concept",
+      "label": "Concept lines",
+      "item": "line",
+      "items": [
+        [
+          "concept_1"
+        ],
+        [
+          "concept_2"
+        ],
+        [
+          "concept_3"
+        ]
+      ]
+    },
+    {
+      "id": "option",
+      "label": "Options",
+      "item": "option",
+      "items": [
+        [
+          "option_1"
+        ],
+        [
+          "option_2"
+        ],
+        [
+          "option_3"
+        ],
+        [
+          "option_4"
+        ]
+      ]
+    },
+    {
+      "id": "proof",
+      "label": "Proof number",
+      "item": "number",
+      "items": [
+        [
+          "proof_image",
+          "proof_number",
+          "proof_unit",
+          "proof_label",
+          "proof_note",
+          "narration_proof"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "feature",
+      "label": "Features",
+      "item": "feature",
+      "items": [
+        [
+          "feature_1_image",
+          "feature_1_title",
+          "feature_1_stat",
+          "feature_1_body",
+          "feature_1_note",
+          "narration_feature_1"
+        ],
+        [
+          "feature_2_image",
+          "feature_2_title",
+          "feature_2_stat",
+          "feature_2_body",
+          "feature_2_note",
+          "narration_feature_2"
+        ],
+        [
+          "feature_3_image",
+          "feature_3_title",
+          "feature_3_stat",
+          "feature_3_body",
+          "feature_3_note",
+          "narration_feature_3"
+        ],
+        [
+          "feature_4_image",
+          "feature_4_title",
+          "feature_4_stat",
+          "feature_4_body",
+          "feature_4_note",
+          "narration_feature_4"
+        ],
+        [
+          "feature_5_image",
+          "feature_5_title",
+          "feature_5_stat",
+          "feature_5_body",
+          "feature_5_note",
+          "narration_feature_5"
+        ],
+        [
+          "feature_6_image",
+          "feature_6_title",
+          "feature_6_stat",
+          "feature_6_body",
+          "feature_6_note",
+          "narration_feature_6"
+        ]
+      ]
+    },
+    {
+      "id": "cards_a",
+      "label": "Cards A",
+      "item": "card",
+      "items": [
+        [
+          "card_a_1_title",
+          "card_a_1_body"
+        ],
+        [
+          "card_a_2_title",
+          "card_a_2_body"
+        ],
+        [
+          "card_a_3_title",
+          "card_a_3_body"
+        ],
+        [
+          "card_a_4_title",
+          "card_a_4_body"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "cards_b",
+      "label": "Cards B",
+      "item": "card",
+      "items": [
+        [
+          "card_b_1_title",
+          "card_b_1_body"
+        ],
+        [
+          "card_b_2_title",
+          "card_b_2_body"
+        ],
+        [
+          "card_b_3_title",
+          "card_b_3_body"
+        ],
+        [
+          "card_b_4_title",
+          "card_b_4_body"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "function",
+      "label": "Functions",
+      "item": "function",
+      "items": [
+        [
+          "function_1_image",
+          "function_1_label"
+        ],
+        [
+          "function_2_image",
+          "function_2_label"
+        ],
+        [
+          "function_3_image",
+          "function_3_label"
+        ],
+        [
+          "function_4_image",
+          "function_4_label"
+        ],
+        [
+          "function_5_image",
+          "function_5_label"
+        ],
+        [
+          "function_6_image",
+          "function_6_label"
+        ],
+        [
+          "function_7_image",
+          "function_7_label"
+        ],
+        [
+          "function_8_image",
+          "function_8_label"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "review",
+      "label": "Reviews",
+      "item": "review",
+      "items": [
+        [
+          "review_1_quote",
+          "review_1_name",
+          "review_1_role",
+          "narration_review_1"
+        ],
+        [
+          "review_2_quote",
+          "review_2_name",
+          "review_2_role",
+          "narration_review_2"
+        ],
+        [
+          "review_3_quote",
+          "review_3_name",
+          "review_3_role",
+          "narration_review_3"
+        ],
+        [
+          "review_4_quote",
+          "review_4_name",
+          "review_4_role",
+          "narration_review_4"
+        ],
+        [
+          "review_5_quote",
+          "review_5_name",
+          "review_5_role",
+          "narration_review_5"
+        ],
+        [
+          "review_6_quote",
+          "review_6_name",
+          "review_6_role",
+          "narration_review_6"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "story",
+      "label": "Stories",
+      "item": "story",
+      "items": [
+        [
+          "story_1_image",
+          "story_1_title",
+          "story_1_text",
+          "story_1_note",
+          "narration_story_1"
+        ],
+        [
+          "story_2_image",
+          "story_2_title",
+          "story_2_text",
+          "story_2_note",
+          "narration_story_2"
+        ],
+        [
+          "story_3_image",
+          "story_3_title",
+          "story_3_text",
+          "story_3_note",
+          "narration_story_3"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "photo",
+      "label": "Photos",
+      "item": "photo",
+      "items": [
+        [
+          "photo_1"
+        ],
+        [
+          "photo_2"
+        ],
+        [
+          "photo_3"
+        ],
+        [
+          "photo_4"
+        ],
+        [
+          "photo_5"
+        ],
+        [
+          "photo_6"
+        ],
+        [
+          "photo_7"
+        ],
+        [
+          "photo_8"
+        ]
+      ],
+      "min": 0
+    },
+    {
+      "id": "spec",
+      "label": "Specs",
+      "item": "row",
+      "items": [
+        [
+          "spec_1_label",
+          "spec_1_value"
+        ],
+        [
+          "spec_2_label",
+          "spec_2_value"
+        ],
+        [
+          "spec_3_label",
+          "spec_3_value"
+        ],
+        [
+          "spec_4_label",
+          "spec_4_value"
+        ],
+        [
+          "spec_5_label",
+          "spec_5_value"
+        ],
+        [
+          "spec_6_label",
+          "spec_6_value"
+        ],
+        [
+          "spec_7_label",
+          "spec_7_value"
+        ],
+        [
+          "spec_8_label",
+          "spec_8_value"
+        ],
+        [
+          "spec_9_label",
+          "spec_9_value"
+        ],
+        [
+          "spec_10_label",
+          "spec_10_value"
+        ]
+      ],
+      "min": 0
+    }
+  ]
+}

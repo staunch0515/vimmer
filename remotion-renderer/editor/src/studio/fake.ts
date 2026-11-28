@@ -46,6 +46,8 @@ import footageMontageMeta from "../../../../templates/footage-montage/template.j
 import footageMontageTimeline from "../../../../templates/footage-montage/timeline.json";
 import propertyListingMeta from "../../../../templates/property-listing/template.json";
 import propertyListingTimeline from "../../../../templates/property-listing/timeline.json";
+import productShowcaseMeta from "../../../../templates/product-showcase/template.json";
+import productShowcaseTimeline from "../../../../templates/product-showcase/timeline.json";
 import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
 import { fileName } from "./templateForm";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
@@ -118,6 +120,7 @@ export const fakeTemplates = [
   shipped(talkingHeadMeta, talkingHeadTimeline, new URL("../../../../templates/talking-head/thumb.jpg", import.meta.url), new URL("../../../../templates/talking-head/preview.mp4", import.meta.url)),
   shipped(footageMontageMeta, footageMontageTimeline, new URL("../../../../templates/footage-montage/thumb.jpg", import.meta.url), new URL("../../../../templates/footage-montage/preview.mp4", import.meta.url)),
   shipped(propertyListingMeta, propertyListingTimeline, new URL("../../../../templates/property-listing/thumb.jpg", import.meta.url), new URL("../../../../templates/property-listing/preview.mp4", import.meta.url)),
+  shipped(productShowcaseMeta, productShowcaseTimeline, new URL("../../../../templates/product-showcase/thumb.jpg", import.meta.url), new URL("../../../../templates/product-showcase/preview.mp4", import.meta.url)),
 ].sort((a, b) => a.info.name.localeCompare(b.info.name));
 
 /** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value,

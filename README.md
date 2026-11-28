@@ -1597,7 +1597,7 @@ read and change; values that do not fit are listed and not used. It may write fe
 optional part than the most (a point it has nothing for is not padded), and the form's count
 follows what it wrote.
 
-Eleven templates ship, seven 16:9 and four 9:16 (with four or more in both formats the gallery
+Thirteen templates ship, eight 16:9 and five 9:16 (with four or more in both formats the gallery
 shows its All / 16:9 / 9:16 switch):
 
 | template | format | about | what it is | look |
@@ -1614,6 +1614,7 @@ shows its All / 16:9 / 9:16 switch):
 | `talking-head` **Talking head** (口播) | 9:16 | about 34 s with the sample, 3–9 scenes | an opening card (title, your name), your opening take with a lower third, 0 to 3 key points (a card, then your take for it with the point pinned on top), an ending card with a button | your clips full screen with their own sound and automatic subtitles from their speech, accent cards between takes; quiet music that ducks under the speech |
 | `footage-montage` **Footage montage** (素材混剪) | 16:9 | about 22 s, 5–8 scenes | a title card, 3 to 6 of your clips each with an optional caption, an ending card | muted clips cut to upbeat music with beat sync, slow pushes and drifts, mostly hard cuts; boxed captions |
 | `property-listing` **Property listing** (房源) | 9:16 | about 60 s with every part, 7–17 scenes | one listing or room: the building with its name and the line that sells it, the rent counting up with 1–4 facts (間取り, 床面積, 階数, 敷金…), the floor plan whole on white (or none), 2 to 8 more pictures with captions, 0–8 feature tags, address and 1–3 ways to get there, 1–3 highlights, the terms and whom to call | made to be filled from a table (`vimmer template batch`); every picture fills the frame and pans across (`pan`), wide ones sideways, tall ones up and down; every heading (家賃, アクセス…) is a field, so it works in any language; Japanese examples; upbeat music |
+| `product-showcase` **Product showcase** (商品展示) | 16:9 | 1 to 2½ min, 6–33 scenes | a full product video from its page (`vimmer product import`): the opening, 1–3 concept lines, price and up to 4 colours, a proof number with its footnote (or none), 1–6 features each in its own scene with a stat and its ※ note, two sets of 0–4 cards (modes, attachments), a grid of 0–8 functions, 0–6 reviews, 0–3 stories, 0–8 product photos, a spec table of 0–10 rows, the price again and where to buy | made to be filled from a table or a model; light and dark scenes alternating, pictures fill their half and pan, footnotes kept small at the bottom; every heading is a field; calm music |
 
 The counts in the first three are their most: tips list takes 3 to 5 points, photo story 3 to 5
 pictures, and product intro's proof scene is optional (0 or 1).
@@ -1784,6 +1785,24 @@ is also rendered to `<dir>/<name>.mp4` (arguments after `--` go to the render).
 
 `fixtures/batch/listings.csv` makes three listings with Property listing (one with the facts of
 a real UR listing, two samples; the template's placeholder pictures).
+
+**A product page into a folder.** `vimmer product import <url> -o <dir> [--min-side 500]
+[--max-pictures 60] [--max-clips 3]` reads a product page (`vimmer_storyboard::product_import`)
+and writes `<dir>/product.json` (schema `vimmer-product/1`) with the media under
+`<dir>/assets/product/`, ready to be written into rows for Product showcase:
+- the product: on a Shopify shop its own data (`/products/<handle>.js`: name, brand, kind,
+  price, variants, options, the shop's photos; the page's main product
+  when the page is a landing page), else the page's schema.org `Product`, else the page's
+  title and description;
+- the page: title, description, its visible text, and its footnotes (lines starting with `※`),
+  which go with the claims they back;
+- every picture on the page (`img`, `srcset`, `og:image`), the largest of each, as JPEG (PNG
+  when it has transparency), pictures under `--min-side` and repeats left out, each with its
+  address, alt text and size; and up to `--max-clips` clips.
+It fetches with the system's `curl`, one request at a time with a pause between them; on 429
+or 503 it waits (20, 60, 120 s) and tries again. Some shops still block it after many pictures
+(KINUJO answered 403); open the page in a browser and try later. The words and pictures are the
+shop's: use it for your own shop or with its permission.
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the
