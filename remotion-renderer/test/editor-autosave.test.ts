@@ -73,7 +73,9 @@ test("the mocked shell keeps a version per save, skips unchanged text and merges
   await api.saveProject(dir, with_(2), "auto");
   await api.saveProject(dir, with_(3), "auto");
   const versions = await api.projectHistory(dir);
-  assert.deepEqual(versions.map((v) => [v.kind, v.scenes]), [["auto", Math.min(3, doc.scenes.length)], ["manual", 1]]);
+  // The oldest is the state the project was opened in, kept before its first save.
+  assert.deepEqual(versions.map((v) => [v.kind, v.scenes]), [["auto", Math.min(3, doc.scenes.length)], ["manual", 1], ["manual", doc.scenes.length]]);
+  assert.equal(await api.readVersion(dir, versions[2].id), opened.timelineJson);
   assert.equal(JSON.parse(await api.readVersion(dir, versions[1].id)).scenes.length, 1);
   await assert.rejects(api.readVersion(dir, "nope"), /no longer/);
 });
