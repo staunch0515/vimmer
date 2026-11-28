@@ -722,7 +722,10 @@ In the editor:
   differ per scene (the rest is the layout) and which scenes laid out the same way become
   instances too; nothing on screen changes.
 - **+ Scene** lists the project's masters under **This project**: a new instance (`customer-4`)
-  with the examples, ready to fill in.
+  with the examples, ready to fill in. A ready-made scene of the library can come in as a master
+  too (**Insert as master** in its form): its fields become the master's slots, its look and
+  accent are fitted to the video as when it is inserted, and the scene is its first instance with
+  what was typed (it looks the same as **Insert scene** would make it).
 
 **Numbering and rows that follow the instances.** Inside a master, `[[@n]]` is this instance's
 place among the master's instances (in scene order) and `[[@count]]` how many there are; `|00`
@@ -1755,7 +1758,10 @@ always did. Choosing a scene opens a short form with the template dialog's rules
 the example as its placeholder and a field left empty keeps it, limits are counted, picture fields
 offer the project's own pictures (or the scene's sample; clip fields take a project path).
 **Insert scene** puts it after the
-selected scene (or the scene at the playhead) as one undo step and selects it. Only scenes with a
+selected scene (or the scene at the playhead) as one undo step and selects it; **Insert as
+master** puts it in as a scene master of the video and its first instance (`fill_scene_template`
+with `asMaster`: the shell returns the master, its slots those of the scene template less the
+accent, and the instance), so more scenes like it come from **This project**. Only scenes with a
 version for the project's format are listed. The browser editor without the desktop shell has no
 library of ready-made scenes. Two more categories come with every video, in the browser editor too:
 **This project**, the project's scene masters (a new instance, filled in the Scene tab; see "Shared

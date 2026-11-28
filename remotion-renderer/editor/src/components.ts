@@ -815,6 +815,22 @@ export const newInstance = (t: VideoTimeline, masterId: string, after: number): 
   return { timeline: materialize({ ...t, scenes }), index: at };
 };
 
+/**
+ * A scene master from the scene library (filled by the shell as a master) added to the video, and
+ * its first instance `scene` placed after scene `after`. The ids are made free again here (the
+ * timeline may have changed since); first in the video, the scene has no transition.
+ */
+export const insertMaster = (t: VideoTimeline, master: SceneMaster, scene: Scene, after: number): { timeline: VideoTimeline; index: number } | null => {
+  if (!master || typeof master.id !== "string" || !master.scene || !scene || typeof scene.id !== "string") return null;
+  const id = freeId(master.id, new Set((t.components?.scenes ?? []).map((m) => m.id)));
+  const at = Math.max(0, Math.min(after + 1, t.scenes.length));
+  let inst = { ...scene, id: freeId(scene.id, new Set(t.scenes.map((s) => s.id))), master: id } as Scene;
+  if (at === 0 && master.scene.transition_in) inst = { ...inst, overrides: { ...(inst.overrides ?? {}), transition_in: null } };
+  const components: Components = { ...t.components, scenes: [...(t.components?.scenes ?? []), { ...master, id }] };
+  const scenes = [...t.scenes.slice(0, at), inst, ...t.scenes.slice(at)];
+  return { timeline: materialize({ ...t, components, scenes }), index: at };
+};
+
 /** Master `id` removed; its instances keep what they show as their own content. */
 export const deleteMaster = (t: VideoTimeline, id: string): VideoTimeline => {
   const m = materialize(t);

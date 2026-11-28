@@ -586,9 +586,9 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values, fakeTemplate.groups), { lang: null, orientation: fakeTemplate.orientation }).summary;
     },
     sceneLibrary: async (timelineJson, after) => fakeSceneLibrary(timelineJson, after),
-    fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after }) => {
+    fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after, asMaster }) => {
       const p = find(dir);
-      const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after);
+      const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after, asMaster);
       // Its files are "copied" into the project: listed as its assets, served from the library.
       const copied = files.filter((path) => !p.assets.some((a) => a.path === path));
       p.assets = [...p.assets, ...copied.map((path) => asset(path, 120_000, { file: `/${path}`, modifiedMs: Date.now(), width: 3200, height: 1800 }))];

@@ -104,9 +104,9 @@ export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank,
           setChosen(null);
         }}
         onClose={onClose}
-        insert={async (values) => {
+        insert={async (values, asMaster) => {
           if (!dir) return;
-          const filled = await api.fillSceneTemplate({ dir, templateId: chosen.id, values, timelineJson, after: Math.max(0, after) });
+          const filled = await api.fillSceneTemplate({ dir, templateId: chosen.id, values, timelineJson, after: Math.max(0, after), asMaster });
           onInsert(filled, chosen.name);
           onClose();
         }}
@@ -365,7 +365,8 @@ type FormProps = {
   onType: (id: string, v: string) => void;
   onBack: () => void;
   onClose: () => void;
-  insert: (values: Record<string, string | number>) => Promise<void>;
+  /** `asMaster`: the scene becomes a scene master of the video, and this its first instance. */
+  insert: (values: Record<string, string | number>, asMaster: boolean) => Promise<void>;
 };
 
 const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClose, insert }: FormProps) => {
@@ -377,11 +378,11 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
   const choicesOf = (kind: string) => imageChoices(assets, kind === "video" ? "video" : "image");
   const problems = fields.filter((s) => slotProblem(s, typed[s.id]));
 
-  const submit = async () => {
+  const submit = async (asMaster = false) => {
     setBusy(true);
     setError(null);
     try {
-      await insert(typedValues(t.slots, typed));
+      await insert(typedValues(t.slots, typed), asMaster);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -444,6 +445,16 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
             Cancel
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy || problems.length > 0}
+            onClick={() => void submit(true)}
+            title="The scene becomes a scene master of this video: more scenes like it come from + Scene → This project, and changing the layout changes all of them"
+            data-scene-insert-master
+          >
+            Insert as master
           </button>
           <button type="submit" className="btn primary" disabled={busy || problems.length > 0} data-scene-insert>
             {busy ? "Adding…" : "Insert scene"}

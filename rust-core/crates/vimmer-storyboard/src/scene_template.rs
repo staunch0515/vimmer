@@ -559,8 +559,13 @@ fn scene_ids(timeline: &Value) -> Vec<String> {
 
 /// `base` itself when no scene has it, else `base-2`, `base-3`… (the editor's `uniqueId`).
 pub fn free_id(timeline: &Value, base: &str) -> String {
-    let taken = scene_ids(timeline);
-    if !taken.iter().any(|t| t == base) {
+    free_among(&scene_ids(timeline), base)
+}
+
+/// `base` when `taken` does not have it, else `base-2`, `base-3`…
+fn free_among<S: AsRef<str>>(taken: &[S], base: &str) -> String {
+    let taken: Vec<&str> = taken.iter().map(AsRef::as_ref).collect();
+    if !taken.contains(&base) {
         return base.to_string();
     }
     let (stem, mut n) = match base.rsplit_once('-') {
@@ -573,6 +578,18 @@ pub fn free_id(timeline: &Value, base: &str) -> String {
         n += 1;
     }
     format!("{stem}-{n}")
+}
+
+/// A scene master made from a scene template, and its first instance (see
+/// [`SceneTemplate::fill_master`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FilledMaster {
+    /// `{id, name, slots, scene}` for `components.scenes`.
+    pub master: Value,
+    /// `{id, master, values}`: the scene to insert (the editor derives the rest).
+    pub scene: Value,
+    pub look: LookName,
+    pub accent: Option<String>,
 }
 
 /// A scene ready to insert, with what it took from the video.
@@ -759,6 +776,40 @@ impl SceneTemplate {
         values: &Map<String, Value>,
         fit: &Fit,
     ) -> Result<Filled, TemplateError> {
+        let (scene, resolved, look, palette, accent) = self.prepare(format, values, fit)?;
+        let mut filled = template::substitute(scene, &resolved);
+        // What was left empty on purpose is left out.
+        if let Some(layers) = filled["layers"].as_array_mut() {
+            layers.retain(|l| {
+                !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty()))
+            });
+        }
+        if filled["narration"]["text"]
+            .as_str()
+            .is_some_and(|t| t.trim().is_empty())
+        {
+            filled.as_object_mut().expect("a scene").remove("narration");
+        }
+        filled["id"] = Value::String(self.meta.id.clone());
+        check_after_another(format, &json!({"scenes": [filled.clone()]}), 0)?;
+        Ok(Filled {
+            scene: filled,
+            format,
+            look,
+            palette,
+            accent,
+        })
+    }
+
+    /// The scene of `format`, its look fitted, the values checked; the values with the look's
+    /// colors (`look.*`), the look and the accent.
+    #[allow(clippy::type_complexity)]
+    fn prepare(
+        &self,
+        format: Format,
+        values: &Map<String, Value>,
+        fit: &Fit,
+    ) -> Result<(&Value, Map<String, Value>, LookName, Palette, Option<String>), TemplateError> {
         let scene = self
             .scenes
             .get(&format)
@@ -788,42 +839,46 @@ impl SceneTemplate {
         for (k, v) in p.as_object().expect("an object") {
             resolved.insert(format!("look.{k}"), v.clone());
         }
-        let mut filled = template::substitute(scene, &resolved);
-        // What was left empty on purpose is left out.
-        if let Some(layers) = filled["layers"].as_array_mut() {
-            layers.retain(|l| {
-                !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty()))
-            });
+        Ok((scene, resolved, look, palette, accent))
+    }
+
+    /// The scene of `format` as a **scene master** of `timeline` (inserted after scene `after`):
+    /// its look fitted and its accent put in as when it is filled, every other slot left as a
+    /// master's `[[slot]]` (the template's slots, less the accent, are the master's), and its
+    /// first instance with `values` (checked as when it is filled). The master's id is free among
+    /// the video's masters, the instance's among its scenes.
+    pub fn fill_master(
+        &self,
+        timeline: &Value,
+        after: Option<usize>,
+        values: &Map<String, Value>,
+    ) -> Result<FilledMaster, TemplateError> {
+        let format = Format::of(timeline);
+        let (scene, resolved, look, _palette, accent) = self.prepare(format, values, &fit(timeline, after))?;
+        let content: Vec<&Slot> = self.meta.slots.iter().filter(|s| s.id != ACCENT_SLOT).collect();
+        let mut keep = resolved.clone();
+        for s in &content {
+            keep.insert(s.id.clone(), Value::String(format!("{}{}{}", vimmer_dsl::components::SLOT_OPEN, s.id, vimmer_dsl::components::SLOT_CLOSE)));
         }
-        if filled["narration"]["text"]
-            .as_str()
-            .is_some_and(|t| t.trim().is_empty())
-        {
-            filled.as_object_mut().expect("a scene").remove("narration");
-        }
-        filled["id"] = Value::String(self.meta.id.clone());
-        // Valid as a scene of this format, after another scene (so a transition is allowed).
-        let (w, h) = format.resolution();
-        let probe = json!({"fps": 30, "resolution": {"width": w, "height": h}, "subtitles": [],
-            "scenes": [{"id": "__before", "duration_ms": 1000, "text": "x", "highlights": [], "image": null, "motion": "static", "audio": null}, filled]});
-        let parsed: VideoTimeline =
-            serde_json::from_value(probe).map_err(|e| TemplateError::Timeline(e.to_string()))?;
-        vimmer_dsl::validate(&parsed).map_err(|errors| {
-            TemplateError::Timeline(
-                errors
-                    .iter()
-                    .map(|e| e.to_string())
-                    .collect::<Vec<_>>()
-                    .join("; "),
-            )
+        let mut def = template::substitute(scene, &keep);
+        def.as_object_mut().expect("a scene").remove("id");
+        let masters: Vec<String> = timeline["components"]["scenes"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+        let id = free_among(&masters, &self.meta.id);
+        let master = json!({
+            "id": id,
+            "name": self.meta.name,
+            "slots": content,
+            "scene": def,
+        });
+        let given: Map<String, Value> = content.iter().filter_map(|s| resolved.get(&s.id).map(|v| (s.id.clone(), v.clone()))).collect();
+        let instance = json!({"id": free_id(timeline, &id), "master": id, "values": given});
+        // It must derive into a valid scene of this format, after another one.
+        let mut probe = json!({"components": {"scenes": [master.clone()]}, "scenes": [instance.clone()]});
+        vimmer_dsl::components::materialize(&mut probe).map_err(|errors| {
+            TemplateError::Timeline(errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>().join("; "))
         })?;
-        Ok(Filled {
-            scene: filled,
-            format,
-            look,
-            palette,
-            accent,
-        })
+        check_after_another(format, &probe, 0)?;
+        Ok(FilledMaster { master, scene: instance, look, accent })
     }
 
     /// The scene to insert after scene `after` of `timeline` (its format, its look, a free id).
@@ -841,6 +896,26 @@ impl SceneTemplate {
         filled.scene["id"] = Value::String(free_id(timeline, &self.meta.id));
         Ok(filled)
     }
+}
+
+/// Whether scene `index` of `scenes` (`{"scenes": [...]}`) is a valid scene of `format` after
+/// another scene (so a transition is allowed).
+fn check_after_another(format: Format, scenes: &Value, index: usize) -> Result<(), TemplateError> {
+    let (w, h) = format.resolution();
+    // Derived already: checked as the plain scene it is.
+    let mut scene = scenes["scenes"][index].clone();
+    if let Some(o) = scene.as_object_mut() {
+        for k in ["master", "values", "overrides"] {
+            o.remove(k);
+        }
+    }
+    let probe = json!({"fps": 30, "resolution": {"width": w, "height": h}, "subtitles": [],
+        "scenes": [{"id": "__before", "duration_ms": 1000, "text": "x", "highlights": [], "image": null, "motion": "static", "audio": null}, scene]});
+    let parsed: VideoTimeline =
+        serde_json::from_value(probe).map_err(|e| TemplateError::Timeline(e.to_string()))?;
+    vimmer_dsl::validate(&parsed).map_err(|errors| {
+        TemplateError::Timeline(errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; "))
+    })
 }
 
 /// `timeline` with `scene` inserted after scene `after` (`None`: at the end); returns where it went.
@@ -1334,5 +1409,43 @@ mod tests {
             json!([with_bg("a", "#ff0000", "#d4d4d8")]),
         );
         assert_eq!(video_accent(&gray), None);
+    }
+
+    /// Inserted as a master, every shipped scene derives exactly the scene inserting it gives,
+    /// with the examples and with values typed in; a second one gets a free master id.
+    #[test]
+    fn a_shipped_scene_as_a_master_derives_the_same_scene() {
+        let (all, problems) = list(&shipped());
+        assert!(problems.is_empty(), "{problems:?}");
+        for t in &all {
+            for format in &t.meta.formats {
+                let (w, h) = format.resolution();
+                let timeline = json!({"fps": 30, "resolution": {"width": w, "height": h}, "subtitles": [],
+                    "scenes": [{"id": "a", "duration_ms": 3000, "text": "x", "highlights": [], "image": null, "motion": "static", "audio": null}]});
+                let mut typed = Map::new();
+                for s in &t.meta.slots {
+                    if s.kind == SlotKind::Text && !s.spoken {
+                        typed.insert(s.id.clone(), json!("Hi"));
+                    }
+                }
+                for values in [Map::new(), typed] {
+                    let plain = t.fill_into(&timeline, Some(0), &values).unwrap();
+                    let m = t.fill_master(&timeline, Some(0), &values).unwrap();
+                    assert!(m.master["slots"].as_array().unwrap().iter().all(|s| s["id"] != ACCENT_SLOT));
+                    let mut v = timeline.clone();
+                    v["components"] = json!({"scenes": [m.master.clone()]});
+                    v["scenes"].as_array_mut().unwrap().push(m.scene.clone());
+                    vimmer_dsl::components::materialize(&mut v).unwrap();
+                    let mut got = v["scenes"][1].clone();
+                    for k in ["master", "values"] {
+                        got.as_object_mut().unwrap().remove(k);
+                    }
+                    assert_eq!(got, plain.scene, "{} {}", t.meta.id, format.name());
+                    assert_eq!(m.accent, plain.accent);
+                    let again = t.fill_master(&v, Some(1), &values).unwrap();
+                    assert_eq!(again.master["id"], format!("{}-2", t.meta.id));
+                }
+            }
+        }
     }
 }

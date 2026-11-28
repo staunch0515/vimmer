@@ -136,7 +136,7 @@ export const fakeSceneLibrary = (timelineJson: string, after: number | null): Sc
   return { templates: fakeSceneTemplates, format: formatOf(t), fit: fakeFit(t, after) };
 };
 
-export const fakeFillScene = (timelineJson: string, templateId: string, values: TemplateValues, after: number | null): Omit<FilledScene, "copied"> & { files: string[] } => {
+export const fakeFillScene = (timelineJson: string, templateId: string, values: TemplateValues, after: number | null, asMaster = false): Omit<FilledScene, "copied"> & { files: string[] } => {
   const t = JSON.parse(timelineJson);
   const format = formatOf(t);
   const e = entries.find((x) => x.meta.id === templateId);
@@ -171,24 +171,42 @@ export const fakeFillScene = (timelineJson: string, templateId: string, values: 
   p.accent_text = readable(a, [under, card], toward, 4.5);
   p.accent_big = readable(a, [under, card], toward, 3);
   for (const [k, v] of Object.entries(p)) resolved[`look.${k}`] = v;
-  const walk = (v: Json): Json => {
-    if (typeof v === "string") {
-      const whole = /^\s*\{\{\s*([\w.]+)\s*\}\}\s*$/.exec(v);
-      if (whole && whole[1] in resolved) return resolved[whole[1]];
-      return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, id: string) => String(resolved[id] ?? ""));
-    }
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
-    return v;
+  const walkWith = (map: Record<string, string | number>) => {
+    const walk = (v: Json): Json => {
+      if (typeof v === "string") {
+        const whole = /^\s*\{\{\s*([\w.]+)\s*\}\}\s*$/.exec(v);
+        if (whole && whole[1] in map) return map[whole[1]];
+        return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, id: string) => String(map[id] ?? ""));
+      }
+      if (Array.isArray(v)) return v.map(walk);
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+      return v;
+    };
+    return walk;
   };
-  const scene = walk(variant.scene);
+  const files = slots.filter((s) => s.kind === "image" && String(resolved[s.id]) === String(s.example)).map((s) => String(s.example));
+  if (asMaster) {
+    // As the shell does: the look and the accent put in, every other slot left as `[[slot]]`.
+    const content = slots.filter((s) => s.id !== "accent_color");
+    const keep = { ...resolved };
+    for (const s of content) keep[s.id] = `[[${s.id}]]`;
+    const { id: _id, ...def } = walkWith(keep)(variant.scene);
+    const masters = new Set<string>((t.components?.scenes ?? []).map((m: Json) => m.id));
+    let mid = templateId;
+    for (let n = 2; masters.has(mid); n++) mid = `${templateId}-${n}`;
+    const taken = new Set((t.scenes ?? []).map((s: Json) => s.id));
+    let sid = mid;
+    for (let n = 2; taken.has(sid); n++) sid = `${mid}-${n}`;
+    const master = { id: mid, name: e.meta.name, slots: content, scene: def };
+    return { scene: { id: sid, master: mid, values: Object.fromEntries(content.map((s) => [s.id, resolved[s.id]])) }, master, look, accent, files };
+  }
+  const scene = walkWith(resolved)(variant.scene);
   scene.layers = (scene.layers ?? []).filter((l: Json) => !(l.kind === "text" && typeof l.text === "string" && l.text.trim() === ""));
   if (typeof scene.narration?.text === "string" && scene.narration.text.trim() === "") delete scene.narration;
   const taken = new Set((t.scenes ?? []).map((s: Json) => s.id));
   let id = templateId;
   for (let n = 2; taken.has(id); n++) id = `${templateId}-${n}`;
   scene.id = id;
-  const files = slots.filter((s) => s.kind === "image" && String(resolved[s.id]) === String(s.example)).map((s) => String(s.example));
   return { scene, look, accent, files };
 };
 

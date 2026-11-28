@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PlayerRef } from "@remotion/player";
 import sample from "../../../fixtures/sample-timeline.json";
-import type { Scene, VideoClip, VideoTimeline } from "../../src/types/timeline";
+import type { Scene, SceneMaster, VideoClip, VideoTimeline } from "../../src/types/timeline";
 import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIONS, MAX_DURATION_MS, type Selection } from "./model";
 import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
@@ -102,7 +102,7 @@ import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinishe
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
 import { Modal } from "./studio/Modal";
 import { BUILTIN_CATEGORY, PROJECT_CATEGORY, SceneLibraryDialog, type LibraryExtra } from "./studio/SceneLibraryDialog";
-import { newInstance } from "./components";
+import { insertMaster, newInstance } from "./components";
 import { AUTOSAVE_IDLE_MS, autosaveEnabled, clockLabel, saveStateLabel, setAutosaveEnabled, shouldAutosave } from "./studio/history";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
@@ -1069,7 +1069,13 @@ export const App = () => {
     else doAddScene();
   };
   const insertFromLibrary = (filled: FilledScene, name: string, after: number) => {
-    const done = applyOp(insertLibraryScene(stateRef.current.timeline, filled.scene as unknown as Scene, after), `Added “${name}”`);
+    let done: boolean;
+    if (filled.master) {
+      // As a master: the master joins the video's components, the scene is its first instance.
+      const r = insertMaster(stateRef.current.timeline, filled.master as unknown as SceneMaster, filled.scene as unknown as Scene, after);
+      if (r) dispatch({ type: "componentOp", timeline: r.timeline, selection: { kind: "scene", index: r.index } });
+      done = !!r;
+    } else done = applyOp(insertLibraryScene(stateRef.current.timeline, filled.scene as unknown as Scene, after), `Added “${name}”`);
     const dir = projectRef.current?.dir;
     // Its sample pictures were copied into the project: the preview and the asset panel follow.
     if (done && dir && filled.copied.length) {

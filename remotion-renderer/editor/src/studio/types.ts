@@ -352,10 +352,13 @@ export type SceneFit = {
 
 export type SceneLibrary = { templates: SceneTemplateInfo[]; format: SceneFormat; fit: SceneFit };
 
-/** A filled scene, for the editor to insert. */
-export type FilledScene = { scene: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
+/**
+ * A filled scene, for the editor to insert. Asked for as a master (`asMaster`): `master` is the
+ * scene master (`{id, name, slots, scene}`) and `scene` its first instance (`{id, master, values}`).
+ */
+export type FilledScene = { scene: Record<string, unknown>; master?: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
 
-export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null };
+export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null; asMaster?: boolean };
 
 // ---- Versions of a project's timeline (desktop `history.rs`) ----------------------------------
 
