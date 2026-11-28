@@ -239,3 +239,69 @@ def blink_curve(n_frames, fps, seed=0, min_gap=2.5, max_gap=5.5, close=0.08, hol
             out[i] = max(out[i], y)
         t += rng.uniform(min_gap, max_gap) * fps
     return out
+
+
+# ---- Video source (a real "idle talking" clip + MuseTalk lip sync) ----
+
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi")
+# MediaPipe face-mesh points standing in for the 68-point landmarks MuseTalk's crop is built on
+MP_NOSE_MID = 195   # ~ 68-pt 29, the middle of the nose bridge
+MP_CHIN = 152       # ~ 68-pt 8
+MP_FACE_OVAL = (10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+                152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109)
+
+
+def is_video(path):
+    return str(path).lower().endswith(VIDEO_EXTS)
+
+
+def musetalk_box(mesh, margin=0.04):
+    """MuseTalk's face crop (x1, y1, x2, y2) from a 478-point MediaPipe mesh.
+
+    MuseTalk (preprocessing.get_landmark_and_bbox, v1.5) takes the face width from the jaw line,
+    the bottom at the chin plus a small margin, and the top as far above the mid nose as the chin
+    is below it, so the mouth sits in the lower half of its 256x256 input."""
+    m = np.asarray(mesh, dtype=np.float64)
+    oval = m[list(MP_FACE_OVAL)]
+    chin = m[MP_CHIN, 1]
+    nose = m[MP_NOSE_MID, 1]
+    half = chin - nose
+    x1, x2 = oval[:, 0].min(), oval[:, 0].max()
+    return np.array([x1, nose - half, x2, chin + margin * (2 * half)])
+
+
+def video_square(boxes, img_w, img_h, scale=2.4, down=0.12):
+    """One fixed square (x0, y0, side) for the whole clip, inside the video frame.
+
+    Built like square_frame around the median face box, then shrunk to the frame's short side and
+    moved inside it: a real video has no made-up border, and the camera does not move."""
+    b = np.nanmedian(np.asarray(boxes, dtype=np.float64), axis=0)
+    x0, y0, side = square_frame(b, img_w, img_h, scale=scale, down=down)
+    side = min(side, img_w, img_h)
+    cx, cy = x0 + side / 2.0, y0 + side / 2.0
+    cx = (b[0] + b[2]) / 2.0 if x0 < 0 or x0 + side > img_w else cx
+    x = int(round(min(max(cx - side / 2.0, 0), img_w - side)))
+    y = int(round(min(max(y0, 0), img_h - side)))
+    return x, y, int(side)
+
+
+def pingpong(i, n):
+    """Source frame for output frame i when an n-frame clip is played forward, backward, forward...
+    so a clip shorter than the speech loops without a jump."""
+    if n <= 1:
+        return 0
+    p = 2 * (n - 1)
+    k = i % p
+    return k if k < n else p - k
+
+
+def fill_gaps(boxes):
+    """Boxes (N, 4) with NaN rows (no face found) filled from the nearest found frame."""
+    b = np.asarray(boxes, dtype=np.float64).copy()
+    ok = ~np.isnan(b).any(axis=1)
+    if not ok.any():
+        return None
+    idx = np.flatnonzero(ok)
+    for i in np.flatnonzero(~ok):
+        b[i] = b[idx[np.argmin(np.abs(idx - i))]]
+    return b

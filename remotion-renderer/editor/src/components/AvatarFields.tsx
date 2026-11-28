@@ -203,10 +203,13 @@ export const AvatarSection = ({ timeline, dispatch, av }: { timeline: VideoTimel
     <div className="subform" data-avatar-section>
       <div className="section-title">Narrator avatar</div>
       <div className="dim">A talking portrait in the corner; its mouth follows the narration.{fromBrand ? " Using the brand settings for now; changes are saved to this video." : ""}</div>
-      <Field label="Narrator photo" hint="PNG / JPEG">
-        <MediaInput kind="image" value={a?.photo ?? ""} placeholder="assets/me.png" onChange={(v) => set(v ? { photo: v } : null)} />
+      <Field label="Narrator photo or video" hint="PNG / JPEG / MP4 / MOV">
+        <MediaInput kind="avatar" value={a?.photo ?? ""} placeholder="assets/me.mp4" onChange={(v) => set(v ? { photo: v } : null)} />
       </Field>
-      <div className="hint dim">A clear front-facing photo: one person, head and shoulders, looking at the camera, no sunglasses.</div>
+      <div className="hint dim">
+        Best: a ~30 s video of you talking calmly to the camera (fixed camera, even light, mouth not covered); only the mouth is
+        redrawn, so the head, eyes and body stay real. A photo also works: one clear front-facing face, head and shoulders.
+      </div>
       {a?.photo && <ProbeLine photo={a.photo} />}
       {a?.photo && (
         <>

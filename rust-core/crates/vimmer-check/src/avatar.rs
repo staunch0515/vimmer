@@ -127,7 +127,7 @@ fn photos(t: &VideoTimeline, shown: &[(usize, ResolvedAvatar)], public_dir: Opti
                 Severity::Error,
                 "avatar.photo_missing",
                 format!("the narrator photo `{}` was not found", a.photo),
-                Suggestion::field("pick a face photo (png/jpg/webp) that exists", path),
+                Suggestion::field("pick a face photo (png/jpg/webp) or talking video (mp4/mov) that exists", path),
             )
             .scene(&t.scenes[*i].id),
         );

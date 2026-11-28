@@ -7,6 +7,9 @@ moving-mean head-pose reference (drift fix), exact MPS speed rewrite, SPADE on t
 (CoreML), and frames streamed to ffmpeg. The clip shows only the part of the frame the photo
 really covers.
 
+A video file as --photo (a recorded clip of the person talking calmly) switches to lipsync.py:
+the clip is kept as it is and only the mouth is redrawn to the speech (MuseTalk 1.5).
+
 Usage (run with the avatar venv's python; VIMMER_AVATAR_HOME = the install dir):
   vimmer_avatar.py generate --photo P --audio A.wav --out OUT.mp4 [--size 512] [--fps 25] [--seed 42]
   vimmer_avatar.py probe --photo P        # face check only (MediaPipe, ~1 s)
@@ -57,6 +60,9 @@ def face_box(img_rgb):
 
 
 def cmd_probe(a):
+    if am.is_video(a.photo):
+        import lipsync
+        return lipsync.probe(a, emit, MP_MODEL)
     img = load_rgb(a.photo)
     box = face_box(img)
     h, w = img.shape[:2]
@@ -79,6 +85,9 @@ def cmd_selftest(_a):
 
 
 def cmd_generate(a):
+    if am.is_video(a.photo):  # a recorded "idle talking" clip: MuseTalk lip sync (lipsync.py)
+        import lipsync
+        return lipsync.generate(a, emit, Fail, MP_MODEL, HOME)
     t_start = time.time()
     emit("stage", stage="load")
     os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")  # JoyVASA ckpt holds an argparse.Namespace
@@ -237,7 +246,7 @@ def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("generate")
-    g.add_argument("--photo", required=True)
+    g.add_argument("--photo", required=True, help="a face photo, or a short video of the person talking")
     g.add_argument("--audio", required=True)
     g.add_argument("--out", required=True)
     g.add_argument("--size", type=int, default=512)
@@ -259,6 +268,11 @@ def main():
     g.add_argument("--pause-close", type=float, default=0.7,
                    help="how far the lips go back to the photo's mouth in pauses (0..1)")
     g.add_argument("--pause-ramp", type=int, default=9, help="frames over which the lips close/open at a pause")
+    g.add_argument("--fp32", action="store_true", help="video source: full precision on the GPU (slower)")
+    g.add_argument("--no-coreml", dest="coreml", action="store_false",
+                   help="video source: run the VAE on the GPU instead of its CoreML export")
+    g.add_argument("--max-source-seconds", type=float, default=60.0, help="video source: use at most this much of it")
+    g.add_argument("--box-smooth", type=float, default=2.0, help="video source: face-crop smoothing, frames")
     g.add_argument("--driving-multiplier", type=float, default=1.0)
     g.add_argument("--pose-ref", choices=["frame0", "mean", "window"], default="window")
     g.add_argument("--pose-window", type=float, default=8.0, help="seconds, for --pose-ref window")

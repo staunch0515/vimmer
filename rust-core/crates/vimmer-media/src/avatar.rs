@@ -41,6 +41,7 @@ const SCRIPTS: &[(&str, &str)] = &[
         include_str!("../scripts/avatar/speedpatch.py"),
     ),
     ("fastwarp.py", include_str!("../scripts/avatar/fastwarp.py")),
+    ("lipsync.py", include_str!("../scripts/avatar/lipsync.py")),
     (
         "face_mediapipe.py",
         include_str!("../scripts/avatar/face_mediapipe.py"),

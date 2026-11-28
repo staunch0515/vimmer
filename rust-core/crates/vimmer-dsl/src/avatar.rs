@@ -27,6 +27,16 @@ pub const MAX_AVATAR_MARGIN: f32 = 0.3;
 pub const MAX_BORDER_WIDTH: f32 = 0.1;
 /// Photo files the avatar engine reads.
 pub const AVATAR_PHOTO_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
+/// A recorded clip of the person talking calmly ("idle talking" video): kept as it is, only the
+/// mouth is redrawn to the speech. Usually much more natural than a photo.
+pub const AVATAR_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm"];
+
+/// Whether an avatar source path is a video (by extension).
+pub fn is_avatar_video(path: &str) -> bool {
+    path.rsplit_once('.')
+        .map(|(_, e)| AVATAR_VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
 
 /// Shape of the inset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -52,7 +62,8 @@ pub struct AvatarBorder {
 /// The narrator of a brand or a timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Avatar {
-    /// A face photo (.png/.jpg/.jpeg/.webp) relative to the public dir or the project folder.
+    /// A face photo (.png/.jpg/.jpeg/.webp), or a short video of the person talking calmly
+    /// (.mp4/.mov/.m4v/.webm, ~30 s), relative to the public dir or the project folder.
     /// One clear, front-facing face; head and shoulders work best.
     pub photo: String,
     /// Absent: bottom right.
@@ -207,10 +218,16 @@ fn photo_problems(photo: &str) -> Vec<String> {
     }
     let ext = p.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext {
-        Some(e) if AVATAR_PHOTO_EXTENSIONS.contains(&e.as_str()) => vec![],
+        Some(e)
+            if AVATAR_PHOTO_EXTENSIONS.contains(&e.as_str())
+                || AVATAR_VIDEO_EXTENSIONS.contains(&e.as_str()) =>
+        {
+            vec![]
+        }
         _ => vec![format!(
-            "photo `{p}` must be a {} file",
-            AVATAR_PHOTO_EXTENSIONS.join("/")
+            "photo `{p}` must be a {} photo or a {} video",
+            AVATAR_PHOTO_EXTENSIONS.join("/"),
+            AVATAR_VIDEO_EXTENSIONS.join("/")
         )],
     }
 }
