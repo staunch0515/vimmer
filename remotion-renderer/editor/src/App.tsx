@@ -102,7 +102,7 @@ import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinishe
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
 import { Modal } from "./studio/Modal";
 import { BUILTIN_CATEGORY, PROJECT_CATEGORY, SceneLibraryDialog, type LibraryExtra } from "./studio/SceneLibraryDialog";
-import { insertMaster, newInstance } from "./components";
+import { insertMaster, masterOf, newInstance } from "./components";
 import { AUTOSAVE_IDLE_MS, autosaveEnabled, clockLabel, saveStateLabel, setAutosaveEnabled, shouldAutosave } from "./studio/history";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
@@ -1095,9 +1095,9 @@ export const App = () => {
       id: `master:${m.id}`,
       name: m.name,
       category: PROJECT_CATEGORY,
-      line: `${timeline.scenes.filter((s) => s.master === m.id).length} in this video`,
+      line: `${timeline.scenes.filter((s) => s.master === m.id).length} in this video${typeof (m.scene as { master?: unknown }).master === "string" ? ` · based on “${masterOf(timeline, String((m.scene as { master?: unknown }).master))?.name ?? ""}”` : ""}`,
       description: "A scene master of this project: the new scene has its layout, and you fill in its content in the Scene tab. Changing the layout changes every scene made from it.",
-      fills: m.slots.map((x) => x.label || x.id).join(", ") || "nothing",
+      fills: (masterOf(timeline, m.id)?.slots ?? m.slots).map((x) => x.label || x.id).join(", ") || "nothing",
       use: () => {
         const r = newInstance(stateRef.current.timeline, m.id, after);
         if (r) dispatch({ type: "componentOp", timeline: r.timeline, selection: { kind: "scene", index: r.index } });

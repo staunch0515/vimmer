@@ -1,0 +1,966 @@
+{
+  "about": "Nesting: masters based on masters (values passed on as [[own slot]], fixed, or left open; overrides and extra layers), numbered as one family; a shared layer shown and changed by master (@master). vimmer-dsl components.rs and editor components.ts are checked against it. Regenerate `expected` with VIMMER_UPDATE_FIXTURES=1 cargo test -p vimmer-dsl components_fixture.",
+  "expected": {
+    "components": {
+      "bound": [
+        {
+          "field": "to",
+          "layer": "count",
+          "scene": "intro",
+          "value": "[[@count.card]]"
+        },
+        {
+          "field": "text",
+          "layer": "kicker",
+          "scene": "intro",
+          "value": "[[@count.card-photo]] with photos"
+        }
+      ],
+      "layers": [
+        {
+          "font_size": 0.03,
+          "id": "brand",
+          "kind": "text",
+          "per_scene": {
+            "@card-photo": {
+              "y": 0.05
+            },
+            "c4": {
+              "font_size": 0.04
+            }
+          },
+          "show_in": {
+            "except": [
+              "@card-quiet"
+            ]
+          },
+          "text": "Brand",
+          "width": 0.8,
+          "x": 0.1,
+          "y": 0.9
+        }
+      ],
+      "scenes": [
+        {
+          "id": "card",
+          "name": "Card",
+          "scene": {
+            "audio": null,
+            "duration_ms": 3000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "fill": "#222222",
+                "height": 1,
+                "id": "bg",
+                "kind": "shape",
+                "width": 1,
+                "x": 0,
+                "y": 0,
+                "z": -5
+              },
+              {
+                "$each": {
+                  "gap": 0.02,
+                  "x": [
+                    0.1,
+                    0.9
+                  ]
+                },
+                "fill": {
+                  "$step": {
+                    "after": "#444444",
+                    "at": "#ff0000",
+                    "before": "#888888"
+                  }
+                },
+                "height": 0.005,
+                "id": "seg",
+                "kind": "shape",
+                "width": 0,
+                "x": 0,
+                "y": 0.04
+              },
+              {
+                "font_size": 0.03,
+                "id": "num",
+                "kind": "text",
+                "text": "[[@n]] / [[@count]]",
+                "width": 0.4,
+                "x": 0.1,
+                "y": 0.1
+              },
+              {
+                "font_size": 0.05,
+                "id": "title",
+                "kind": "text",
+                "text": "[[title]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.3
+              },
+              {
+                "font_size": 0.03,
+                "id": "body",
+                "kind": "text",
+                "text": "[[body]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.45
+              }
+            ],
+            "motion": "static",
+            "narration": {
+              "text": "[[narration]]",
+              "voice": null
+            },
+            "text": null
+          },
+          "slots": [
+            {
+              "example": "A title",
+              "id": "title",
+              "kind": "text",
+              "label": "Title",
+              "max": 40
+            },
+            {
+              "example": "Some words",
+              "id": "body",
+              "kind": "text",
+              "label": "Body",
+              "max": 80,
+              "required": false
+            },
+            {
+              "example": "",
+              "id": "narration",
+              "kind": "text",
+              "label": "Spoken line",
+              "required": false,
+              "spoken": true
+            }
+          ]
+        },
+        {
+          "id": "card-photo",
+          "name": "Card with a photo",
+          "scene": {
+            "layers": [
+              {
+                "height": 0.4,
+                "id": "photo",
+                "kind": "image",
+                "src": "[[photo]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.1
+              }
+            ],
+            "master": "card",
+            "overrides": {
+              "duration_ms": 4000,
+              "layers": {
+                "title": {
+                  "y": 0.6
+                }
+              }
+            },
+            "values": {
+              "title": "« [[headline]] »"
+            }
+          },
+          "slots": [
+            {
+              "example": "A headline",
+              "id": "headline",
+              "kind": "text",
+              "label": "Headline",
+              "max": 30
+            },
+            {
+              "example": "assets/p.jpg",
+              "id": "photo",
+              "kind": "image",
+              "label": "Photo"
+            }
+          ]
+        },
+        {
+          "id": "card-quiet",
+          "name": "Quiet card",
+          "scene": {
+            "master": "card",
+            "overrides": {
+              "layers": {
+                "bg": {
+                  "fill": "#eeeeee"
+                }
+              }
+            },
+            "values": {
+              "body": ""
+            }
+          },
+          "slots": []
+        },
+        {
+          "id": "card-photo-dark",
+          "name": "Dark photo card",
+          "scene": {
+            "master": "card-photo",
+            "overrides": {
+              "layers": {
+                "bg": {
+                  "fill": "#000000"
+                }
+              }
+            }
+          },
+          "slots": [
+            {
+              "example": "Dark",
+              "id": "headline",
+              "kind": "text",
+              "label": "Big headline",
+              "max": 20
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "from": 0,
+            "id": "count",
+            "kind": "counter",
+            "to": 4,
+            "width": 0.3,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.03,
+            "id": "kicker",
+            "kind": "text",
+            "text": "2 with photos",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.4
+          },
+          {
+            "font_size": 0.03,
+            "id": "brand",
+            "kind": "text",
+            "text": "Brand",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.9
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "c1",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#222222",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -5
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.1,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.305,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.51,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-4",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.715,
+            "y": 0.04
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "1 / 4",
+            "width": 0.4,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "One",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.3
+          },
+          {
+            "font_size": 0.03,
+            "id": "body",
+            "kind": "text",
+            "text": "Some words",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.45
+          },
+          {
+            "font_size": 0.03,
+            "id": "brand",
+            "kind": "text",
+            "text": "Brand",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.9
+          }
+        ],
+        "master": "card",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "title": "One"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 4000,
+        "highlights": [],
+        "id": "c2",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#222222",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -5
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.1,
+            "y": 0.04
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.305,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.51,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-4",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.715,
+            "y": 0.04
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "2 / 4",
+            "width": 0.4,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "« Two »",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.6
+          },
+          {
+            "font_size": 0.03,
+            "id": "body",
+            "kind": "text",
+            "text": "Second body",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.45
+          },
+          {
+            "height": 0.4,
+            "id": "photo",
+            "kind": "image",
+            "src": "assets/p.jpg",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.03,
+            "id": "brand",
+            "kind": "text",
+            "text": "Brand",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.05
+          }
+        ],
+        "master": "card-photo",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "body": "Second body",
+          "headline": "Two"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "c3",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#eeeeee",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -5
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.1,
+            "y": 0.04
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.305,
+            "y": 0.04
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.51,
+            "y": 0.04
+          },
+          {
+            "fill": "#444444",
+            "height": 0.005,
+            "id": "seg-4",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.715,
+            "y": 0.04
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "3 / 4",
+            "width": 0.4,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "Three",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.3
+          }
+        ],
+        "master": "card-quiet",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "title": "Three"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 4000,
+        "highlights": [],
+        "id": "c4",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#000000",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -5
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.1,
+            "y": 0.04
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.305,
+            "y": 0.04
+          },
+          {
+            "fill": "#888888",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.51,
+            "y": 0.04
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-4",
+            "kind": "shape",
+            "width": 0.185,
+            "x": 0.715,
+            "y": 0.04
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "4 / 4",
+            "width": 0.4,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "« Four »",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.6
+          },
+          {
+            "font_size": 0.03,
+            "id": "body",
+            "kind": "text",
+            "text": "Some words",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.45
+          },
+          {
+            "height": 0.4,
+            "id": "photo",
+            "kind": "image",
+            "src": "assets/p.jpg",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.04,
+            "id": "brand",
+            "kind": "text",
+            "text": "Brand",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.05
+          }
+        ],
+        "master": "card-photo-dark",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "headline": "Four"
+        }
+      }
+    ],
+    "subtitles": []
+  },
+  "input": {
+    "components": {
+      "bound": [
+        {
+          "field": "to",
+          "layer": "count",
+          "scene": "intro",
+          "value": "[[@count.card]]"
+        },
+        {
+          "field": "text",
+          "layer": "kicker",
+          "scene": "intro",
+          "value": "[[@count.card-photo]] with photos"
+        }
+      ],
+      "layers": [
+        {
+          "font_size": 0.03,
+          "id": "brand",
+          "kind": "text",
+          "per_scene": {
+            "@card-photo": {
+              "y": 0.05
+            },
+            "c4": {
+              "font_size": 0.04
+            }
+          },
+          "show_in": {
+            "except": [
+              "@card-quiet"
+            ]
+          },
+          "text": "Brand",
+          "width": 0.8,
+          "x": 0.1,
+          "y": 0.9
+        }
+      ],
+      "scenes": [
+        {
+          "id": "card",
+          "name": "Card",
+          "scene": {
+            "audio": null,
+            "duration_ms": 3000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "fill": "#222222",
+                "height": 1,
+                "id": "bg",
+                "kind": "shape",
+                "width": 1,
+                "x": 0,
+                "y": 0,
+                "z": -5
+              },
+              {
+                "$each": {
+                  "gap": 0.02,
+                  "x": [
+                    0.1,
+                    0.9
+                  ]
+                },
+                "fill": {
+                  "$step": {
+                    "after": "#444444",
+                    "at": "#ff0000",
+                    "before": "#888888"
+                  }
+                },
+                "height": 0.005,
+                "id": "seg",
+                "kind": "shape",
+                "width": 0,
+                "x": 0,
+                "y": 0.04
+              },
+              {
+                "font_size": 0.03,
+                "id": "num",
+                "kind": "text",
+                "text": "[[@n]] / [[@count]]",
+                "width": 0.4,
+                "x": 0.1,
+                "y": 0.1
+              },
+              {
+                "font_size": 0.05,
+                "id": "title",
+                "kind": "text",
+                "text": "[[title]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.3
+              },
+              {
+                "font_size": 0.03,
+                "id": "body",
+                "kind": "text",
+                "text": "[[body]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.45
+              }
+            ],
+            "motion": "static",
+            "narration": {
+              "text": "[[narration]]",
+              "voice": null
+            },
+            "text": null
+          },
+          "slots": [
+            {
+              "example": "A title",
+              "id": "title",
+              "kind": "text",
+              "label": "Title",
+              "max": 40
+            },
+            {
+              "example": "Some words",
+              "id": "body",
+              "kind": "text",
+              "label": "Body",
+              "max": 80,
+              "required": false
+            },
+            {
+              "example": "",
+              "id": "narration",
+              "kind": "text",
+              "label": "Spoken line",
+              "required": false,
+              "spoken": true
+            }
+          ]
+        },
+        {
+          "id": "card-photo",
+          "name": "Card with a photo",
+          "scene": {
+            "layers": [
+              {
+                "height": 0.4,
+                "id": "photo",
+                "kind": "image",
+                "src": "[[photo]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.1
+              }
+            ],
+            "master": "card",
+            "overrides": {
+              "duration_ms": 4000,
+              "layers": {
+                "title": {
+                  "y": 0.6
+                }
+              }
+            },
+            "values": {
+              "title": "« [[headline]] »"
+            }
+          },
+          "slots": [
+            {
+              "example": "A headline",
+              "id": "headline",
+              "kind": "text",
+              "label": "Headline",
+              "max": 30
+            },
+            {
+              "example": "assets/p.jpg",
+              "id": "photo",
+              "kind": "image",
+              "label": "Photo"
+            }
+          ]
+        },
+        {
+          "id": "card-quiet",
+          "name": "Quiet card",
+          "scene": {
+            "master": "card",
+            "overrides": {
+              "layers": {
+                "bg": {
+                  "fill": "#eeeeee"
+                }
+              }
+            },
+            "values": {
+              "body": ""
+            }
+          },
+          "slots": []
+        },
+        {
+          "id": "card-photo-dark",
+          "name": "Dark photo card",
+          "scene": {
+            "master": "card-photo",
+            "overrides": {
+              "layers": {
+                "bg": {
+                  "fill": "#000000"
+                }
+              }
+            }
+          },
+          "slots": [
+            {
+              "example": "Dark",
+              "id": "headline",
+              "kind": "text",
+              "label": "Big headline",
+              "max": 20
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "from": 0,
+            "id": "count",
+            "kind": "counter",
+            "to": 9,
+            "width": 0.3,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.03,
+            "id": "kicker",
+            "kind": "text",
+            "text": "9 with photos",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.4
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "id": "c1",
+        "master": "card",
+        "values": {
+          "title": "One"
+        }
+      },
+      {
+        "id": "c2",
+        "master": "card-photo",
+        "values": {
+          "body": "Second body",
+          "headline": "Two"
+        }
+      },
+      {
+        "id": "c3",
+        "master": "card-quiet",
+        "values": {
+          "title": "Three"
+        }
+      },
+      {
+        "id": "c4",
+        "master": "card-photo-dark",
+        "values": {
+          "headline": "Four"
+        }
+      }
+    ],
+    "subtitles": []
+  }
+}

@@ -226,18 +226,34 @@ pub fn master_user(id: &str) -> String {
     format!("Scene master “{id}”")
 }
 
-/// The picture and clip slots of each scene master: (master id, slot id, `image` or `video`).
+/// The picture and clip slots of each scene master: (master id, slot id, `image` or `video`). A
+/// master based on another has the slots of the masters it is based on too (those it fixes are
+/// simply never given by its instances).
 fn file_slots(components: Option<&Value>) -> Vec<(String, String, &'static str)> {
+    let masters: Vec<&Value> = components.and_then(|c| c["scenes"].as_array()).into_iter().flatten().collect();
     let mut out = Vec::new();
-    for m in components.and_then(|c| c["scenes"].as_array()).into_iter().flatten() {
+    for m in &masters {
         let mid = m["id"].as_str().unwrap_or("").to_string();
-        for slot in m["slots"].as_array().into_iter().flatten() {
-            let kind = match slot["kind"].as_str() {
-                Some("image") => "image",
-                Some("video") => "video",
-                _ => continue,
-            };
-            out.push((mid.clone(), slot["id"].as_str().unwrap_or("").to_string(), kind));
+        let mut at = Some(*m);
+        let mut seen = Vec::new();
+        while let Some(def) = at {
+            let did = def["id"].as_str().unwrap_or("");
+            if seen.contains(&did) {
+                break;
+            }
+            seen.push(did);
+            for slot in def["slots"].as_array().into_iter().flatten() {
+                let kind = match slot["kind"].as_str() {
+                    Some("image") => "image",
+                    Some("video") => "video",
+                    _ => continue,
+                };
+                let sid = slot["id"].as_str().unwrap_or("").to_string();
+                if !out.iter().any(|(m, s, _)| *m == mid && *s == sid) {
+                    out.push((mid.clone(), sid, kind));
+                }
+            }
+            at = def["scene"]["master"].as_str().and_then(|b| masters.iter().copied().find(|x| x["id"].as_str() == Some(b)));
         }
     }
     out
@@ -270,12 +286,18 @@ fn visit_components_json(components: &mut Value, f: &mut dyn FnMut(&MediaSite, &
             visit_layer_json(layer, &user, f);
         }
     }
+    let kinds = file_slots(Some(components));
     if let Some(masters) = components.get_mut("scenes").and_then(Value::as_array_mut) {
         for m in masters {
             let mid = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();
             let user = master_user(&mid);
             if let Some(scene) = m.get_mut("scene") {
                 visit_scene_json(scene, &user, f);
+                // Based on another master: the pictures and clips it gives that master's slots.
+                let base = scene.get("master").and_then(Value::as_str).map(String::from);
+                if let (Some(base), Some(values)) = (base, scene.get_mut("values").and_then(Value::as_object_mut)) {
+                    visit_instance_values(&user, &base, values, &kinds, f);
+                }
             }
             if let Some(slots) = m.get_mut("slots").and_then(Value::as_array_mut) {
                 for slot in slots {

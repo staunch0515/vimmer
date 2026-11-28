@@ -460,3 +460,17 @@ fn a_text_rewrite_keeps_the_formatting_unless_a_value_is_also_written_elsewhere(
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!((v["scenes"][0]["text"].as_str(), v["scenes"][0]["image"].as_str()), (Some("assets/a.png"), Some("asset:m_00000001")));
 }
+
+/// A master based on another: its instances' pictures for an inherited slot, and the pictures it
+/// gives its base's slots, are references too.
+#[test]
+fn inherited_picture_slots_are_visited() {
+    let mut v: Value = serde_json::from_str(include_str!("../../../../fixtures/components/nested.json")).unwrap();
+    let mut t = v["input"].take();
+    t["scenes"][4]["values"]["photo"] = serde_json::json!("assets/c4.jpg");
+    t["components"]["scenes"][3]["scene"]["values"] = serde_json::json!({"photo": "assets/dark.jpg"});
+    let mut sites = Vec::new();
+    for_each_media_ref_json(&mut t, &mut |s, r| sites.push(format!("{s} = {r}")));
+    assert!(sites.iter().any(|s| s.ends_with("= assets/c4.jpg")), "{sites:?}");
+    assert!(sites.iter().any(|s| s.contains("Scene master “card-photo-dark”") && s.ends_with("= assets/dark.jpg")), "{sites:?}");
+}

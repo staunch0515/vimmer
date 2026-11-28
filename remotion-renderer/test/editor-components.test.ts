@@ -190,3 +190,82 @@ test("the editor state derives after every edit and keeps the selection on the l
   assert.ok(refs.includes("c1:assets/customer-1.jpg"), refs.join(", "));
   assert.ok(refs.some((x) => x.startsWith("Scene master “customer”")), refs.join(", "));
 });
+
+const nested = JSON.parse(readFileSync(new URL("../../fixtures/components/nested.json", import.meta.url), "utf8")) as { input: VideoTimeline; expected: VideoTimeline };
+
+test("masters based on masters derive as in the renderer; an edit goes to the master the scene is made from", () => {
+  const t = c.materialize(nested.input);
+  assert.deepEqual(norm(t), nested.expected);
+  assert.deepEqual(norm(c.materialize(nested.expected)), nested.expected);
+  const raw = (tl: VideoTimeline, id: string) => tl.components!.scenes!.find((m) => m.id === id)!.scene as Record<string, any>;
+  // Its slots: the base's it leaves open, then its own (one may relabel a base slot).
+  assert.deepEqual(c.masterOf(t, "card-photo")!.slots.map((s) => s.id), ["body", "narration", "headline", "photo"]);
+  assert.equal(c.masterOf(t, "card-photo-dark")!.slots.find((s) => s.id === "headline")!.label, "Big headline");
+  assert.deepEqual(c.masterLine(t, "card-photo-dark"), ["card", "card-photo", "card-photo-dark"]);
+  // A layout edit in a variant's scene: the variant's overrides; its own variants follow, the base does not.
+  const moved = c.settle(t, patchLayer(t, "c2", "title", { x: 0.2 }), "definition");
+  assert.deepEqual(raw(moved, "card-photo").overrides.layers.title, { y: 0.6, x: 0.2 });
+  assert.deepEqual([layer(moved, "c1", "title").x, layer(moved, "c4", "title").x], [0.1, 0.2]);
+  // In the base's scene: the base; every variant follows unless it says otherwise.
+  const fill = c.settle(t, patchLayer(t, "c1", "bg", { fill: "#333333" }), "definition");
+  assert.equal((raw(fill, "card").layers as { id: string; fill: string }[])[0].fill, "#333333");
+  assert.deepEqual(["c2", "c3", "c4"].map((s) => layer(fill, s, "bg").fill), ["#333333", "#eeeeee", "#000000"]);
+  // Text inside a passed-on slot sets the instance's value; a variant's own layer is edited where it is.
+  const typed = c.settle(t, patchLayer(t, "c2", "title", { text: "« Deux »" }), "definition");
+  assert.equal(typed.scenes[2].values!.headline, "Deux");
+  const photo = c.settle(t, patchLayer(t, "c2", "photo", { height: 0.3 }), "definition");
+  assert.equal((raw(photo, "card-photo").layers as { height: number }[])[0].height, 0.3);
+  assert.equal(layer(photo, "c4", "photo").height, 0.3);
+  // Removing a base layer in a variant's scene, master scope: the variant leaves it out.
+  const noBody = c.settle(t, { ...t, scenes: t.scenes.map((s) => (s.id === "c2" ? { ...s, layers: s.layers!.filter((l) => l.id !== "body") } : s)) }, "definition");
+  assert.equal(raw(noBody, "card-photo").overrides.layers.body, null);
+  assert.deepEqual([layer(noBody, "c1", "body") !== undefined, layer(noBody, "c4", "body")], [true, undefined]);
+  // Numbered as one family: a new card-photo scene is the fifth of five.
+  const five = c.newInstance(t, "card-photo", 2)!.timeline;
+  assert.deepEqual(["c1", "card-photo-2"].map((s) => layer(five, s, "num").text), ["1 / 5", "3 / 5"]);
+  assert.equal(layer(five, "intro", "kicker").text, "3 with photos");
+  const p = c.provenance(t, 4, t.scenes[4].layers!.findIndex((l) => l.id === "title")) as { kind: string; line: string[] };
+  assert.deepEqual([p.kind, p.line], ["master", ["card", "card-photo"]]);
+});
+
+test("a shared layer by master: shown in and changed for every scene of a master and its variants", () => {
+  const t = c.materialize(nested.input);
+  // "card-photo" scenes: the master's difference; its variant's scene follows, others do not.
+  const up = c.settle(t, patchLayer(t, "c2", "brand", { y: 0.07 }), "master");
+  assert.deepEqual(up.components!.layers![0].per_scene!["@card-photo"], { y: 0.07 });
+  assert.deepEqual(["c1", "c2", "c4"].map((s) => layer(up, s, "brand").y), [0.9, 0.07, 0.07]);
+  // Back to what every scene shows: the difference goes.
+  const back = c.settle(up, patchLayer(up, "c2", "brand", { y: 0.9 }), "master");
+  assert.equal(back.components!.layers![0].per_scene!["@card-photo"], undefined);
+  const p = c.provenance(t, 2, t.scenes[2].layers!.findIndex((l) => l.id === "brand")) as { forMaster: { master: string; fields: string[] } };
+  assert.deepEqual(p.forMaster, { master: "card-photo", fields: ["y"] });
+  // Shown in every scene of a master (new ones too) and one more scene.
+  const shown = c.setSharedScenes(t, "brand", ["intro"], ["card-photo"]);
+  assert.deepEqual(shown.components!.layers![0].show_in, { only: ["@card-photo", "intro"] });
+  assert.deepEqual(c.sharedScenes(shown, "brand").map((i) => shown.scenes[i].id), ["intro", "c2", "c4"]);
+  const more = c.newInstance(shown, "card-photo-dark", 4)!.timeline;
+  assert.ok(layer(more, "card-photo-dark-2", "brand"));
+  // Taken out of one scene named through its master: the scenes it shows in are listed.
+  const gone = c.settle(shown, { ...shown, scenes: shown.scenes.map((s) => (s.id === "c2" ? { ...s, layers: s.layers!.filter((l) => l.id !== "brand") } : s)) });
+  assert.deepEqual(gone.components!.layers![0].show_in, { only: ["intro", "c4"] });
+});
+
+test("a variant from a scene, and a base master removed, change nothing on screen", () => {
+  const t = c.materialize(nested.input);
+  const tweaked = c.settle(t, patchLayer(t, "c1", "title", { font_size: 0.07 }), "scene");
+  const v = c.makeVariant(tweaked, 1, "Big card")!;
+  const def = v.components!.scenes!.find((m) => m.id === "big-card")!;
+  assert.deepEqual(def.scene, { master: "card", overrides: { layers: { title: { font_size: 0.07 } } } });
+  assert.deepEqual([v.scenes[1].master, v.scenes[1].overrides], ["big-card", undefined]);
+  assert.deepEqual(byId(v), byId(tweaked));
+  assert.equal(c.makeVariant(t, 0, "x"), null, "not an instance");
+  // The base removed: its variants keep their layout and all their slots (each is numbered on
+  // its own now); a count of it stays the number it showed.
+  const solo = c.materialize(c.deleteMaster(t, "card"));
+  assert.deepEqual(c.masterOf(solo, "card-photo")!.slots.map((s) => s.id), ["body", "narration", "headline", "photo"]);
+  assert.equal((solo.components!.scenes!.find((m) => m.id === "card-photo")!.scene as Record<string, unknown>).master, undefined);
+  const look = (tl: VideoTimeline) => norm(tl.scenes.map((s) => (s.layers ?? []).filter((l) => !/^(seg-\d+|num)$/.test(l.id))));
+  assert.deepEqual(look(solo), look(t));
+  assert.equal(layer(solo, "intro", "count").to, 4);
+  assert.deepEqual(solo.components!.bound!.map((b) => b.layer), ["kicker"]);
+});

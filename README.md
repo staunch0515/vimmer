@@ -705,7 +705,7 @@ A layer with a shared layer's id is that shared layer, so a stale copy never sta
 that does not fit its slot, an unknown slot, a missing master and a placeholder naming no slot
 are errors naming the scene. The editor writes the derived content into the file too (an
 ordinary scene for any reader), and derives it again on opening and after every edit
-(`editor/src/components.ts`, the same rules: `fixtures/components/basic.json` is checked by both).
+(`editor/src/components.ts`, the same rules: the fixtures in `fixtures/components/` are checked by both).
 
 In the editor:
 - The Layers tab marks each layer **Shared** or **Master**. A shared layer shows how many scenes it
@@ -714,11 +714,13 @@ In the editor:
   scenes chosen joins it, keeping its differences as that scene's).
 - **Edits change: All scenes / This scene** (for a master layer: **The master / This scene**)
   says where an edit of a shared or master layer goes: the definition, or this scene's `per_scene`
-  / `overrides`. A field holding a slot (an instance's quote, its photo) always sets this scene's
+  / `overrides`. A shared layer in a master's scene also offers **“Customer review” scenes**: the
+  difference is kept for every scene of that master, new ones too (`per_scene["@customer"]`). A field holding a slot (an instance's quote, its photo) always sets this scene's
   value. The choice holds for the session; the default is the definition.
 - An instance's Scene tab starts with its master and a **content form** (its slots, with the
-  template form's limits), what differs from the master with **Reset**, and **Detach from
-  master**. Another scene has **Make master…**: tick which texts, pictures, clips and spoken line
+  template form's limits), what differs from the master with **Reset**, **Make a variant…** (a
+  new master based on this one, taking what this scene has different; see below) and **Detach
+  from master**. Another scene has **Make master…**: tick which texts, pictures, clips and spoken line
   differ per scene (the rest is the layout) and which scenes laid out the same way become
   instances too; nothing on screen changes.
 - **+ Scene** lists the project's masters under **This project**: a new instance (`customer-4`)
@@ -726,6 +728,29 @@ In the editor:
   too (**Insert as master** in its form): its fields become the master's slots, its look and
   accent are fitted to the video as when it is inserted, and the scene is its first instance with
   what was typed (it looks the same as **Insert scene** would make it).
+
+**Masters based on masters, and shared layers by master.** A master's `scene` may itself be made
+from another master, like an instance:
+
+```json
+{ "id": "customer-photo", "name": "Customer with a photo",
+  "slots": [{ "id": "headline", "label": "Headline", "kind": "text", "max": 30, "example": "Best in town" }],
+  "scene": { "master": "customer", "values": { "quote": "“[[headline]]”", "detail": "" },
+             "overrides": { "duration_ms": 7000, "layers": { "quote": { "y": 0.6 } } },
+             "layers": [{ "id": "photo-frame", "kind": "shape", "...": "..." }] } }
+```
+
+It shows its base with those values (one may pass a slot of its own through, `[[headline]]`;
+one may fix it, `""` here), overrides and extra layers, so a change to the base still shows in
+it. Its slots are the base's it leaves open, then its own (one with a base slot's id relabels
+it). A base can itself be based on another; a missing or circular base is an error. Positions
+count the whole family: `[[@n]]`/`[[@count]]` and repeated rows number the base's and every
+variant's scenes together, and `[[@count.<master>]]` counts that master's scenes and its
+variants'. An edit in a variant's scene in "The master" scope goes to the variant (its overrides,
+or its own layers); removing the base master makes its variants standalone with all their slots.
+A shared layer's `show_in` and `per_scene` can name a master as `@<master>`: every scene of that
+master or of a variant of it (`{"only": ["@customer", "intro"]}`; `per_scene["@customer"]` is
+applied before a scene's own differences). **Scenes…** offers "Every “…” scene" for that.
 
 **Numbering and rows that follow the instances.** Inside a master, `[[@n]]` is this instance's
 place among the master's instances (in scene order) and `[[@count]]` how many there are; `|00`

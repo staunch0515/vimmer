@@ -218,13 +218,22 @@ const layerOf = (shared: SharedLayer): Obj => {
   return rest;
 };
 
-/** Whether shared layer `shared` shows in scene `sceneId`. */
-export const showsIn = (shared: Pick<SharedLayer, "show_in">, sceneId: string): boolean => {
+/**
+ * Whether shared layer `shared` shows in scene `sceneId`, made from the masters of `line` (its
+ * master's line, the first master first; empty for an ordinary scene): `show_in` names scenes,
+ * and `@<master>` every scene of that master or of one based on it.
+ */
+export const showsIn = (shared: Pick<SharedLayer, "show_in">, sceneId: string, line: string[] = []): boolean => {
   const s = shared.show_in;
-  if (isObj(s) && "only" in s) return (s.only as string[]).includes(sceneId);
-  if (isObj(s) && "except" in s) return !(s.except as string[]).includes(sceneId);
+  const names = (n: string) => n === sceneId || (n.startsWith("@") && line.includes(n.slice(1)));
+  if (isObj(s) && "only" in s) return (s.only as string[]).some(names);
+  if (isObj(s) && "except" in s) return !(s.except as string[]).some(names);
   return true;
 };
+
+/** Shared layer `def` as it shows in scene `sceneId` of `line`: its differences for those masters (the first first), then for the scene. */
+const sharedIn = (def: SharedLayer, sceneId: string, line: string[]): Obj =>
+  [...line.map((m) => `@${m}`), sceneId].reduce((layer, key) => (def.per_scene?.[key] ? merged(layer, def.per_scene[key]) : layer), layerOf(def));
 
 const fitted = (layer: Obj, sceneMs: number): Obj => {
   const out = clone(layer);
@@ -239,38 +248,121 @@ const fitted = (layer: Obj, sceneMs: number): Obj => {
 
 const INSTANCE_KEYS = ["id", "master", "values", "overrides"] as const;
 
+/**
+ * What a scene made from a master (`def`, with its slots' `values`) shows: its `overrides` on the
+ * master first, then everything filled; the master's layers patched or left out, then `extras`
+ * (the scene's own layers: not the master's, nor copies of its repeated layers, nor `skip`).
+ * `rows`: the repeated layers' [count, n], else kept as they are; `place`: [k, of] for `$along`,
+ * else kept. A text left empty takes its layer with it, an empty spoken line the narration.
+ */
+const derive = (def: Obj, values: Obj, overrides: SceneOverrides | undefined, extras: Obj[], skip: Set<string>, rows: [number, number] | null, place: [number, number] | null): Obj => {
+  const { layers: layerPatches, ...fields } = (overrides ?? {}) as SceneOverrides;
+  const own = merged(def, fields);
+  const masterLayers = (own.layers as Obj[] | undefined) ?? [];
+  const ids = new Set(masterLayers.map((l) => String(l.id)));
+  const eachIds = masterLayers.filter((l) => "$each" in l).map((l) => String(l.id));
+  own.layers = masterLayers.flatMap((l) => {
+    const patch = layerPatches?.[String(l.id)];
+    if (patch === null) return [];
+    const p = patch ? merged(l, patch) : l;
+    return rows ? repeated(p, rows[0], rows[1]) : [p];
+  });
+  let filled = fill(own, values) as Obj;
+  if (place) filled = along(filled, place[0], place[1]) as Obj;
+  // A text left empty (an optional slot) takes its text layer with it, as in a filled video template.
+  const kept = ((filled.layers as Obj[]) ?? []).filter((l) => !(l.kind === "text" && typeof l.text === "string" && l.text.trim() === ""));
+  const more = extras.filter((l) => !ids.has(String(l.id)) && !skip.has(String(l.id)) && !eachIds.some((b) => copyOf(String(l.id), b)));
+  const out: Obj = { ...filled, layers: [...kept, ...more] };
+  // A spoken line left empty (an optional slot): the scene says nothing.
+  if (isObj(out.narration) && typeof out.narration.text === "string" && out.narration.text.trim() === "") delete out.narration;
+  return out;
+};
+
+/** A master as it is used, and its line: the masters it is based on, from the first, then itself. */
+export type FlatMaster = { master: SceneMaster; line: string[] };
+const flatCache = new WeakMap<object, Map<string, FlatMaster>>();
+
+/**
+ * Every master as it is used (vimmer-dsl `flattened`). A master may be based on another (its
+ * `scene` is then like an instance: `{master, values, overrides, layers}`): it shows the base with
+ * those values (one may be `[[a slot of its own]]`), overrides and extra layers; its slots are the
+ * base's it leaves open, then its own (one with a base slot's id replaces it). A master whose base
+ * is missing or circular is left out.
+ */
+export const flattened = (c: Components | undefined): Map<string, FlatMaster> => {
+  const masters = c?.scenes ?? [];
+  const hit = flatCache.get(masters);
+  if (hit) return hit;
+  const memo = new Map<string, FlatMaster | null>();
+  const one = (id: string, visiting: string[]): FlatMaster | null => {
+    if (memo.has(id)) return memo.get(id)!;
+    const m = masters.find((x) => x.id === id);
+    if (!m) return null;
+    const baseId = (m.scene as Obj).master;
+    if (typeof baseId !== "string") {
+      const f = { master: m, line: [id] };
+      memo.set(id, f);
+      return f;
+    }
+    if (visiting.includes(id)) return null;
+    const base = one(baseId, [...visiting, id]);
+    if (!base) {
+      memo.set(id, null);
+      return null;
+    }
+    const given = isObj((m.scene as Obj).values) ? ((m.scene as Obj).values as Obj) : {};
+    const values: Obj = {};
+    const open: MasterSlot[] = [];
+    for (const s of base.master.slots ?? []) {
+      const v = given[s.id];
+      if (v !== undefined && v !== null) values[s.id] = v;
+      else {
+        values[s.id] = `${SLOT_OPEN}${s.id}${SLOT_CLOSE}`;
+        open.push(s);
+      }
+    }
+    for (const s of m.slots ?? []) {
+      const k = open.findIndex((o) => o.id === s.id);
+      if (k >= 0) open[k] = s;
+      else open.push(s);
+    }
+    const extras = Array.isArray((m.scene as Obj).layers) ? ((m.scene as Obj).layers as Obj[]) : [];
+    const scene = derive(base.master.scene as Obj, values, (m.scene as Obj).overrides as SceneOverrides | undefined, extras, new Set(), null, null);
+    const f = { master: { ...m, slots: open, scene }, line: [...base.line, id] };
+    memo.set(id, f);
+    return f;
+  };
+  const out = new Map<string, FlatMaster>();
+  for (const m of masters) {
+    const f = one(m.id, []);
+    if (f) out.set(m.id, f);
+  }
+  flatCache.set(masters, out);
+  return out;
+};
+
 export const sharedIds = (t: Pick<VideoTimeline, "components">): Set<string> => new Set((t.components?.layers ?? []).map((l) => l.id));
+/** Master `id` as it is used (one based on another: flattened, with all its slots). */
 export const masterOf = (t: Pick<VideoTimeline, "components">, id: string | undefined): SceneMaster | undefined =>
+  id === undefined ? undefined : flattened(t.components).get(id)?.master;
+/** Master `id` as it is written (one based on another: its `scene` names the base). */
+export const rawMasterOf = (t: Pick<VideoTimeline, "components">, id: string | undefined): SceneMaster | undefined =>
   id === undefined ? undefined : (t.components?.scenes ?? []).find((m) => m.id === id);
+/** The masters master `id` is based on, from the first, then itself (empty: no such master). */
+export const masterLine = (t: Pick<VideoTimeline, "components">, id: string | undefined): string[] =>
+  id === undefined ? [] : flattened(t.components).get(id)?.line ?? [];
 const masterLayerIds = (m: SceneMaster): Set<string> => new Set(((m.scene.layers as Obj[] | undefined) ?? []).map((l) => String(l.id)));
 
-/** One instance scene derived from its master, values and overrides (`positions`: counts, `@n`, `@count`, and `@scene` of `@scenes` for `$along`); its extra layers kept after the master's. */
+/** One instance scene derived from its master (as it is used), values and overrides (`positions`: counts, `@n`, `@count`, and `@scene` of `@scenes` for `$along`); its extra layers kept after the master's. */
 const deriveInstance = (scene: Scene, master: SceneMaster, shared: Set<string>, positions: Obj = {}): Scene => {
-  const { "@scene": _k, "@scenes": _n, ...refs } = positions;
+  const { "@scene": k, "@scenes": of, ...refs } = positions;
   const values = { ...slotValues(master, scene.values as Obj | undefined), ...refs };
   const n = typeof positions["@n"] === "number" ? positions["@n"] : 1;
   const count = typeof positions["@count"] === "number" ? positions["@count"] : 1;
-  const overrides = (scene.overrides ?? {}) as SceneOverrides;
-  const { layers: layerPatches, ...fields } = overrides;
-  const own = merged(master.scene, fields);
-  const eachIds = ((own.layers as Obj[] | undefined) ?? []).filter((l) => "$each" in l).map((l) => String(l.id));
-  const masterLayers = ((own.layers as Obj[] | undefined) ?? []).flatMap((l) => {
-    const patch = layerPatches?.[String(l.id)];
-    if (patch === null) return [];
-    return repeated(patch ? merged(l, patch) : l, count, n);
-  });
-  own.layers = masterLayers;
-  const filled = along(fill(own, values), typeof positions["@scene"] === "number" ? positions["@scene"] : 1, typeof positions["@scenes"] === "number" ? positions["@scenes"] : 1) as Obj;
-  const ids = masterLayerIds(master);
-  const extras = (scene.layers ?? []).filter((l) => !ids.has(l.id) && !shared.has(l.id) && !eachIds.some((b) => copyOf(l.id, b)));
-  // A text left empty (an optional slot) takes its text layer with it, as in a filled video template.
-  const kept = ((filled.layers as Obj[]) ?? []).filter((l) => !(l.kind === "text" && typeof l.text === "string" && l.text.trim() === ""));
-  const out: Obj = { ...filled, layers: [...kept, ...extras] };
-  // A spoken line left empty (an optional slot): the scene says nothing.
-  if (isObj(out.narration) && typeof out.narration.text === "string" && out.narration.text.trim() === "") delete out.narration;
-  for (const k of INSTANCE_KEYS) {
-    if ((scene as unknown as Obj)[k] !== undefined) out[k] = (scene as unknown as Obj)[k];
-    else delete out[k];
+  const out = derive(master.scene as Obj, values, scene.overrides, (scene.layers ?? []) as unknown as Obj[], shared, [count, n], [typeof k === "number" ? k : 1, typeof of === "number" ? of : 1]);
+  for (const key of INSTANCE_KEYS) {
+    if ((scene as unknown as Obj)[key] !== undefined) out[key] = (scene as unknown as Obj)[key];
+    else delete out[key];
   }
   return out as unknown as Scene;
 };
@@ -286,23 +378,25 @@ export const materialize = (t: VideoTimeline): VideoTimeline => {
   const bound = t.components?.bound ?? [];
   if (!shared.length && !masters.length && !bound.length && !t.scenes.some((s) => s.master)) return t;
   const ids = sharedIds(t);
-  // Positions: how many instances each master has, and which one each instance is.
+  const flat = flattened(t.components);
+  // Positions: how many instances each master has (its own and those of the masters based on
+  // it), and which one each instance is among its first master's.
   const counts: Obj = {};
   const place = t.scenes.map((s) => {
-    if (!masterOf(t, s.master)) return 0;
-    const k = `@count.${s.master}`;
-    counts[k] = ((counts[k] as number) ?? 0) + 1;
-    return counts[k] as number;
+    const f = s.master === undefined ? undefined : flat.get(s.master);
+    if (!f) return 0;
+    for (const m of f.line) counts[`@count.${m}`] = ((counts[`@count.${m}`] as number) ?? 0) + 1;
+    return counts[`@count.${f.line[0]}`] as number;
   });
   const scenes = t.scenes.map((scene, index) => {
     let s = scene;
-    const master = masterOf(t, s.master);
-    if (master) s = deriveInstance(s, master, ids, { ...counts, "@n": place[index], "@count": counts[`@count.${master.id}`], "@scene": index + 1, "@scenes": t.scenes.length });
+    const f = s.master === undefined ? undefined : flat.get(s.master);
+    const line = f?.line ?? [];
+    if (f) s = deriveInstance(s, f.master, ids, { ...counts, "@n": place[index], "@count": counts[`@count.${line[0]}`], "@scene": index + 1, "@scenes": t.scenes.length });
     const layers = (s.layers ?? []).filter((l) => !ids.has(l.id)) as unknown as Obj[];
     for (const def of shared) {
-      if (!showsIn(def, s.id)) continue;
-      const layer = merged(layerOf(def), def.per_scene?.[s.id]);
-      layers.push(fitted(along(layer, index + 1, t.scenes.length) as Obj, s.duration_ms));
+      if (!showsIn(def, s.id, line)) continue;
+      layers.push(fitted(along(sharedIn(def, s.id, line), index + 1, t.scenes.length) as Obj, s.duration_ms));
     }
     // Bound fields: how many instances a master has (one whose layer is gone does nothing).
     for (const b of bound) {
@@ -318,9 +412,11 @@ export const materialize = (t: VideoTimeline): VideoTimeline => {
 // ---- where a layer comes from ------------------------------------------------------------------
 
 export type Provenance =
-  // `along`: fields set by the scene's place in the whole video (`$along`).
-  | { kind: "shared"; id: string; overridden: string[]; along: string[] }
-  | { kind: "master"; master: string; layer: string; overridden: string[]; bound: Record<string, string>; numbered: string[]; repeated: boolean }
+  // `along`: fields set by the scene's place in the whole video (`$along`); `forMaster`: the
+  // fields different in every scene of this scene's master (`per_scene["@<master>"]`), and which.
+  | { kind: "shared"; id: string; overridden: string[]; along: string[]; forMaster?: { master: string; fields: string[] } }
+  // `line`: the masters it is based on, from the first (empty: none).
+  | { kind: "master"; master: string; layer: string; overridden: string[]; bound: Record<string, string>; numbered: string[]; repeated: boolean; line: string[] }
   // `counted`: fields that show how many instances a master has (components.bound).
   | { kind: "own"; counted?: string[] };
 
@@ -329,10 +425,14 @@ export const provenance = (t: VideoTimeline, sceneIndex: number, index: number):
   const scene = t.scenes[sceneIndex];
   const layer = scene?.layers?.[index];
   if (!scene || !layer) return { kind: "own" };
+  const line = masterLine(t, scene.master);
   const def = (t.components?.layers ?? []).find((l) => l.id === layer.id);
   if (def) {
-    const src = merged(layerOf(def), def.per_scene?.[scene.id]);
-    return { kind: "shared", id: def.id, overridden: Object.keys(def.per_scene?.[scene.id] ?? {}), along: Object.keys(src).filter((k) => hasAlong(src[k])) };
+    const src = sharedIn(def, scene.id, line);
+    const own = line.length ? line[line.length - 1] : null;
+    const fields = own ? Object.keys(def.per_scene?.[`@${own}`] ?? {}) : [];
+    const out: Provenance = { kind: "shared", id: def.id, overridden: Object.keys(def.per_scene?.[scene.id] ?? {}), along: Object.keys(src).filter((k) => hasAlong(src[k])) };
+    return own ? { ...out, forMaster: { master: own, fields } } : out;
   }
   const master = masterOf(t, scene.master);
   const ml = ((master?.scene.layers as Obj[] | undefined) ?? []).find((l) => l.id === layer.id || ("$each" in l && copyOf(layer.id, String(l.id))));
@@ -345,7 +445,7 @@ export const provenance = (t: VideoTimeline, sceneIndex: number, index: number):
       if (refs.some((r) => r.startsWith("@")) || hasAlong(v)) numbered.push(k);
     }
     const patch = scene.overrides?.layers?.[String(ml.id)];
-    return { kind: "master", master: master.id, layer: String(ml.id), overridden: patch ? Object.keys(patch) : [], bound, numbered, repeated: "$each" in ml };
+    return { kind: "master", master: master.id, layer: String(ml.id), overridden: patch ? Object.keys(patch) : [], bound, numbered, repeated: "$each" in ml, line: line.slice(0, -1) };
   }
   const counted = (t.components?.bound ?? []).filter((b) => b.scene === scene.id && b.layer === layer.id).map((b) => b.field);
   return counted.length ? { kind: "own", counted } : { kind: "own" };
@@ -353,8 +453,12 @@ export const provenance = (t: VideoTimeline, sceneIndex: number, index: number):
 
 // ---- the scope of an edit ---------------------------------------------------------------------
 
-/** Whether an edit of derived content changes its definition (every scene / the master) or this scene only. */
-export type EditScope = "definition" | "scene";
+/**
+ * Whether an edit of derived content changes its definition (every scene / the master), every
+ * scene of this scene's master (a shared layer in an instance; elsewhere it is the definition for
+ * a master's layer and this scene for a shared one), or this scene only.
+ */
+export type EditScope = "definition" | "master" | "scene";
 let scope: EditScope = "definition";
 const listeners = new Set<() => void>();
 export const editScope = (): EditScope => scope;
@@ -394,7 +498,64 @@ const withMaster = (c: Components | undefined, id: string, f: (m: SceneMaster) =
   scenes: (c?.scenes ?? []).map((m) => (m.id === id ? f(m) : m)),
 });
 
+/** `d` with `per_scene[key]` set to `own` (dropped when empty, and `per_scene` with it). */
+const withPer = (d: SharedLayer, key: string, own: Obj): SharedLayer => {
+  const per = { ...(d.per_scene ?? {}) };
+  if (Object.keys(own).length) per[key] = own;
+  else delete per[key];
+  const nd = { ...d };
+  if (Object.keys(per).length) nd.per_scene = per;
+  else delete nd.per_scene;
+  return nd;
+};
+
 const SCENE_SKIP = new Set(["id", "master", "values", "overrides", "layers", "text_pages"]);
+
+/**
+ * Where an edit of an instance goes when it is not a slot's value: its master's definition (for a
+ * master based on another, as that master's overrides and extra layers) or the instance's overrides.
+ */
+type MasterWriter = {
+  field: (k: string, v: unknown) => void;
+  layerField: (id: string, k: string, v: unknown) => void;
+  removeLayer: (id: string) => void;
+  done: () => Obj | null;
+};
+
+const masterWriter = (raw: SceneMaster): MasterWriter => {
+  const nested = typeof (raw.scene as Obj).master === "string";
+  let def: Obj = raw.scene as Obj;
+  let changed = false;
+  if (!nested) {
+    return {
+      field: (k, v) => ((def = v === undefined ? omit(def, k) : { ...def, [k]: v }), (changed = true)),
+      layerField: (id, k, v) => {
+        def = { ...def, layers: ((def.layers as Obj[]) ?? []).map((l) => (l.id === id ? (v === undefined ? omit(l, k) : { ...l, [k]: v }) : l)) };
+        changed = true;
+      },
+      removeLayer: (id) => ((def = { ...def, layers: ((def.layers as Obj[]) ?? []).filter((l) => l.id !== id) }), (changed = true)),
+      done: () => (changed ? def : null),
+    };
+  }
+  // Based on another master: what it shows of its base is changed by its overrides; its own
+  // extra layers directly.
+  const ov = (): SceneOverrides => ((def.overrides as SceneOverrides | undefined) ?? {}) as SceneOverrides;
+  const isExtra = (id: string) => ((def.layers as Obj[] | undefined) ?? []).some((l) => l.id === id);
+  return {
+    field: (k, v) => ((def = { ...def, overrides: { ...ov(), [k]: v === undefined ? null : v } }), (changed = true)),
+    layerField: (id, k, v) => {
+      if (isExtra(id)) def = { ...def, layers: ((def.layers as Obj[]) ?? []).map((l) => (l.id === id ? (v === undefined ? omit(l, k) : { ...l, [k]: v }) : l)) };
+      else def = { ...def, overrides: { ...ov(), layers: { ...(ov().layers ?? {}), [id]: { ...(ov().layers?.[id] ?? {}), [k]: v === undefined ? null : v } } } };
+      changed = true;
+    },
+    removeLayer: (id) => {
+      if (isExtra(id)) def = { ...def, layers: ((def.layers as Obj[]) ?? []).filter((l) => l.id !== id) };
+      else def = { ...def, overrides: { ...ov(), layers: { ...(ov().layers ?? {}), [id]: null } } };
+      changed = true;
+    },
+    done: () => (changed ? def : null),
+  };
+};
 
 /**
  * `next` (the document after an edit of materialized content) with what the edit changed in
@@ -406,66 +567,77 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
   const hasAny = (prev.components?.layers?.length ?? 0) + (prev.components?.scenes?.length ?? 0) + (prev.components?.bound?.length ?? 0) > 0;
   if (!hasAny || prev.components !== next.components) return next; // no components, or an operation that set them itself
   const prevById = new Map(prev.scenes.map((s) => [s.id, s]));
-  const scenes = next.scenes.map((scene) => {
+  // Layers taken out of a master's definition: [master, layer id] (its other scenes drop them too).
+  const dropped: [string, string][] = [];
+  const mapped = next.scenes.map((scene) => {
     const before = prevById.get(scene.id);
     if (!before) return scene;
     let out: Scene = scene;
+    const line = masterLine(prev, before.master);
+    const ownMaster = line.length ? `@${line[line.length - 1]}` : null;
     // Shared layers of this scene.
     for (const def of prev.components?.layers ?? []) {
       const a = before.layers?.find((l) => l.id === def.id) as unknown as Obj | undefined;
       const b = scene.layers?.find((l) => l.id === def.id) as unknown as Obj | undefined;
-      if (a && !b && showsIn(def, scene.id)) {
+      if (a && !b && showsIn(def, scene.id, line)) {
         // Removed from this scene: it no longer shows here.
-        components = withShared(components, def.id, (d) => ({ ...d, show_in: hidden(d.show_in, scene.id) }));
+        components = withShared(components, def.id, (d) => ({ ...d, show_in: hidden(d, scene.id, prev) }));
         continue;
       }
       if (!a || !b || same(a, b)) continue;
       // A field set by the scene's place in the video is derived: an edit of it is not kept.
-      const src = merged(layerOf(def), def.per_scene?.[scene.id]);
+      const src = sharedIn(def, scene.id, line);
       const keys = changedKeys(a, b).filter((k) => k !== "id" && !hasAlong(src[k]));
       if (!keys.length) continue;
       if (at === "definition") {
         components = withShared(components, def.id, (d) => {
-          const nd = { ...d } as SharedLayer & Obj;
+          let nd = { ...d } as SharedLayer & Obj;
           for (const k of keys) {
             if (b[k] === undefined) delete nd[k];
             else nd[k] = b[k];
           }
-          // This scene follows the definition again for what was changed.
-          const own = { ...(d.per_scene?.[scene.id] ?? {}) };
-          for (const k of keys) delete own[k];
-          const per = { ...(d.per_scene ?? {}) };
-          if (Object.keys(own).length) per[scene.id] = own;
-          else delete per[scene.id];
-          if (Object.keys(per).length) nd.per_scene = per;
-          else delete nd.per_scene;
+          // This scene follows the definition again for what was changed (and so do its masters' scenes).
+          for (const key of [scene.id, ...line.map((m) => `@${m}`)]) {
+            const own = { ...(nd.per_scene?.[key] ?? {}) };
+            if (!keys.some((k) => k in own)) continue;
+            for (const k of keys) delete own[k];
+            nd = withPer(nd, key, own) as SharedLayer & Obj;
+          }
           return nd;
         });
       } else {
+        // Every scene of this scene's master, or this scene: compared with what it would show without.
+        const key = at === "master" && ownMaster ? ownMaster : scene.id;
+        const upTo = key === scene.id ? line : line.slice(0, -1);
         components = withShared(components, def.id, (d) => {
-          const base = layerOf(d);
-          const own: Obj = { ...(d.per_scene?.[scene.id] ?? {}) };
+          const base = sharedIn({ ...d, per_scene: Object.fromEntries(Object.entries(d.per_scene ?? {}).filter(([k]) => upTo.some((m) => `@${m}` === k))) }, "", upTo);
+          const own: Obj = { ...(d.per_scene?.[key] ?? {}) };
           for (const k of keys) {
             if (same(base[k], b[k])) delete own[k];
             else own[k] = b[k] === undefined ? null : b[k];
           }
-          const per = { ...(d.per_scene ?? {}) };
-          if (Object.keys(own).length) per[scene.id] = own;
-          else delete per[scene.id];
-          const nd = { ...d } as SharedLayer;
-          if (Object.keys(per).length) nd.per_scene = per;
-          else delete nd.per_scene;
+          let nd = withPer(d, key, own);
+          if (key !== scene.id) {
+            const mine = { ...(nd.per_scene?.[scene.id] ?? {}) };
+            if (keys.some((k) => k in mine)) {
+              for (const k of keys) delete mine[k];
+              nd = withPer(nd, scene.id, mine);
+            }
+          }
           return nd;
         });
       }
     }
     // An instance: its scene fields and its master's layers.
     const master = masterOf(prev, before.master);
-    if (master && scene.master === before.master) {
+    const raw = rawMasterOf(prev, before.master);
+    if (master && raw && scene.master === before.master) {
+      const toMaster = at !== "scene";
       const values: Obj = { ...((scene.values as Obj | undefined) ?? {}) };
       let overrides: SceneOverrides = clone(scene.overrides ?? {});
-      let masterScene: Obj = master.scene;
-      const route = (template: unknown, key: string, bValue: unknown, setMaster: (v: unknown) => void, setOverride: (v: unknown) => void) => {
+      const tmpl: Obj = master.scene as Obj;
+      const w = masterWriter(raw);
+      const route = (template: unknown, bValue: unknown, setMaster: (v: unknown) => void, setOverride: (v: unknown) => void) => {
         if (hasAlong(template)) return; // set by the scene's place in the video
         if (typeof template === "string") {
           const inside = valueInside(template, bValue);
@@ -477,15 +649,14 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
           // A text made from numbers of its place ("[[@n|00]] / [[@count|00]]") is derived throughout.
           if (slotRefs(template).some((r) => r.startsWith("@"))) return;
         }
-        if (at === "definition") setMaster(bValue);
+        if (toMaster) setMaster(bValue);
         else setOverride(bValue === undefined ? null : bValue);
-        void key;
       };
       // Scene fields.
       const sa = before as unknown as Obj;
       const sb = scene as unknown as Obj;
       for (const k of changedKeys(sa, sb).filter((k) => !SCENE_SKIP.has(k))) {
-        const t = masterScene[k];
+        const t = tmpl[k];
         if (isObj(t) && isObj(sb[k]) && (isObj(sa[k]) || sa[k] === undefined)) {
           // A nested field (the narration): its bound parts go to the values, the rest by scope.
           // Not shown before (a spoken line left empty): compared with the master's.
@@ -503,33 +674,33 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
             }
           }
           if (changedOther) {
-            if (at === "definition") masterScene = { ...masterScene, [k]: inner };
+            if (toMaster) w.field(k, inner);
             else overrides = { ...overrides, [k]: inner };
           }
           continue;
         }
-        route(t, k, sb[k], (v) => (masterScene = v === undefined ? omit(masterScene, k) : { ...masterScene, [k]: v }), (v) => (overrides = { ...overrides, [k]: v }));
+        route(t, sb[k], (v) => w.field(k, v), (v) => (overrides = { ...overrides, [k]: v }));
       }
       // The master's layers.
       const ids = masterLayerIds(master);
-      const mLayers = (masterScene.layers as Obj[]) ?? [];
-      let newMasterLayers = mLayers;
+      const mLayers = (tmpl.layers as Obj[]) ?? [];
       for (const id of ids) {
         const a = before.layers?.find((l) => l.id === id) as unknown as Obj | undefined;
         const b = scene.layers?.find((l) => l.id === id) as unknown as Obj | undefined;
         const template = mLayers.find((l) => l.id === id) ?? {};
         if (a && !b) {
-          if (at === "definition") newMasterLayers = newMasterLayers.filter((l) => l.id !== id);
-          else overrides = { ...overrides, layers: { ...(overrides.layers ?? {}), [id]: null } };
+          if (toMaster) {
+            w.removeLayer(id);
+            dropped.push([raw.id, id]);
+          } else overrides = { ...overrides, layers: { ...(overrides.layers ?? {}), [id]: null } };
           continue;
         }
         if (!a || !b || same(a, b)) continue;
         for (const k of changedKeys(a, b).filter((k) => k !== "id")) {
           route(
             template[k],
-            k,
             b[k],
-            (v) => (newMasterLayers = newMasterLayers.map((l) => (l.id === id ? (v === undefined ? omit(l, k) : { ...l, [k]: v }) : l))),
+            (v) => w.layerField(id, k, v),
             (v) => (overrides = { ...overrides, layers: { ...(overrides.layers ?? {}), [id]: { ...(overrides.layers?.[id] ?? {}), [k]: v } } }),
           );
         }
@@ -546,16 +717,15 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
             if (isObj(tl[k]) && "$step" in (tl[k] as Obj)) continue;
             route(
               tl[k],
-              k,
               b[k],
-              (v) => (newMasterLayers = newMasterLayers.map((l) => (l.id === base ? (v === undefined ? omit(l, k) : { ...l, [k]: v }) : l))),
+              (v) => w.layerField(base, k, v),
               (v) => (overrides = { ...overrides, layers: { ...(overrides.layers ?? {}), [base]: { ...(overrides.layers?.[base] ?? {}), [k]: v } } }),
             );
           }
         }
       }
-      if (newMasterLayers !== mLayers) masterScene = { ...masterScene, layers: newMasterLayers };
-      if (masterScene !== master.scene) components = withMaster(components, master.id, (m) => ({ ...m, scene: masterScene }));
+      const written = w.done();
+      if (written) components = withMaster(components, raw.id, (m) => ({ ...m, scene: written }));
       out = { ...out, values } as Scene;
       if (Object.keys(overrides).length) out = { ...out, overrides };
       else {
@@ -572,6 +742,14 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
     }
     return out;
   });
+  // A scene's copy of a layer its master no longer has would stay as its own layer: it goes.
+  const scenes = dropped.length
+    ? mapped.map((s) => {
+        const line = masterLine(prev, s.master);
+        const gone = dropped.filter(([m]) => line.includes(m)).map(([, id]) => id);
+        return gone.length ? { ...s, layers: (s.layers ?? []).filter((l) => !gone.includes(l.id)) } : s;
+      })
+    : mapped;
   return { ...next, scenes, components };
 };
 
@@ -580,11 +758,17 @@ const omit = (o: Obj, k: string): Obj => {
   return rest;
 };
 
-/** `show_in` with `sceneId` taken out. */
-const hidden = (s: ShowIn | undefined, sceneId: string): ShowIn => {
-  if (isObj(s) && "only" in s) return { only: (s.only as string[]).filter((x) => x !== sceneId) };
-  if (isObj(s) && "except" in s) return { except: [...new Set([...(s.except as string[]), sceneId])] };
-  return { except: [sceneId] };
+/**
+ * Shared layer `d`'s `show_in` with scene `sceneId` of `t` taken out. When the scene is named
+ * through its master (`@<master>`), the scenes it shows in are listed instead.
+ */
+const hidden = (d: SharedLayer, sceneId: string, t: VideoTimeline): ShowIn => {
+  const s = d.show_in;
+  const naive: ShowIn =
+    isObj(s) && "only" in s ? { only: (s.only as string[]).filter((x) => x !== sceneId) } : isObj(s) && "except" in s ? { except: [...new Set([...(s.except as string[]), sceneId])] } : { except: [sceneId] };
+  const line = masterLine(t, t.scenes.find((x) => x.id === sceneId)?.master);
+  if (!showsIn({ show_in: naive }, sceneId, line)) return naive;
+  return { only: t.scenes.filter((x) => x.id !== sceneId && showsIn(d, x.id, masterLine(t, x.master))).map((x) => x.id) };
 };
 
 /** After an edit: write derived changes back, then derive everything again. */
@@ -643,7 +827,7 @@ export const detachShared = (t: VideoTimeline, sceneIndex: number, id: string): 
   if (!scene || !layer) return t;
   const taken = new Set([...(scene.layers ?? []).map((l) => l.id), ...sharedIds(t)]);
   const own = { ...clone(layer), id: freeId(`${id}-own`, taken) };
-  const components = withShared(t.components, id, (d) => ({ ...d, show_in: hidden(d.show_in, scene.id) }));
+  const components = withShared(t.components, id, (d) => ({ ...d, show_in: hidden(d, scene.id, t) }));
   const scenes = t.scenes.map((s, i) => (i === sceneIndex ? { ...s, layers: [...(s.layers ?? []).filter((l) => l.id !== id), own] } : s));
   return materialize({ ...t, scenes, components });
 };
@@ -831,9 +1015,13 @@ export const insertMaster = (t: VideoTimeline, master: SceneMaster, scene: Scene
   return { timeline: materialize({ ...t, components, scenes }), index: at };
 };
 
-/** Master `id` removed; its instances keep what they show as their own content. */
+/**
+ * Master `id` removed; its instances keep what they show as their own content, and the masters
+ * based on it keep what they show as their own layout (with all their slots).
+ */
 export const deleteMaster = (t: VideoTimeline, id: string): VideoTimeline => {
   const m = materialize(t);
+  const flat = flattened(t.components);
   return {
     ...m,
     scenes: m.scenes.map((s) => {
@@ -841,8 +1029,41 @@ export const deleteMaster = (t: VideoTimeline, id: string): VideoTimeline => {
       const { master: _m, values: _v, overrides: _o, ...rest } = s;
       return rest as Scene;
     }),
-    components: { ...t.components, scenes: (t.components?.scenes ?? []).filter((x) => x.id !== id) },
+    components: {
+      ...t.components,
+      scenes: (t.components?.scenes ?? []).filter((x) => x.id !== id).map((x) => ((x.scene as Obj).master === id ? (flat.get(x.id)?.master ?? x) : x)),
+      // A count of it stays the number it shows.
+      ...(t.components?.bound ? { bound: t.components.bound.filter((b) => !JSON.stringify(b.value).includes(`@count.${id}]]`)) } : {}),
+    },
   };
+};
+
+/**
+ * Instance `index` made the first scene of a new master named `name`, based on its master: what
+ * the scene has different from its master (its overrides and extra layers) becomes the new
+ * master's; its values stay its own. Nothing on screen changes. Null when it is not an instance.
+ */
+export const makeVariant = (t: VideoTimeline, index: number, name: string): VideoTimeline | null => {
+  const scene = t.scenes[index];
+  const base = masterOf(t, scene?.master);
+  if (!scene || !base) return null;
+  const slug = (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `${base.id}-variant`).slice(0, 40);
+  const id = freeId(slug, new Set((t.components?.scenes ?? []).map((m) => m.id)));
+  const ids = masterLayerIds(base);
+  const shared = sharedIds(t);
+  const eachIds = ((base.scene.layers as Obj[] | undefined) ?? []).filter((l) => "$each" in l).map((l) => String(l.id));
+  const extras = (scene.layers ?? []).filter((l) => !ids.has(l.id) && !shared.has(l.id) && !eachIds.some((b) => copyOf(l.id, b)));
+  const def: Obj = { master: base.id };
+  if (scene.overrides && Object.keys(scene.overrides).length) def.overrides = clone(scene.overrides);
+  if (extras.length) def.layers = clone(extras);
+  const variant: SceneMaster = { id, name: name.trim() || id, slots: [], scene: def };
+  const { overrides: _o, ...rest } = scene;
+  const inst = { ...rest, master: id, layers: (scene.layers ?? []).filter((l) => !extras.includes(l)) } as Scene;
+  return materialize({
+    ...t,
+    components: { ...t.components, scenes: [...(t.components?.scenes ?? []), variant] },
+    scenes: t.scenes.map((s, i) => (i === index ? inst : s)),
+  });
 };
 
 /** Values of instance `index` set (each checked against its slot); the scene derived again. */
@@ -889,19 +1110,30 @@ export const resetInstanceLayer = (t: VideoTimeline, index: number, layerId: str
 /** The scenes shared layer `id` shows in, by index. */
 export const sharedScenes = (t: VideoTimeline, id: string): number[] => {
   const def = (t.components?.layers ?? []).find((l) => l.id === id);
-  return def ? t.scenes.map((s, i) => (showsIn(def, s.id) ? i : -1)).filter((i) => i >= 0) : [];
+  return def ? t.scenes.map((s, i) => (showsIn(def, s.id, masterLine(t, s.master)) ? i : -1)).filter((i) => i >= 0) : [];
 };
 
-/** Shared layer `id` shown in exactly the scenes `sceneIds` (the first scene order kept). */
-export const setSharedScenes = (t: VideoTimeline, id: string, sceneIds: string[]): VideoTimeline => {
-  const want = new Set(sceneIds);
+/** The masters shared layer `id` names in its `show_in` (`@<master>`): every scene of theirs, new ones too. */
+export const sharedMasters = (t: VideoTimeline, id: string): string[] => {
+  const s = (t.components?.layers ?? []).find((l) => l.id === id)?.show_in;
+  return isObj(s) && "only" in s ? (s.only as string[]).filter((x) => x.startsWith("@")).map((x) => x.slice(1)) : [];
+};
+
+/**
+ * Shared layer `id` shown in exactly the scenes `sceneIds` (the first scene order kept), and in
+ * every scene of the masters `masters` (new ones too: `@<master>`).
+ */
+export const setSharedScenes = (t: VideoTimeline, id: string, sceneIds: string[], masters: string[] = []): VideoTimeline => {
   const all = t.scenes.map((s) => s.id);
+  const byMaster = (s: Scene) => masterLine(t, s.master).some((m) => masters.includes(m));
+  const want = new Set([...sceneIds, ...t.scenes.filter(byMaster).map((s) => s.id)]);
   const left = all.filter((s) => !want.has(s));
   return materialize({
     ...t,
     components: withShared(t.components, id, (d) => {
       const nd = { ...d };
-      if (left.length === 0) delete nd.show_in;
+      if (masters.length) nd.show_in = { only: [...masters.map((m) => `@${m}`), ...t.scenes.filter((s) => want.has(s.id) && !byMaster(s)).map((s) => s.id)] };
+      else if (left.length === 0) delete nd.show_in;
       else nd.show_in = left.length <= want.size ? { except: left } : { only: all.filter((s) => want.has(s)) };
       return nd;
     }),

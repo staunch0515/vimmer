@@ -20,7 +20,11 @@
 //! Rules: a shared layer's id is reserved (a layer with that id in a scene is that shared layer);
 //! extra layers of an instance follow the master's layers; a shared layer is drawn above the
 //! scene's layers of the same `z`; times and keyframes of a shared layer past a scene's end are
-//! cut there. A master may not name another master. Values are checked against their slots.
+//! cut there. Values are checked against their slots.
+//!
+//! Nesting: a master may be based on another ([`flattened`]: its `scene` is then like an
+//! instance), and a shared layer's `show_in` / `per_scene` may name a master as `@<master>` (every
+//! scene of that master or of one based on it).
 //!
 //! Positions: in a master, `[[@n]]` / `[[@count]]` number the instances and `$each` repeats a
 //! layer once per instance (`$step` picks a copy's values); `components.bound` puts a master's
@@ -290,12 +294,7 @@ fn layer_of(shared: &Value) -> Value {
 
 /// Whether shared layer `shared` shows in scene `scene_id`.
 pub fn shows_in(shared: &Value, scene_id: &str) -> bool {
-    let has = |key: &str| shared["show_in"][key].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(scene_id)));
-    match &shared["show_in"] {
-        Value::Object(o) if o.contains_key("only") => has("only"),
-        Value::Object(o) if o.contains_key("except") => !has("except"),
-        _ => true,
-    }
+    shows_in_line(shared, scene_id, &[])
 }
 
 /// The layer fitted to a scene `scene_ms` long: a start past its end moves in, an end past it is
@@ -321,6 +320,190 @@ fn fitted(mut layer: Value, scene_ms: u64) -> Value {
 /// The scene fields an instance keeps from itself (never from its master).
 const INSTANCE_KEYS: [&str; 4] = ["id", "master", "values", "overrides"];
 
+/// What a scene made from a master (`def`, with its slots' `values`) shows: its `overrides` put on
+/// the master first (they may keep a `[[slot]]`, as when only a narration's voice differs), then
+/// everything filled; the master's layers patched or left out, then `extras` (the scene's own
+/// layers: those that are not the master's, nor copies of its repeated layers, nor `skip`).
+/// `rows`: the repeated layers' `(count, n)`, else they are kept as they are; `place`: `(k, of)`
+/// for `$along`, else kept. A text left empty takes its layer with it, an empty spoken line the
+/// narration.
+#[allow(clippy::too_many_arguments)]
+fn derive(
+    def: &Value,
+    values: &Map<String, Value>,
+    overrides: &Value,
+    extras: &[Value],
+    skip: &BTreeSet<String>,
+    rows: Option<(usize, usize)>,
+    place: Option<(usize, usize)>,
+    scene_id: &str,
+    errors: &mut Vec<TemplateError>,
+) -> Map<String, Value> {
+    let mut own = def.clone();
+    if let Some(o) = overrides.as_object() {
+        let mut fields = o.clone();
+        fields.remove("layers");
+        own = merged(&own, &Value::Object(fields));
+    }
+    let master_layers: Vec<Value> = own["layers"].as_array().cloned().unwrap_or_default();
+    let layer_ids: BTreeSet<String> = master_layers.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
+    // Repeated layers: their copies are the master's too (and stale ones go).
+    let each_ids: Vec<String> = master_layers.iter().filter(|l| l.get("$each").is_some()).filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
+    let mut patched = Vec::new();
+    for l in master_layers {
+        let lid = l["id"].as_str().unwrap_or("").to_string();
+        let l = match overrides["layers"].get(&lid) {
+            Some(Value::Null) => continue,
+            Some(patch) => merged(&l, patch),
+            None => l,
+        };
+        match rows.map(|(count, n)| repeated(&l, count, n)) {
+            None => patched.push(l),
+            Some(Ok(copies)) => patched.extend(copies),
+            Some(Err(e)) => {
+                errors.push(err(scene_id, e));
+                patched.push(l);
+            }
+        }
+    }
+    own["layers"] = Value::Array(patched);
+    let mut filled = fill(&own, values);
+    if let Some((k, of)) = place {
+        filled = along(&filled, k, of);
+    }
+    let mut layers: Vec<Value> = filled["layers"].as_array().cloned().unwrap_or_default();
+    // A text left empty (an optional slot) takes its text layer with it, as when a video
+    // template is filled: an empty caption would still draw its box.
+    layers.retain(|l| !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty())));
+    for l in extras {
+        let lid = l["id"].as_str().unwrap_or("");
+        if !layer_ids.contains(lid) && !skip.contains(lid) && !each_ids.iter().any(|b| copy_of(lid, b)) {
+            layers.push(l.clone());
+        }
+    }
+    let mut out = filled.as_object().cloned().unwrap_or_default();
+    out.insert("layers".into(), Value::Array(layers));
+    // A spoken line left empty (an optional slot): the scene says nothing.
+    if out.get("narration").is_some_and(|n| n["text"].as_str().is_some_and(|t| t.trim().is_empty())) {
+        out.remove("narration");
+    }
+    out
+}
+
+/// A master as it is used, and its line: the masters it is based on, from the first, then itself.
+#[derive(Debug, Clone)]
+pub struct Flat {
+    pub master: Value,
+    pub line: Vec<String>,
+}
+
+/// Every master as it is used. A master may be **based on another** (its `scene` is then like an
+/// instance: `{"master": base, "values", "overrides", "layers"}`): it shows the base with those
+/// values (one may be `[[a slot of its own]]`), overrides and extra layers; its slots are the
+/// base's that it leaves open, then its own (one with the id of a base slot replaces it).
+/// Unknown or circular bases are errors (that master is left out).
+pub fn flattened(masters: &[Value], errors: &mut Vec<TemplateError>) -> std::collections::BTreeMap<String, Flat> {
+    fn one(
+        id: &str,
+        masters: &[Value],
+        memo: &mut std::collections::BTreeMap<String, Option<Flat>>,
+        visiting: &mut Vec<String>,
+        errors: &mut Vec<TemplateError>,
+    ) -> Option<Flat> {
+        if let Some(done) = memo.get(id) {
+            return done.clone();
+        }
+        let m = masters.iter().find(|m| m["id"].as_str() == Some(id))?;
+        let Some(base_id) = m["scene"].get("master").and_then(Value::as_str) else {
+            let flat = Flat { master: m.clone(), line: vec![id.to_string()] };
+            memo.insert(id.to_string(), Some(flat.clone()));
+            return Some(flat);
+        };
+        if visiting.iter().any(|v| v == id) {
+            errors.push(err(id, format!("scene master `{id}` is based on itself (through `{}`)", visiting.join("` → `"))));
+            return None;
+        }
+        visiting.push(id.to_string());
+        let base = if masters.iter().any(|b| b["id"].as_str() == Some(base_id)) {
+            one(base_id, masters, memo, visiting, errors)
+        } else {
+            errors.push(err(id, format!("scene master `{id}` is based on `{base_id}`, which this video does not have")));
+            None
+        };
+        visiting.pop();
+        let Some(base) = base else {
+            memo.insert(id.to_string(), None);
+            return None;
+        };
+        let base_slots: Vec<Value> = base.master["slots"].as_array().cloned().unwrap_or_default();
+        let given = m["scene"]["values"].as_object().cloned().unwrap_or_default();
+        let mut values = Map::new();
+        for (k, v) in &given {
+            match base_slots.iter().find(|s| s["id"].as_str() == Some(k.as_str())) {
+                None => errors.push(err(id, format!("`{k}` is not a slot of the scene master `{base_id}`"))),
+                Some(slot) => {
+                    // A value passed on to a slot of its own is checked when that is filled.
+                    let passed = v.as_str().is_some_and(|t| t.contains(SLOT_OPEN));
+                    if let Some(p) = slot_value_problem(slot, v).filter(|_| !passed) {
+                        errors.push(err(id, p));
+                    }
+                }
+            }
+        }
+        let mut open = Vec::new();
+        for s in &base_slots {
+            let sid = s["id"].as_str().unwrap_or("");
+            match given.get(sid) {
+                Some(v) if !v.is_null() => {
+                    values.insert(sid.to_string(), v.clone());
+                }
+                _ => {
+                    values.insert(sid.to_string(), Value::String(format!("{SLOT_OPEN}{sid}{SLOT_CLOSE}")));
+                    open.push(s.clone());
+                }
+            }
+        }
+        for s in m["slots"].as_array().into_iter().flatten() {
+            match open.iter_mut().find(|o| o["id"] == s["id"]) {
+                Some(o) => *o = s.clone(),
+                None => open.push(s.clone()),
+            }
+        }
+        let extras: Vec<Value> = m["scene"]["layers"].as_array().cloned().unwrap_or_default();
+        let scene = derive(&base.master["scene"], &values, &m["scene"]["overrides"], &extras, &BTreeSet::new(), None, None, id, errors);
+        let mut master = m.clone();
+        master["slots"] = Value::Array(open);
+        master["scene"] = Value::Object(scene);
+        let mut line = base.line.clone();
+        line.push(id.to_string());
+        let flat = Flat { master, line };
+        memo.insert(id.to_string(), Some(flat.clone()));
+        Some(flat)
+    }
+    let mut memo = std::collections::BTreeMap::new();
+    let mut out = std::collections::BTreeMap::new();
+    for m in masters {
+        let Some(id) = m["id"].as_str() else { continue };
+        if let Some(f) = one(id, masters, &mut memo, &mut Vec::new(), errors) {
+            out.insert(id.to_string(), f);
+        }
+    }
+    out
+}
+
+/// Whether shared layer `shared` shows in scene `scene_id`, made from the masters of `line` (its
+/// master's line; empty for an ordinary scene): `show_in` names scenes, and `@<master>` every
+/// scene of that master or of one based on it.
+pub fn shows_in_line(shared: &Value, scene_id: &str, line: &[String]) -> bool {
+    let names = |v: &Value| v.as_str().is_some_and(|n| n == scene_id || n.strip_prefix('@').is_some_and(|m| line.iter().any(|l| l == m)));
+    let has = |key: &str| shared["show_in"][key].as_array().is_some_and(|a| a.iter().any(names));
+    match &shared["show_in"] {
+        Value::Object(o) if o.contains_key("only") => has("only"),
+        Value::Object(o) if o.contains_key("except") => !has("except"),
+        _ => true,
+    }
+}
+
 /// Derives every instance scene from its master and puts every shared layer in the scenes it
 /// shows in (see the module docs). Works on the timeline as JSON; the problems found are
 /// returned (the timeline is still derived as far as it can be).
@@ -339,18 +522,18 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
         if id.is_empty() || !seen.insert(id.to_string()) {
             errors.push(err(id, format!("scene master `{id}`: its id is empty or used twice")));
         }
-        let slot_ids: BTreeSet<&str> = m["slots"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str()).collect();
+    }
+    let flat = flattened(&masters, &mut errors);
+    for (id, f) in &flat {
+        let slot_ids: BTreeSet<&str> = f.master["slots"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str()).collect();
         let mut strings = Vec::new();
-        collect_strings(&m["scene"], &mut strings);
+        collect_strings(&f.master["scene"], &mut strings);
         for s in strings {
             for r in slot_refs(&s) {
                 if !slot_ids.contains(r.split_once('|').map_or(r, |(n, _)| n).trim()) && !is_position(r, &master_ids) {
                     errors.push(err(id, format!("scene master `{id}` uses `[[{r}]]`, which is not one of its slots")));
                 }
             }
-        }
-        if m["scene"].get("master").is_some() {
-            errors.push(err(id, format!("scene master `{id}` may not itself use a master")));
         }
     }
     let mut seen = BTreeSet::new();
@@ -378,25 +561,33 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
     let Some(scenes) = timeline.get_mut("scenes").and_then(Value::as_array_mut) else {
         return if errors.is_empty() { Ok(()) } else { Err(errors) };
     };
-    // Positions: how many instances each master has, and which one each instance is (in scene order).
+    // Positions: how many instances each master has (its own, and those of the masters based on
+    // it), and which one each instance is among its first master's (in scene order).
     let total = scenes.len();
     let mut counts = Map::new();
     let mut place = Vec::with_capacity(scenes.len());
     for scene in scenes.iter() {
-        place.push(scene.get("master").and_then(Value::as_str).filter(|m| master_ids.contains(*m)).map(|m| {
-            let n = counts.get(&format!("@count.{m}")).and_then(Value::as_u64).unwrap_or(0) + 1;
-            counts.insert(format!("@count.{m}"), Value::from(n));
-            n as usize
+        place.push(scene.get("master").and_then(Value::as_str).and_then(|m| flat.get(m)).map(|f| {
+            for m in &f.line {
+                let n = counts.get(&format!("@count.{m}")).and_then(Value::as_u64).unwrap_or(0) + 1;
+                counts.insert(format!("@count.{m}"), Value::from(n));
+            }
+            counts[&format!("@count.{}", f.line[0])].as_u64().unwrap_or(1) as usize
         }));
     }
     for (index, scene) in scenes.iter_mut().enumerate() {
         let scene_id = scene["id"].as_str().unwrap_or("").to_string();
+        let mut line: Vec<String> = Vec::new();
         // 1. An instance: its master, filled, with its overrides and its extra layers.
         if let Some(master_id) = scene.get("master").and_then(Value::as_str).map(str::to_string) {
-            let Some(master) = masters.iter().find(|m| m["id"].as_str() == Some(master_id.as_str())) else {
-                errors.push(err(&scene_id, format!("uses the scene master `{master_id}`, which this video does not have")));
+            let Some(f) = flat.get(&master_id) else {
+                if !master_ids.contains(&master_id) {
+                    errors.push(err(&scene_id, format!("uses the scene master `{master_id}`, which this video does not have")));
+                }
                 continue;
             };
+            let master = &f.master;
+            line = f.line.clone();
             let given = scene.get("values").and_then(Value::as_object).cloned();
             for (k, v) in given.iter().flatten() {
                 match master["slots"].as_array().into_iter().flatten().find(|s| s["id"].as_str() == Some(k.as_str())) {
@@ -410,59 +601,13 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
             }
             let mut values = slot_values(master, given.as_ref());
             let n = place[index].unwrap_or(1);
-            let count = counts.get(&format!("@count.{master_id}")).and_then(Value::as_u64).unwrap_or(1) as usize;
+            let count = counts.get(&format!("@count.{}", line[0])).and_then(Value::as_u64).unwrap_or(1) as usize;
             values.extend(counts.clone());
             values.insert("@n".into(), Value::from(n));
             values.insert("@count".into(), Value::from(count));
-            // The overrides go on the master first (they may keep a `[[slot]]`, as when only a
-            // narration's voice differs), then everything is filled: scene fields (a `null` removes
-            // one), then the master's layers, patched or left out.
             let overrides = scene.get("overrides").cloned().unwrap_or(Value::Null);
-            let mut own = master["scene"].clone();
-            if let Some(o) = overrides.as_object() {
-                let mut fields = o.clone();
-                fields.remove("layers");
-                own = merged(&own, &Value::Object(fields));
-            }
-            let master_layers: Vec<Value> = own["layers"].as_array().cloned().unwrap_or_default();
-            let layer_ids: BTreeSet<String> = master_layers.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
-            let mut patched = Vec::new();
-            // Repeated layers: their copies are the master's too (and stale ones go).
-            let each_ids: Vec<String> = master_layers.iter().filter(|l| l.get("$each").is_some()).filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
-            for l in master_layers {
-                let lid = l["id"].as_str().unwrap_or("").to_string();
-                let l = match overrides["layers"].get(&lid) {
-                    Some(Value::Null) => continue,
-                    Some(patch) => merged(&l, patch),
-                    None => l,
-                };
-                match repeated(&l, count, n) {
-                    Ok(copies) => patched.extend(copies),
-                    Err(e) => {
-                        errors.push(err(&scene_id, e));
-                        patched.push(l);
-                    }
-                }
-            }
-            own["layers"] = Value::Array(patched);
-            let filled = along(&fill(&own, &values), index + 1, total);
-            let mut layers: Vec<Value> = filled["layers"].as_array().cloned().unwrap_or_default();
-            // A text left empty (an optional slot) takes its text layer with it, as when a video
-            // template is filled: an empty caption would still draw its box.
-            layers.retain(|l| !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty())));
-            // What the scene had besides its master's layers and the shared ones: its extra layers.
-            for l in scene["layers"].as_array().into_iter().flatten() {
-                let lid = l["id"].as_str().unwrap_or("");
-                if !layer_ids.contains(lid) && !shared_ids.contains(lid) && !each_ids.iter().any(|b| copy_of(lid, b)) {
-                    layers.push(l.clone());
-                }
-            }
-            let mut out = filled.as_object().cloned().unwrap_or_default();
-            out.insert("layers".into(), Value::Array(layers));
-            // A spoken line left empty (an optional slot): the scene says nothing.
-            if out.get("narration").is_some_and(|n| n["text"].as_str().is_some_and(|t| t.trim().is_empty())) {
-                out.remove("narration");
-            }
+            let extras: Vec<Value> = scene["layers"].as_array().cloned().unwrap_or_default();
+            let mut out = derive(&master["scene"], &values, &overrides, &extras, &shared_ids, Some((count, n)), Some((index + 1, total)), &scene_id, &mut errors);
             for key in INSTANCE_KEYS {
                 match scene.get(key) {
                     Some(v) => out.insert(key.into(), v.clone()),
@@ -471,18 +616,21 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
             }
             *scene = Value::Object(out);
         }
-        // 2. The shared layers it shows (and none it should not).
+        // 2. The shared layers it shows (and none it should not): differences for its masters
+        //    (`per_scene["@<master>"]`, the first master's first), then for the scene itself.
         let scene_ms = scene["duration_ms"].as_u64().unwrap_or(0);
         let mut layers: Vec<Value> = scene["layers"].as_array().cloned().unwrap_or_default();
         // A layer with a shared layer's id is that shared layer (the ids are reserved): dropped and put back.
         layers.retain(|l| !l["id"].as_str().is_some_and(|id| shared_ids.contains(id)));
         for s in &shared {
-            if !shows_in(s, &scene_id) {
+            if !shows_in_line(s, &scene_id, &line) {
                 continue;
             }
             let mut layer = layer_of(s);
-            if let Some(patch) = s["per_scene"].get(&scene_id) {
-                layer = merged(&layer, patch);
+            for key in line.iter().map(|m| format!("@{m}")).chain(std::iter::once(scene_id.clone())) {
+                if let Some(patch) = s["per_scene"].get(&key) {
+                    layer = merged(&layer, patch);
+                }
             }
             layers.push(fitted(along(&layer, index + 1, total), scene_ms));
         }
@@ -677,7 +825,7 @@ mod tests {
     fn components_fixture() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/components");
         let mut got_all = Vec::new();
-        for name in ["basic.json", "positions.json"] {
+        for name in ["basic.json", "positions.json", "nested.json"] {
             let path = dir.join(name);
             let mut fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let mut got = fixture["input"].clone();
@@ -754,6 +902,25 @@ mod tests {
         let mut bad = v.clone();
         bad["components"]["bound"][0]["value"] = json!("[[@n]]");
         assert!(materialize(&mut bad).unwrap_err()[0].message.contains("only `[[@count.<master>]]`"));
+    }
+
+    #[test]
+    fn a_master_based_on_another_is_checked() {
+        let fixture: Value = serde_json::from_str(include_str!("../../../../fixtures/components/nested.json")).unwrap();
+        let base = fixture["input"].clone();
+        let with = |f: &dyn Fn(&mut Value)| {
+            let mut v = base.clone();
+            f(&mut v);
+            materialize(&mut v).unwrap_err().into_iter().map(|e| e.message).collect::<Vec<_>>().join("; ")
+        };
+        assert!(with(&|v| v["components"]["scenes"][0]["scene"] = json!({"master": "card-photo-dark"})).contains("is based on itself"));
+        assert!(with(&|v| v["components"]["scenes"][2]["scene"]["master"] = json!("nope")).contains("is based on `nope`, which this video does not have"));
+        assert!(with(&|v| v["components"]["scenes"][2]["scene"]["values"] = json!({"colour": "x"})).contains("`colour` is not a slot of the scene master `card`"));
+        assert!(with(&|v| v["components"]["scenes"][2]["scene"]["values"] = json!({"title": "x".repeat(50)})).contains("Title: is 50 characters"));
+        // A slot passed on to one the variant does not have.
+        assert!(with(&|v| v["components"]["scenes"][1]["scene"]["values"] = json!({"title": "[[nothing]]"})).contains("uses `[[nothing]]`"));
+        // The variant's own slot is checked by its own limit ("Big headline", at most 20).
+        assert!(with(&|v| v["scenes"][4]["values"]["headline"] = json!("x".repeat(25))).contains("Big headline: is 25 characters"));
     }
 
     #[test]

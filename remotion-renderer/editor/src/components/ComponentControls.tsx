@@ -1,13 +1,13 @@
 // The editor's controls for components (components.ts): where a selected layer comes from (a
 // shared layer, the scene's master, or the scene itself), the scope of an edit, and the actions:
 // make shared, show in…, reset, detach, stop sharing; and on the Scene tab an instance's content
-// (its master's slots) and "Make master…".
+// (its master's slots), "Make a variant…" and "Make master…".
 import type { Dispatch } from "react";
 import { useState, useSyncExternalStore } from "react";
 import type { Layer, MasterSlot, VideoTimeline } from "../../../src/types/timeline";
 import {
-  bindCount, detachInstance, detachShared, unbindCount, editScope, makeMaster, makeShared, masterOf, provenance, resetInstance,
-  resetInstanceLayer, resetShared, sameShape, setEditScope, setInstanceValues, setSharedScenes, sharedScenes,
+  bindCount, detachInstance, detachShared, unbindCount, editScope, makeMaster, makeShared, makeVariant, masterLine, masterOf, provenance, resetInstance,
+  resetInstanceLayer, resetShared, sameShape, setEditScope, setInstanceValues, setSharedScenes, sharedMasters, sharedScenes,
   slotCandidates, slotValueProblem, slotValues, stopSharing, subscribeScope, type SlotCandidate,
 } from "../components";
 import type { Action } from "../state";
@@ -16,15 +16,25 @@ import { MediaInput } from "./fields";
 type D = Dispatch<Action>;
 const op = (dispatch: D, timeline: VideoTimeline) => dispatch({ type: "componentOp", timeline });
 
-/** "Edits change: all scenes (the master) / this scene". The choice holds for the session. */
-export const ScopeSwitch = ({ definition }: { definition: string }) => {
-  const scope = useSyncExternalStore(subscribeScope, editScope);
+/**
+ * "Edits change: all scenes (the master) / every scene of this master / this scene". The choice
+ * holds for the session; `master` (a shared layer in a master's scene) offers the middle one,
+ * elsewhere it counts as the first.
+ */
+export const ScopeSwitch = ({ definition, master }: { definition: string; master?: string }) => {
+  const picked = useSyncExternalStore(subscribeScope, editScope);
+  const scope = picked === "master" && !master ? "definition" : picked;
   return (
     <div className="comp-scope" role="radiogroup" aria-label="What an edit changes">
       <span className="dim">Edits change</span>
       <button role="radio" aria-checked={scope === "definition"} className={scope === "definition" ? "seg active" : "seg"} onClick={() => setEditScope("definition")} data-comp-scope="definition">
         {definition}
       </button>
+      {master && (
+        <button role="radio" aria-checked={scope === "master"} className={scope === "master" ? "seg active" : "seg"} onClick={() => setEditScope("master")} title={`Every scene made from “${master}”, new ones too`} data-comp-scope="master">
+          “{master}” scenes
+        </button>
+      )}
       <button role="radio" aria-checked={scope === "scene"} className={scope === "scene" ? "seg active" : "seg"} onClick={() => setEditScope("scene")} data-comp-scope="scene">
         This scene
       </button>
@@ -40,19 +50,64 @@ export const originTag = (t: VideoTimeline, sceneIndex: number, index: number): 
   return null;
 };
 
-/** Picks scenes by checkbox; `fixed` is always ticked. */
-const ScenePicker = ({ timeline, picked, setPicked, fixed }: { timeline: VideoTimeline; picked: string[]; setPicked: (p: string[]) => void; fixed?: string }) => {
+/** A master's name and what it is based on: “Dark card” (based on “Card”). */
+const masterTitle = (t: VideoTimeline, id: string): string => {
+  const line = masterLine(t, id).slice(0, -1).reverse();
+  const name = (m: string) => `“${masterOf(t, m)?.name ?? m}”`;
+  return `${name(id)}${line.length ? ` (based on ${line.map(name).join(", on ")})` : ""}`;
+};
+
+/**
+ * Picks scenes by checkbox; `fixed` is always ticked. With `masters`: also every scene of a master
+ * (new ones too); the scenes of a ticked master are ticked with it.
+ */
+const ScenePicker = ({
+  timeline,
+  picked,
+  setPicked,
+  fixed,
+  masters,
+}: {
+  timeline: VideoTimeline;
+  picked: string[];
+  setPicked: (p: string[]) => void;
+  fixed?: string;
+  masters?: { picked: string[]; setPicked: (m: string[]) => void };
+}) => {
   const ids = timeline.scenes.map((s) => s.id);
   const all = picked.length === ids.length;
+  const coveredBy = (id: string) => (masters ? masterLine(timeline, timeline.scenes.find((s) => s.id === id)?.master).some((m) => masters.picked.includes(m)) : false);
+  const list = timeline.components?.scenes ?? [];
   return (
     <div className="comp-pick">
+      {masters && list.length > 0 && (
+        <div className="layer-copy-list" data-comp-pick-masters>
+          {list.map((m) => (
+            <label key={m.id} className="check" title="Every scene made from this master, and those made later">
+              <input
+                type="checkbox"
+                checked={masters.picked.includes(m.id)}
+                onChange={(e) => masters.setPicked(e.target.checked ? [...masters.picked, m.id] : masters.picked.filter((x) => x !== m.id))}
+                data-comp-master={m.id}
+              />
+              Every “{m.name}” scene
+            </label>
+          ))}
+        </div>
+      )}
       <button className="btn ghost small" onClick={() => setPicked(all ? (fixed ? [fixed] : []) : ids)}>
         {all ? "None" : "All"}
       </button>
       <div className="layer-copy-list">
         {ids.map((id) => (
           <label key={id} className="check">
-            <input type="checkbox" disabled={id === fixed} checked={picked.includes(id)} onChange={(e) => setPicked(e.target.checked ? [...picked, id] : picked.filter((x) => x !== id))} data-comp-scene={id} />
+            <input
+              type="checkbox"
+              disabled={id === fixed || coveredBy(id)}
+              checked={picked.includes(id) || coveredBy(id)}
+              onChange={(e) => setPicked(e.target.checked ? [...picked, id] : picked.filter((x) => x !== id))}
+              data-comp-scene={id}
+            />
             {id}
           </label>
         ))}
@@ -66,26 +121,39 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
   const p = provenance(timeline, sceneIndex, index);
   const scene = timeline.scenes[sceneIndex];
   const [picking, setPicking] = useState<string[] | null>(null);
+  const [pickingMasters, setPickingMasters] = useState<string[]>([]);
   if (p.kind === "shared") {
     const shownIn = sharedScenes(timeline, p.id).map((i) => timeline.scenes[i].id);
+    const named = sharedMasters(timeline, p.id);
+    const forMaster = p.forMaster ? (masterOf(timeline, p.forMaster.master)?.name ?? p.forMaster.master) : undefined;
+    const byMaster = (id: string) => masterLine(timeline, timeline.scenes.find((s) => s.id === id)?.master).some((m) => pickingMasters.includes(m));
+    const total = picking ? new Set([...picking, ...timeline.scenes.map((s) => s.id).filter(byMaster)]).size : 0;
     return (
       <div className="comp-box shared" data-comp-origin="shared">
         <div className="comp-head">
           <span className="comp-tag shared">Shared</span>
           <span>
             In {shownIn.length} of {timeline.scenes.length} scenes
+            {named.length > 0 && <span className="dim"> · every {named.map((m) => `“${masterOf(timeline, m)?.name ?? m}”`).join(", ")} scene</span>}
           </span>
-          <button className="btn ghost small" onClick={() => setPicking(picking ? null : shownIn)} data-comp-show-in>
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              setPickingMasters(named);
+              setPicking(picking ? null : shownIn.filter((id) => !masterLine(timeline, timeline.scenes.find((s) => s.id === id)?.master).some((m) => named.includes(m))));
+            }}
+            data-comp-show-in
+          >
             Scenes…
           </button>
         </div>
         {picking && (
           <div className="comp-dialog">
-            <ScenePicker timeline={timeline} picked={picking} setPicked={setPicking} fixed={scene.id} />
+            <ScenePicker timeline={timeline} picked={picking} setPicked={setPicking} fixed={scene.id} masters={{ picked: pickingMasters, setPicked: setPickingMasters }} />
             <div className="layer-copy-foot">
               <button className="btn ghost small" onClick={() => setPicking(null)}>Cancel</button>
-              <button className="btn primary small" onClick={() => (op(dispatch, setSharedScenes(timeline, p.id, picking)), setPicking(null))} data-comp-show-go>
-                Show in {picking.length} scene{picking.length === 1 ? "" : "s"}
+              <button className="btn primary small" onClick={() => (op(dispatch, setSharedScenes(timeline, p.id, picking, pickingMasters)), setPicking(null))} data-comp-show-go>
+                Show in {total} scene{total === 1 ? "" : "s"}
               </button>
             </div>
           </div>
@@ -95,7 +163,17 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
             {p.along.join(", ")} follows this scene's place in the whole video.
           </span>
         )}
-        <ScopeSwitch definition="All scenes" />
+        <ScopeSwitch definition="All scenes" master={forMaster} />
+        {p.forMaster && p.forMaster.fields.length > 0 && (
+          <div className="comp-diff">
+            <span className="dim">
+              Different in every “{forMaster}” scene: {p.forMaster.fields.join(", ")}
+            </span>
+            <button className="btn ghost small" onClick={() => op(dispatch, resetShared(timeline, p.id, `@${p.forMaster!.master}`))} data-comp-reset-master>
+              Reset
+            </button>
+          </div>
+        )}
         {p.overridden.length > 0 && (
           <div className="comp-diff">
             <span className="dim">Different in this scene: {p.overridden.join(", ")}</span>
@@ -122,7 +200,7 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
       <div className="comp-box master" data-comp-origin="master">
         <div className="comp-head">
           <span className="comp-tag master">Master</span>
-          <span>From “{master?.name ?? p.master}”</span>
+          <span>From {masterTitle(timeline, p.master)}</span>
         </div>
         {bound.length > 0 && (
           <span className="dim comp-note">
@@ -260,8 +338,9 @@ const SlotField = ({ slot, value, onCommit }: { slot: MasterSlot; value: unknown
   );
 };
 
-/** The Scene tab of an instance: its master, its content (the slots), reset and detach. */
+/** The Scene tab of an instance: its master, its content (the slots), reset, a variant and detach. */
 export const InstanceContent = ({ timeline, index, dispatch }: { timeline: VideoTimeline; index: number; dispatch: D }) => {
+  const [variant, setVariant] = useState<string | null>(null);
   const scene = timeline.scenes[index];
   const master = masterOf(timeline, scene?.master);
   if (!scene || !master) return null;
@@ -273,7 +352,8 @@ export const InstanceContent = ({ timeline, index, dispatch }: { timeline: Video
       <div className="comp-head">
         <span className="comp-tag master">Master</span>
         <span>
-          “{master.name}”{others > 0 ? ` · ${others} other scene${others === 1 ? "" : "s"} use it` : ""}
+          {masterTitle(timeline, master.id)}
+          {others > 0 ? ` · ${others} other scene${others === 1 ? "" : "s"} use it` : ""}
         </span>
       </div>
       <div className="comp-slots">
@@ -290,11 +370,46 @@ export const InstanceContent = ({ timeline, index, dispatch }: { timeline: Video
           </button>
         </div>
       )}
-      <div className="comp-actions">
-        <button className="btn ghost small" title="The scene keeps what it shows as its own content, no longer tied to the master" onClick={() => op(dispatch, detachInstance(timeline, index))} data-comp-detach-scene>
-          Detach from master
-        </button>
-      </div>
+      {variant === null ? (
+        <div className="comp-actions">
+          <button
+            className="btn ghost small"
+            title="A new master based on this one: what this scene has different becomes its layout, and more scenes like this one come from it. Changing this master still changes it."
+            onClick={() => setVariant(`${master.name} variant`)}
+            data-comp-make-variant
+          >
+            Make a variant…
+          </button>
+          <button className="btn ghost small" title="The scene keeps what it shows as its own content, no longer tied to the master" onClick={() => op(dispatch, detachInstance(timeline, index))} data-comp-detach-scene>
+            Detach from master
+          </button>
+        </div>
+      ) : (
+        <div className="comp-dialog" data-comp-variant-dialog>
+          <label className="field">
+            <span className="field-label">Variant name</span>
+            <input value={variant} onChange={(e) => setVariant(e.target.value)} onKeyDown={(e) => e.stopPropagation()} data-comp-variant-name />
+          </label>
+          <span className="dim comp-note">
+            Based on “{master.name}”: changes to “{master.name}” still show in it. {changed.length > 0 ? `What this scene has different (${changed.join(", ")}) becomes the variant's.` : ""}
+          </span>
+          <div className="layer-copy-foot">
+            <button className="btn ghost small" onClick={() => setVariant(null)}>Cancel</button>
+            <button
+              className="btn primary small"
+              disabled={!variant.trim()}
+              onClick={() => {
+                const next = makeVariant(timeline, index, variant);
+                if (next) op(dispatch, next);
+                setVariant(null);
+              }}
+              data-comp-variant-go
+            >
+              Make variant
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
