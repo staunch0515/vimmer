@@ -85,6 +85,7 @@ import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneInd
 import { blocksRender, isNote, mergeProblems } from "./problems";
 import { CATALOG, templateInfo } from "./templates";
 import { listenNarration } from "./listen";
+import { paidGate } from "./paidGate";
 import { NarrationBar } from "./components/NarrationBar";
 import { forgetAudio, useAudioLengths } from "./audioLengths";
 import { togglePlay } from "./mediaGate";
@@ -965,10 +966,17 @@ export const App = () => {
     // A project renders into its own renders/ folder; a plain file asks where to save.
     const output = project ? null : await pickRenderOutput(`${baseName(path).replace(/\.json$/i, "") || "video"}.mp4`);
     if (!project && !output) return;
+    // Paid (Azure) narration not made yet: the user agrees to its cost first.
+    const gate = await paidGate(sentText, null);
+    if (gate.error) {
+      setError(gate.error);
+      return;
+    }
+    if (gate.cancelled) return;
     setRender({ status: "running", stage: "Starting" });
     try {
-      if (project) await startProjectRender(project.dir, sentText, renderOptions, avatarOff);
-      else await startRender(sentText, output!, renderOptions, avatarOff);
+      if (project) await startProjectRender(project.dir, sentText, renderOptions, avatarOff, gate.allow);
+      else await startRender(sentText, output!, renderOptions, avatarOff, gate.allow);
     } catch (e) {
       setRender({ status: "failed", error: String(e) });
     }

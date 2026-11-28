@@ -57,11 +57,13 @@ export const TTS_ENGINES: { value: TtsName; label: string }[] = [
  * without the avatar (「不带数字人渲染」). The avatar mode is sent only when it is not the default
  * `show`.
  */
-export const toPanelArgs = (o: RenderOptions, avatarOff = false) => ({
+export const toPanelArgs = (o: RenderOptions, avatarOff = false, allowPaidVoices = false) => ({
   chunkMs: o.chunkMs,
   preprocessJobs: o.preprocessJobs,
   renderJobs: o.renderJobs,
   ...(avatarOff ? { avatar: "off" } : o.requireAvatar ? { avatar: "require" } : {}),
+  // The user agreed to the cost of the paid (Azure) clips this render makes (paidGate.ts).
+  ...(allowPaidVoices ? { allowPaidVoices: true } : {}),
 });
 
 // Remembered per project in local storage, keyed by the project's path ("untitled" before it

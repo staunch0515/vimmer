@@ -371,6 +371,7 @@ fn job_voice(engine: TtsEngine, scene_id: &str, job: &Job) -> String {
         TtsEngine::Kokoro => {
             resolve_kokoro_voice(job.voice.as_deref(), KokoroLang::from_text(&job.text)).0
         }
+        TtsEngine::Azure => job.voice.clone().unwrap_or_default(),
     }
 }
 
@@ -614,8 +615,9 @@ pub struct NarrationFile {
     pub scene: String,
     /// The measurement key ([`speech_key`]), as in `measurements.speech`.
     pub key: String,
-    /// The cache file, relative to the public dir. `None`: its engine cannot be located here
-    /// (Kokoro not installed), so it cannot be synthesized here either.
+    /// The cache file, relative to the public dir. `None`: it cannot be synthesized in the
+    /// background: its engine cannot be located here (Kokoro not installed), or it is a paid
+    /// (Azure) clip not made yet, which is made only when the user listens or renders.
     pub public_rel: Option<String>,
     /// The file is there (its length is measured, not estimated).
     pub cached: bool,
@@ -644,11 +646,17 @@ pub fn narration_files(
             let scene = &timeline.scenes[job.index];
             let spoken_by = job_engine(engine, job);
             let voice = job_voice(spoken_by, &scene.id, job);
+            let cached = file.as_ref().is_some_and(|f| f.cached);
+            // Paid clips are never made in the background.
+            let paid_pending = spoken_by == TtsEngine::Azure && !cached;
+            if paid_pending && scratch.notes.is_empty() {
+                scratch.notes.push("scenes with a paid (Azure) voice are made when you listen to them or render".into());
+            }
             NarrationFile {
                 scene: scene.id.clone(),
                 key: speech_key(spoken_by, &voice, &job.text),
-                cached: file.as_ref().is_some_and(|f| f.cached),
-                public_rel: file.map(|f| f.public_rel),
+                cached,
+                public_rel: file.filter(|_| !paid_pending).map(|f| f.public_rel),
             }
         })
         .collect();
@@ -710,6 +718,13 @@ fn fast_files(
                 path,
             },
         );
+    }
+    // Azure: its cache file (a paid clip is never made here).
+    for job in jobs.iter().filter(|j| job_engine(engine, j) == TtsEngine::Azure) {
+        let scene = &timeline.scenes[job.index];
+        let file = crate::narrate::azure_file_name(&scene.id, job.voice.as_deref().unwrap_or(""), &job.text);
+        let path = dir.join(&file);
+        by_index.insert(job.index, Narrated { index: job.index, public_rel: format!("generated/tts/{file}"), cached: path.exists(), path });
     }
     jobs.iter().map(|j| by_index.remove(&j.index)).collect()
 }

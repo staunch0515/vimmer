@@ -2347,7 +2347,35 @@ male voices). `--tts say` (or `VIMMER_TTS=say`, or the render panel) speaks ever
 plus 300 ms. Files are cached in `remotion-renderer/public/generated/tts/`, keyed by voice and
 text. A scene that already has its own audio file keeps it. The desktop app synthesizes
 pending narration in the background after edits and the preview plays it; what has not been
-synthesized by then is synthesized when you render. Local narration needs macOS.
+synthesized by then is synthesized when you render. Local narration needs macOS. Paid Azure
+voices are an option per scene or per language: see [Paid voices](#paid-voices-azure).
+
+### Paid voices (Azure)
+
+A scene whose voice is an **Azure neural voice** (`ja-JP-NanamiNeural`, `zh-CN-XiaoxiaoNeural`,
+`en-US-JennyNeural`, …: its own `narration.voice`, or the timeline's default for its language in
+`settings.tts.voices`) is spoken by Microsoft Azure Speech, under any engine; every other scene
+keeps Kokoro or `say` (`vimmer_media::azure_tts`, `vimmer-scheduler/src/narrate.rs`).
+- **Cost.** Azure bills by character: every character sent, each Chinese character (kanji)
+  counting as two; neural voices are $15 per million characters pay-as-you-go, and a free (F0)
+  Speech resource includes 500,000 characters a month (Azure's pricing page, 2026-11). Clips are
+  cached like the others (`<scene>-azure-<hash>.wav`, by voice and text), so listening again or
+  rendering again costs nothing.
+- **Never without asking.** A clip not cached yet is made only when allowed: the editor asks
+  before a render or a ▶ Listen that would make one ("2 scenes use a paid Azure voice …: 1,200
+  characters, about $0.02 …"; the desktop command `paid_narration_estimate` says what is missing,
+  nothing is made), and the CLI takes `--allow-paid-voices`. Without it the render stops and
+  says what it would cost. Background synthesis after edits never makes a paid clip; until a clip
+  is made its length is estimated like Kokoro's.
+- **Key.** `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (your Speech resource's key and region,
+  e.g. `japaneast`), from the environment or `~/.zshrc` (the desktop app reads them like the
+  Anthropic key). The key is given to `curl` on its standard input, never on a command line, and
+  never appears in a message.
+- **Picking one.** The scene's voice picker lists a few Azure voices per language under
+  "… · Azure (paid)" and shows what the line will cost; the render panel's default voices list
+  them too (they speak under either engine). Any other Azure voice name works when typed into a
+  timeline. `settings.tts.voices` set to an Azure voice of another language is reported by the
+  check.
 
 ### Kokoro narration (the default, local)
 

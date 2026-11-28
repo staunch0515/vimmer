@@ -4,6 +4,7 @@
 pub mod align;
 pub mod audio;
 pub mod avatar;
+pub mod azure_tts;
 pub mod beats;
 mod cdp;
 pub mod chrome_local;

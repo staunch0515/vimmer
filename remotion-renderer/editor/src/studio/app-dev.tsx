@@ -10,6 +10,32 @@ import sample from "../../../../fixtures/sample-timeline.json";
 import { createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
 import type { GenerateArgs } from "./types";
 import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
+import { AZURE_VOICES, billableChars, looksLikeAzureVoice, textLang } from "../voices";
+import { AZURE_FREE_CHARS, AZURE_USD_PER_MILLION } from "../paidText";
+
+/** What the shell's paid_narration_estimate says, for the mock: every narrated scene whose voice
+ *  (its own, else the timeline's default for its language) is an Azure voice. */
+const fakePaidEstimate = (timelineJson: string, only: string[] | null) => {
+  const t = JSON.parse(timelineJson) as {
+    settings?: { tts?: { voices?: Record<string, string> } };
+    scenes: { id: string; text?: string | null; audio?: unknown; narration?: { voice?: string | null; text?: string | null } | null }[];
+  };
+  const out = { scenes: [] as string[], chars: 0, usd: 0, voices: [] as string[], missingKey: new URLSearchParams(location.search).has("noAzureKey") };
+  for (const s of t.scenes) {
+    if (only && only.length && !only.includes(s.id)) continue;
+    if (!s.narration || s.audio) continue;
+    const said = (s.narration.text ?? s.text ?? "").trim();
+    if (!said) continue;
+    const voice = s.narration.voice || t.settings?.tts?.voices?.[textLang(said)] || "";
+    if (!looksLikeAzureVoice(voice)) continue;
+    out.scenes.push(s.id);
+    out.chars += billableChars(said);
+    if (!out.voices.includes(voice)) out.voices.push(voice);
+  }
+  out.usd = (out.chars * AZURE_USD_PER_MILLION) / 1e6;
+  if (!out.scenes.length) out.missingKey = false;
+  return out;
+};
 
 type Args = Record<string, any>;
 
@@ -335,6 +361,9 @@ const handlers: Record<string, (a: Args) => unknown> = {
       }),
   // A pretend render: progress, then a finished event like a real project render's. With `seen`
   // it measures first and may stop for a review (`?speechFactor=1.6`) or note small changes.
+  // Paid voices: a key is "set"; nothing is cached, so every Azure scene counts (?noAzureKey: no key).
+  paid_voices: () => ({ azure: !query.has("noAzureKey"), region: "japaneast", voices: AZURE_VOICES, usdPerMillionChars: AZURE_USD_PER_MILLION, freeCharsPerMonth: AZURE_FREE_CHARS }),
+  paid_narration_estimate: (a) => fakePaidEstimate(String(a.timelineJson), (a.sceneIds as string[] | null) ?? null),
   start_render: (a) => {
     const { projectDir, output, timelineJson, seen } = a.args as { projectDir?: string; output?: string; timelineJson: string; seen?: unknown };
     log.push(`start_render seen=${seen ? "yes" : "no"}`);

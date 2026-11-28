@@ -47,6 +47,9 @@ pub enum TtsEngine {
     Say,
     /// Kokoro through the Python helper (the default).
     Kokoro,
+    /// Azure neural voices (paid): a scene whose voice is an Azure voice name, under any engine
+    /// ([`crate::azure_tts`]). Never a render's default.
+    Azure,
 }
 
 impl TtsEngine {
@@ -63,6 +66,7 @@ impl TtsEngine {
         match self {
             Self::Say => "say",
             Self::Kokoro => "kokoro",
+            Self::Azure => "azure",
         }
     }
 }
@@ -153,6 +157,9 @@ pub fn is_say_voice(voice: Option<&str>) -> bool {
 /// sounds as it did; every other scene (automatic voice, a Kokoro voice) is Kokoro. With `say`
 /// chosen, every scene is `say`.
 pub fn engine_for_voice(engine: TtsEngine, voice: Option<&str>) -> TtsEngine {
+    if voice.is_some_and(crate::azure_tts::looks_like_azure_voice) {
+        return TtsEngine::Azure;
+    }
     match engine {
         TtsEngine::Kokoro if is_say_voice(voice) => TtsEngine::Say,
         e => e,

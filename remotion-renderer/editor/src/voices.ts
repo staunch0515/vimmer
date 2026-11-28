@@ -46,8 +46,38 @@ export const DEFAULT_KOKORO: Record<VoiceLang, string> = { zh: "zf_001", en: "af
 /** A language letter, `f` or `m`, `_`, then lowercase letters or digits (`zf_001`, `af_heart`). */
 export const looksLikeKokoroVoice = (v: string): boolean => /^[a-z][fm]_[a-z0-9]+$/.test(v);
 
-/** A voice name that is a macOS `say` voice: set, and not shaped like a Kokoro voice. */
-export const isSayVoice = (v: string | null | undefined): v is string => !!v && !!v.trim() && !looksLikeKokoroVoice(v.trim());
+/** An Azure voice name (`ja-JP-NanamiNeural`): mirrors `looks_like_azure_voice` in vimmer-media/src/azure_tts.rs. */
+export const looksLikeAzureVoice = (v: string | null | undefined): boolean => {
+  const parts = (v ?? "").trim().split("-");
+  if (parts.length < 3) return false;
+  const [lang, region, ...rest] = parts;
+  const name = rest.join("-");
+  return /^[a-z]{2,3}$/.test(lang) && /^[A-Za-z0-9]{2,4}$/.test(region) && /^[A-Za-z0-9-]+Neural$/.test(name) && name.length > 6;
+};
+
+/** A voice name that is a macOS `say` voice: set, and shaped like neither a Kokoro nor an Azure voice. */
+export const isSayVoice = (v: string | null | undefined): v is string => !!v && !!v.trim() && !looksLikeKokoroVoice(v.trim()) && !looksLikeAzureVoice(v);
+
+/** Azure neural voices offered (paid; mirrors `VOICES` in vimmer-media/src/azure_tts.rs), the default of each language first. */
+export type AzureVoice = { id: string; lang: VoiceLang; gender: "f" | "m"; label: string };
+export const AZURE_VOICES: AzureVoice[] = [
+  { id: "ja-JP-NanamiNeural", lang: "ja", gender: "f", label: "Nanami (七海)" },
+  { id: "ja-JP-KeitaNeural", lang: "ja", gender: "m", label: "Keita (圭太)" },
+  { id: "ja-JP-AoiNeural", lang: "ja", gender: "f", label: "Aoi (碧衣)" },
+  { id: "ja-JP-DaichiNeural", lang: "ja", gender: "m", label: "Daichi (大智)" },
+  { id: "zh-CN-XiaoxiaoNeural", lang: "zh", gender: "f", label: "Xiaoxiao (晓晓)" },
+  { id: "zh-CN-YunxiNeural", lang: "zh", gender: "m", label: "Yunxi (云希)" },
+  { id: "zh-CN-XiaoyiNeural", lang: "zh", gender: "f", label: "Xiaoyi (晓伊)" },
+  { id: "zh-CN-YunjianNeural", lang: "zh", gender: "m", label: "Yunjian (云健)" },
+  { id: "en-US-JennyNeural", lang: "en", gender: "f", label: "Jenny" },
+  { id: "en-US-GuyNeural", lang: "en", gender: "m", label: "Guy" },
+  { id: "en-US-AriaNeural", lang: "en", gender: "f", label: "Aria" },
+  { id: "en-GB-RyanNeural", lang: "en", gender: "m", label: "Ryan (British)" },
+];
+
+/** The characters Azure bills: every code point, a Chinese character (kanji) counting as two (azure_tts.rs `billable_chars`). */
+export const billableChars = (text: string): number =>
+  [...text].reduce((n, c) => n + (/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/.test(c) ? 2 : 1), 0);
 
 /** The language a text is read in (mirrors `guess_language`: kana → ja, other CJK → zh, else en). */
 export const textLang = (text: string | null | undefined): VoiceLang => {

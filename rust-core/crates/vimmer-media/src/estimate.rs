@@ -316,6 +316,9 @@ pub fn speech_rates(engine: TtsEngine, lang: SpeechLang) -> SpeechRates {
         major,
         base,
     };
+    // Azure is not calibrated: its neural voices read about as fast as Kokoro's. (A clip's real
+    // length is measured as soon as it exists.)
+    let engine = if engine == TtsEngine::Azure { TtsEngine::Kokoro } else { engine };
     // FITTED-RATES-BEGIN (from calibration/fit.py; r(han, kana, letters, words, number, minor, major, base))
     match (engine, lang) {
         (Say, Zh) => r(212, 0, 207, 0, 224, 444, 117, 0),
@@ -324,6 +327,7 @@ pub fn speech_rates(engine: TtsEngine, lang: SpeechLang) -> SpeechRates {
         (Kokoro, Zh) => r(193, 0, 0, 482, 195, 122, 207, 354),
         (Kokoro, Ja) => r(256, 117, 0, 400, 140, 18, 53, 211),
         (Kokoro, En) => r(0, 0, 40, 93, 325, 104, 68, 326),
+        (TtsEngine::Azure, _) => unreachable!("Azure is estimated as Kokoro, above"),
     }
     // FITTED-RATES-END
 }

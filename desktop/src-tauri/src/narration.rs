@@ -26,6 +26,9 @@ pub struct ListenArgs {
     /// sends the panel's engine). Missing: as the render chooses it.
     #[serde(default)]
     pub tts: Option<String>,
+    /// The user agreed to the cost of the paid (Azure) clips this makes.
+    #[serde(default)]
+    pub allow_paid_voices: Option<bool>,
     /// The open project, whose media list turns files named by id into paths.
     #[serde(default)]
     pub project_dir: Option<String>,
@@ -85,7 +88,7 @@ async fn listen(
     // The engine and voices as the render chooses them (an override from an older editor, else
     // the timeline's settings, else `$VIMMER_TTS`, else Kokoro) and the render's Kokoro paths,
     // through the render's own builder.
-    let panel = PanelOptions { tts: args.tts, ..PanelOptions::default() };
+    let panel = PanelOptions { tts: args.tts, allow_paid_voices: args.allow_paid_voices, ..PanelOptions::default() };
     let mut cfg = scheduler_config(
         &panel,
         timeline.settings.as_ref(),
@@ -160,6 +163,7 @@ mod tests {
             timeline_json: TIMELINE.into(),
             scene_ids: scenes.map(|s| s.iter().map(|id| id.to_string()).collect()),
             tts: tts.map(String::from),
+            allow_paid_voices: None,
             project_dir: None,
         }
     }
@@ -218,7 +222,7 @@ mod tests {
     async fn problems_come_back_as_messages_async() {
         let s = setup("errors");
         let speech = Arc::new(CountingSpeech(AtomicUsize::new(0)));
-        let bad = ListenArgs { timeline_json: "{".into(), scene_ids: None, tts: None, project_dir: None };
+        let bad = ListenArgs { timeline_json: "{".into(), scene_ids: None, tts: None, allow_paid_voices: None, project_dir: None };
         let out = listen_in(bad, &s, speech.clone(), Arc::new(FixedProbe), &no_env).await;
         assert_eq!(out["ok"], false);
         assert!(out["error"].as_str().unwrap().starts_with("The timeline is not valid JSON"), "{out}");

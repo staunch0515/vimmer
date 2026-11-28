@@ -14,6 +14,7 @@ mod generate;
 mod media;
 mod music;
 mod narration;
+mod paid_voices;
 mod paths;
 mod prefs;
 mod project;
@@ -101,6 +102,8 @@ fn main() {
             stock::stock_search,
             stock::stock_import,
             stock::stock_open,
+            paid_voices::paid_voices,
+            paid_voices::paid_narration_estimate,
             templates::create_from_template,
             studio::open_project,
             studio::save_project,

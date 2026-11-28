@@ -3,6 +3,7 @@
 // `vimmer tts` (see editor/assistant-server.ts). Either way the clips land in the render's TTS cache.
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./project";
+import { paidGate } from "./paidGate";
 import { openProjectDir } from "./studio/session";
 import type { ListenResult, TtsChoice } from "./narration";
 
@@ -17,6 +18,11 @@ export const listenNarration = async (timelineJson: string, sceneIds: string[], 
   try {
     const args = { timelineJson, sceneIds, ...(tts ? { tts } : {}) };
     if (inTauri()) {
+      // Paid (Azure) clips not made yet: the user agrees to the cost first.
+      const gate = await paidGate(timelineJson, sceneIds);
+      if (gate.error) return failed(gate.error);
+      if (gate.cancelled) return failed("Not made: paid voices need your OK.");
+      if (gate.allow) return await invoke<ListenResult>("listen_narration", { args: { ...args, allowPaidVoices: true, projectDir: openProjectDir() } });
       return await invoke<ListenResult>("listen_narration", { args: { ...args, projectDir: openProjectDir() } });
     }
     const res = await fetch("/__vimmer/tts", {
