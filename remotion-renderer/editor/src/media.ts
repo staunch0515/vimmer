@@ -4,12 +4,14 @@ import { inTauri } from "./project";
 import { assetFileUrl, importIntoOpenProject } from "./studio/session";
 import type { AssetUrl } from "../../src/assets";
 
-export type MediaKind = "image" | "audio" | "icon" | "video";
+export type MediaKind = "image" | "audio" | "icon" | "video" | "avatar";
 
 const FILTERS: Record<MediaKind, { name: string; extensions: string[] }> = {
   image: { name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] },
   audio: { name: "Audio", extensions: ["wav", "mp3", "m4a", "aac", "aif", "aiff"] },
   icon: { name: "SVG icons", extensions: ["svg"] },
+  // The narrator: a face photo, or a ~30 s clip of the person talking calmly (lip-synced).
+  avatar: { name: "Photos and talking videos", extensions: ["png", "jpg", "jpeg", "webp", "mp4", "mov", "m4v", "webm"] },
   // The desktop import converts mkv, avi, mts and the rest to .mp4, so the timeline only ever
   // names .mp4/.mov/.m4v/.webm (layers.ts checkClip).
   video: {

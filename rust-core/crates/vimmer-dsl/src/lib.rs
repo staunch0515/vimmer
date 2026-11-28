@@ -26,8 +26,8 @@ pub mod validation;
 pub mod voiceover;
 
 pub use avatar::{
-    plan_signature as avatar_plan_signature, resolve as resolve_avatar, Avatar, AvatarBorder, AvatarClip, AvatarShape, ResolvedAvatar,
-    SceneAvatar,
+    is_avatar_video, plan_signature as avatar_plan_signature, resolve as resolve_avatar, Avatar, AvatarBorder, AvatarClip,
+    AvatarShape, ResolvedAvatar, SceneAvatar, AVATAR_VIDEO_EXTENSIONS,
 };
 pub use beatsync::{
     beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,

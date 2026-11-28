@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { Img, OffthreadVideo, useVideoConfig } from "remotion";
 import { AssetUrlContext, resolveAsset } from "../assets";
 import { avatarBox } from "../avatar";
@@ -43,15 +43,25 @@ export const AvatarInset: React.FC<{ clip: AvatarClip }> = ({ clip }) => {
   );
 };
 
+// The source as a still: a photo, or a talking video (its first frame). An asset id does not say
+// which, so a picture that fails to load is tried as a video. Editor preview only.
+const StillSource: React.FC<{ url: string }> = ({ url }) => {
+  const [video, setVideo] = useState(false);
+  const style = { display: "block", width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "grayscale(0.35)" } as const;
+  return video ? (
+    <video src={url} muted playsInline preload="metadata" style={style} />
+  ) : (
+    <Img src={url} style={style} onError={() => setVideo(true)} />
+  );
+};
+
 // The editor preview before the clip is generated: the still photo, dimmed, with its badge.
 const AvatarStill: React.FC<{ clip: AvatarClip; radius: number }> = ({ clip, radius }) => {
   const { height } = useVideoConfig();
   const url = resolveAsset(clip.preview_photo ?? "", useContext(AssetUrlContext));
   return (
     <div data-avatar-still style={{ position: "relative", width: "100%", height: "100%", borderRadius: radius, overflow: "hidden", background: "#3f3f46" }}>
-      {clip.preview_photo ? (
-        <Img src={url} style={{ display: "block", width: "100%", height: "100%", objectFit: "cover", opacity: 0.55, filter: "grayscale(0.35)" }} />
-      ) : null}
+      {clip.preview_photo ? <StillSource url={url} /> : null}
       {clip.preview_badge ? (
         <div
           style={{

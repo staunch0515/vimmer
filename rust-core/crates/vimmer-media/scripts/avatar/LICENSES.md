@@ -27,4 +27,18 @@ the upstream code and weights into `~/.local/share/vimmer/avatar/`.
 | Other Python deps (`requirements.txt`) | PyPI | permissive (BSD/MIT/Apache) | `onnxruntime-silicon` MIT. |
 | InsightFace `buffalo_l` weights | — | non-commercial | **Not installed** (excluded on copy, never downloaded). |
 
-Credit: JoyVASA (Cao et al., JD Health), LivePortrait (Guo et al., Kuaishou/KlingTeam), MediaPipe (Google).
+## Video source (`lipsync.py`, `install_lipsync.sh`)
+
+A recorded clip of the person as the narrator source; MuseTalk 1.5 redraws the mouth.
+
+| Component | Source | License | Note |
+|---|---|---|---|
+| `lipsync.py`, `install_lipsync.sh`, the video helpers in `avatar_math.py` | Vimmer. The inference loop follows MuseTalk's `scripts/inference.py` / `realtime_inference.py`. | Vimmer + MIT (MuseTalk) | |
+| MuseTalk code, commit `2536eaf` | github.com/TMElyralab/MuseTalk | MIT | DWPose / S3FD / mmpose code is in the tree but not used (MediaPipe instead). |
+| MuseTalk 1.5 UNet (`musetalkV15/unet.pth`) | huggingface.co/TMElyralab/MuseTalk | MIT | **Check before commercial use**: the NOTICE says the weights are trained on HDTF and private data and asks to clear commercial use with the HDTF owners. |
+| `sd-vae-ft-mse` | huggingface.co/stabilityai/sd-vae-ft-mse | MIT | |
+| `whisper-tiny` | huggingface.co/openai/whisper-tiny | Apache-2.0 | |
+| face-parsing BiSeNet `79999_iter.pth` + torchvision `resnet18` | zllrunning/face-parsing.PyTorch; download.pytorch.org | MIT; BSD-3-Clause | |
+| `diffusers==0.30.2`, `einops==0.8.1` | PyPI | Apache-2.0; MIT | in `musetalk/site`, not in the venv |
+
+Credit: MuseTalk (Zhang et al., Tencent Music Entertainment Lyra Lab), JoyVASA (Cao et al., JD Health), LivePortrait (Guo et al., Kuaishou/KlingTeam), MediaPipe (Google).

@@ -107,5 +107,66 @@ class PoseRefs(unittest.TestCase):
         self.assertTrue(np.allclose(r[0] @ r[0].T, np.eye(3), atol=1e-9))
 
 
+class Smoothing(unittest.TestCase):
+    def test_removes_jitter_keeps_slow_motion_and_constants(self):
+        n = 200
+        rng = np.random.default_rng(0)
+        slow = np.sin(np.arange(n) / 15.0)
+        noisy = slow + rng.normal(0, 0.1, n)
+        sm = am.gaussian_smooth(noisy, 1.5)
+        self.assertLess(np.abs(np.diff(sm)).mean(), 0.5 * np.abs(np.diff(noisy)).mean())
+        self.assertLess(np.abs(sm - slow)[5:-5].max(), 0.15)
+        self.assertTrue(np.allclose(am.gaussian_smooth(np.full((10, 3), 2.0), 2.0), 2.0))
+
+    def test_zero_sigma_and_shape(self):
+        v = np.arange(12, dtype=float).reshape(4, 3)
+        self.assertTrue(np.allclose(am.gaussian_smooth(v, 0), v))
+        self.assertEqual(am.gaussian_smooth(np.ones((5, 2, 3)), 1.0).shape, (5, 2, 3))
+
+
+class Blinks(unittest.TestCase):
+    def test_blinks_are_spaced_short_and_reproducible(self):
+        fps, n = 25, 25 * 60
+        b = am.blink_curve(n, fps, seed=3)
+        self.assertTrue(((b >= 0) & (b <= 1)).all())
+        closed = b > 0.5
+        starts = np.flatnonzero(closed[1:] & ~closed[:-1])
+        self.assertTrue(10 <= len(starts) <= 25)            # one every 2.5-5.5 s
+        self.assertGreaterEqual(np.diff(starts).min(), 2.5 * fps - 2)
+        self.assertLess(closed.mean(), 0.1)                  # eyes mostly open
+        self.assertTrue(np.array_equal(b, am.blink_curve(n, fps, seed=3)))
+
+
+class VideoSource(unittest.TestCase):
+    def test_pingpong_has_no_jumps(self):
+        seq = [am.pingpong(i, 5) for i in range(20)]
+        self.assertEqual(seq[:10], [0, 1, 2, 3, 4, 3, 2, 1, 0, 1])
+        self.assertTrue(all(abs(a - b) == 1 for a, b in zip(seq, seq[1:])))
+        self.assertEqual(am.pingpong(7, 1), 0)
+
+    def test_square_stays_inside_the_video(self):
+        boxes = np.array([[900, 300, 1100, 560]] * 3, dtype=float)
+        x, y, s = am.video_square(boxes, 1920, 1080)
+        self.assertTrue(0 <= x and 0 <= y and x + s <= 1920 and y + s <= 1080)
+        self.assertTrue(x < 900 and x + s > 1100 and y < 300)   # the face is inside
+        x, y, s = am.video_square(np.array([[50, 100, 450, 600]], float), 720, 1280)  # face at the edge
+        self.assertTrue(s <= 720 and x == 0)
+
+    def test_musetalk_box_puts_the_nose_in_the_middle(self):
+        mesh = np.zeros((478, 2))
+        mesh[:, 0] = 100
+        mesh[list(am.MP_FACE_OVAL), 0] = np.linspace(80, 220, len(am.MP_FACE_OVAL))
+        mesh[am.MP_NOSE_MID] = [150, 200]
+        mesh[am.MP_CHIN] = [150, 280]
+        x1, y1, x2, y2 = am.musetalk_box(mesh, margin=0)
+        self.assertEqual((x1, x2, y1, y2), (80, 220, 120, 280))
+
+    def test_fill_gaps(self):
+        b = np.array([[np.nan] * 4, [1, 2, 3, 4], [np.nan] * 4, [np.nan] * 4, [5, 6, 7, 8]])
+        f = am.fill_gaps(b)
+        self.assertTrue(np.allclose(f[0], [1, 2, 3, 4]) and np.allclose(f[3], [5, 6, 7, 8]))
+        self.assertIsNone(am.fill_gaps(np.full((2, 4), np.nan)))
+
+
 if __name__ == "__main__":
     unittest.main()
