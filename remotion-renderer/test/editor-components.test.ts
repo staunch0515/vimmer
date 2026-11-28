@@ -49,6 +49,16 @@ test("numbering, a repeated row and bound counts derive as in the renderer, and 
   const seg = c.provenance(t, 2, 1) as { kind: string; layer: string; repeated: boolean };
   assert.deepEqual([seg.kind, seg.layer, seg.repeated], ["master", "seg", true]);
   assert.deepEqual((c.provenance(t, 2, 3) as { numbered: string[] }).numbered, ["text"]);
+  // The bar across the whole video: with a fifth scene every share is a fifth.
+  const xs = (tl: VideoTimeline, scene: string) => (layer(tl, scene, "bar").keyframes as { x: number }[]).map((k) => k.x);
+  assert.deepEqual([xs(t, "intro"), xs(t, "p3")], [[-100, -75], [-25, 0]]);
+  assert.deepEqual([xs(four, "intro"), xs(four, "p3"), xs(four, "point-4")], [[-100, -80], [-40, -20], [-20, 0]]);
+  // Its place is derived (an edit of the keyframes is not kept); anything else is.
+  const kf = (layer(t, "p1", "bar").keyframes as object[]).map((k) => ({ ...k, x: 3 }));
+  const moved = c.settle(t, patchLayer(t, "p1", "bar", { keyframes: kf, height: 0.02 }), "definition");
+  assert.deepEqual([xs(moved, "p1"), layer(moved, "p2", "bar").height], [[-75, -50], 0.02]);
+  const bar = c.provenance(t, 1, t.scenes[1].layers!.findIndex((l) => l.id === "bar")) as { kind: string; along: string[] };
+  assert.deepEqual([bar.kind, bar.along], ["shared", ["keyframes"]]);
 });
 
 test("the editor derives exactly what the renderer derives", () => {

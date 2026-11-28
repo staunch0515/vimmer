@@ -85,6 +85,39 @@
         "x": 0.86,
         "y": 0.8,
         "z": -12
+      },
+      {
+        "id": "progress",
+        "kind": "shape",
+        "fill": "{{accent_color}}",
+        "x": 0,
+        "y": 0.985,
+        "width": 1,
+        "height": 0.015,
+        "z": 5,
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "x": {
+              "$along": {
+                "from": -100,
+                "to": 0,
+                "at": "start"
+              }
+            },
+            "ease": "linear"
+          },
+          {
+            "at_ms": 5000,
+            "x": {
+              "$along": {
+                "from": -100,
+                "to": 0,
+                "at": "end"
+              }
+            }
+          }
+        ]
       }
     ],
     "scenes": [
@@ -281,35 +314,6 @@
                   "y": 1
                 }
               ]
-            },
-            {
-              "id": "progress",
-              "kind": "shape",
-              "fill": "{{accent_color}}",
-              "x": 0,
-              "y": 0.985,
-              "width": 1,
-              "height": 0.015,
-              "z": 5,
-              "keyframes": [
-                {
-                  "at_ms": 0,
-                  "x": {
-                    "$by_count": "proof",
-                    "0": -66.667,
-                    "1": -71.429
-                  },
-                  "ease": "linear"
-                },
-                {
-                  "at_ms": 5000,
-                  "x": {
-                    "$by_count": "proof",
-                    "0": -50.0,
-                    "1": -57.143
-                  }
-                }
-              ]
             }
           ],
           "narration": {
@@ -476,35 +480,6 @@
           "typing_cps": 22,
           "cursor": true,
           "start_ms": 800
-        },
-        {
-          "id": "progress",
-          "kind": "shape",
-          "fill": "{{accent_color}}",
-          "x": 0,
-          "y": 0.985,
-          "width": 1,
-          "height": 0.015,
-          "z": 5,
-          "keyframes": [
-            {
-              "at_ms": 0,
-              "x": {
-                "$by_count": "proof",
-                "0": -100.0,
-                "1": -100.0
-              },
-              "ease": "linear"
-            },
-            {
-              "at_ms": 5000,
-              "x": {
-                "$by_count": "proof",
-                "0": -83.333,
-                "1": -85.714
-              }
-            }
-          ]
         }
       ],
       "narration": {
@@ -587,35 +562,6 @@
               "scale": 1.0
             }
           ]
-        },
-        {
-          "id": "progress",
-          "kind": "shape",
-          "fill": "{{accent_color}}",
-          "x": 0,
-          "y": 0.985,
-          "width": 1,
-          "height": 0.015,
-          "z": 5,
-          "keyframes": [
-            {
-              "at_ms": 0,
-              "x": {
-                "$by_count": "proof",
-                "0": -83.333,
-                "1": -85.714
-              },
-              "ease": "linear"
-            },
-            {
-              "at_ms": 5000,
-              "x": {
-                "$by_count": "proof",
-                "0": -66.667,
-                "1": -71.429
-              }
-            }
-          ]
         }
       ],
       "narration": {
@@ -681,27 +627,6 @@
           "icon": {
             "src": "assets/icons/check-circle.svg",
             "x": 0.22
-          },
-          "progress": {
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "x": {
-                  "$by_count": "proof",
-                  "0": -50.0,
-                  "1": -57.143
-                },
-                "ease": "linear"
-              },
-              {
-                "at_ms": 5000,
-                "x": {
-                  "$by_count": "proof",
-                  "0": -33.333,
-                  "1": -42.857
-                }
-              }
-            ]
           }
         }
       }
@@ -718,27 +643,6 @@
         "layers": {
           "icon": {
             "src": "assets/icons/arrow-right.svg"
-          },
-          "progress": {
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "x": {
-                  "$by_count": "proof",
-                  "0": -33.333,
-                  "1": -42.857
-                },
-                "ease": "linear"
-              },
-              {
-                "at_ms": 5000,
-                "x": {
-                  "$by_count": "proof",
-                  "0": -16.667,
-                  "1": -28.571
-                }
-              }
-            ]
           }
         }
       }
@@ -875,27 +779,6 @@
             "kind": "slide_up",
             "duration_ms": 500
           }
-        },
-        {
-          "id": "progress",
-          "kind": "shape",
-          "fill": "{{accent_color}}",
-          "x": 0,
-          "y": 0.985,
-          "width": 1,
-          "height": 0.015,
-          "z": 5,
-          "keyframes": [
-            {
-              "at_ms": 0,
-              "x": -28.571,
-              "ease": "linear"
-            },
-            {
-              "at_ms": 5000,
-              "x": -14.286
-            }
-          ]
         }
       ],
       "narration": {
@@ -1040,35 +923,6 @@
           "reveal": "typewriter",
           "typing_cps": 24,
           "start_ms": 1200
-        },
-        {
-          "id": "progress",
-          "kind": "shape",
-          "fill": "{{accent_color}}",
-          "x": 0,
-          "y": 0.985,
-          "width": 1,
-          "height": 0.015,
-          "z": 5,
-          "keyframes": [
-            {
-              "at_ms": 0,
-              "x": {
-                "$by_count": "proof",
-                "0": -16.667,
-                "1": -14.286
-              },
-              "ease": "linear"
-            },
-            {
-              "at_ms": 5000,
-              "x": {
-                "$by_count": "proof",
-                "0": 0.0,
-                "1": 0.0
-              }
-            }
-          ]
         }
       ],
       "narration": {

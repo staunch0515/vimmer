@@ -1,5 +1,5 @@
 {
-  "about": "Positions: numbering, a repeated row and bound counts (vimmer-dsl components.rs, editor components.ts). Regenerate `expected` with VIMMER_UPDATE_FIXTURES=1 cargo test -p vimmer-dsl components_fixture.",
+  "about": "Positions: numbering, a repeated row and bound counts (vimmer-dsl components.rs, editor components.ts). Regenerate `expected` with VIMMER_UPDATE_FIXTURES=1 cargo test -p vimmer-dsl components_fixture. A shared bar across the whole video ($along) gives each scene its share.",
   "expected": {
     "components": {
       "bound": [
@@ -14,6 +14,41 @@
           "layer": "kicker",
           "scene": "intro",
           "value": "[[@count.point]] things to know"
+        }
+      ],
+      "layers": [
+        {
+          "fill": "#ff0000",
+          "height": 0.01,
+          "id": "bar",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "ease": "linear",
+              "x": {
+                "$along": {
+                  "at": "start",
+                  "from": -100,
+                  "to": 0
+                }
+              }
+            },
+            {
+              "at_ms": 3000,
+              "x": {
+                "$along": {
+                  "at": "end",
+                  "from": -100,
+                  "to": 0
+                }
+              }
+            }
+          ],
+          "kind": "shape",
+          "width": 1,
+          "x": 0,
+          "y": 0.99,
+          "z": 5
         }
       ],
       "scenes": [
@@ -126,6 +161,27 @@
             "width": 0.8,
             "x": 0.1,
             "y": 0.4
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.01,
+            "id": "bar",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "ease": "linear",
+                "x": -100.0
+              },
+              {
+                "at_ms": 3000,
+                "x": -75.0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99,
+            "z": 5
           }
         ],
         "motion": "static",
@@ -192,6 +248,27 @@
             "width": 0.8,
             "x": 0.1,
             "y": 0.3
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.01,
+            "id": "bar",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "ease": "linear",
+                "x": -75.0
+              },
+              {
+                "at_ms": 3000,
+                "x": -50.0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99,
+            "z": 5
           }
         ],
         "master": "point",
@@ -262,6 +339,27 @@
             "width": 0.8,
             "x": 0.1,
             "y": 0.3
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.01,
+            "id": "bar",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "ease": "linear",
+                "x": -50.0
+              },
+              {
+                "at_ms": 3000,
+                "x": -25.0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99,
+            "z": 5
           }
         ],
         "master": "point",
@@ -339,6 +437,27 @@
             "width": 0.8,
             "x": 0.1,
             "y": 0.3
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.01,
+            "id": "bar",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "ease": "linear",
+                "x": -25.0
+              },
+              {
+                "at_ms": 3000,
+                "x": 0.0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99,
+            "z": 5
           }
         ],
         "master": "point",
@@ -365,6 +484,41 @@
           "layer": "kicker",
           "scene": "intro",
           "value": "[[@count.point]] things to know"
+        }
+      ],
+      "layers": [
+        {
+          "fill": "#ff0000",
+          "height": 0.01,
+          "id": "bar",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "ease": "linear",
+              "x": {
+                "$along": {
+                  "at": "start",
+                  "from": -100,
+                  "to": 0
+                }
+              }
+            },
+            {
+              "at_ms": 3000,
+              "x": {
+                "$along": {
+                  "at": "end",
+                  "from": -100,
+                  "to": 0
+                }
+              }
+            }
+          ],
+          "kind": "shape",
+          "width": 1,
+          "x": 0,
+          "y": 0.99,
+          "z": 5
         }
       ],
       "scenes": [

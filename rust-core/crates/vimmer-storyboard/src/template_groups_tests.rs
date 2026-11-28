@@ -258,6 +258,6 @@ fn the_shipped_lists_take_three_to_five_and_count_themselves() {
     let without = expanded(i.fill(&vals(json!({"proof": 0}))).unwrap());
     assert_eq!(ids(&without), ["hook", "problem", "feature-1", "feature-2", "feature-3", "cta"]);
     let last = &layer(&without["scenes"][5], "progress")["keyframes"];
-    assert_eq!((last[0]["x"].as_f64(), last[1]["x"].as_f64()), (Some(-16.667), Some(0.0)), "the bar fills in six steps");
+    assert_eq!((last[0]["x"].as_f64(), last[1]["x"].as_f64()), (Some(-16.666667), Some(0.0)), "the bar fills in six steps");
     assert_eq!(i.fill(&Map::new()).unwrap()["scenes"].as_array().unwrap().len(), 7, "nothing typed: the proof is there");
 }

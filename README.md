@@ -745,9 +745,24 @@ counter layer binds it (a text's first number becomes the count), and typing ove
 makes it plain text again. Numbers from a place are derived: typing over them is not kept; edit
 the master's text instead (typing `[[@n]]` into a master text in "The master" scope works).
 
+Across the whole video, in a master or a shared layer, `{"$along": {"from": a, "to": b, "at":
+"start" | "end"}}` is the number that far from `a` to `b` by the scene's place among all scenes
+(each scene an equal share: scene k of n is `(k-1)/n` of the way at its start, `k/n` at its end).
+A progress bar across every scene is one shared layer:
+
+```json
+{ "id": "progress", "kind": "shape", "fill": "#6366f1", "x": 0, "y": 0.985, "width": 1, "height": 0.015, "z": 5,
+  "keyframes": [{ "at_ms": 0, "x": { "$along": { "from": -100, "to": 0, "at": "start" } }, "ease": "linear" },
+                { "at_ms": 5000, "x": { "$along": { "from": -100, "to": 0, "at": "end" } } }] }
+```
+
+Adding, removing or moving a scene moves every scene's part of the bar. The editor marks such
+fields ("follows this scene's place in the whole video"), and an edit of them is not kept.
+
 The video templates Testimonials, Tips list, Product intro, By the numbers and Profile come with
 masters and shared layers; their progress rows, "01 / 05" numbers and Tips list's count follow
-the instances, so a fourth customer gets a fourth segment everywhere.
+the instances, so a fourth customer gets a fourth segment everywhere; Product intro's progress
+bar across the whole video is a shared layer with `$along`.
 
 ## Commands
 

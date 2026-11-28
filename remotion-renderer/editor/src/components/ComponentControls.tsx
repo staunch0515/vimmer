@@ -90,6 +90,11 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
             </div>
           </div>
         )}
+        {p.along.length > 0 && (
+          <span className="dim comp-note" data-comp-along>
+            {p.along.join(", ")} follows this scene's place in the whole video.
+          </span>
+        )}
         <ScopeSwitch definition="All scenes" />
         {p.overridden.length > 0 && (
           <div className="comp-diff">

@@ -77,6 +77,28 @@ const stepped = (v: unknown, i: number, n: number): unknown => {
 
 const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 
+/**
+ * `v` with each `{"$along": {from, to, at: "start" | "end"}}` replaced by the number that far
+ * along the video for scene `k` of `n` (each scene an equal share): `(k-1)/n` of the way at its
+ * start, `k/n` at its end. A bar across the whole video.
+ */
+const along = (v: unknown, k: number, n: number): unknown => {
+  if (isObj(v) && isObj(v.$along)) {
+    const a = v.$along;
+    const from = typeof a.from === "number" ? a.from : 0;
+    const to = typeof a.to === "number" ? a.to : 1;
+    const done = a.at === "end" ? k : Math.max(0, k - 1);
+    return round6(from + (to - from) * (n ? done / n : 0));
+  }
+  if (Array.isArray(v)) return v.map((x) => along(x, k, n));
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([key, x]) => [key, along(x, k, n)]));
+  return v;
+};
+
+/** Whether `v` holds an `$along` (a number by the scene's place in the video). */
+export const hasAlong = (v: unknown): boolean =>
+  Array.isArray(v) ? v.some(hasAlong) : isObj(v) ? "$along" in v || Object.values(v).some(hasAlong) : false;
+
 /** A master layer with `$each: {x: [left, right], gap}`: `count` copies side by side (ids `<id>-1`…), else itself. */
 const repeated = (layer: Obj, count: number, n: number): Obj[] => {
   const each = layer.$each;
@@ -222,9 +244,10 @@ export const masterOf = (t: Pick<VideoTimeline, "components">, id: string | unde
   id === undefined ? undefined : (t.components?.scenes ?? []).find((m) => m.id === id);
 const masterLayerIds = (m: SceneMaster): Set<string> => new Set(((m.scene.layers as Obj[] | undefined) ?? []).map((l) => String(l.id)));
 
-/** One instance scene derived from its master, values and overrides (`positions`: counts, `@n`, `@count`); its extra layers kept after the master's. */
+/** One instance scene derived from its master, values and overrides (`positions`: counts, `@n`, `@count`, and `@scene` of `@scenes` for `$along`); its extra layers kept after the master's. */
 const deriveInstance = (scene: Scene, master: SceneMaster, shared: Set<string>, positions: Obj = {}): Scene => {
-  const values = { ...slotValues(master, scene.values as Obj | undefined), ...positions };
+  const { "@scene": _k, "@scenes": _n, ...refs } = positions;
+  const values = { ...slotValues(master, scene.values as Obj | undefined), ...refs };
   const n = typeof positions["@n"] === "number" ? positions["@n"] : 1;
   const count = typeof positions["@count"] === "number" ? positions["@count"] : 1;
   const overrides = (scene.overrides ?? {}) as SceneOverrides;
@@ -237,7 +260,7 @@ const deriveInstance = (scene: Scene, master: SceneMaster, shared: Set<string>, 
     return repeated(patch ? merged(l, patch) : l, count, n);
   });
   own.layers = masterLayers;
-  const filled = fill(own, values) as Obj;
+  const filled = along(fill(own, values), typeof positions["@scene"] === "number" ? positions["@scene"] : 1, typeof positions["@scenes"] === "number" ? positions["@scenes"] : 1) as Obj;
   const ids = masterLayerIds(master);
   const extras = (scene.layers ?? []).filter((l) => !ids.has(l.id) && !shared.has(l.id) && !eachIds.some((b) => copyOf(l.id, b)));
   // A text left empty (an optional slot) takes its text layer with it, as in a filled video template.
@@ -274,12 +297,12 @@ export const materialize = (t: VideoTimeline): VideoTimeline => {
   const scenes = t.scenes.map((scene, index) => {
     let s = scene;
     const master = masterOf(t, s.master);
-    if (master) s = deriveInstance(s, master, ids, { ...counts, "@n": place[index], "@count": counts[`@count.${master.id}`] });
+    if (master) s = deriveInstance(s, master, ids, { ...counts, "@n": place[index], "@count": counts[`@count.${master.id}`], "@scene": index + 1, "@scenes": t.scenes.length });
     const layers = (s.layers ?? []).filter((l) => !ids.has(l.id)) as unknown as Obj[];
     for (const def of shared) {
       if (!showsIn(def, s.id)) continue;
       const layer = merged(layerOf(def), def.per_scene?.[s.id]);
-      layers.push(fitted(layer, s.duration_ms));
+      layers.push(fitted(along(layer, index + 1, t.scenes.length) as Obj, s.duration_ms));
     }
     // Bound fields: how many instances a master has (one whose layer is gone does nothing).
     for (const b of bound) {
@@ -295,7 +318,8 @@ export const materialize = (t: VideoTimeline): VideoTimeline => {
 // ---- where a layer comes from ------------------------------------------------------------------
 
 export type Provenance =
-  | { kind: "shared"; id: string; overridden: string[] }
+  // `along`: fields set by the scene's place in the whole video (`$along`).
+  | { kind: "shared"; id: string; overridden: string[]; along: string[] }
   | { kind: "master"; master: string; layer: string; overridden: string[]; bound: Record<string, string>; numbered: string[]; repeated: boolean }
   // `counted`: fields that show how many instances a master has (components.bound).
   | { kind: "own"; counted?: string[] };
@@ -306,7 +330,10 @@ export const provenance = (t: VideoTimeline, sceneIndex: number, index: number):
   const layer = scene?.layers?.[index];
   if (!scene || !layer) return { kind: "own" };
   const def = (t.components?.layers ?? []).find((l) => l.id === layer.id);
-  if (def) return { kind: "shared", id: def.id, overridden: Object.keys(def.per_scene?.[scene.id] ?? {}) };
+  if (def) {
+    const src = merged(layerOf(def), def.per_scene?.[scene.id]);
+    return { kind: "shared", id: def.id, overridden: Object.keys(def.per_scene?.[scene.id] ?? {}), along: Object.keys(src).filter((k) => hasAlong(src[k])) };
+  }
   const master = masterOf(t, scene.master);
   const ml = ((master?.scene.layers as Obj[] | undefined) ?? []).find((l) => l.id === layer.id || ("$each" in l && copyOf(layer.id, String(l.id))));
   if (master && ml) {
@@ -315,7 +342,7 @@ export const provenance = (t: VideoTimeline, sceneIndex: number, index: number):
     for (const [k, v] of Object.entries(ml)) {
       const refs = typeof v === "string" ? slotRefs(v) : [];
       if (refs.length === 1 && !refs[0].startsWith("@")) bound[k] = refs[0];
-      if (refs.some((r) => r.startsWith("@"))) numbered.push(k);
+      if (refs.some((r) => r.startsWith("@")) || hasAlong(v)) numbered.push(k);
     }
     const patch = scene.overrides?.layers?.[String(ml.id)];
     return { kind: "master", master: master.id, layer: String(ml.id), overridden: patch ? Object.keys(patch) : [], bound, numbered, repeated: "$each" in ml };
@@ -393,7 +420,9 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
         continue;
       }
       if (!a || !b || same(a, b)) continue;
-      const keys = changedKeys(a, b).filter((k) => k !== "id");
+      // A field set by the scene's place in the video is derived: an edit of it is not kept.
+      const src = merged(layerOf(def), def.per_scene?.[scene.id]);
+      const keys = changedKeys(a, b).filter((k) => k !== "id" && !hasAlong(src[k]));
       if (!keys.length) continue;
       if (at === "definition") {
         components = withShared(components, def.id, (d) => {
@@ -437,6 +466,7 @@ export const absorb = (prev: VideoTimeline, next: VideoTimeline, at: EditScope =
       let overrides: SceneOverrides = clone(scene.overrides ?? {});
       let masterScene: Obj = master.scene;
       const route = (template: unknown, key: string, bValue: unknown, setMaster: (v: unknown) => void, setOverride: (v: unknown) => void) => {
+        if (hasAlong(template)) return; // set by the scene's place in the video
         if (typeof template === "string") {
           const inside = valueInside(template, bValue);
           // A number from its place (`[[@n]]`…) is derived: an edit of it is not kept.

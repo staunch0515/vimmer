@@ -21,6 +21,11 @@
 //! extra layers of an instance follow the master's layers; a shared layer is drawn above the
 //! scene's layers of the same `z`; times and keyframes of a shared layer past a scene's end are
 //! cut there. A master may not name another master. Values are checked against their slots.
+//!
+//! Positions: in a master, `[[@n]]` / `[[@count]]` number the instances and `$each` repeats a
+//! layer once per instance (`$step` picks a copy's values); `components.bound` puts a master's
+//! count in an ordinary scene; and in a master or a shared layer `{"$along": …}` is a number by
+//! the scene's place in the whole video (a progress bar across every scene).
 
 use std::collections::BTreeSet;
 
@@ -132,6 +137,24 @@ fn stepped(v: &Value, i: usize, n: usize) -> Option<Value> {
         Value::Object(o) => Some(Value::Object(o.iter().filter_map(|(k, x)| stepped(x, i, n).map(|y| (k.clone(), y))).collect())),
         Value::Array(a) => Some(Value::Array(a.iter().filter_map(|x| stepped(x, i, n)).collect())),
         other => Some(other.clone()),
+    }
+}
+
+/// `v` with each `{"$along": {"from": a, "to": b, "at": "start" | "end"}}` replaced by the number
+/// that far along the video for scene `k` of `n` (1-based; each scene an equal share): at its
+/// start `(k-1)/n` of the way from `a` to `b`, at its end `k/n`. A bar across the whole video.
+fn along(v: &Value, k: usize, n: usize) -> Value {
+    match v {
+        Value::Object(o) if o.contains_key("$along") => {
+            let a = &o["$along"];
+            let (from, to) = (a["from"].as_f64().unwrap_or(0.0), a["to"].as_f64().unwrap_or(1.0));
+            let done = if a["at"] == "end" { k } else { k.saturating_sub(1) };
+            let share = if n == 0 { 0.0 } else { done as f64 / n as f64 };
+            round6(from + (to - from) * share)
+        }
+        Value::Object(o) => Value::Object(o.iter().map(|(key, x)| (key.clone(), along(x, k, n))).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(|x| along(x, k, n)).collect()),
+        other => other.clone(),
     }
 }
 
@@ -356,6 +379,7 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
         return if errors.is_empty() { Ok(()) } else { Err(errors) };
     };
     // Positions: how many instances each master has, and which one each instance is (in scene order).
+    let total = scenes.len();
     let mut counts = Map::new();
     let mut place = Vec::with_capacity(scenes.len());
     for scene in scenes.iter() {
@@ -421,7 +445,7 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
                 }
             }
             own["layers"] = Value::Array(patched);
-            let filled = fill(&own, &values);
+            let filled = along(&fill(&own, &values), index + 1, total);
             let mut layers: Vec<Value> = filled["layers"].as_array().cloned().unwrap_or_default();
             // A text left empty (an optional slot) takes its text layer with it, as when a video
             // template is filled: an empty caption would still draw its box.
@@ -460,7 +484,7 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
             if let Some(patch) = s["per_scene"].get(&scene_id) {
                 layer = merged(&layer, patch);
             }
-            layers.push(fitted(layer, scene_ms));
+            layers.push(fitted(along(&layer, index + 1, total), scene_ms));
         }
         // 3. Bound fields: a field of one of its layers that says how many instances a master has
         //    (`components.bound`; one whose scene or layer is gone does nothing).
@@ -714,6 +738,18 @@ mod tests {
         assert!(s[2]["layers"][0].get("$each").is_none());
         let t: VideoTimeline = serde_json::from_value(v.clone()).unwrap();
         crate::validate(&t).unwrap();
+        // A bar across the whole video: each scene's share, by its place among all four.
+        let mut w = v.clone();
+        w["components"]["layers"] = json!([{"id": "bar", "kind": "shape", "x": 0, "y": 0.99, "width": 1, "height": 0.01,
+            "keyframes": [{"at_ms": 0, "x": {"$along": {"from": -100, "to": 0, "at": "start"}}},
+                          {"at_ms": 3000, "x": {"$along": {"from": -100, "to": 0, "at": "end"}}}]}]);
+        w["components"]["scenes"][0]["scene"]["layers"][1]["opacity"] = json!({"$along": {"from": 0.5, "to": 1, "at": "end"}});
+        materialize(&mut w).unwrap();
+        let bar = |i: usize| w["scenes"][i]["layers"].as_array().unwrap().iter().find(|l| l["id"] == "bar").unwrap()["keyframes"].clone();
+        assert_eq!((bar(0)[0]["x"].as_f64(), bar(0)[1]["x"].as_f64()), (Some(-100.0), Some(-75.0)));
+        assert_eq!((bar(3)[0]["x"].as_f64(), bar(3)[1]["x"].as_f64()), (Some(-25.0), Some(0.0)));
+        let num = |i: usize| w["scenes"][i]["layers"].as_array().unwrap().iter().find(|l| l["id"] == "num").unwrap()["opacity"].as_f64();
+        assert_eq!((num(1), num(3)), (Some(0.75), Some(1.0)));
         // Only counts can be bound outside a master.
         let mut bad = v.clone();
         bad["components"]["bound"][0]["value"] = json!("[[@n]]");
