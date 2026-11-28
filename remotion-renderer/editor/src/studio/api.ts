@@ -40,6 +40,10 @@ import type {
   TemplateValues,
   UnderstandingEstimate,
   UnderstandingProgress,
+  StockItem,
+  StockPage,
+  StockQuery,
+  StockStatus,
 } from "./types";
 
 export interface StudioApi {
@@ -84,6 +88,14 @@ export interface StudioApi {
   /** The project's media, with who uses each file in `timelineJson` (the editor's document). */
   listAssets(dir: string, timelineJson: string): Promise<AssetInfo[]>;
   importAssets(dir: string, sources: string[]): Promise<ImportedAsset[]>;
+  /** Which stock libraries have a key. */
+  stockStatus(): Promise<StockStatus>;
+  /** A page of stock results (cached for a day by the shell). */
+  stockSearch(query: StockQuery): Promise<StockPage>;
+  /** Downloads a stock item into the project (as an import) and keeps its credit. */
+  stockImport(dir: string, item: StockItem): Promise<ImportedAsset>;
+  /** Opens a Pexels or Pixabay page (a credit) in the user's browser. */
+  stockOpen(url: string): Promise<void>;
   /** Moves one unused file to the Trash. */
   trashAsset(dir: string, path: string, timelineJson: string): Promise<void>;
   /** Moves every unused file to the Trash; resolves to their paths. */
@@ -169,6 +181,10 @@ export const tauriApi: StudioApi = {
 
   listAssets: (dir, timelineJson) => invoke("list_assets", { dir, timelineJson }),
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
+  stockStatus: () => invoke("stock_status"),
+  stockSearch: (query) => invoke("stock_search", { query }),
+  stockImport: (dir, item) => invoke("stock_import", { dir, item }),
+  stockOpen: (url) => invoke("stock_open", { url }),
   trashAsset: (dir, path, timelineJson) => invoke("trash_asset", { dir, path, timelineJson }),
   trashUnusedAssets: (dir, timelineJson) => invoke("trash_unused_assets", { dir, timelineJson }),
   renameAsset: (dir, id, name) => invoke("rename_asset", { dir, id, name }),

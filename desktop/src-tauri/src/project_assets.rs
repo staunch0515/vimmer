@@ -51,6 +51,9 @@ pub struct AssetInfo {
     /// P3: description, transcript and their states (`understanding.rs`); absent without an id.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub insight: Option<crate::understanding::AssetInsight>,
+    /// A stock file: its credit ("Photo by … on Pexels"), from the project's `credits.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,6 +249,7 @@ impl Studio {
                     insight: id_of(&rel)
                         .and_then(|id| manifest.as_ref().and_then(|m| m.entry(&id)))
                         .map(|e| crate::understanding::insight(e, false, None, None)),
+                    credit: None,
                     id: id_of(&rel),
                     path: rel,
                 })
@@ -410,6 +414,13 @@ pub async fn list_assets(app: AppHandle, dir: String, timeline_json: String) -> 
     let studio = studio(&app)?;
     blocking(move || {
         let mut list = studio.assets(&dir, &timeline_json)?;
+        // Stock files: their credit.
+        if let Ok(p) = studio.project(&dir) {
+            let credits = crate::stock::credits(&p);
+            for a in &mut list {
+                a.credit = a.id.as_ref().and_then(|id| credits.get(id)).map(|c| c.credit.clone());
+            }
+        }
         // P3: what the queues say (analyzing, transcribing), and missing transcripts queued.
         if let Ok(m) = studio.project(&dir).and_then(|p| studio.project_manifest(&p)) {
             let mut by_id = crate::understanding::insights(&app, &dir, &m.assets);

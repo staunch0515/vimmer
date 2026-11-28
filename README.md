@@ -1488,6 +1488,19 @@ bytes are already in the project is not copied again; a different file with a ta
 **Remove** and **Remove n unused…** move files to the Trash, and only files that no scene, music
 or brand setting uses. The inspector's own file pickers import into the project too.
 
+**Stock pictures and clips.** **Stock…** in the Assets tab searches Pexels or Pixabay for free
+photos and videos (`desktop/src-tauri/src/stock.rs`, `vimmer_media::stock`). Results match the
+video's shape by default and the search language follows the words typed (Japanese, Chinese,
+English). **Add** downloads the file (at most 4K: a Pexels original scaled down by Pexels, a
+Pixabay picture at 1280 px or full HD with full API access, a clip's largest MP4 up to 4K),
+imports it like a chosen file and keeps its credit ("Photo by … on Pexels") in
+`<project>/credits.json` by media id; the Assets tab shows it under the file. As the libraries ask,
+the dialog always shows a link to the library and each result's author, results are only shown
+(a file is fetched when it is added), and an answer is kept for 24 hours in the app's cache
+folder. Each library needs a free key, read like the Anthropic key from the app's environment or
+`~/.zshrc`: `export PEXELS_API_KEY=…`, `export PIXABAY_API_KEY=…`. Keys stay in memory, go to
+`curl` on its standard input (never on a command line) and never appear in a message.
+
 **Media list and preview files.** Every media file of a project is registered in
 `<project>/media.json` with a stable id (`m_` + 8 hex digits, kept when a file is renamed or its
 content replaced), its length, upright size, rotation, frame rate, and whether it has sound or is

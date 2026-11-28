@@ -381,6 +381,7 @@ fn project_info(path: &str, kind: &'static str, w: Option<u32>, h: Option<u32>, 
         used_by: vec![],
         file: format!("/p/{path}"),
         insight: None,
+        credit: None,
     }
 }
 

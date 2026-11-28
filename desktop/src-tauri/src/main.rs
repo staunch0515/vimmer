@@ -27,6 +27,7 @@ mod synth;
 mod template_ai;
 mod history;
 mod scene_templates;
+mod stock;
 mod templates;
 mod understanding;
 
@@ -96,6 +97,10 @@ fn main() {
             history::read_version,
             scene_templates::scene_library,
             scene_templates::fill_scene_template,
+            stock::stock_status,
+            stock::stock_search,
+            stock::stock_import,
+            stock::stock_open,
             templates::create_from_template,
             studio::open_project,
             studio::save_project,

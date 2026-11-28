@@ -21,8 +21,7 @@ import type {
   ProjectSummary,
   RenderRecord,
   UnderstandingEstimate,
-  UnderstandingProgress,
-} from "./types";
+  UnderstandingProgress, StockItem, StockPage, StockQuery } from "./types";
 import beforeAfterMeta from "../../../../templates/before-after/template.json";
 import beforeAfterTimeline from "../../../../templates/before-after/timeline.json";
 import byTheNumbersMeta from "../../../../templates/by-the-numbers/template.json";
@@ -196,6 +195,31 @@ const timelineWith = (name: string, images: string[], portrait = false): string 
 /** A stable fake id for a file first seen at `path` (it keeps it when renamed, as media.json does). */
 const fakeId = (path: string): string =>
   `m_${(Math.abs([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) >>> 0).toString(16).padStart(8, "0").slice(0, 8)}`;
+
+/** The mock's stock library: the listing template's placeholder pictures, by sample authors. */
+const STOCK_PICTURES = [1, 2, 3, 4, 5, 6].map((n) => new URL(`../../../../templates/property-listing/assets/photo-${n}.jpg`, import.meta.url).href);
+const fakeStock = (q: StockQuery): StockPage => {
+  const words = q.text.trim();
+  if (!words) throw new Error("Type what to look for.");
+  if (q.kind === "video") return { items: [], total: 0, more: false };
+  const items: StockItem[] = STOCK_PICTURES.map((url, i) => ({
+    provider: q.provider,
+    kind: "image",
+    id: `${q.page}${i + 1}${words.length}`,
+    width: 1600,
+    height: 1200,
+    thumb: url,
+    download: url,
+    downloadWidth: 1600,
+    downloadHeight: 1200,
+    ext: "jpg",
+    author: ["Aiko Sample", "Ben Sample", "Chen Sample"][i % 3],
+    authorUrl: q.provider === "pexels" ? "https://www.pexels.com/@sample" : "https://pixabay.com/users/sample-1/",
+    pageUrl: q.provider === "pexels" ? "https://www.pexels.com/photo/sample/" : "https://pixabay.com/photos/sample/",
+    alt: `${words} ${i + 1}`,
+  }));
+  return { items, total: 18, more: q.page < 3 };
+};
 
 const asset = (path: string, bytes: number, extra: Partial<AssetInfo> = {}): AssetInfo => ({
   path,
@@ -684,6 +708,22 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     reveal: async () => undefined,
 
     listAssets: async (dir, timelineJson) => withUsage(find(dir), timelineJson),
+    // Stock: both libraries "have a key"; results are the template placeholders, credited to
+    // sample authors; nothing leaves the machine.
+    stockStatus: async () => ({ pexels: true, pixabay: true }),
+    stockSearch: async (q) => fakeStock(q),
+    stockImport: async (dir, item) => {
+      const p = find(dir);
+      const path = `assets/${item.provider}-${item.id}.${item.ext}`;
+      const existing = p.assets.find((a) => a.path === path);
+      if (existing) return { source: item.download, path, id: existing.id, reused: true };
+      const who = item.kind === "video" ? "Video" : "Photo";
+      const provider = item.provider === "pexels" ? "Pexels" : "Pixabay";
+      const added = asset(path, 420_000, { file: item.download, modifiedMs: Date.now(), width: item.downloadWidth, height: item.downloadHeight, credit: `${who} by ${item.author} on ${provider}` });
+      p.assets = [...p.assets, added];
+      return { source: item.download, path, id: added.id, reused: false };
+    },
+    stockOpen: async (url) => void window.open(url, "_blank"),
     importAssets: async (dir, sources) => {
       const p = find(dir);
       return sources.map((source) => {

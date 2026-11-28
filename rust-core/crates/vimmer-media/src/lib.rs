@@ -15,6 +15,7 @@ pub mod media_manifest;
 pub mod process;
 pub mod project_media;
 pub mod speech;
+pub mod stock;
 pub mod svg;
 pub mod transcribe;
 pub mod understanding;

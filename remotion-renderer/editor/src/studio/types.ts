@@ -98,7 +98,37 @@ export type AssetInfo = {
   understandingError?: string | null;
   transcriptState?: TranscriptState;
   transcriptError?: string | null;
+  /** A stock file: its credit ("Photo by … on Pexels"), from the project's credits.json. */
+  credit?: string | null;
 };
+
+// ---- Free stock pictures and clips (desktop stock.rs, vimmer_media::stock) ----
+
+export type StockProvider = "pexels" | "pixabay";
+export type StockKind = "image" | "video";
+export type StockOrientation = "landscape" | "portrait" | "square";
+export type StockQuery = { provider: StockProvider; kind: StockKind; text: string; orientation?: StockOrientation | null; page: number };
+/** A picture or clip found: `thumb` is shown in the results only; `download` is fetched when it is used. */
+export type StockItem = {
+  provider: StockProvider;
+  kind: StockKind;
+  id: string;
+  width: number;
+  height: number;
+  durationS?: number | null;
+  thumb: string;
+  download: string;
+  downloadWidth: number;
+  downloadHeight: number;
+  ext: string;
+  author: string;
+  authorUrl: string;
+  pageUrl: string;
+  alt: string;
+};
+export type StockPage = { items: StockItem[]; total: number; more: boolean };
+/** Which libraries have a key (PEXELS_API_KEY, PIXABAY_API_KEY). */
+export type StockStatus = { pexels: boolean; pixabay: boolean };
 
 // ---- P3: what the AI knows about a file (docs/P3-接口约定.md) ----
 
