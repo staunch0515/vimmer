@@ -67,8 +67,8 @@ fn home_cache() -> PathBuf {
     }
 }
 
-fn cache_root(cli: &BreakdownCli) -> PathBuf {
-    let public = cli.public_dir.clone().or_else(|| {
+fn cache_root(public_dir: Option<&Path>) -> PathBuf {
+    let public = public_dir.map(Path::to_path_buf).or_else(|| {
         std::env::current_dir()
             .ok()?
             .ancestors()
@@ -118,7 +118,7 @@ fn run(cli: &BreakdownCli) -> Result<(), String> {
     };
     let opts = BreakdownOptions {
         ffmpeg: cli.ffmpeg.clone(),
-        cache_root: cache_root(cli),
+        cache_root: cache_root(cli.public_dir.as_deref()),
         helper_cache: home_cache().join("ocr"),
         text: !cli.no_text,
         transcriber: whisper.as_ref().map(|w| w as &dyn Transcriber),
@@ -344,4 +344,32 @@ pub fn table(doc: &Breakdown) -> String {
         }
     }
     out
+}
+
+/// The breakdown of `video` with every analysis on (cached by content), for `vimmer remake`.
+/// Progress goes to stderr.
+pub(crate) fn analyse(video: &Path, public_dir: Option<&Path>, language: Option<String>, force: bool) -> Result<Breakdown, String> {
+    if !video.is_file() {
+        return Err(format!("{} is not a file", video.display()));
+    }
+    let (whisper, missing) = match WhisperCli::locate(None, None, None) {
+        Ok(w) => (Some(w), None),
+        Err(e) => (None, Some(format!("speech recognition unavailable: {e}"))),
+    };
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let progress = |s: &str| eprintln!("  {s} ...");
+    let opts = BreakdownOptions {
+        ffmpeg: PathBuf::from("ffmpeg"),
+        cache_root: cache_root(public_dir),
+        helper_cache: home_cache().join("ocr"),
+        text: true,
+        transcriber: whisper.as_ref().map(|w| w as &dyn Transcriber),
+        transcriber_missing: missing,
+        language,
+        music: true,
+        force,
+        limits: Limits { timeout: None, cancelled: Arc::new(move || cancelled.load(Ordering::SeqCst)) },
+        progress: &progress,
+    };
+    breakdown(video, &opts).map(|(doc, _)| doc).map_err(|e| e.to_string())
 }

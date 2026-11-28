@@ -1,0 +1,130 @@
+{
+  "id": "phrase-card",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 300
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "tag",
+      "kind": "text",
+      "x": 0.03,
+      "y": 0.035,
+      "width": 0.3,
+      "text": "{{tag}}",
+      "font_size": 0.035,
+      "color": "{{look.soft}}",
+      "weight": 600,
+      "align": "left",
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "phrase",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.1,
+      "width": 0.86,
+      "text": "{{phrase}}",
+      "font_size": 0.1,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "height": 0.34,
+      "weight": 700,
+      "line_height": 1.15,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "sound",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.46,
+      "width": 0.86,
+      "text": "{{sound}}",
+      "font_size": 0.045,
+      "color": "{{look.soft}}",
+      "height": 0.07,
+      "weight": 400,
+      "start_ms": 350,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "rule",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.46,
+      "y": 0.538,
+      "width": 0.08,
+      "height": 0,
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.004,
+      "start_ms": 500,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "meaning",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.57,
+      "width": 0.86,
+      "text": "{{meaning}}",
+      "font_size": 0.068,
+      "color": "{{look.accent_big}}",
+      "height": 0.1,
+      "weight": 700,
+      "start_ms": 650,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 450
+      }
+    },
+    {
+      "id": "meaning-2",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.68,
+      "width": 0.86,
+      "text": "{{meaning_2}}",
+      "font_size": 0.068,
+      "color": "{{look.ink}}",
+      "height": 0.1,
+      "weight": 700,
+      "start_ms": 850,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 450
+      }
+    }
+  ]
+}

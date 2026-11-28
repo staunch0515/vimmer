@@ -54,6 +54,9 @@ pub const CUT_PROMPT: &str = include_str!("../prompts/cut.md");
 pub const FILL_SCRIPT: &str = include_str!("../scripts/fill_template.py");
 /// System prompt of the template fill.
 pub const FILL_PROMPT: &str = include_str!("../prompts/template_fill.md");
+/// The remake mapping helper and its system prompt (see [`crate::remake_ai`]).
+pub const REMAKE_SCRIPT: &str = include_str!("../scripts/remake_map.py");
+pub const REMAKE_PROMPT: &str = include_str!("../prompts/remake_map.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
 /// (`music`, `voice`, `image`), which this flow never fills.
 pub const STORYBOARD_SCHEMA: &str = include_str!("../schema/storyboard.schema.json");
@@ -340,6 +343,12 @@ impl LlmHelper {
     pub fn fill_prompt_path(&self) -> PathBuf {
         self.dir.join("template_fill.md")
     }
+    pub fn remake_script_path(&self) -> PathBuf {
+        self.dir.join("remake_map.py")
+    }
+    pub fn remake_prompt_path(&self) -> PathBuf {
+        self.dir.join("remake_map.md")
+    }
 
     /// Writes the embedded helper files unless identical copies are already there.
     pub fn install_files(&self) -> std::io::Result<()> {
@@ -356,6 +365,8 @@ impl LlmHelper {
             (self.cut_prompt_path(), CUT_PROMPT),
             (self.fill_script_path(), FILL_SCRIPT),
             (self.fill_prompt_path(), FILL_PROMPT),
+            (self.remake_script_path(), REMAKE_SCRIPT),
+            (self.remake_prompt_path(), REMAKE_PROMPT),
         ] {
             if fs::read_to_string(&path).is_ok_and(|s| s == body) {
                 continue;
@@ -427,6 +438,22 @@ impl LlmHelper {
             .arg(request)
             .arg("--prompt-file")
             .arg(self.fill_prompt_path());
+        if let Some(path) = record {
+            cmd.arg("--record").arg(path);
+        }
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
+    /// The remake mapping helper invocation (see [`crate::remake_ai`]).
+    pub fn remake_command(&self, request: &Path, record: Option<&Path>) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I")
+            .arg(self.remake_script_path())
+            .arg("--request")
+            .arg(request)
+            .arg("--prompt-file")
+            .arg(self.remake_prompt_path());
         if let Some(path) = record {
             cmd.arg("--record").arg(path);
         }

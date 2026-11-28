@@ -778,11 +778,24 @@ impl SceneTemplate {
     ) -> Result<Filled, TemplateError> {
         let (scene, resolved, look, palette, accent) = self.prepare(format, values, fit)?;
         let mut filled = template::substitute(scene, &resolved);
-        // What was left empty on purpose is left out.
+        // What was left empty on purpose is left out; a step row (`step-<n>-*` layers) whose
+        // main text (`step-<n>-text`) is empty is left out whole.
         if let Some(layers) = filled["layers"].as_array_mut() {
             layers.retain(|l| {
                 !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty()))
             });
+            // Rows the template defines (a `step-<n>-text` layer) whose text layer was left out.
+            let defined: Vec<String> = scene["layers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|l| l["id"].as_str()?.strip_prefix("step-")?.strip_suffix("-text").map(str::to_string))
+                .collect();
+            let gone: Vec<String> = defined
+                .into_iter()
+                .filter(|n| !layers.iter().any(|l| l["id"].as_str() == Some(format!("step-{n}-text").as_str())))
+                .collect();
+            layers.retain(|l| !gone.iter().any(|n| l["id"].as_str().is_some_and(|id| id.starts_with(&format!("step-{n}-")))));
         }
         if filled["narration"]["text"]
             .as_str()
@@ -1049,11 +1062,14 @@ mod tests {
             );
             assert!(t.slot(ACCENT_SLOT).is_some(), "{}: an accent", t.meta.id);
             assert!(
+                // A numbered series (row_1 ... row_5) is one kind of thing to fill.
                 t.meta
                     .slots
                     .iter()
                     .filter(|s| !s.spoken && s.kind != SlotKind::Color)
-                    .count()
+                    .map(|s| s.id.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_'))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
                     <= 8,
                 "{}: a few things to fill",
                 t.meta.id

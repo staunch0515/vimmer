@@ -2858,6 +2858,62 @@ vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on st
   `truth_from_timeline.py`) and scored by
   `eval_breakdown.py`; `ffmpeg_baseline.py` scores ffmpeg's own scene score for comparison.
 
+## Remaking a finished video (`vimmer remake`)
+
+Takes the structure of a finished video (its shots, the layout and roles of its text, its pacing,
+what is said) and builds a **new, editable project** from the scene library with the same
+structure. The reference's own pictures and sound are not used (only its text and speech, as
+starting content to rewrite).
+
+```bash
+vimmer remake clip.mp4 --out ~/Documents/Vimmer/"My remake"     # analyses it first (vimmer breakdown, cached)
+vimmer remake breakdown.json --out ./remake                     # or from a saved breakdown
+vimmer remake long.mp4 --out ./part2 --part 2                   # the next part of a reference over 10 minutes
+vimmer remake clip.mp4 --out ./remake --model-map               # let Claude map the scenes (asks first)
+vimmer remake clip.mp4 --outline                                # print the cleaned outline, write nothing
+```
+
+What it does:
+
+1. **Outline.** The breakdown becomes an ordered list of scenes (one per shot), cleaned by local
+   rules, each counted in the output: R1 watermarks dropped, R2 burned-in captions dropped, R3
+   unreadable text dropped, R4 words wrapped onto a phonetic line moved back to the line above,
+   R5 phonetic lines kept but flagged; S1 speech the breakdown marks unreliable becomes unknown,
+   S2 the speech takes the screen's wording where both say the same thing (names; not where they
+   differ only by characters text recognition confuses, such as 日/曰 or `|`/I), and a correction
+   learned that way applies to every scene, S3 a line read out (a sentence card) becomes the line
+   said once per reading, with half sentences drifted from the neighbouring card dropped.
+2. **Mapping.** By rules (the default, nothing leaves the machine): a scene's shape picks the
+   library scene — rows highlighted in turn → *Rows in turn*, a big line with smaller lines →
+   *Phrase card*, a heading and paragraphs → *Text slide*, a heading over one sentence →
+   *Problem statement*, a quote → *Quote*, a number → *Key number*, a title and a line → *Feature
+   card*, a title → *Chapter divider*, a last scene asking to subscribe → *Wrap-up*. Text longer
+   than a slot is shortened at a sentence or word and flagged; optional slots with no content stay
+   empty (never the library's example). With `--model-map`, Claude names each scene's role and
+   picks the scene and slot values: the exact text that would be sent (no pictures; each layout
+   once with three sample rows) and an estimated cost are printed, and nothing is sent without a
+   `y` (or `--yes`, given beforehand). Every choice is checked against the library and the slot
+   limits, what is turned down is sent back once, and whatever is still not usable keeps the rules'
+   mapping; if the call fails, the rules map everything.
+3. **Project.** Scenes last as long as in the reference and start the same way (cut, fade, wipe);
+   the narration is the cleaned speech. A shot with steps is **one** scene whose rows are
+   highlighted at the reference's times (the library scene's `step-<n>-*` layers with an `end_ms`).
+   Shots sharing a layout become **instances of one scene master**, so the design is changed once
+   for all of them. Text that would overflow is made smaller (down to 65%). A reference longer than
+   10 minutes is built in parts of at most 9.5 minutes (`--max-minutes`), each ending where the
+   lesson label changes when that is near; `--part N` builds the others, and `source/rows.csv`
+   lists every row of the whole reference.
+
+The folder is a normal project (`project.json`, `timeline.json`, `assets/`, `renders/`) with
+`source/outline.json`, `source/remake.json` (what each scene became, what was dropped, gaps,
+uncertain things, how it was mapped) and `source/rows.csv`. Put it in the projects folder to open
+it in the app; render it like any timeline (`vimmer <dir>/timeline.json -o out.mp4`).
+
+Library scenes added for remakes: **Rows in turn** (`highlight-rows`), **Phrase card**
+(`phrase-card`), **Text slide** (`text-slide`). Code: `vimmer_storyboard::remake` (`outline`,
+`map`, `build`, `fit`) and `remake_ai`; the helper `scripts/remake_map.py` and
+`prompts/remake_map.md`; the command `vimmer-cli/src/remake_cmd.rs`.
+
 ## Quality check
 
 `vimmer check` finds quality problems in a timeline before rendering, and in its MP4 after.

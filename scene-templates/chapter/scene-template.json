@@ -18,7 +18,8 @@
       "kind": "text",
       "max": 20,
       "example": "Part 2",
-      "hint": "Which part this is."
+      "hint": "Which part this is. Left empty: the title alone.",
+      "required": false
     },
     {
       "id": "title",

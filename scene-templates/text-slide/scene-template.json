@@ -1,0 +1,67 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "text-slide",
+  "name": "Text slide",
+  "summary": "A heading and one or two paragraphs, like a slide.",
+  "description": "A page of reading: a heading in the accent color with a short rule, a main paragraph, a smaller second paragraph under it (a translation, a comment) and a page number in the corner. For lessons, readings and presentations where the words themselves are the content.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "heading",
+      "label": "Heading",
+      "kind": "text",
+      "max": 40,
+      "example": "The Analects, 2.13",
+      "hint": "What the page is about."
+    },
+    {
+      "id": "text",
+      "label": "Text",
+      "kind": "text",
+      "max": 280,
+      "example": "Act first, then speak: let your words follow what you have already done.",
+      "hint": "The main paragraph."
+    },
+    {
+      "id": "text_2",
+      "label": "Second text",
+      "kind": "text",
+      "max": 320,
+      "example": "先做了，再说出来；说出来的话，要和做过的事一致。",
+      "hint": "A smaller paragraph under it. Left empty: none.",
+      "required": false
+    },
+    {
+      "id": "page",
+      "label": "Page",
+      "kind": "text",
+      "max": 6,
+      "example": "1",
+      "hint": "A page number. Left empty: none.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#2f7d4f",
+      "hint": "The heading and the rule. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}
