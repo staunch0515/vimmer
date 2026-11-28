@@ -45,6 +45,9 @@ export type Action =
   | { type: "addLayer"; sceneIndex: number; kind: LayerKind; src?: string }
   // `patch` replaces whole keys; a key set to undefined is removed (back to its default).
   | { type: "patchLayer"; sceneIndex: number; index: number; patch: Partial<Record<string, unknown>> }
+  // Several layers patched as one undo step (the same-named layers of several scenes, layerLinks.ts);
+  // each edit as `patchLayer`. The selection stays.
+  | { type: "patchLayers"; edits: { sceneIndex: number; index: number; patch: Partial<Record<string, unknown>> }[] }
   | { type: "deleteLayer"; sceneIndex: number; index: number }
   // Keyframes of layer `index`; `keyframe` is the keyframe's index in the layer's list.
   | { type: "addLayerKeyframe"; sceneIndex: number; index: number; atMs: number; pose: kfs.Pose }
@@ -110,6 +113,17 @@ const commit = (state: EditorState, timeline: VideoTimeline, selection = state.s
 });
 
 const sameTimeline = (a: VideoTimeline, b: VideoTimeline): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** `t` with layer `index` of scene `sceneIndex` patched (a key set to undefined is removed), or null when there is no such layer. */
+const patchedLayer = (t: VideoTimeline, sceneIndex: number, index: number, patch: Partial<Record<string, unknown>>): VideoTimeline | null => {
+  const layer = t.scenes[sceneIndex]?.layers?.[index];
+  if (!layer) return null;
+  let merged = Object.fromEntries(Object.entries({ ...layer, ...patch }).filter(([, v]) => v !== undefined)) as Layer;
+  // Another file in a video layer: the old file's trims do not carry over.
+  if (layer.kind === "video" && merged.kind === "video") merged = withoutCarriedTrims(layer, merged);
+  const layers = t.scenes[sceneIndex].layers!.map((l, i) => (i === index ? merged : l));
+  return withLayers(t, sceneIndex, layers);
+};
 
 export const reducer = (state: EditorState, action: Action): EditorState => {
   switch (action.type) {
@@ -316,15 +330,13 @@ const edit = (state: EditorState, action: Action): EditorState => {
       });
     }
     case "patchLayer": {
-      const layer = t.scenes[action.sceneIndex]?.layers?.[action.index];
-      if (!layer) return state;
-      let merged = Object.fromEntries(
-        Object.entries({ ...layer, ...action.patch }).filter(([, v]) => v !== undefined),
-      ) as Layer;
-      // Another file in a video layer: the old file's trims do not carry over.
-      if (layer.kind === "video" && merged.kind === "video") merged = withoutCarriedTrims(layer, merged);
-      const layers = t.scenes[action.sceneIndex].layers!.map((l, i) => (i === action.index ? merged : l));
-      return commit(state, withLayers(t, action.sceneIndex, layers));
+      const next = patchedLayer(t, action.sceneIndex, action.index, action.patch);
+      return next ? commit(state, next) : state;
+    }
+    case "patchLayers": {
+      let next = t;
+      for (const e of action.edits) next = patchedLayer(next, e.sceneIndex, e.index, e.patch) ?? next;
+      return next === t ? state : commit(state, next);
     }
     case "deleteLayer": {
       const list = t.scenes[action.sceneIndex]?.layers;

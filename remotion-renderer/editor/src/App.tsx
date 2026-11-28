@@ -6,6 +6,7 @@ import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIO
 import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
 import { reducer, type Action, type EditorState } from "./state";
+import { linkAction, resetLinks } from "./layerLinks";
 import { mergeKey, mergesInput } from "./history";
 import { boxOf, nudgeBox } from "./subtitleBox";
 import { baseName, confirmDiscard, guardClose, parseTimeline, pickSavePath, pickToOpen, saveTimeline, serialize, setWindowTitle } from "./project";
@@ -153,7 +154,7 @@ const initial: EditorState = {
 };
 
 export const App = () => {
-  const [state, dispatch] = useReducer(reducer, initial);
+  const [state, rawDispatch] = useReducer(reducer, initial);
   // Names shown for files named by id follow the project's files (renames, imports).
   useProjectFiles();
   const [frame, setFrame] = useState(0);
@@ -211,6 +212,13 @@ export const App = () => {
   const { timeline } = state;
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Every edit goes through here: an edit of a layer that is linked to its same-named copies in
+  // other scenes changes them too, as one undo step (layerLinks.ts).
+  // Another document: the link choices of the last one do not apply.
+  const dispatch = useCallback((a: Action) => {
+    if (a.type === "load") resetLinks();
+    rawDispatch(linkAction(stateRef.current.timeline, a));
+  }, []);
   // Music by mood: the library (loaded once) and the track the pick gets, asked again whenever
   // what the choice depends on changes.
   const [library, setLibrary] = useState<MusicLibrary | { error: string } | null>(null);
@@ -1559,6 +1567,7 @@ export const App = () => {
         selection={state.selection}
         frame={frame}
         onSeek={seek}
+        onToStart={() => stepTo(0)}
         onSelect={select}
         dispatch={dispatch}
         beatMarks={marks}

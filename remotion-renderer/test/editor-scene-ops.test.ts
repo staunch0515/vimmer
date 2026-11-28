@@ -469,3 +469,39 @@ test("split: a scene shown shorter than saved (beat sync) keeps its inner times 
   assert.match(r.notes.join(), /total length changes/);
   assert.deepEqual(checkTimeline(r.timeline), []);
 });
+
+test("a scene is renamed, and what names it follows", () => {
+  const t = tl([scene({ id: "intro" }), scene({ id: "body" })], {
+    brand: { logo: { src: "assets/logo.png", hide_on: ["intro", "other"] } } as VideoTimeline["brand"],
+    subtitles: [
+      { start_ms: 0, end_ms: 900, text: "Hi", auto: { from: "narration", scene: "intro", key: "k" } },
+      { start_ms: 1000, end_ms: 1900, text: "Mine" },
+      { start_ms: 2000, end_ms: 2900, text: "Body", auto: { from: "narration", scene: "body", key: "k2" } },
+    ] as VideoTimeline["subtitles"],
+  });
+  const r = ops.renameScene(t, 0, "  opening  ");
+  assert.ok(r && r.ok);
+  if (!r || !r.ok) return;
+  assert.deepEqual(r.timeline.scenes.map((s) => s.id), ["opening", "body"], "trimmed");
+  assert.deepEqual(r.timeline.brand?.logo?.hide_on, ["opening", "other"]);
+  assert.deepEqual(r.timeline.subtitles.map((c) => c.auto?.scene ?? null), ["opening", null, "body"]);
+  assert.deepEqual(r.selection, { kind: "scene", index: 0 });
+  assert.equal(checkTimeline(r.timeline).length, checkTimeline(t).length, "no new problem");
+  // The rest of the document is untouched.
+  assert.equal(r.timeline.scenes[1], t.scenes[1]);
+  assert.equal(t.scenes[0].id, "intro", "the old document is not changed");
+});
+
+test("a scene name must be non-empty and its own", () => {
+  const t = tl([scene({ id: "intro" }), scene({ id: "body" })]);
+  assert.equal(ops.renameScene(t, 0, "intro"), null, "unchanged: nothing to do");
+  assert.equal(ops.renameScene(t, 0, " intro "), null);
+  assert.deepEqual(ops.renameScene(t, 0, "   "), { ok: false, reason: "A scene needs a name." });
+  assert.deepEqual(ops.renameScene(t, 0, "body"), { ok: false, reason: "Another scene is already called “body”." });
+  assert.deepEqual(ops.renameScene(t, 5, "x"), { ok: false, reason: "That scene no longer exists" });
+  assert.equal(ops.sceneNameProblem(t, 1, "body"), null, "its own name is fine");
+  assert.equal(ops.sceneNameProblem(t, 1, "场景二"), null, "any language");
+  // Without a brand or derived cues the rename touches only the scene.
+  const r = ops.renameScene(t, 1, "middle");
+  assert.ok(r && r.ok && r.timeline.brand === t.brand && r.timeline.subtitles === t.subtitles);
+});

@@ -47,6 +47,8 @@ type Props = {
   selection: Selection;
   frame: number;
   onSeek: (frame: number) => void;
+  // Back to frame 0 (playback paused), like the Home key; the timeline also scrolls to its start.
+  onToStart?: () => void;
   onSelect: (s: Selection) => void;
   dispatch: Dispatch<Action>;
   // Beats of the music in video time (after "Detect beats", or from a hand-set tempo).
@@ -123,7 +125,7 @@ const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide:
 const NO_LENGTHS: vo.Lengths = {};
 
 export const EditorTimeline = ({
-  timeline, map, selection, frame, onSeek, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
+  timeline, map, selection, frame, onSeek, onToStart, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
   onSceneClick, onReorder, onSplit, onAddScene, onHelp, api, media, onTrimPeek, onSpread, onDropAsset, onTalkEdit,
 }: Props) => {
   useProjectFiles();
@@ -556,6 +558,21 @@ export const EditorTimeline = ({
     <section className="timeline panel" aria-label="Timeline">
       <div className="timeline-head">
         <span className="section-label">Timeline</span>
+        {onToStart && (
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              onToStart();
+              if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+            }}
+            disabled={frame === 0}
+            title="Move the playhead back to the start, 0:00 (Home)"
+            aria-label="Back to the start"
+            data-to-start
+          >
+            ⏮ Start
+          </button>
+        )}
         <span className="dim mono" data-timeline-total title={map.estimated ? "≈: includes estimated lengths (narration not yet synthesized, beats not yet detected, or analysis still updating); may change when rendered" : "Final video length"}>
           <span style={{ visibility: map.estimated ? "visible" : "hidden" }}>≈</span>{timecode(totalMs)} total
         </span>

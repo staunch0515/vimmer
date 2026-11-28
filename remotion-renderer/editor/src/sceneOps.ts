@@ -99,6 +99,39 @@ export const uniqueId = (id: string, taken: Set<string>): string => {
 
 const idsOf = (scenes: Scene[]): Set<string> => new Set(scenes.map((s) => s.id));
 
+/** Why `name` cannot be scene `index`'s name (its id), or null. */
+export const sceneNameProblem = (t: VideoTimeline, index: number, name: string): string | null => {
+  const next = name.trim();
+  if (!next) return "A scene needs a name.";
+  if (t.scenes.some((s, i) => i !== index && s.id === next)) return `Another scene is already called “${next}”.`;
+  return null;
+};
+
+/**
+ * Scene `index` renamed (its id is its name). What names the scene elsewhere follows: the logo's
+ * `hide_on` list and the derived subtitle cues of its speech (`auto.scene`), so nothing is
+ * orphaned. The selection stays on the scene. `null` when the name does not change.
+ */
+export const renameScene = (t: VideoTimeline, index: number, name: string): OpResult | null => {
+  const scene = t.scenes[index];
+  if (!scene) return fail("That scene no longer exists");
+  const next = name.trim();
+  if (next === scene.id) return null;
+  const problem = sceneNameProblem(t, index, next);
+  if (problem) return fail(problem);
+  const old = scene.id;
+  const scenes = t.scenes.map((s, i) => (i === index ? { ...s, id: next } : s));
+  let out: VideoTimeline = { ...t, scenes };
+  const logo = t.brand?.logo;
+  if (t.brand && logo?.hide_on?.includes(old)) {
+    out = { ...out, brand: { ...t.brand, logo: { ...logo, hide_on: logo.hide_on.map((id) => (id === old ? next : id)) } } };
+  }
+  if (t.subtitles.some((c) => c.auto?.scene === old)) {
+    out = { ...out, subtitles: t.subtitles.map((c) => (c.auto?.scene === old ? { ...c, auto: { ...c.auto, scene: next } } : c)) };
+  }
+  return { ok: true, timeline: out, selection: { kind: "scene", index }, notes: [] };
+};
+
 // ---- result ------------------------------------------------------------------------------------
 
 export type OpResult =

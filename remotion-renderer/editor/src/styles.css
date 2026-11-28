@@ -338,8 +338,10 @@ textarea { resize: vertical; width: 100%; }
   transition: box-shadow 140ms ease, border-color 140ms ease;
 }
 .block:hover { border-color: rgba(99, 102, 241, 0.5); }
-.block-title { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.block-sub { font-size: 10px; color: var(--text-3); }
+/* Lines of a block never shrink (a squeezed line was cut off: the name over the length). */
+.block-title { font-size: 12px; font-weight: 500; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.block-sub { font-size: 10px; line-height: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.block.scene { padding-top: 3px; padding-bottom: 3px; }
 .block.scene { background: linear-gradient(180deg, #2a2a52, #1d1d3a); }
 .block.scene.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-soft); }
 .block.cue { top: 10px; bottom: 10px; background: linear-gradient(180deg, #0f3a44, #0c2a33); border-color: rgba(34, 211, 238, 0.2); }

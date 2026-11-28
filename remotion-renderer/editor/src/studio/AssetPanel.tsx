@@ -484,12 +484,13 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       )}
 
       {assets && assets.length > 0 && (
-        <div className="st-search">
+        <div className="st-asset-tools">
           <input
             type="search"
             value={query}
-            placeholder="Search file names, descriptions, tags, transcripts…"
-            aria-label="Search assets"
+            placeholder="Search…"
+            title="Search file names, descriptions, tags and transcripts"
+            aria-label="Search assets: file names, descriptions, tags, transcripts"
             data-asset-search
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -497,10 +498,12 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             <button
               className="btn small"
               data-analyze-all
-              title="Send frame screenshots and transcripts of unanalyzed files to Claude to generate descriptions (shows what will be sent and the cost first)"
+              title={`Analyze ${pendingAnalysis.length} unanalyzed file${pendingAnalysis.length === 1 ? "" : "s"}: send frame screenshots and transcripts to Claude to generate descriptions (shows what will be sent and the cost first)`}
               onClick={() => setAnalyzing(pendingAnalysis)}
             >
-              Analyze {pendingAnalysis.length} unanalyzed…
+              <span aria-hidden>✦</span>
+              <span className="st-tool-label">Analyze {pendingAnalysis.length}…</span>
+              <span className="st-tool-short">{pendingAnalysis.length}</span>
             </button>
           )}
           {(assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
@@ -509,8 +512,10 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               data-cut-from-media
               title="Cut from media: build a video from the analyzed media (you can change the selection) and a one-line request; only text descriptions and transcripts are sent, and the cost is shown first"
               onClick={() => openCutFromMedia(dir, null)}
+              aria-label="Cut from media…"
             >
-              Cut from media…
+              <span aria-hidden>✂</span>
+              <span className="st-tool-label">Cut…</span>
             </button>
           )}
         </div>
