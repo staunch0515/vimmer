@@ -505,3 +505,16 @@ test("a scene name must be non-empty and its own", () => {
   const r = ops.renameScene(t, 1, "middle");
   assert.ok(r && r.ok && r.timeline.brand === t.brand && r.timeline.subtitles === t.subtitles);
 });
+
+test("a click on a scene block moves the playhead there only when it is elsewhere", () => {
+  const span = { startFrame: 120, frames: 90 }; // frames 120..209
+  assert.equal(ops.clickSeekFrame(span, 10, 150), 150, "from another scene: to the frame clicked");
+  assert.equal(ops.clickSeekFrame(span, 300, 125.4), 125, "rounded");
+  assert.equal(ops.clickSeekFrame(span, 130, 200), null, "already in the scene: stays where the user set it");
+  assert.equal(ops.clickSeekFrame(span, 120, 200), null, "its first frame counts as in it");
+  assert.equal(ops.clickSeekFrame(span, 209, 130), null, "and its last");
+  assert.equal(ops.clickSeekFrame(span, 210, 130), 130, "the next scene's first frame does not");
+  assert.equal(ops.clickSeekFrame(span, 0, 90), 120, "a click before the start (an edge pixel) lands on the scene");
+  assert.equal(ops.clickSeekFrame(span, 0, 400), 209, "and after its end on its last frame");
+  assert.equal(ops.clickSeekFrame({ startFrame: 0, frames: 0 }, 50, 3), 0, "a zero-length span still has its first frame");
+});

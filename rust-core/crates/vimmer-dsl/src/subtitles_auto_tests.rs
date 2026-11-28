@@ -27,6 +27,7 @@ fn narrated(id: &str, ms: u64, text: &str) -> Scene {
 
 fn timeline_of(scenes: Vec<Scene>) -> VideoTimeline {
     VideoTimeline {
+        components: None,
         brand: None,
         fps: 30,
         resolution: Resolution {

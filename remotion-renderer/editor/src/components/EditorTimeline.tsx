@@ -10,7 +10,7 @@ import { clamp, restore } from "./layout/layout";
 import * as vo from "../voiceover";
 import { ASSET_DRAG_TYPE, assetRefOf, type AssetDrag } from "../studio/AssetPanel";
 import { refName, refShortName, refTitle, useProjectFiles } from "../studio/session";
-import { gapAt, gapIsNoop, selectedScenes } from "../sceneOps";
+import { clickSeekFrame, gapAt, gapIsNoop, selectedScenes } from "../sceneOps";
 import { ROUNDING_MS, cueSpan, dragOutcome, dragPatch, draggedSavedMs, frameMs, snapPoints as mapSnapPoints, spanLabel, withDraggedLength, withSpanFrames, type TimeMap } from "../timeMap";
 import { clipView, consecutive, peekClip, spreadRuns, trimGesture, trimReadout, trimStartOf, type TrimEdge, type TrimOutcome, type TrimStart } from "../clipTrim";
 import { audioOffsetAfter, cueChanged, cueEdges, dragCue, snapDelta, type CueOp } from "../timelineDrag";
@@ -47,6 +47,8 @@ type Props = {
   selection: Selection;
   frame: number;
   onSeek: (frame: number) => void;
+  // Plays the preview from a frame (a double-click on a scene block plays it from its start).
+  onPlayFrom?: (frame: number) => void;
   // Back to frame 0 (playback paused), like the Home key; the timeline also scrolls to its start.
   onToStart?: () => void;
   onSelect: (s: Selection) => void;
@@ -125,7 +127,7 @@ const snapTo = (ms: number, points: number[], pps: number): { ms: number; guide:
 const NO_LENGTHS: vo.Lengths = {};
 
 export const EditorTimeline = ({
-  timeline, map, selection, frame, onSeek, onToStart, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
+  timeline, map, selection, frame, onSeek, onPlayFrom, onToStart, onSelect, dispatch, beatMarks = [], lengths = NO_LENGTHS, onDropVoiceover,
   onSceneClick, onReorder, onSplit, onAddScene, onHelp, api, media, onTrimPeek, onSpread, onDropAsset, onTalkEdit,
 }: Props) => {
   useProjectFiles();
@@ -413,6 +415,13 @@ export const EditorTimeline = ({
 
   const onPointerUp = () => {
     if (drag?.kind === "press" && drag.alone) onSceneClick?.(drag.index, { shift: false, toggle: false });
+    // A click (not a drag): the preview goes to the scene, at the point clicked, unless the
+    // playhead is in it already (sceneOps.ts clickSeekFrame).
+    if (drag?.kind === "press") {
+      const span = map.spans[drag.index];
+      const to = span ? clickSeekFrame(span, frame, msToFrames(msFromClientX(drag.startX), fps)) : null;
+      if (to !== null) onSeek(to);
+    }
     if (drag?.kind === "reorder" && !gapIsNoop(drag.indices, drag.gap)) onReorder?.(drag.indices, drag.gap);
     if (drag?.kind === "resize") {
       const span = map.spans[drag.index];
@@ -708,6 +717,10 @@ export const EditorTimeline = ({
                     if (!inSet) (onSceneClick ?? ((k) => onSelect({ kind: "scene", index: k })))(i, { shift: false, toggle: false });
                     e.currentTarget.setPointerCapture(e.pointerId);
                     setDrag({ kind: "press", index: i, indices: inSet ? picked : [i], startX: e.clientX, alone: inSet && picked.length > 1 });
+                  }}
+                  onDoubleClick={(e) => {
+                    if (e.altKey || e.shiftKey || e.metaKey || e.ctrlKey || !onPlayFrom) return;
+                    onPlayFrom(sp.startFrame);
                   }}
                   title={label.title}
                   data-selected={active ? "" : undefined}

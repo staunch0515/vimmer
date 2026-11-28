@@ -21,8 +21,8 @@ const uniqueId = (base: string, taken: Set<string>): string => {
 
 // A visible, valid layer of `kind`, centered-ish, drawn over the scene text. Lower thirds and
 // charts sit inside the title-safe area, above the subtitle band.
-export const newLayer = (kind: LayerKind, scene: Scene, res: Resolution = { width: 1920, height: 1080 }): Layer => {
-  const id = uniqueId(kind, new Set((scene.layers ?? []).map((l) => l.id)));
+export const newLayer = (kind: LayerKind, scene: Scene, res: Resolution = { width: 1920, height: 1080 }, reserved: Iterable<string> = []): Layer => {
+  const id = uniqueId(kind, new Set([...(scene.layers ?? []).map((l) => l.id), ...reserved]));
   const portrait = res.height > res.width;
   switch (kind) {
     case "text":

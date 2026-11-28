@@ -12,7 +12,7 @@ pub fn expand_timeline(timeline_json: String) -> serde_json::Value {
         Ok(t) => t,
         Err(e) => return serde_json::json!({ "ok": false, "errors": [format!("the timeline does not parse: {e}")] }),
     };
-    match vimmer_dsl::expand_templates(&mut timeline) {
+    match vimmer_dsl::expand(&mut timeline) {
         Ok(()) => serde_json::json!({ "ok": true, "timeline": timeline }),
         Err(errors) => {
             let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();

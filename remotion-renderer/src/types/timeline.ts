@@ -123,6 +123,11 @@ export type Scene = {
   // written when the user deletes one of its derived cues so it does not come back (design B.5).
   // Absent: as `settings.subtitles.auto` says.
   auto_subtitles?: boolean;
+  // An instance of a scene master (`components.scenes`, editor/src/components.ts): its fields and
+  // layers are derived from the master, its `values` and its `overrides`. Absent on an ordinary scene.
+  master?: string;
+  values?: Record<string, unknown>;
+  overrides?: SceneOverrides;
 };
 
 // ---- Avatar (数字人讲解人). Mirrors rust-core/crates/vimmer-dsl/src/avatar.rs; drawing in
@@ -513,7 +518,39 @@ export type VideoTimeline = {
   // subtitles), so the project renders the same on another machine. Absent: the machine's
   // `$VIMMER_TTS` and the built-in defaults, exactly as before. The renderer never reads them.
   settings?: TimelineSettings;
+  // Shared layers and scene masters (vimmer-dsl components.rs). The scenes are saved with what
+  // they derive written out (so everything reads them as ordinary scenes), derived again on use.
+  components?: Components;
 };
+
+// ---- Components: mirrors vimmer-dsl/src/components.rs -------------------------------------------
+
+/** Where a shared layer shows. Absent or "all": every scene (a new one too). */
+export type ShowIn = "all" | { except: string[] } | { only: string[] };
+
+/** A layer defined once and shown in several scenes; `per_scene` holds a scene's differences. */
+export type SharedLayer = Layer & { show_in?: ShowIn; per_scene?: Record<string, Record<string, unknown>> };
+
+/** A place to fill in a scene master: the video templates' slot (text, number, color, image, video). */
+export type MasterSlot = {
+  id: string;
+  label: string;
+  kind: "text" | "number" | "color" | "image" | "video";
+  example: string | number;
+  hint?: string;
+  max?: number;
+  min?: number;
+  required?: boolean;
+  spoken?: boolean;
+};
+
+/** A whole scene with places to fill, written `[[slot_id]]` in its strings. */
+export type SceneMaster = { id: string; name: string; slots: MasterSlot[]; scene: Record<string, unknown> };
+
+export type Components = { layers?: SharedLayer[]; scenes?: SceneMaster[] };
+
+/** What an instance does differently: scene fields, and `layers.<id>` (a patch, or null: left out). */
+export type SceneOverrides = Record<string, unknown> & { layers?: Record<string, Record<string, unknown> | null> };
 
 // Mirrors `Settings` in vimmer-dsl/src/settings.rs (design B.4). Every part optional; a part left
 // out means the default. Precedence: CLI flag > these settings > `$VIMMER_TTS` > built-in default.

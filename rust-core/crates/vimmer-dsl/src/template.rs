@@ -1044,6 +1044,7 @@ mod tests {
                     assert!(s.duration_ms >= 3000);
                     assert!(s.layers.iter().all(|l| l.id.starts_with("tpl-")));
                     let t = VideoTimeline {
+                        components: None,
                         fps: 30,
                         resolution: res,
                         scenes: vec![s],
@@ -1150,6 +1151,7 @@ mod tests {
             ));
             expand_scene(&mut s, None, landscape()).unwrap();
             let t = VideoTimeline {
+                components: None,
                 fps: 30,
                 resolution: landscape(),
                 scenes: vec![s],

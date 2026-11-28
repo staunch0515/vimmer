@@ -12,6 +12,7 @@
 // (keyframes, layers, sound effects, the transition) are scene-relative and the same in saved and
 // resolved time, so the cut is used for them as it is. Only the scene LENGTHS differ, and the
 // halves of a split get lengths that keep the resolved total (see `splitScene`).
+import { renameInComponents } from "./components";
 import type { Keyframe, Layer, Scene, SoundEffect, VideoClip, VideoLayer, VideoTimeline } from "../../src/types/timeline";
 import { sampleKeyframes } from "../../src/motion/keyframes";
 import { clipSourceMs } from "../../src/motion/video";
@@ -82,6 +83,20 @@ export const insertAfter = (sel: Selection, count: number, playheadScene?: numbe
   return count - 1;
 };
 
+// ---- the playhead on a click -------------------------------------------------------------------
+
+/**
+ * Where a click on a scene block moves the playhead: to the frame clicked (`clicked`, kept inside
+ * the scene) when the playhead is not in that scene already, so the preview shows the scene just
+ * selected; `null` (stay) when it is, so a time the user set inside the scene (to look at a layer,
+ * to add a keyframe or split there) is kept. Frames are display frames (timeMap.ts spans).
+ */
+export const clickSeekFrame = (span: { startFrame: number; frames: number }, playhead: number, clicked: number): number | null => {
+  const last = span.startFrame + Math.max(1, span.frames) - 1;
+  if (playhead >= span.startFrame && playhead <= last) return null;
+  return Math.max(span.startFrame, Math.min(Math.round(clicked), last));
+};
+
 // ---- ids ---------------------------------------------------------------------------------------
 
 /**
@@ -129,6 +144,8 @@ export const renameScene = (t: VideoTimeline, index: number, name: string): OpRe
   if (t.subtitles.some((c) => c.auto?.scene === old)) {
     out = { ...out, subtitles: t.subtitles.map((c) => (c.auto?.scene === old ? { ...c, auto: { ...c.auto, scene: next } } : c)) };
   }
+  // Where shared layers show and what they change per scene name scenes too.
+  if (t.components) out = { ...out, components: renameInComponents(t.components, old, next) };
   return { ok: true, timeline: out, selection: { kind: "scene", index }, notes: [] };
 };
 

@@ -219,6 +219,12 @@ fn a_models_item_is_taken_whole_and_its_count_is_the_items_written() {
     assert_eq!(settle_counts(&t.meta.groups, &vals(json!({"point": 3})))["point"], json!(3));
 }
 
+/// A filled template as it is drawn: its scene masters and shared layers written out.
+fn expanded(mut v: Value) -> Value {
+    vimmer_dsl::components::materialize(&mut v).unwrap();
+    v
+}
+
 fn shipped(id: &str) -> Template {
     template::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates").join(id)).unwrap()
 }
@@ -228,7 +234,7 @@ fn the_shipped_lists_take_three_to_five_and_count_themselves() {
     let t = shipped("tips-list");
     let full = t.fill(&Map::new()).unwrap();
     assert_eq!(full["scenes"].as_array().unwrap().len(), 7);
-    let three = t.fill(&vals(json!({"point_1_title": "A", "point_2_title": "B", "point_3_title": "C"}))).unwrap();
+    let three = expanded(t.fill(&vals(json!({"point_1_title": "A", "point_2_title": "B", "point_3_title": "C"}))).unwrap());
     assert_eq!(ids(&three), ["intro", "point-1", "point-2", "point-3", "wrap"]);
     assert_eq!(layer(&three["scenes"][0], "count")["to"], json!(3));
     assert_eq!(layer(&three["scenes"][0], "kicker")["text"], "3 things to know about");
@@ -249,7 +255,7 @@ fn the_shipped_lists_take_three_to_five_and_count_themselves() {
     assert_eq!(thumbs, [0.325, 0.5, 0.675], "the strip is centred");
 
     let i = shipped("product-intro");
-    let without = i.fill(&vals(json!({"proof": 0}))).unwrap();
+    let without = expanded(i.fill(&vals(json!({"proof": 0}))).unwrap());
     assert_eq!(ids(&without), ["hook", "problem", "feature-1", "feature-2", "feature-3", "cta"]);
     let last = &layer(&without["scenes"][5], "progress")["keyframes"];
     assert_eq!((last[0]["x"].as_f64(), last[1]["x"].as_f64()), (Some(-16.667), Some(0.0)), "the bar fills in six steps");

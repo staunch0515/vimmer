@@ -1,0 +1,556 @@
+//! Components: shared layers and scene masters (docs/组件设计-共用图层与场景母版.md).
+//!
+//! A **shared layer** (`components.layers`) is one layer defined once and shown in several scenes:
+//! `show_in` says where (`"all"`, the default; `{"except": [...]}`; `{"only": [...]}`), so a new
+//! scene gets it at once, and `per_scene` holds what is different in one scene (any field, the
+//! keyframes as a whole). A **scene master** (`components.scenes`) is a whole scene with places to
+//! fill (`slots`, written `[[slot_id]]` in its strings; the video templates' `{{…}}` stay theirs):
+//! a scene that says `"master": "<id>"` is an instance, with its `values` and its `overrides`
+//! (`overrides.layers.<layer id>`: a patch, or `null` to leave that layer out; other keys: the
+//! scene's own fields).
+//!
+//! The document keeps every scene **materialized**: an instance's layers and fields, and the
+//! shared layers in each scene they show in, are written out like any others, so the renderer and
+//! every tool read an ordinary timeline, and the editor edits ordinary layers. [`materialize`]
+//! derives them again from the definitions (the editor does the same after each edit,
+//! `editor/src/components.ts`, checked against the same fixtures), so a stale or hand-edited copy
+//! never reaches a render: [`expand`] runs it before the built-in scene templates
+//! ([`crate::template`]), and everything that expanded those now calls [`expand`].
+//!
+//! Rules: a shared layer's id is reserved (a layer with that id in a scene is that shared layer);
+//! extra layers of an instance follow the master's layers; a shared layer is drawn above the
+//! scene's layers of the same `z`; times and keyframes of a shared layer past a scene's end are
+//! cut there. A master may not name another master. Values are checked against their slots.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
+
+use crate::model::VideoTimeline;
+use crate::template::{expand_templates, TemplateError};
+
+/// `[[slot_id]]`: where a master's slot value goes.
+pub const SLOT_OPEN: &str = "[[";
+pub const SLOT_CLOSE: &str = "]]";
+/// Text slots without a `max` hold at most this many characters (as in video templates).
+pub const DEFAULT_TEXT_MAX: usize = 200;
+
+fn err(scene: &str, message: impl Into<String>) -> TemplateError {
+    TemplateError { scene: scene.to_string(), message: message.into() }
+}
+
+/// Every `[[id]]` in `text`, in order.
+pub fn slot_refs(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(SLOT_OPEN) {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find(SLOT_CLOSE) else { break };
+        out.push(after[..end].trim());
+        rest = &after[end + 2..];
+    }
+    out
+}
+
+/// `v` with every `[[id]]` replaced: a string that is exactly one placeholder takes the value
+/// itself (a number stays a number), inside a longer string it is written as text. A placeholder
+/// without a value is left as it is.
+pub fn fill(v: &Value, values: &Map<String, Value>) -> Value {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if let Some(id) = t.strip_prefix(SLOT_OPEN).and_then(|r| r.strip_suffix(SLOT_CLOSE)) {
+                if !id.contains(SLOT_OPEN) && !id.contains(SLOT_CLOSE) {
+                    if let Some(value) = values.get(id.trim()) {
+                        return value.clone();
+                    }
+                }
+            }
+            let mut out = String::with_capacity(s.len());
+            let mut rest = s.as_str();
+            while let Some(start) = rest.find(SLOT_OPEN) {
+                let after = &rest[start + 2..];
+                let Some(end) = after.find(SLOT_CLOSE) else { break };
+                out.push_str(&rest[..start]);
+                match values.get(after[..end].trim()) {
+                    Some(Value::String(text)) => out.push_str(text),
+                    Some(Value::Null) | None => out.push_str(&rest[start..start + 2 + end + 2]),
+                    Some(other) => out.push_str(&other.to_string()),
+                }
+                rest = &after[end + 2..];
+            }
+            out.push_str(rest);
+            Value::String(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|i| fill(i, values)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, i)| (k.clone(), fill(i, values))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn is_color(s: &str) -> bool {
+    let Some(hex) = s.strip_prefix('#') else { return false };
+    matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_safe_path(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('/') && !s.starts_with('~') && !s.contains("..") && !s.contains('\\') && !s.contains("://")
+}
+
+/// Why `value` does not fit `slot` (a slot object of a master), or None. `null` and a blank text
+/// mean "the example".
+pub fn slot_value_problem(slot: &Value, value: &Value) -> Option<String> {
+    let label = slot["label"].as_str().or(slot["id"].as_str()).unwrap_or("value");
+    match (slot["kind"].as_str().unwrap_or("text"), value) {
+        (_, Value::Null) => None,
+        ("text", Value::String(s)) => {
+            let max = slot["max"].as_f64().map_or(DEFAULT_TEXT_MAX, |m| m as usize);
+            let n = s.trim().chars().count();
+            if n > max {
+                Some(format!("{label}: is {n} characters; at most {max} fit"))
+            } else if s.contains(SLOT_OPEN) {
+                Some(format!("{label}: must not contain `{SLOT_OPEN}`"))
+            } else {
+                None
+            }
+        }
+        ("text", Value::Number(_)) => None,
+        ("number", v) => {
+            let n = match v {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().replace(',', "").parse::<f64>().ok(),
+                _ => None,
+            };
+            match n.filter(|n| n.is_finite()) {
+                None => Some(format!("{label}: must be a number")),
+                Some(n) if slot["min"].as_f64().is_some_and(|m| n < m) => Some(format!("{label}: is {n}; the smallest allowed is {}", slot["min"])),
+                Some(n) if slot["max"].as_f64().is_some_and(|m| n > m) => Some(format!("{label}: is {n}; the largest allowed is {}", slot["max"])),
+                _ => None,
+            }
+        }
+        ("color", Value::String(s)) if is_color(s.trim()) => None,
+        ("color", _) => Some(format!("{label}: must be a color like #6366f1")),
+        ("image" | "video", Value::String(s)) if is_safe_path(s.trim()) => None,
+        ("image" | "video", _) => Some(format!("{label}: must be a file of the project")),
+        (_, _) => Some(format!("{label}: must be text")),
+    }
+}
+
+/// The value each slot gets: the instance's, else the example. A blank text takes the example
+/// unless the slot is optional (`required: false`), which may be emptied.
+fn slot_values(master: &Value, given: Option<&Map<String, Value>>) -> Map<String, Value> {
+    let mut out = Map::new();
+    for slot in master["slots"].as_array().into_iter().flatten() {
+        let Some(id) = slot["id"].as_str() else { continue };
+        let example = slot["example"].clone();
+        let required = slot["required"].as_bool().unwrap_or(true);
+        let v = match given.and_then(|g| g.get(id)) {
+            None | Some(Value::Null) => example,
+            Some(Value::String(s)) if s.trim().is_empty() => {
+                if required {
+                    example
+                } else {
+                    Value::String(String::new())
+                }
+            }
+            Some(Value::String(s)) if slot["kind"] == "number" => s.trim().replace(',', "").parse::<f64>().ok().and_then(serde_json::Number::from_f64).map(Value::Number).unwrap_or(example),
+            Some(v) => v.clone(),
+        };
+        out.insert(id.to_string(), v);
+    }
+    out
+}
+
+/// `base` with the keys of `patch` set (a `null` removes the key). Shallow: a nested object in
+/// the patch replaces the whole field.
+fn merged(base: &Value, patch: &Value) -> Value {
+    let mut out = base.as_object().cloned().unwrap_or_default();
+    if let Some(p) = patch.as_object() {
+        for (k, v) in p {
+            if v.is_null() {
+                out.remove(k);
+            } else {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+/// A shared layer's own fields (its definition less `show_in` and `per_scene`).
+fn layer_of(shared: &Value) -> Value {
+    let mut out = shared.as_object().cloned().unwrap_or_default();
+    out.remove("show_in");
+    out.remove("per_scene");
+    Value::Object(out)
+}
+
+/// Whether shared layer `shared` shows in scene `scene_id`.
+pub fn shows_in(shared: &Value, scene_id: &str) -> bool {
+    let has = |key: &str| shared["show_in"][key].as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some(scene_id)));
+    match &shared["show_in"] {
+        Value::Object(o) if o.contains_key("only") => has("only"),
+        Value::Object(o) if o.contains_key("except") => !has("except"),
+        _ => true,
+    }
+}
+
+/// The layer fitted to a scene `scene_ms` long: a start past its end moves in, an end past it is
+/// dropped, keyframes after it are left out.
+fn fitted(mut layer: Value, scene_ms: u64) -> Value {
+    if let Some(o) = layer.as_object_mut() {
+        if o.get("start_ms").and_then(Value::as_u64).is_some_and(|s| s >= scene_ms) {
+            o.insert("start_ms".into(), Value::from(scene_ms.saturating_sub(500)));
+        }
+        if o.get("end_ms").and_then(Value::as_u64).is_some_and(|e| e > scene_ms) {
+            o.remove("end_ms");
+        }
+        if let Some(Value::Array(kfs)) = o.get_mut("keyframes") {
+            kfs.retain(|k| k["at_ms"].as_u64().is_none_or(|at| at <= scene_ms));
+            if kfs.is_empty() {
+                o.remove("keyframes");
+            }
+        }
+    }
+    layer
+}
+
+/// The scene fields an instance keeps from itself (never from its master).
+const INSTANCE_KEYS: [&str; 4] = ["id", "master", "values", "overrides"];
+
+/// Derives every instance scene from its master and puts every shared layer in the scenes it
+/// shows in (see the module docs). Works on the timeline as JSON; the problems found are
+/// returned (the timeline is still derived as far as it can be).
+pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
+    let mut errors = Vec::new();
+    let masters: Vec<Value> = timeline["components"]["scenes"].as_array().cloned().unwrap_or_default();
+    let shared: Vec<Value> = timeline["components"]["layers"].as_array().cloned().unwrap_or_default();
+    let shared_ids: BTreeSet<String> = shared.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
+
+    // The definitions themselves.
+    let mut seen = BTreeSet::new();
+    for m in &masters {
+        let id = m["id"].as_str().unwrap_or("");
+        if id.is_empty() || !seen.insert(id.to_string()) {
+            errors.push(err(id, format!("scene master `{id}`: its id is empty or used twice")));
+        }
+        let slot_ids: BTreeSet<&str> = m["slots"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str()).collect();
+        let mut strings = Vec::new();
+        collect_strings(&m["scene"], &mut strings);
+        for s in strings {
+            for r in slot_refs(&s) {
+                if !slot_ids.contains(r) {
+                    errors.push(err(id, format!("scene master `{id}` uses `[[{r}]]`, which is not one of its slots")));
+                }
+            }
+        }
+        if m["scene"].get("master").is_some() {
+            errors.push(err(id, format!("scene master `{id}` may not itself use a master")));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for l in &shared {
+        let id = l["id"].as_str().unwrap_or("");
+        if id.is_empty() || !seen.insert(id.to_string()) {
+            errors.push(err(id, format!("shared layer `{id}`: its id is empty or used twice")));
+        }
+    }
+
+    let Some(scenes) = timeline.get_mut("scenes").and_then(Value::as_array_mut) else {
+        return if errors.is_empty() { Ok(()) } else { Err(errors) };
+    };
+    for scene in scenes.iter_mut() {
+        let scene_id = scene["id"].as_str().unwrap_or("").to_string();
+        // 1. An instance: its master, filled, with its overrides and its extra layers.
+        if let Some(master_id) = scene.get("master").and_then(Value::as_str).map(str::to_string) {
+            let Some(master) = masters.iter().find(|m| m["id"].as_str() == Some(master_id.as_str())) else {
+                errors.push(err(&scene_id, format!("uses the scene master `{master_id}`, which this video does not have")));
+                continue;
+            };
+            let given = scene.get("values").and_then(Value::as_object).cloned();
+            for (k, v) in given.iter().flatten() {
+                match master["slots"].as_array().into_iter().flatten().find(|s| s["id"].as_str() == Some(k.as_str())) {
+                    None => errors.push(err(&scene_id, format!("`{k}` is not a slot of the scene master `{master_id}`"))),
+                    Some(slot) => {
+                        if let Some(p) = slot_value_problem(slot, v) {
+                            errors.push(err(&scene_id, p));
+                        }
+                    }
+                }
+            }
+            let values = slot_values(master, given.as_ref());
+            // The overrides go on the master first (they may keep a `[[slot]]`, as when only a
+            // narration's voice differs), then everything is filled: scene fields (a `null` removes
+            // one), then the master's layers, patched or left out.
+            let overrides = scene.get("overrides").cloned().unwrap_or(Value::Null);
+            let mut own = master["scene"].clone();
+            if let Some(o) = overrides.as_object() {
+                let mut fields = o.clone();
+                fields.remove("layers");
+                own = merged(&own, &Value::Object(fields));
+            }
+            let master_layers: Vec<Value> = own["layers"].as_array().cloned().unwrap_or_default();
+            let master_ids: BTreeSet<String> = master_layers.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
+            let mut patched = Vec::new();
+            for l in master_layers {
+                let lid = l["id"].as_str().unwrap_or("").to_string();
+                match overrides["layers"].get(&lid) {
+                    Some(Value::Null) => {}
+                    Some(patch) => patched.push(merged(&l, patch)),
+                    None => patched.push(l),
+                }
+            }
+            own["layers"] = Value::Array(patched);
+            let filled = fill(&own, &values);
+            let mut layers: Vec<Value> = filled["layers"].as_array().cloned().unwrap_or_default();
+            // A text left empty (an optional slot) takes its text layer with it, as when a video
+            // template is filled: an empty caption would still draw its box.
+            layers.retain(|l| !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty())));
+            // What the scene had besides its master's layers and the shared ones: its extra layers.
+            for l in scene["layers"].as_array().into_iter().flatten() {
+                let lid = l["id"].as_str().unwrap_or("");
+                if !master_ids.contains(lid) && !shared_ids.contains(lid) {
+                    layers.push(l.clone());
+                }
+            }
+            let mut out = filled.as_object().cloned().unwrap_or_default();
+            out.insert("layers".into(), Value::Array(layers));
+            // A spoken line left empty (an optional slot): the scene says nothing.
+            if out.get("narration").is_some_and(|n| n["text"].as_str().is_some_and(|t| t.trim().is_empty())) {
+                out.remove("narration");
+            }
+            for key in INSTANCE_KEYS {
+                match scene.get(key) {
+                    Some(v) => out.insert(key.into(), v.clone()),
+                    None => out.remove(key),
+                };
+            }
+            *scene = Value::Object(out);
+        }
+        // 2. The shared layers it shows (and none it should not).
+        let scene_ms = scene["duration_ms"].as_u64().unwrap_or(0);
+        let mut layers: Vec<Value> = scene["layers"].as_array().cloned().unwrap_or_default();
+        // A layer with a shared layer's id is that shared layer (the ids are reserved): dropped and put back.
+        layers.retain(|l| !l["id"].as_str().is_some_and(|id| shared_ids.contains(id)));
+        for s in &shared {
+            if !shows_in(s, &scene_id) {
+                continue;
+            }
+            let mut layer = layer_of(s);
+            if let Some(patch) = s["per_scene"].get(&scene_id) {
+                layer = merged(&layer, patch);
+            }
+            layers.push(fitted(layer, scene_ms));
+        }
+        if let Some(o) = scene.as_object_mut() {
+            o.insert("layers".into(), Value::Array(layers));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+fn collect_strings(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|i| collect_strings(i, out)),
+        Value::Object(o) => o.values().for_each(|i| collect_strings(i, out)),
+        _ => {}
+    }
+}
+
+/// Expands everything a saved timeline may hold before it is used: components first
+/// ([`materialize`]), then the built-in scene templates. Every tool that reads a timeline for
+/// rendering, checking or resolving time calls this.
+pub fn expand(timeline: &mut VideoTimeline) -> Result<(), Vec<TemplateError>> {
+    let has_components = timeline.components.is_some() || timeline.scenes.iter().any(|s| s.master.is_some());
+    let mut errors = Vec::new();
+    if has_components {
+        match serde_json::to_value(&*timeline) {
+            Ok(mut v) => {
+                if let Err(e) = materialize(&mut v) {
+                    errors.extend(e);
+                }
+                match serde_json::from_value::<VideoTimeline>(v) {
+                    Ok(t) => *timeline = t,
+                    Err(e) => errors.push(err("", format!("the timeline with its components is not valid: {e}"))),
+                }
+            }
+            Err(e) => errors.push(err("", format!("cannot read the components: {e}"))),
+        }
+    }
+    if let Err(e) = expand_templates(timeline) {
+        errors.extend(e);
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tl(extra: Value) -> Value {
+        let mut v = json!({
+            "fps": 30, "resolution": {"width": 1920, "height": 1080}, "subtitles": [],
+            "components": {
+                "layers": [
+                    {"id": "brand", "kind": "text", "x": 0.1, "y": 0.9, "width": 0.5, "text": "Corner Cup", "font_size": 0.03,
+                     "show_in": {"except": ["outro"]}, "per_scene": {"intro": {"y": 0.3, "font_size": 0.06}}}
+                ],
+                "scenes": [
+                    {"id": "customer", "name": "Customer",
+                     "slots": [
+                        {"id": "quote", "label": "Quote", "kind": "text", "max": 20, "example": "Great coffee"},
+                        {"id": "rating", "label": "Rating", "kind": "number", "min": 0, "max": 5, "example": 5}
+                     ],
+                     "scene": {"duration_ms": 4000, "text": null, "highlights": [], "image": null, "motion": "static", "audio": null,
+                               "layers": [
+                                   {"id": "quote", "kind": "text", "x": 0.1, "y": 0.4, "width": 0.8, "text": "“[[quote]]”", "font_size": 0.05},
+                                   {"id": "rating", "kind": "counter", "x": 0.1, "y": 0.6, "width": 0.3, "from": 0, "to": "[[rating]]", "font_size": 0.05}
+                               ]}}
+                ]
+            },
+            "scenes": [
+                {"id": "intro", "duration_ms": 3000, "text": "Hi", "highlights": [], "image": null, "motion": "static", "audio": null, "layers": []},
+                {"id": "c1", "master": "customer", "values": {"quote": "Worth the walk", "rating": 4.5}, "duration_ms": 1, "layers": []},
+                {"id": "c2", "master": "customer", "values": {}, "overrides": {"duration_ms": 5000, "layers": {"rating": null, "quote": {"y": 0.5}}},
+                 "layers": [{"id": "sticker", "kind": "shape", "x": 0, "y": 0, "width": 0.1, "height": 0.1, "fill": "#ff0000"}]},
+                {"id": "outro", "duration_ms": 3000, "text": "Bye", "highlights": [], "image": null, "motion": "static", "audio": null, "layers": []}
+            ]
+        });
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            for (k, x) in e {
+                o.insert(k.clone(), x.clone());
+            }
+        }
+        v
+    }
+
+    fn ids(scene: &Value) -> Vec<&str> {
+        scene["layers"].as_array().unwrap().iter().map(|l| l["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn instances_come_from_their_master_and_shared_layers_go_where_they_show() {
+        let mut v = tl(json!({}));
+        materialize(&mut v).unwrap();
+        let s = &v["scenes"];
+        // Intro: the shared brand line, with its intro differences.
+        assert_eq!(ids(&s[0]), ["brand"]);
+        assert_eq!((s[0]["layers"][0]["y"].as_f64(), s[0]["layers"][0]["font_size"].as_f64()), (Some(0.3), Some(0.06)));
+        assert!(s[0]["layers"][0].get("show_in").is_none() && s[0]["layers"][0].get("per_scene").is_none());
+        // c1: the master filled with its values (a number slot gives a number); its own id and links kept.
+        assert_eq!(ids(&s[1]), ["quote", "rating", "brand"]);
+        assert_eq!(s[1]["layers"][0]["text"], "“Worth the walk”");
+        assert_eq!(s[1]["layers"][1]["to"], json!(4.5));
+        assert_eq!((s[1]["id"].as_str(), s[1]["master"].as_str(), s[1]["duration_ms"].as_u64()), (Some("c1"), Some("customer"), Some(4000)));
+        // c2: examples, its overrides (a field, a removed layer, a patched layer) and its extra layer after the master's.
+        assert_eq!(ids(&s[2]), ["quote", "sticker", "brand"]);
+        assert_eq!((s[2]["layers"][0]["text"].as_str(), s[2]["layers"][0]["y"].as_f64()), (Some("“Great coffee”"), Some(0.5)));
+        assert_eq!(s[2]["duration_ms"], 5000);
+        // Outro: excluded.
+        assert_eq!(ids(&s[3]), Vec::<&str>::new());
+        // Materializing again changes nothing.
+        let once = v.clone();
+        materialize(&mut v).unwrap();
+        assert_eq!(v, once);
+    }
+
+    #[test]
+    fn bad_values_and_missing_definitions_are_named() {
+        let mut v = tl(json!({}));
+        v["scenes"][1]["values"] = json!({"quote": "far too long a quote for the slot", "rating": 9, "mood": "x"});
+        v["scenes"][2]["master"] = json!("nope");
+        let errs: Vec<String> = materialize(&mut v).unwrap_err().iter().map(|e| format!("{}: {}", e.scene, e.message)).collect();
+        assert_eq!(
+            errs,
+            [
+                "c1: `mood` is not a slot of the scene master `customer`",
+                "c1: Quote: is 33 characters; at most 20 fit",
+                "c1: Rating: is 9; the largest allowed is 5",
+                "c2: uses the scene master `nope`, which this video does not have",
+            ]
+        );
+        let mut bad = tl(json!({}));
+        bad["components"]["scenes"][0]["scene"]["layers"][0]["text"] = json!("[[qoute]]");
+        let e = materialize(&mut bad).unwrap_err();
+        assert!(e[0].message.contains("uses `[[qoute]]`, which is not one of its slots"), "{:?}", e[0]);
+    }
+
+    #[test]
+    fn a_shared_layer_is_fitted_to_each_scene_and_a_copy_never_stays_behind() {
+        let mut v = tl(json!({}));
+        v["components"]["layers"][0]["show_in"] = json!({"only": ["c1"]});
+        v["components"]["layers"][0]["start_ms"] = json!(3500);
+        v["components"]["layers"][0]["end_ms"] = json!(9000);
+        v["components"]["layers"][0]["keyframes"] = json!([{"at_ms": 0}, {"at_ms": 4500}]);
+        // A stale copy in the intro (it showed there before the rule changed).
+        v["scenes"][0]["layers"] = json!([{"id": "brand", "kind": "text", "x": 0, "y": 0, "width": 1, "text": "old", "font_size": 0.03}]);
+        materialize(&mut v).unwrap();
+        assert_eq!(ids(&v["scenes"][0]), Vec::<&str>::new());
+        let b = &v["scenes"][1]["layers"][2];
+        assert_eq!((b["start_ms"].as_u64(), b.get("end_ms").is_none()), (Some(3500), true));
+        assert_eq!(b["keyframes"], json!([{"at_ms": 0}]), "past the 4 s scene");
+    }
+
+    #[test]
+    fn expand_gives_an_ordinary_timeline_and_leaves_plain_ones_alone() {
+        let mut t: VideoTimeline = serde_json::from_value(tl(json!({}))).unwrap();
+        expand(&mut t).unwrap();
+        assert_eq!(t.scenes[1].layers.len(), 3);
+        crate::validate(&t).unwrap();
+        // The instance keeps saying what it is, so it can be saved and derived again.
+        let back = serde_json::to_value(&t).unwrap();
+        assert_eq!(back["scenes"][1]["master"], "customer");
+        assert_eq!(back["components"]["scenes"][0]["id"], "customer");
+        // A timeline without components is untouched by this step.
+        let plain: VideoTimeline = serde_json::from_str(include_str!("../../../../fixtures/sample-timeline.json")).unwrap();
+        let mut copy = plain.clone();
+        expand(&mut copy).unwrap();
+        let mut by_templates = plain.clone();
+        expand_templates(&mut by_templates).unwrap();
+        assert_eq!(copy, by_templates);
+    }
+
+    /// The fixture the editor's `components.ts` is checked against too.
+    #[test]
+    fn components_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/components/basic.json");
+        let mut fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut got = fixture["input"].clone();
+        materialize(&mut got).unwrap();
+        if std::env::var_os("VIMMER_UPDATE_FIXTURES").is_some() {
+            fixture["expected"] = got;
+            std::fs::write(&path, serde_json::to_string_pretty(&fixture).unwrap() + "\n").unwrap();
+            return;
+        }
+        assert_eq!(got, fixture["expected"], "run with VIMMER_UPDATE_FIXTURES=1 after a deliberate change");
+        // It renders as an ordinary timeline.
+        let t: VideoTimeline = serde_json::from_value(got.clone()).unwrap();
+        crate::validate(&t).unwrap();
+        // An override that keeps a placeholder stays bound to the slot: the voice changed, the line did not.
+        assert_eq!(got["scenes"][2]["narration"], json!({"voice": "af_heart", "text": "Tom keeps coming back."}));
+        // An optional spoken line left empty: no narration; an optional text left empty: no layer.
+        assert!(got["scenes"][1].get("narration").is_none());
+        let has = |i: usize, id: &str| got["scenes"][i]["layers"].as_array().unwrap().iter().any(|l| l["id"] == id);
+        assert!(has(1, "detail") && !has(2, "detail"));
+    }
+
+    #[test]
+    fn slot_values_follow_the_template_rules() {
+        let slot = json!({"id": "n", "label": "N", "kind": "number", "min": 0, "max": 10});
+        assert_eq!(slot_value_problem(&slot, &json!("7")), None);
+        assert_eq!(slot_value_problem(&slot, &json!("x")), Some("N: must be a number".into()));
+        assert_eq!(slot_value_problem(&json!({"label": "C", "kind": "color"}), &json!("red")), Some("C: must be a color like #6366f1".into()));
+        assert_eq!(slot_value_problem(&json!({"label": "P", "kind": "image"}), &json!("../x.png")), Some("P: must be a file of the project".into()));
+        assert_eq!(fill(&json!({"a": "[[n]] of [[m]]", "b": "[[n]]"}), json!({"n": 3}).as_object().unwrap()), json!({"a": "3 of [[m]]", "b": 3}));
+    }
+}

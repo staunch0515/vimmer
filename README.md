@@ -662,6 +662,73 @@ leaves the fade out of `body` and `quote`); chunked against full is PSNR 49.4 dB
 56.8 dB on average, 203 of 810 frames identical. Expanding the templates takes well under a
 millisecond.
 
+### Shared layers and scene masters (`components`)
+
+Two ways to keep one thing in one place (design: `docs/组件设计-共用图层与场景母版.md`):
+
+- A **shared layer** (共用图层) is one layer drawn in several scenes: a brand line, a watermark, a
+  backdrop. It lives in `components.layers`, with `show_in` (`"all"`, the default; `{"except":
+  [ids]}`; `{"only": [ids]}`; a new scene gets it unless `only` leaves it out) and `per_scene`, what
+  one scene does differently (any field, keyframes included; `null` removes a field).
+- A **scene master** (场景母版) is one layout for several scenes with different content: the
+  customers of a testimonial video, the points of a list. It lives in `components.scenes` as `{id,
+  name, slots, scene}`: a whole scene whose strings hold `[[slot]]` placeholders (double square
+  brackets, so they never clash with a video template's `{{slot}}`), and slots in the video
+  templates' format (`text`, `number`, `color`, `image`, `video`; `max`, `min`, `required`,
+  `spoken`, `example`). An **instance** is a scene with `"master": "<id>"`, its `values` and, when
+  it differs, `overrides`: scene fields, and `layers.<id>` (a patch, or `null` to leave that layer
+  out). A value left out takes the example; an optional text left empty removes its text layer, an
+  optional spoken line left empty leaves the scene silent. Layers of the instance that are not the
+  master's are its own extra layers.
+
+```json
+{ "components": {
+    "layers": [{ "id": "brand", "kind": "text", "text": "Corner Cup Coffee", "x": 0.08, "y": 0.91, "width": 0.84,
+                 "font_size": 0.026, "show_in": { "except": ["outro"] },
+                 "per_scene": { "intro": { "x": 0.5, "y": 0.3, "anchor": "center" } } }],
+    "scenes": [{ "id": "customer", "name": "Customer review",
+                 "slots": [{ "id": "quote", "label": "What they said", "kind": "text", "max": 100, "example": "…" },
+                           { "id": "name", "label": "Name", "kind": "text", "max": 30, "example": "Ana R." }],
+                 "scene": { "duration_ms": 6000, "layers": [{ "id": "quote", "kind": "text", "text": "[[quote]]", "…": "…" }] } }] },
+  "scenes": [
+    { "id": "customer-1", "master": "customer", "values": { "quote": "Worth the walk.", "name": "Ana R." } },
+    { "id": "customer-2", "master": "customer", "values": { "quote": "…", "name": "Tom K." },
+      "overrides": { "duration_ms": 7000, "layers": { "quote": { "font_size": 0.04 } } } } ] }
+```
+
+`vimmer_dsl::expand` derives everything before anything else reads the timeline (render,
+`vimmer check`, `vimmer expand`, `vimmer tts`, time resolution, the desktop preview): each instance
+from its master (overrides applied first, then the values filled in), then each shared layer put in
+the scenes it shows in, after their own layers (its `z` places it; give a backdrop a negative `z`),
+its times and keyframes cut to the scene's length; then the older `scene.template` scenes.
+A layer with a shared layer's id is that shared layer, so a stale copy never stays behind. A value
+that does not fit its slot, an unknown slot, a missing master and a placeholder naming no slot
+are errors naming the scene. The editor writes the derived content into the file too (an
+ordinary scene for any reader), and derives it again on opening and after every edit
+(`editor/src/components.ts`, the same rules: `fixtures/components/basic.json` is checked by both).
+
+In the editor:
+- The Layers tab marks each layer **Shared** or **Master**. A shared layer shows how many scenes it
+  is in, **Scenes…** (where it shows), **Reset** (this scene's differences), **Make it this scene's
+  own** and **Stop sharing**; any other layer has **Make shared…** (a layer of the same name in the
+  scenes chosen joins it, keeping its differences as that scene's).
+- **Edits change: All scenes / This scene** (for a master layer: **The master / This scene**)
+  says where an edit of a shared or master layer goes: the definition, or this scene's `per_scene`
+  / `overrides`. A field holding a slot (an instance's quote, its photo) always sets this scene's
+  value. The choice holds for the session; the default is the definition.
+- An instance's Scene tab starts with its master and a **content form** (its slots, with the
+  template form's limits), what differs from the master with **Reset**, and **Detach from
+  master**. Another scene has **Make master…**: tick which texts, pictures, clips and spoken line
+  differ per scene (the rest is the layout) and which scenes laid out the same way become
+  instances too; nothing on screen changes.
+- **+ Scene** lists the project's masters under **This project**: a new instance (`customer-4`)
+  with the examples, ready to fill in.
+
+The video templates Testimonials, Tips list, Product intro, By the numbers and Profile come with
+masters and shared layers. What depends on how many instances there are (the progress segments,
+"01 / 05", "5 things") is not updated when you add one later: it is an override or a text you
+change by hand.
+
 ## Commands
 
 ```bash
@@ -1655,7 +1722,10 @@ offer the project's own pictures (or the scene's sample; clip fields take a proj
 **Insert scene** puts it after the
 selected scene (or the scene at the playhead) as one undo step and selects it. Only scenes with a
 version for the project's format are listed. The browser editor without the desktop shell has no
-library: there + Scene adds a blank scene, as before.
+library of ready-made scenes. Two more categories come with every video, in the browser editor too:
+**This project**, the project's scene masters (a new instance, filled in the Scene tab; see "Shared
+layers and scene masters"), and **Built-in**, the `scene.template` scenes (their params are a form
+in the Scene tab).
 
 A scene template is a folder under `scene-templates/` (the older `scene.template`, below under the
 timeline contract, is unchanged and still hard-coded):
@@ -2495,8 +2565,8 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
   not a step. Validation mirrors the Rust rules and appears above the workspace.
 - **Brand** tab: the six brand colors (picker plus hex field; empty = built-in), heading and body
   font (family and file), logo (file, corner, size, margin, opacity, hidden scenes), Load / Save
-  `brand.json`, and **Insert template scene** (after the selected scene). A template scene's
-  params are a form in the Scene tab. Every change is one undo step.
+  `brand.json`. Template scenes are added with **+ Scene** (Built-in); their params are a form in
+  the Scene tab. Every change is one undo step.
 - Template scenes are previewed in place, expanded by `vimmer expand` (dev server) or the same Rust
   function in the desktop app, about 150 ms after each change. A static build cannot expand them
   and shows only the brand background with a note.

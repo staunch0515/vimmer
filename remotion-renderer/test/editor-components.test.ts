@@ -1,0 +1,149 @@
+// Components in the editor (editor/src/components.ts): the same derivation as vimmer-dsl (one
+// fixture for both), and edits written back to their source in the chosen scope.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import "./support/tsx.mjs";
+import type { VideoTimeline } from "../src/types/timeline.ts";
+
+const c = await import("../editor/src/components.ts");
+const fixture = JSON.parse(readFileSync(new URL("../../fixtures/components/basic.json", import.meta.url), "utf8")) as { input: VideoTimeline; expected: VideoTimeline };
+
+const norm = (v: unknown) => JSON.parse(JSON.stringify(v));
+/** Each scene's layers by id (making something shared moves it after the scene's own layers). */
+const byId = (t: VideoTimeline) => norm(t.scenes.map((s) => [...(s.layers ?? [])].sort((a, b) => a.id.localeCompare(b.id))));
+const layer = (t: VideoTimeline, scene: string, id: string) => t.scenes.find((s) => s.id === scene)!.layers!.find((l) => l.id === id) as unknown as Record<string, unknown>;
+const patchLayer = (t: VideoTimeline, scene: string, id: string, patch: Record<string, unknown>): VideoTimeline => ({
+  ...t,
+  scenes: t.scenes.map((s) => (s.id === scene ? { ...s, layers: s.layers!.map((l) => (l.id === id ? ({ ...l, ...patch } as typeof l) : l)) } : s)),
+});
+
+test("the editor derives exactly what the renderer derives", () => {
+  assert.deepEqual(norm(c.materialize(fixture.input)), fixture.expected);
+  assert.deepEqual(norm(c.materialize(fixture.expected)), fixture.expected, "deriving again changes nothing");
+  const plain = { fps: 30, resolution: { width: 1920, height: 1080 }, scenes: [], subtitles: [] } as unknown as VideoTimeline;
+  assert.equal(c.materialize(plain), plain, "a timeline without components is the same object");
+});
+
+test("a shared layer edit goes to the definition, or to this scene only", () => {
+  const t = c.materialize(fixture.input);
+  // Every scene.
+  const all = c.settle(t, patchLayer(t, "c1", "brand", { text: "Corner Cup Coffee", color: "#111111" }), "definition");
+  assert.deepEqual(["intro", "c1", "c2"].map((s) => layer(all, s, "brand").text), ["Corner Cup Coffee", "Corner Cup Coffee", "Corner Cup Coffee"]);
+  assert.equal(layer(all, "intro", "brand").color, "#ffffff", "the intro keeps its own color");
+  assert.equal(all.components!.layers![0].color, "#111111");
+  // This scene only.
+  const one = c.settle(t, patchLayer(t, "c2", "brand", { y: 0.5 }), "scene");
+  assert.deepEqual([layer(one, "c1", "brand").y, layer(one, "c2", "brand").y], [0.91, 0.5]);
+  assert.deepEqual(one.components!.layers![0].per_scene!.c2, { y: 0.5 });
+  // Setting it back to the definition's value removes the difference.
+  const back = c.settle(one, patchLayer(one, "c2", "brand", { y: 0.91 }), "scene");
+  assert.equal(back.components!.layers![0].per_scene!.c2, undefined);
+  // Removing it from a scene hides it there.
+  const gone = c.settle(t, { ...t, scenes: t.scenes.map((s) => (s.id === "c1" ? { ...s, layers: s.layers!.filter((l) => l.id !== "brand") } : s)) });
+  assert.deepEqual(gone.components!.layers![0].show_in, { except: ["outro", "c1"] });
+  assert.equal(layer(gone, "c1", "brand"), undefined);
+});
+
+test("an instance edit sets a value when the field holds a slot, else the master or the overrides", () => {
+  const t = c.materialize(fixture.input);
+  // The quote is "“[[quote]]”": typing inside the quotation marks sets the value.
+  const typed = c.settle(t, patchLayer(t, "c1", "quote", { text: "“Best flat white in town.”" }), "definition");
+  assert.equal(typed.scenes[1].values!.quote, "Best flat white in town.");
+  assert.equal(layer(typed, "c1", "quote").text, "“Best flat white in town.”");
+  assert.equal(layer(typed, "c2", "quote").text, "“They remember my order.”", "another instance keeps its own");
+  // Layout, in the master: every instance follows.
+  const big = c.settle(t, patchLayer(t, "c1", "name", { font_size: 0.05 }), "definition");
+  assert.deepEqual([layer(big, "c1", "name").font_size, layer(big, "c2", "name").font_size], [0.05, 0.05]);
+  // Layout, this scene only: an override.
+  const own = c.settle(t, patchLayer(t, "c1", "name", { font_size: 0.05 }), "scene");
+  assert.deepEqual([layer(own, "c1", "name").font_size, layer(own, "c2", "name").font_size], [0.05, 0.036]);
+  assert.deepEqual(own.scenes[1].overrides, { layers: { name: { font_size: 0.05 } } });
+  // A scene field: the length, here only; the narration text is the spoken-line slot.
+  const longer = c.settle(t, { ...t, scenes: t.scenes.map((s) => (s.id === "c1" ? { ...s, duration_ms: 8000, narration: { voice: null, text: "New line." } } : s)) }, "scene");
+  assert.equal(longer.scenes[1].duration_ms, 8000);
+  assert.equal(longer.scenes[1].values!.narration, "New line.");
+  assert.deepEqual(longer.scenes[1].overrides, { duration_ms: 8000 });
+  // An extra layer stays the scene's own.
+  const extra = { id: "note", kind: "text", x: 0, y: 0, width: 0.5, text: "Extra", font_size: 0.03 };
+  const added = c.settle(t, { ...t, scenes: t.scenes.map((s) => (s.id === "c1" ? { ...s, layers: [...s.layers!, extra as never] } : s)) });
+  assert.ok(layer(added, "c1", "note"));
+});
+
+test("making, using and undoing components keeps the picture", () => {
+  const plainScenes = c.materialize(fixture.input).scenes.map((s) => {
+    const { master: _m, values: _v, overrides: _o, ...rest } = s;
+    return rest;
+  });
+  const plain = { ...fixture.input, components: undefined, scenes: plainScenes } as unknown as VideoTimeline;
+  // A shared layer from the brand line of c1, with the intro's different one joining it.
+  const shared = c.makeShared({ ...plain, scenes: plain.scenes }, 1, plain.scenes[1].layers!.findIndex((l) => l.id === "brand"), ["intro", "c2"])!;
+  assert.ok(shared);
+  const def = shared.components!.layers!.find((l) => l.id === "brand")!;
+  assert.deepEqual(def.show_in, { only: ["intro", "c1", "c2"] });
+  assert.ok(def.per_scene?.intro, "the intro's differences are kept");
+  assert.deepEqual(byId(shared), byId(plain), "nothing on screen changes");
+  // A master from c1, with c2 (same shape) as its second instance.
+  const cand = c.slotCandidates(shared.scenes[1]);
+  assert.deepEqual(c.sameShape(shared, 1), [], "c2 has no rating and an extra sticker");
+  const chosen = cand.filter((x) => ["quote", "name", "photo"].includes(x.id));
+  const mastered = c.makeMaster(shared, 1, "Customer review", chosen, [2])!;
+  assert.deepEqual([mastered.scenes[1].master, mastered.scenes[2].master], ["customer-review", "customer-review"]);
+  assert.deepEqual(byId(mastered), byId(shared), "nothing on screen changes");
+  assert.equal(mastered.scenes[2].values!.name, "Tom K.");
+  // A new instance takes the examples.
+  const made = c.newInstance(mastered, "customer-review", 2)!;
+  assert.equal(made.timeline.scenes[3].id, "customer-review-3", "numbered after the two there are");
+  assert.equal(layer(made.timeline, "customer-review-3", "name").text, "Ana R.");
+  // Detaching keeps what it shows.
+  const loose = c.detachInstance(mastered, 1);
+  assert.equal(loose.scenes[1].master, undefined);
+  assert.deepEqual(norm(loose.scenes[1].layers), norm(mastered.scenes[1].layers));
+  // Renaming a scene follows into show_in and per_scene.
+  const renamed = c.renameInComponents(shared.components, "intro", "opening")!;
+  assert.deepEqual(renamed.layers!.find((l) => l.id === "brand")!.show_in, { only: ["opening", "c1", "c2"] });
+  assert.ok(renamed.layers!.find((l) => l.id === "brand")!.per_scene!.opening);
+});
+
+test("slot values are checked like the renderer checks them", () => {
+  const slot = { id: "n", label: "N", kind: "number" as const, example: 1, min: 0, max: 10 };
+  assert.equal(c.slotValueProblem(slot, "7"), null);
+  assert.equal(c.slotValueProblem(slot, "x"), "N: must be a number");
+  assert.equal(c.slotValueProblem({ ...slot, kind: "text", max: 3 }, "abcd"), "N: is 4 characters; at most 3 fit");
+  assert.deepEqual(c.fill({ a: "[[n]] of [[m]]", b: "[[n]]" }, { n: 3 }), { a: "3 of [[m]]", b: 3 });
+});
+
+test("the editor state derives after every edit and keeps the selection on the layer", async () => {
+  const { reducer } = await import("../editor/src/state.ts");
+  const { renameScene } = await import("../editor/src/sceneOps.ts");
+  const { forEachMediaRef } = await import("../editor/src/mediaRefs.ts");
+  let s = reducer({ timeline: fixture.input, selection: { kind: "none" }, history: [], future: [], merge: null } as never, { type: "load", timeline: fixture.input });
+  assert.deepEqual(norm(s.timeline), fixture.expected, "opening derives");
+  // A new layer goes before the shared ones (they are put back last): the selection follows it,
+  // and its id is not a shared layer's, even one this scene leaves out.
+  const outro = s.timeline.scenes.findIndex((x) => x.id === "outro");
+  s = reducer(s, { type: "addLayer", sceneIndex: 1, kind: "text" });
+  const sel = s.selection as { kind: string; index: number };
+  assert.equal(sel.kind, "layer");
+  assert.equal(s.timeline.scenes[1].layers![sel.index].kind, "text");
+  assert.ok(!c.sharedIds(s.timeline).has(s.timeline.scenes[1].layers![sel.index].id));
+  const shared = { ...fixture.input, components: { ...fixture.input.components, layers: [...fixture.input.components!.layers!, { id: "text", kind: "text", x: 0, y: 0, width: 1, text: "Tag", font_size: 0.03, show_in: { only: ["intro"] } }] } } as VideoTimeline;
+  let t2 = reducer(s, { type: "load", timeline: shared });
+  t2 = reducer(t2, { type: "addLayer", sceneIndex: outro, kind: "text" });
+  assert.equal(t2.timeline.scenes[outro].layers![0].id, "text-2", "the shared id is taken");
+  // An operation's result is taken as it is (one undo step).
+  const op = c.resetInstance(s.timeline, 2);
+  s = reducer(s, { type: "componentOp", timeline: op });
+  assert.equal(s.timeline.scenes[2].overrides, undefined);
+  s = reducer(s, { type: "undo" });
+  assert.ok(s.timeline.scenes[2].overrides);
+  // Renaming a scene renames it where shared layers name it.
+  const r = renameScene(s.timeline, 0, "opening");
+  assert.ok(r && r.ok);
+  if (r && r.ok) assert.ok(r.timeline.components!.layers![0].per_scene!.opening && !r.timeline.components!.layers![0].per_scene!.intro);
+  // Media references: an instance's picture values and the masters' examples count.
+  const refs: string[] = [];
+  forEachMediaRef(fixture.input, (ref, site) => refs.push(`${site.user}:${ref}`));
+  assert.ok(refs.includes("c1:assets/customer-1.jpg"), refs.join(", "));
+  assert.ok(refs.some((x) => x.startsWith("Scene master “customer”")), refs.join(", "));
+});

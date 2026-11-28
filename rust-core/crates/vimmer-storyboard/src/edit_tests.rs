@@ -852,8 +852,9 @@ fn all_examples_and_fixtures_load_and_accept_an_empty_patch() {
         .collect();
     for entry in fs::read_dir(root.join("../../../fixtures")).unwrap() {
         let path = entry.unwrap().path();
-        // Brand files (`brand.*.json`) are not timelines.
-        if !path
+        // Brand files (`brand.*.json`) are not timelines; folders hold their own kinds of fixture.
+        if path.extension().is_some_and(|e| e == "json")
+            && !path
             .file_name()
             .unwrap()
             .to_string_lossy()

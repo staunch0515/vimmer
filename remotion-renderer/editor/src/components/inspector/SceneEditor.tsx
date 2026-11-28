@@ -15,6 +15,7 @@ import { templateInfo } from "../../templates";
 import type { CheckFinding } from "../../renderOptions";
 import type { ListenProps } from "../ListenButton";
 import type { VoicePanelProps } from "../VoiceoverPanel";
+import { InstanceContent, MakeMaster } from "../ComponentControls";
 import { LayerPanel } from "../LayerPanel";
 import { SceneAvatarFields, type AvatarController } from "../AvatarFields";
 import { Empty } from "../fields";
@@ -141,6 +142,7 @@ export const SceneEditor = (props: SceneEditorProps) => {
       ) : (
       <>
       <SceneName timeline={timeline} index={index} selection={selection} dispatch={dispatch} />
+      {scene.master ? <InstanceContent key={`inst-${key}`} timeline={timeline} index={index} dispatch={dispatch} /> : <MakeMaster key={`mm-${key}`} timeline={timeline} index={index} dispatch={dispatch} />}
       <Section id="picture" summary={summary("picture")} forceOpen={selection.kind === "keyframe"}>
         <PictureSection
           key={key}

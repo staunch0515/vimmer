@@ -319,6 +319,10 @@
 .st-scene-cats { flex-wrap: wrap; margin-bottom: 10px; }
 .st-scene-blank { display: grid; place-items: center; background: transparent; border: 1.5px dashed var(--border-strong); border-bottom: 0; box-sizing: border-box; }
 .st-scene-blank span { font-size: 34px; font-weight: 300; color: var(--text-2); line-height: 1; }
+/* A card without a picture (a scene master of the project, a built-in scene): its name on a soft panel. */
+.st-scene-extra { display: grid; place-items: center; padding: 10px; box-sizing: border-box; background: linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(99, 102, 241, 0.06)); }
+.st-scene-extra.mine { background: linear-gradient(135deg, rgba(217, 70, 239, 0.24), rgba(217, 70, 239, 0.06)); }
+.st-scene-extra span { font-size: 15px; font-weight: 600; color: var(--text); text-align: center; line-height: 1.25; }
 .st-scene-fit { display: block; margin-top: 6px; font-size: 12px; }
 
 /* ---- History tab (HistoryPanel.tsx) and the save state next to the file name. */

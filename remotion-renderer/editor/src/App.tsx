@@ -6,7 +6,6 @@ import { checkTimelineTagged, emptyScene, frameToMs, timecode, ALLOWED_RESOLUTIO
 import { msToFrames } from "../../src/layout";
 import { fitSceneClip, sceneClip, withClipSound } from "./background";
 import { reducer, type Action, type EditorState } from "./state";
-import { linkAction, resetLinks } from "./layerLinks";
 import { mergeKey, mergesInput } from "./history";
 import { boxOf, nudgeBox } from "./subtitleBox";
 import { baseName, confirmDiscard, guardClose, parseTimeline, pickSavePath, pickToOpen, saveTimeline, serialize, setWindowTitle } from "./project";
@@ -84,7 +83,7 @@ import { recognizeKey, sendRecognize, speechCounts, speechWaiting, useBackground
 import { hasHeardClips } from "./derivedSubtitles";
 import { buildTimeMap, displayToCue, previewTimeline as playedTimeline, sceneIndexAt } from "./timeMap";
 import { blocksRender, isNote, mergeProblems } from "./problems";
-import { templateInfo } from "./templates";
+import { CATALOG, templateInfo } from "./templates";
 import { listenNarration } from "./listen";
 import { NarrationBar } from "./components/NarrationBar";
 import { forgetAudio, useAudioLengths } from "./audioLengths";
@@ -102,7 +101,8 @@ import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
 import { PlainFileSidebar, ProjectSidebar } from "./studio/ProjectSidebar";
 import { Modal } from "./studio/Modal";
-import { SceneLibraryDialog } from "./studio/SceneLibraryDialog";
+import { BUILTIN_CATEGORY, PROJECT_CATEGORY, SceneLibraryDialog, type LibraryExtra } from "./studio/SceneLibraryDialog";
+import { newInstance } from "./components";
 import { AUTOSAVE_IDLE_MS, autosaveEnabled, clockLabel, saveStateLabel, setAutosaveEnabled, shouldAutosave } from "./studio/history";
 import { assetFileUrl, clearOpenProject, draftProject, idOfPath, importIntoOpenProject, isProjectFile, pathOfId, refPath, rememberDraftProject, setOpenProject, setProjectFiles, useProjectFiles } from "./studio/session";
 import { toIds } from "./mediaRefs";
@@ -212,13 +212,7 @@ export const App = () => {
   const { timeline } = state;
   const stateRef = useRef(state);
   stateRef.current = state;
-  // Every edit goes through here: an edit of a layer that is linked to its same-named copies in
-  // other scenes changes them too, as one undo step (layerLinks.ts).
-  // Another document: the link choices of the last one do not apply.
-  const dispatch = useCallback((a: Action) => {
-    if (a.type === "load") resetLinks();
-    rawDispatch(linkAction(stateRef.current.timeline, a));
-  }, []);
+  const dispatch = rawDispatch;
   // Music by mood: the library (loaded once) and the track the pick gets, asked again whenever
   // what the choice depends on changes.
   const [library, setLibrary] = useState<MusicLibrary | { error: string } | null>(null);
@@ -1066,11 +1060,12 @@ export const App = () => {
   const playheadScene = () => sceneIndexAt(timeMap, frame);
   const onSceneClick = (i: number, mods: { shift: boolean; toggle: boolean }) => select(clickScene(state.selection, i, mods));
   const doAddScene = () => applyOp(insertScene(timeline, insertAfter(state.selection, timeline.scenes.length, playheadScene())));
-  // "+ Scene" in a project opens the scene library (ready-made scenes, or a blank one); the browser
-  // build has no library and adds a blank scene as before. `sceneLibraryAt`: the scene it goes after.
+  // "+ Scene" opens the scene library: a blank scene, this project's scene masters, the ready-made
+  // scenes (a project only: the shell fills them) and the built-in scenes. `sceneLibraryAt`: the
+  // scene the new one goes after.
   const [sceneLibraryAt, setSceneLibraryAt] = useState<number | null>(null);
   const onAddScene = () => {
-    if (inTauri() && project) setSceneLibraryAt(insertAfter(state.selection, timeline.scenes.length, playheadScene()));
+    if ((inTauri() && project) || CATALOG.length || timeline.components?.scenes?.length) setSceneLibraryAt(insertAfter(state.selection, timeline.scenes.length, playheadScene()));
     else doAddScene();
   };
   const insertFromLibrary = (filled: FilledScene, name: string, after: number) => {
@@ -1087,6 +1082,31 @@ export const App = () => {
         .catch(() => undefined);
     }
   };
+  // The library's other cards: a new instance of one of this project's scene masters (filled in
+  // the Scene tab), and the built-in template scenes (their form is in the Scene tab too).
+  const libraryExtras = (after: number): LibraryExtra[] => [
+    ...(timeline.components?.scenes ?? []).map((m) => ({
+      id: `master:${m.id}`,
+      name: m.name,
+      category: PROJECT_CATEGORY,
+      line: `${timeline.scenes.filter((s) => s.master === m.id).length} in this video`,
+      description: "A scene master of this project: the new scene has its layout, and you fill in its content in the Scene tab. Changing the layout changes every scene made from it.",
+      fills: m.slots.map((x) => x.label || x.id).join(", ") || "nothing",
+      use: () => {
+        const r = newInstance(stateRef.current.timeline, m.id, after);
+        if (r) dispatch({ type: "componentOp", timeline: r.timeline, selection: { kind: "scene", index: r.index } });
+      },
+    })),
+    ...CATALOG.map((t) => ({
+      id: `builtin:${t.name}`,
+      name: t.label,
+      category: BUILTIN_CATEGORY,
+      line: t.description,
+      description: `${t.description} Its colors and fonts follow the Style tab.`,
+      fills: t.params.map((p) => p.label).join(", ") || "nothing",
+      use: () => dispatch({ type: "insertTemplate", name: t.name, after }),
+    })),
+  ];
   const doDeleteScenes = () => applyOp(deleteScenes(timeline, pickedScenes));
   const doDuplicateScenes = () => applyOp(duplicateScenes(timeline, pickedScenes));
   const doNudgeScenes = (delta: -1 | 1) => applyOp(nudgeScenes(timeline, pickedScenes, delta, focusId));
@@ -1568,6 +1588,10 @@ export const App = () => {
         frame={frame}
         onSeek={seek}
         onToStart={() => stepTo(0)}
+        onPlayFrom={(f) => {
+          seek(f);
+          playerRef.current?.play();
+        }}
         onSelect={select}
         dispatch={dispatch}
         beatMarks={marks}
@@ -1645,14 +1669,15 @@ export const App = () => {
       </div>
     )}
     {naming && <NameProjectDialog onDone={naming.resolve} />}
-    {sceneLibraryAt !== null && project && (
+    {sceneLibraryAt !== null && (
       <SceneLibraryDialog
-        dir={project.dir}
+        dir={inTauri() && project ? project.dir : null}
         timelineJson={text}
         after={sceneLibraryAt}
         onClose={() => setSceneLibraryAt(null)}
         onBlank={() => applyOp(insertScene(stateRef.current.timeline, sceneLibraryAt))}
         onInsert={(filled, name) => insertFromLibrary(filled, name, sceneLibraryAt)}
+        extras={libraryExtras(sceneLibraryAt)}
       />
     )}
     {/* While "Save" asks for the draft's project name, the name dialog must be the one on top: the

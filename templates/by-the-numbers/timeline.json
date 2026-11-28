@@ -13,6 +13,352 @@
     "fade_in_ms": 600,
     "fade_out_ms": 2000
   },
+  "components": {
+    "layers": [
+      {
+        "fill": "#0b1630",
+        "height": 1,
+        "id": "bg",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0,
+        "z": -22
+      },
+      {
+        "height": 1,
+        "id": "grid-1",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.1,
+        "y": 0,
+        "z": -21
+      },
+      {
+        "height": 1,
+        "id": "grid-2",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.2,
+        "y": 0,
+        "z": -20
+      },
+      {
+        "height": 1,
+        "id": "grid-3",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.3,
+        "y": 0,
+        "z": -19
+      },
+      {
+        "height": 1,
+        "id": "grid-4",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.4,
+        "y": 0,
+        "z": -18
+      },
+      {
+        "height": 1,
+        "id": "grid-5",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.5,
+        "y": 0,
+        "z": -17
+      },
+      {
+        "height": 1,
+        "id": "grid-6",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.6,
+        "y": 0,
+        "z": -16
+      },
+      {
+        "height": 1,
+        "id": "grid-7",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.7,
+        "y": 0,
+        "z": -15
+      },
+      {
+        "height": 1,
+        "id": "grid-8",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.8,
+        "y": 0,
+        "z": -14
+      },
+      {
+        "height": 1,
+        "id": "grid-9",
+        "kind": "shape",
+        "opacity": 0.05,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.0015,
+        "width": 0,
+        "x": 0.9,
+        "y": 0,
+        "z": -13
+      },
+      {
+        "height": 0,
+        "id": "base",
+        "kind": "shape",
+        "opacity": 0.12,
+        "shape": "line",
+        "stroke": "#ffffff",
+        "stroke_width": 0.002,
+        "width": 1,
+        "x": 0,
+        "y": 0.88,
+        "z": -12
+      }
+    ],
+    "scenes": [
+      {
+        "id": "number",
+        "name": "Number",
+        "slots": [
+          {
+            "id": "narration",
+            "label": "Spoken line",
+            "kind": "text",
+            "example": "",
+            "max": 150,
+            "spoken": true,
+            "required": false
+          },
+          {
+            "id": "number_prefix",
+            "label": "Number prefix",
+            "kind": "text",
+            "example": "{{stat_1_prefix}}",
+            "max": 4,
+            "hint": "Shown before the number, such as $ or €.",
+            "required": false
+          },
+          {
+            "id": "number_suffix",
+            "label": "Number suffix",
+            "kind": "text",
+            "example": "{{stat_1_suffix}}",
+            "max": 8,
+            "hint": "Shown after the number: %, k, M, + or a short unit.",
+            "required": false
+          },
+          {
+            "id": "number",
+            "label": "Number",
+            "kind": "number",
+            "example": "{{stat_1_value}}",
+            "max": 1000000000000,
+            "min": 0
+          },
+          {
+            "id": "label",
+            "label": "Label",
+            "kind": "text",
+            "example": "{{stat_1_label}}",
+            "max": 60,
+            "hint": "The sentence the number belongs to."
+          }
+        ],
+        "scene": {
+          "duration_ms": 5500,
+          "text": null,
+          "highlights": [],
+          "image": null,
+          "motion": "static",
+          "audio": null,
+          "narration": {
+            "voice": null,
+            "text": "[[narration]]"
+          },
+          "transition_in": {
+            "kind": "slide_left",
+            "duration_ms": 500
+          },
+          "sfx": [
+            {
+              "src": "assets/sfx/ding.wav",
+              "at_ms": 2000,
+              "volume": 0.4
+            }
+          ],
+          "layers": [
+            {
+              "id": "period",
+              "kind": "text",
+              "x": 0.08,
+              "y": 0.08,
+              "width": 0.5,
+              "text": "{{period}}",
+              "font_size": 0.026,
+              "weight": 600,
+              "align": "left",
+              "color": "#94a3b8"
+            },
+            {
+              "id": "index",
+              "kind": "text",
+              "x": 0.72,
+              "y": 0.08,
+              "width": 0.2,
+              "text": "01 / 03",
+              "font_size": 0.026,
+              "weight": 700,
+              "align": "right",
+              "color": "#94a3b8"
+            },
+            {
+              "id": "number",
+              "kind": "counter",
+              "x": 0.08,
+              "y": 0.3,
+              "width": 0.58,
+              "from": 0,
+              "to": "[[number]]",
+              "prefix": "[[number_prefix]]",
+              "suffix": "[[number_suffix]]",
+              "duration_ms": 1800,
+              "ease": "ease_out",
+              "font_size": 0.2,
+              "weight": 800,
+              "align": "left",
+              "color": "{{accent_color}}",
+              "start_ms": 200,
+              "keyframes": [
+                {
+                  "at_ms": 2000,
+                  "scale": 1.0,
+                  "ease": "back_out"
+                },
+                {
+                  "at_ms": 2300,
+                  "scale": 1.06,
+                  "ease": "ease_in_out"
+                },
+                {
+                  "at_ms": 2700,
+                  "scale": 1.0
+                }
+              ]
+            },
+            {
+              "id": "label",
+              "kind": "text",
+              "x": 0.08,
+              "y": 0.62,
+              "width": 0.58,
+              "text": "[[label]]",
+              "font_size": 0.05,
+              "weight": 600,
+              "align": "left",
+              "color": "#f8fafc",
+              "line_height": 1.2,
+              "start_ms": 900,
+              "enter": {
+                "kind": "slide_up",
+                "duration_ms": 600,
+                "ease": "ease_out"
+              }
+            },
+            {
+              "id": "ring",
+              "kind": "shape",
+              "shape": "ellipse",
+              "x": 0.78,
+              "y": 0.52,
+              "width": 0.2,
+              "height": 0.35555555555555557,
+              "anchor": "center",
+              "stroke": "{{accent_color}}",
+              "stroke_width": 0.005,
+              "start_ms": 300,
+              "enter": {
+                "kind": "pop",
+                "duration_ms": 600,
+                "ease": "back_out"
+              },
+              "keyframes": [
+                {
+                  "at_ms": 300,
+                  "rotation": 0,
+                  "scale": 0.95,
+                  "ease": "ease_in_out"
+                },
+                {
+                  "at_ms": 5500,
+                  "rotation": 30,
+                  "scale": 1.05
+                }
+              ]
+            },
+            {
+              "id": "icon",
+              "kind": "icon",
+              "src": "assets/icons/star.svg",
+              "color": "#f8fafc",
+              "x": 0.78,
+              "y": 0.52,
+              "width": 0.09,
+              "height": 0.15999999999999998,
+              "anchor": "center",
+              "rotation": 0,
+              "start_ms": 700,
+              "enter": {
+                "kind": "pop",
+                "duration_ms": 500,
+                "ease": "elastic_out"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
   "scenes": [
     {
       "id": "title",
@@ -27,146 +373,6 @@
         "text": "{{narration_intro}}"
       },
       "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
-        },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
         {
           "id": "motif-0",
           "kind": "shape",
@@ -273,879 +479,73 @@
     },
     {
       "id": "number-1",
-      "duration_ms": 5500,
-      "text": null,
-      "highlights": [],
-      "image": null,
-      "motion": "static",
-      "audio": null,
-      "narration": {
-        "voice": null,
-        "text": "{{narration_1}}"
-      },
-      "transition_in": {
-        "kind": "slide_left",
-        "duration_ms": 500
-      },
-      "sfx": [
-        {
-          "src": "assets/sfx/ding.wav",
-          "at_ms": 2000,
-          "volume": 0.4
-        }
-      ],
-      "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
-        },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
-        {
-          "id": "period",
-          "kind": "text",
-          "x": 0.08,
-          "y": 0.08,
-          "width": 0.5,
-          "text": "{{period}}",
-          "font_size": 0.026,
-          "weight": 600,
-          "align": "left",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "index",
-          "kind": "text",
-          "x": 0.72,
-          "y": 0.08,
-          "width": 0.2,
-          "text": "01 / 03",
-          "font_size": 0.026,
-          "weight": 700,
-          "align": "right",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "number",
-          "kind": "counter",
-          "x": 0.08,
-          "y": 0.3,
-          "width": 0.58,
-          "from": 0,
-          "to": "{{stat_1_value}}",
-          "prefix": "{{stat_1_prefix}}",
-          "suffix": "{{stat_1_suffix}}",
-          "duration_ms": 1800,
-          "ease": "ease_out",
-          "font_size": 0.2,
-          "weight": 800,
-          "align": "left",
-          "color": "{{accent_color}}",
-          "start_ms": 200,
-          "keyframes": [
-            {
-              "at_ms": 2000,
-              "scale": 1.0,
-              "ease": "back_out"
-            },
-            {
-              "at_ms": 2300,
-              "scale": 1.06,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 2700,
-              "scale": 1.0
-            }
-          ]
-        },
-        {
-          "id": "label",
-          "kind": "text",
-          "x": 0.08,
-          "y": 0.62,
-          "width": 0.58,
-          "text": "{{stat_1_label}}",
-          "font_size": 0.05,
-          "weight": 600,
-          "align": "left",
-          "color": "#f8fafc",
-          "line_height": 1.2,
-          "start_ms": 900,
-          "enter": {
-            "kind": "slide_up",
-            "duration_ms": 600,
-            "ease": "ease_out"
-          }
-        },
-        {
-          "id": "ring",
-          "kind": "shape",
-          "shape": "ellipse",
-          "x": 0.78,
-          "y": 0.52,
-          "width": 0.2,
-          "height": 0.35555555555555557,
-          "anchor": "center",
-          "stroke": "{{accent_color}}",
-          "stroke_width": 0.005,
-          "start_ms": 300,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 600,
-            "ease": "back_out"
-          },
-          "keyframes": [
-            {
-              "at_ms": 300,
-              "rotation": 0,
-              "scale": 0.95,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 5500,
-              "rotation": 30,
-              "scale": 1.05
-            }
-          ]
-        },
-        {
-          "id": "icon",
-          "kind": "icon",
-          "src": "assets/icons/star.svg",
-          "color": "#f8fafc",
-          "x": 0.78,
-          "y": 0.52,
-          "width": 0.09,
-          "height": 0.15999999999999998,
-          "anchor": "center",
-          "rotation": 0,
-          "start_ms": 700,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 500,
-            "ease": "elastic_out"
-          }
-        }
-      ]
+      "master": "number",
+      "values": {
+        "narration": "{{narration_1}}",
+        "number_prefix": "{{stat_1_prefix}}",
+        "number_suffix": "{{stat_1_suffix}}",
+        "number": "{{stat_1_value}}",
+        "label": "{{stat_1_label}}"
+      }
     },
     {
       "id": "number-2",
-      "duration_ms": 5500,
-      "text": null,
-      "highlights": [],
-      "image": null,
-      "motion": "static",
-      "audio": null,
-      "narration": {
-        "voice": null,
-        "text": "{{narration_2}}"
+      "master": "number",
+      "values": {
+        "narration": "{{narration_2}}",
+        "number_prefix": "{{stat_2_prefix}}",
+        "number_suffix": "{{stat_2_suffix}}",
+        "number": "{{stat_2_value}}",
+        "label": "{{stat_2_label}}"
       },
-      "transition_in": {
-        "kind": "slide_right",
-        "duration_ms": 500
-      },
-      "sfx": [
-        {
-          "src": "assets/sfx/ding.wav",
-          "at_ms": 2000,
-          "volume": 0.4
-        }
-      ],
-      "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
+      "overrides": {
+        "transition_in": {
+          "kind": "slide_right",
+          "duration_ms": 500
         },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
-        {
-          "id": "period",
-          "kind": "text",
-          "x": 0.08,
-          "y": 0.08,
-          "width": 0.5,
-          "text": "{{period}}",
-          "font_size": 0.026,
-          "weight": 600,
-          "align": "left",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "index",
-          "kind": "text",
-          "x": 0.72,
-          "y": 0.08,
-          "width": 0.2,
-          "text": "02 / 03",
-          "font_size": 0.026,
-          "weight": 700,
-          "align": "right",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "number",
-          "kind": "counter",
-          "x": 0.34,
-          "y": 0.3,
-          "width": 0.58,
-          "from": 0,
-          "to": "{{stat_2_value}}",
-          "prefix": "{{stat_2_prefix}}",
-          "suffix": "{{stat_2_suffix}}",
-          "duration_ms": 1800,
-          "ease": "ease_out",
-          "font_size": 0.2,
-          "weight": 800,
-          "align": "right",
-          "color": "{{accent_color}}",
-          "start_ms": 200,
-          "keyframes": [
-            {
-              "at_ms": 2000,
-              "scale": 1.0,
-              "ease": "back_out"
-            },
-            {
-              "at_ms": 2300,
-              "scale": 1.06,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 2700,
-              "scale": 1.0
-            }
-          ]
-        },
-        {
-          "id": "label",
-          "kind": "text",
-          "x": 0.34,
-          "y": 0.62,
-          "width": 0.58,
-          "text": "{{stat_2_label}}",
-          "font_size": 0.05,
-          "weight": 600,
-          "align": "right",
-          "color": "#f8fafc",
-          "line_height": 1.2,
-          "start_ms": 900,
-          "enter": {
-            "kind": "slide_up",
-            "duration_ms": 600,
-            "ease": "ease_out"
-          }
-        },
-        {
-          "id": "ring",
-          "kind": "shape",
-          "shape": "ellipse",
-          "x": 0.22,
-          "y": 0.52,
-          "width": 0.2,
-          "height": 0.35555555555555557,
-          "anchor": "center",
-          "stroke": "{{accent_color}}",
-          "stroke_width": 0.005,
-          "start_ms": 300,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 600,
-            "ease": "back_out"
+        "layers": {
+          "index": {
+            "text": "02 / 03"
           },
-          "keyframes": [
-            {
-              "at_ms": 300,
-              "rotation": 0,
-              "scale": 0.95,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 5500,
-              "rotation": 30,
-              "scale": 1.05
-            }
-          ]
-        },
-        {
-          "id": "icon",
-          "kind": "icon",
-          "src": "assets/icons/check-circle.svg",
-          "color": "#f8fafc",
-          "x": 0.22,
-          "y": 0.52,
-          "width": 0.09,
-          "height": 0.15999999999999998,
-          "anchor": "center",
-          "rotation": 0,
-          "start_ms": 700,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 500,
-            "ease": "elastic_out"
+          "number": {
+            "align": "right",
+            "x": 0.34
+          },
+          "label": {
+            "align": "right",
+            "x": 0.34
+          },
+          "ring": {
+            "x": 0.22
+          },
+          "icon": {
+            "src": "assets/icons/check-circle.svg",
+            "x": 0.22
           }
         }
-      ]
+      }
     },
     {
       "id": "number-3",
-      "duration_ms": 5500,
-      "text": null,
-      "highlights": [],
-      "image": null,
-      "motion": "static",
-      "audio": null,
-      "narration": {
-        "voice": null,
-        "text": "{{narration_3}}"
+      "master": "number",
+      "values": {
+        "narration": "{{narration_3}}",
+        "number_prefix": "{{stat_3_prefix}}",
+        "number_suffix": "{{stat_3_suffix}}",
+        "number": "{{stat_3_value}}",
+        "label": "{{stat_3_label}}"
       },
-      "transition_in": {
-        "kind": "slide_left",
-        "duration_ms": 500
-      },
-      "sfx": [
-        {
-          "src": "assets/sfx/ding.wav",
-          "at_ms": 2000,
-          "volume": 0.4
-        }
-      ],
-      "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
-        },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
-        {
-          "id": "period",
-          "kind": "text",
-          "x": 0.08,
-          "y": 0.08,
-          "width": 0.5,
-          "text": "{{period}}",
-          "font_size": 0.026,
-          "weight": 600,
-          "align": "left",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "index",
-          "kind": "text",
-          "x": 0.72,
-          "y": 0.08,
-          "width": 0.2,
-          "text": "03 / 03",
-          "font_size": 0.026,
-          "weight": 700,
-          "align": "right",
-          "color": "#94a3b8"
-        },
-        {
-          "id": "number",
-          "kind": "counter",
-          "x": 0.08,
-          "y": 0.3,
-          "width": 0.58,
-          "from": 0,
-          "to": "{{stat_3_value}}",
-          "prefix": "{{stat_3_prefix}}",
-          "suffix": "{{stat_3_suffix}}",
-          "duration_ms": 1800,
-          "ease": "ease_out",
-          "font_size": 0.2,
-          "weight": 800,
-          "align": "left",
-          "color": "{{accent_color}}",
-          "start_ms": 200,
-          "keyframes": [
-            {
-              "at_ms": 2000,
-              "scale": 1.0,
-              "ease": "back_out"
-            },
-            {
-              "at_ms": 2300,
-              "scale": 1.06,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 2700,
-              "scale": 1.0
-            }
-          ]
-        },
-        {
-          "id": "label",
-          "kind": "text",
-          "x": 0.08,
-          "y": 0.62,
-          "width": 0.58,
-          "text": "{{stat_3_label}}",
-          "font_size": 0.05,
-          "weight": 600,
-          "align": "left",
-          "color": "#f8fafc",
-          "line_height": 1.2,
-          "start_ms": 900,
-          "enter": {
-            "kind": "slide_up",
-            "duration_ms": 600,
-            "ease": "ease_out"
-          }
-        },
-        {
-          "id": "ring",
-          "kind": "shape",
-          "shape": "ellipse",
-          "x": 0.78,
-          "y": 0.52,
-          "width": 0.2,
-          "height": 0.35555555555555557,
-          "anchor": "center",
-          "stroke": "{{accent_color}}",
-          "stroke_width": 0.005,
-          "start_ms": 300,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 600,
-            "ease": "back_out"
+      "overrides": {
+        "layers": {
+          "index": {
+            "text": "03 / 03"
           },
-          "keyframes": [
-            {
-              "at_ms": 300,
-              "rotation": 0,
-              "scale": 0.95,
-              "ease": "ease_in_out"
-            },
-            {
-              "at_ms": 5500,
-              "rotation": 30,
-              "scale": 1.05
-            }
-          ]
-        },
-        {
-          "id": "icon",
-          "kind": "icon",
-          "src": "assets/icons/arrow-right.svg",
-          "color": "#f8fafc",
-          "x": 0.78,
-          "y": 0.52,
-          "width": 0.09,
-          "height": 0.15999999999999998,
-          "anchor": "center",
-          "rotation": -45,
-          "start_ms": 700,
-          "enter": {
-            "kind": "pop",
-            "duration_ms": 500,
-            "ease": "elastic_out"
+          "icon": {
+            "rotation": -45,
+            "src": "assets/icons/arrow-right.svg"
           }
         }
-      ]
+      }
     },
     {
       "id": "chart",
@@ -1164,146 +564,6 @@
         "duration_ms": 500
       },
       "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
-        },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
         {
           "id": "chart-title",
           "kind": "text",
@@ -1374,146 +634,6 @@
         "duration_ms": 500
       },
       "layers": [
-        {
-          "id": "bg",
-          "kind": "shape",
-          "x": 0,
-          "y": 0,
-          "width": 1,
-          "height": 1,
-          "fill": "#0b1630",
-          "z": -10
-        },
-        {
-          "id": "grid-1",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.1,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-2",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.2,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-3",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.3,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-4",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.4,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-5",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.5,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-6",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.6,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-7",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.7,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-8",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.8,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "grid-9",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0.9,
-          "y": 0,
-          "width": 0,
-          "height": 1,
-          "stroke": "#ffffff",
-          "stroke_width": 0.0015,
-          "opacity": 0.05,
-          "z": -9
-        },
-        {
-          "id": "base",
-          "kind": "shape",
-          "shape": "line",
-          "x": 0,
-          "y": 0.88,
-          "width": 1,
-          "height": 0,
-          "stroke": "#ffffff",
-          "stroke_width": 0.002,
-          "opacity": 0.12,
-          "z": -9
-        },
         {
           "id": "motif-0",
           "kind": "shape",

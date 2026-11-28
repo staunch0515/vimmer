@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::layer::LayerContent;
 use crate::model::VideoTimeline;
@@ -152,6 +152,7 @@ impl fmt::Display for MediaSite {
 /// Not visited: `scene.avatar_clip.src` (written by the render, under the public dir, never by
 /// a user) and `music.pick` (a mood; the render turns it into a library path).
 pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&MediaSite, &mut String)) {
+    let kinds = file_slots(timeline.components.as_ref());
     for scene in &mut timeline.scenes {
         let id = scene.id.clone();
         if let Some(image) = &mut scene.image {
@@ -184,6 +185,10 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
         if let Some(photo) = scene.avatar.as_mut().and_then(|a| a.photo.as_mut()) {
             f(&MediaSite::scene(&id, MediaField::SceneAvatarPhoto), photo);
         }
+        // An instance's picture and clip values (its layers above already show them filled in).
+        if let (Some(master), Some(values)) = (scene.master.as_deref(), scene.values.as_mut()) {
+            visit_instance_values(&id, master, values, &kinds, f);
+        }
     }
     if let Some(source) = timeline.music.as_mut().and_then(|m| m.source.as_mut()) {
         f(&MediaSite::top(MediaField::Music), source);
@@ -208,6 +213,121 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
             f(&MediaSite::top(MediaField::BrandAvatarPhoto), &mut avatar.photo);
         }
     }
+    if let Some(components) = &mut timeline.components {
+        visit_components_json(components, f);
+    }
+}
+
+/// Who a component's file belongs to, as the asset panel says it.
+pub fn shared_layer_user(id: &str) -> String {
+    format!("Shared layer “{id}”")
+}
+pub fn master_user(id: &str) -> String {
+    format!("Scene master “{id}”")
+}
+
+/// The picture and clip slots of each scene master: (master id, slot id, `image` or `video`).
+fn file_slots(components: Option<&Value>) -> Vec<(String, String, &'static str)> {
+    let mut out = Vec::new();
+    for m in components.and_then(|c| c["scenes"].as_array()).into_iter().flatten() {
+        let mid = m["id"].as_str().unwrap_or("").to_string();
+        for slot in m["slots"].as_array().into_iter().flatten() {
+            let kind = match slot["kind"].as_str() {
+                Some("image") => "image",
+                Some("video") => "video",
+                _ => continue,
+            };
+            out.push((mid.clone(), slot["id"].as_str().unwrap_or("").to_string(), kind));
+        }
+    }
+    out
+}
+
+fn visit_instance_values(
+    scene: &str,
+    master: &str,
+    values: &mut Map<String, Value>,
+    kinds: &[(String, String, &'static str)],
+    f: &mut dyn FnMut(&MediaSite, &mut String),
+) {
+    for (mid, slot, kind) in kinds {
+        if mid != master {
+            continue;
+        }
+        if let Some(Value::String(v)) = values.get_mut(slot) {
+            f(&MediaSite::scene(scene, MediaField::Layer { layer: slot.clone(), kind }), v);
+        }
+    }
+}
+
+/// The files of the components: every shared layer, every master's scene (its fields, layers and
+/// sound effects) and its picture and clip slots' examples.
+fn visit_components_json(components: &mut Value, f: &mut dyn FnMut(&MediaSite, &mut String)) {
+    if let Some(layers) = components.get_mut("layers").and_then(Value::as_array_mut) {
+        for layer in layers {
+            let lid = layer.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let user = shared_layer_user(&lid);
+            visit_layer_json(layer, &user, f);
+        }
+    }
+    if let Some(masters) = components.get_mut("scenes").and_then(Value::as_array_mut) {
+        for m in masters {
+            let mid = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let user = master_user(&mid);
+            if let Some(scene) = m.get_mut("scene") {
+                visit_scene_json(scene, &user, f);
+            }
+            if let Some(slots) = m.get_mut("slots").and_then(Value::as_array_mut) {
+                for slot in slots {
+                    let kind = match slot.get("kind").and_then(Value::as_str) {
+                        Some("image") => "image",
+                        Some("video") => "video",
+                        _ => continue,
+                    };
+                    let sid = slot.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                    if let Some(Value::String(ex)) = slot.get_mut("example") {
+                        f(&MediaSite::scene(&user, MediaField::Layer { layer: sid, kind }), ex);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn visit_layer_json(layer: &mut Value, scene: &str, f: &mut dyn FnMut(&MediaSite, &mut String)) {
+    let kind = match layer.get("kind").and_then(Value::as_str) {
+        Some("image") => "image",
+        Some("icon") => "icon",
+        Some("video") => "video",
+        _ => return,
+    };
+    let lid = layer.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    if let Some(Value::String(s)) = layer.get_mut("src") {
+        f(&MediaSite::scene(scene, MediaField::Layer { layer: lid, kind }), s);
+    }
+}
+
+fn visit_scene_json(scene: &mut Value, id: &str, f: &mut dyn FnMut(&MediaSite, &mut String)) {
+    fn visit(value: Option<&mut Value>, site: MediaSite, f: &mut dyn FnMut(&MediaSite, &mut String)) {
+        if let Some(Value::String(s)) = value {
+            f(&site, s);
+        }
+    }
+    let at = |field| MediaSite::scene(id, field);
+    visit(scene.get_mut("image"), at(MediaField::SceneImage), f);
+    visit(scene.get_mut("audio").and_then(|a| a.get_mut("source")), at(MediaField::SceneAudio), f);
+    visit(scene.get_mut("video").and_then(|v| v.get_mut("src")), at(MediaField::SceneVideo), f);
+    if let Some(layers) = scene.get_mut("layers").and_then(Value::as_array_mut) {
+        for layer in layers {
+            visit_layer_json(layer, id, f);
+        }
+    }
+    if let Some(sfx) = scene.get_mut("sfx").and_then(Value::as_array_mut) {
+        for (index, fx) in sfx.iter_mut().enumerate() {
+            visit(fx.get_mut("src"), at(MediaField::Sfx { index }), f);
+        }
+    }
+    visit(scene.get_mut("avatar").and_then(|a| a.get_mut("photo")), at(MediaField::SceneAvatarPhoto), f);
 }
 
 /// Every media reference of the timeline with where it is, in [`for_each_media_ref`]'s order.
@@ -227,6 +347,7 @@ pub fn for_each_media_ref_json(timeline: &mut Value, f: &mut dyn FnMut(&MediaSit
             f(&site, s);
         }
     }
+    let kinds = file_slots(timeline.get("components"));
     if let Some(scenes) = timeline.get_mut("scenes").and_then(Value::as_array_mut) {
         for (index, scene) in scenes.iter_mut().enumerate() {
             let id = scene
@@ -234,28 +355,11 @@ pub fn for_each_media_ref_json(timeline: &mut Value, f: &mut dyn FnMut(&MediaSit
                 .and_then(Value::as_str)
                 .map(String::from)
                 .unwrap_or_else(|| format!("scene {}", index + 1));
-            let at = |field| MediaSite::scene(&id, field);
-            visit(scene.get_mut("image"), at(MediaField::SceneImage), f);
-            visit(scene.get_mut("audio").and_then(|a| a.get_mut("source")), at(MediaField::SceneAudio), f);
-            visit(scene.get_mut("video").and_then(|v| v.get_mut("src")), at(MediaField::SceneVideo), f);
-            if let Some(layers) = scene.get_mut("layers").and_then(Value::as_array_mut) {
-                for layer in layers {
-                    let kind = match layer.get("kind").and_then(Value::as_str) {
-                        Some("image") => "image",
-                        Some("icon") => "icon",
-                        Some("video") => "video",
-                        _ => continue,
-                    };
-                    let lid = layer.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-                    visit(layer.get_mut("src"), at(MediaField::Layer { layer: lid, kind }), f);
-                }
+            visit_scene_json(scene, &id, f);
+            let master = scene.get("master").and_then(Value::as_str).map(String::from);
+            if let (Some(master), Some(values)) = (master, scene.get_mut("values").and_then(Value::as_object_mut)) {
+                visit_instance_values(&id, &master, values, &kinds, f);
             }
-            if let Some(sfx) = scene.get_mut("sfx").and_then(Value::as_array_mut) {
-                for (index, fx) in sfx.iter_mut().enumerate() {
-                    visit(fx.get_mut("src"), at(MediaField::Sfx { index }), f);
-                }
-            }
-            visit(scene.get_mut("avatar").and_then(|a| a.get_mut("photo")), at(MediaField::SceneAvatarPhoto), f);
         }
     }
     visit(timeline.get_mut("music").and_then(|m| m.get_mut("source")), MediaSite::top(MediaField::Music), f);
@@ -278,6 +382,9 @@ pub fn for_each_media_ref_json(timeline: &mut Value, f: &mut dyn FnMut(&MediaSit
         }
         visit(brand.get_mut("logo").and_then(|l| l.get_mut("src")), MediaSite::top(MediaField::BrandLogo), f);
         visit(brand.get_mut("avatar").and_then(|a| a.get_mut("photo")), MediaSite::top(MediaField::BrandAvatarPhoto), f);
+    }
+    if let Some(components) = timeline.get_mut("components") {
+        visit_components_json(components, f);
     }
 }
 

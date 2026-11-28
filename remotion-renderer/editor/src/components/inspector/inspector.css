@@ -79,9 +79,31 @@
 .layer-row.scene-text-row:hover { border-color: rgba(99, 102, 241, 0.45); }
 .layer-badge.k-scene-text { color: var(--text); background: rgba(99, 102, 241, 0.25); }
 
-/* The selected layer's copies in other scenes (LayerPanel.tsx LinkedCopies). */
-.layer-links { display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
-.layer-links.on { border-color: rgba(99, 102, 241, 0.45); background: var(--accent-soft); }
-.layer-links .dim { font-size: 11px; }
-.layer-links-head { font-size: 11.5px; color: var(--text-2); }
-.layer-copies { margin-right: 6px; color: #a5b4fc; }
+/* Shared layers and scene masters (ComponentControls.tsx). */
+.comp-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 15px; font-family: inherit; letter-spacing: 0.02em; }
+.comp-tag.shared { color: #67e8f9; background: rgba(34, 211, 238, 0.14); }
+.comp-tag.master { color: #f0abfc; background: rgba(217, 70, 239, 0.14); }
+.comp-box { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
+.comp-box.shared { border-color: rgba(34, 211, 238, 0.3); }
+.comp-box.master { border-color: rgba(217, 70, 239, 0.3); }
+.comp-head { display: flex; align-items: center; gap: 6px; }
+.comp-head > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp-scope { display: flex; align-items: center; gap: 4px; font-size: 11.5px; }
+.comp-scope .dim { margin-right: 2px; }
+.comp-scope .seg { padding: 2px 8px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+.comp-scope .seg.active { border-color: rgba(99, 102, 241, 0.5); background: var(--accent-soft); color: var(--text); }
+.comp-diff, .comp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+.comp-diff .dim { flex: 1; min-width: 0; }
+.comp-note { font-size: 11px; }
+.comp-dialog { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
+.comp-pick { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.comp-pick .layer-copy-list { align-self: stretch; }
+.comp-slots { display: flex; flex-direction: column; gap: 6px; }
+.comp-content { margin-bottom: 4px; }
+
+/* "Copy to other scenes…" (LayerPanel.tsx CopyToScenes). */
+.layer-copy-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; flex-wrap: wrap; }
+.layer-copy { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
+.layer-copy-head, .layer-copy-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.layer-copy-foot { justify-content: flex-end; }
+.layer-copy-list { display: flex; flex-direction: column; gap: 3px; max-height: 160px; overflow-y: auto; }

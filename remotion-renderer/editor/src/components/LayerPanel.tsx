@@ -1,7 +1,8 @@
 import type { Dispatch } from "react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BarChartLayer, ChartBar, CounterLayer, Easing, Keyframe, ProgressRingLayer, Layer, LayerAnimation, LayerAnimationKind, LowerThirdLayer, Scene, Brand, VideoTimeline } from "../../../src/types/timeline";
-import { linkChoice, linksVersion, setLinked, splitTwins, subscribeLinks, twinsOf } from "../layerLinks";
+import { copyProblem } from "../layerCopy";
+import { LayerOrigin, originTag } from "./ComponentControls";
 import { ANIMATION_KINDS, LAYER_KINDS, MAX_LAYERS } from "../layers";
 import { LIST_TOOLS_FROM, kindLabel, kindsIn, layerPreview, layerRows, layerTime } from "../layerList";
 import { sampleKeyframes } from "../../../src/motion/keyframes";
@@ -14,7 +15,7 @@ import { canChooseMedia, chooseAndImport } from "../media";
 import { TextStyleFields } from "./TextStyleFields";
 
 type Props = {
-  // The whole video: same-named layers of other scenes are edited together (layerLinks.ts).
+  // The whole video: where each layer comes from (shared, the master) and copying into other scenes.
   timeline?: VideoTimeline;
   scene: Scene;
   sceneIndex: number;
@@ -42,7 +43,6 @@ const label = (s: string) => s.replace(/_/g, " ");
  * shows and when (layerList.ts).
  */
 export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatch, selectedKeyframe, playheadMs, sceneStartMs, onSeekMs, brand, onEditSceneText }: Props) => {
-  useSyncExternalStore(subscribeLinks, linksVersion);
   const layers = scene.layers ?? [];
   const layer: Layer | undefined = layers[selectedIndex];
   const select = (index: number) => dispatch({ type: "select", selection: { kind: "layer", sceneIndex, index } });
@@ -146,7 +146,7 @@ export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatc
               );
             const l = layers[r.index];
             const preview = layerPreview(l);
-            const copies = timeline ? twinsOf(timeline, sceneIndex, r.index).length : 0;
+            const tag = timeline ? originTag(timeline, sceneIndex, r.index) : null;
             return (
               <li key={`${l.id}-${r.index}`}>
                 <button className={r.index === selectedIndex ? "layer-row active" : "layer-row"} onClick={() => select(r.index)} data-layer-row={l.id} title={`${l.id} · z ${l.z ?? 0}`}>
@@ -156,9 +156,9 @@ export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatc
                     {preview && <span className="layer-preview dim">{preview}</span>}
                   </span>
                   <span className="layer-when mono dim">
-                    {copies > 0 && (
-                      <span className="layer-copies" title={`Also in ${copies} other scene${copies === 1 ? "" : "s"} (a layer named “${l.id}”)`}>
-                        ⧉ {copies + 1}
+                    {tag && (
+                      <span className={`comp-tag ${tag.cls}`} title={tag.title} data-layer-origin={tag.cls}>
+                        {tag.label}
                       </span>
                     )}
                     {layerTime(l, scene.duration_ms)}
@@ -169,7 +169,10 @@ export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatc
           })}
         </ul>
       )}
-      {layer && timeline && <LinkedCopies timeline={timeline} sceneIndex={sceneIndex} index={selectedIndex} layer={layer} />}
+      {layer && timeline && <LayerOrigin key={`origin-${sceneIndex}-${selectedIndex}`} timeline={timeline} sceneIndex={sceneIndex} index={selectedIndex} layer={layer} dispatch={dispatch} />}
+      {layer && timeline && timeline.scenes.length > 1 && originTag(timeline, sceneIndex, selectedIndex) === null && (
+        <CopyToScenes key={`copy-${sceneIndex}-${selectedIndex}`} timeline={timeline} sceneIndex={sceneIndex} index={selectedIndex} layer={layer} dispatch={dispatch} />
+      )}
       {layer && (
         <LayerEditor key={`${sceneIndex}-${selectedIndex}`} layer={layer} scene={scene} sceneIndex={sceneIndex} index={selectedIndex} dispatch={dispatch} brand={brand}>
           <LayerKeyframes
@@ -190,36 +193,60 @@ export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatc
 };
 
 /**
- * The selected layer's copies: the layers with the same name in other scenes, and whether an edit
- * here changes them too (layerLinks.ts). Shown only when there are copies.
+ * "Copy to other scenes…": the selected layer copied, under the same name, into the scenes ticked
+ * (one undo step; layerCopy.ts copyLayerTo). A scene that already has a layer of that name, or is
+ * full, says why it cannot take it. The copies are independent; "Make shared…" keeps one layer.
  */
-const LinkedCopies = ({ timeline, sceneIndex, layer, index }: { timeline: VideoTimeline; sceneIndex: number; index: number; layer: Layer }) => {
-  const { copies, others } = splitTwins(timeline, sceneIndex, index);
-  if (copies.length + others.length === 0) return null;
-  const choice = linkChoice(layer);
-  const names = (ws: { sceneIndex: number }[]) => {
-    const n = ws.map((w) => timeline.scenes[w.sceneIndex].id);
-    return n.length > 3 ? `${n.slice(0, 3).join(", ")} and ${n.length - 3} more` : n.join(", ");
+const CopyToScenes = ({ timeline, sceneIndex, index, layer, dispatch }: { timeline: VideoTimeline; sceneIndex: number; index: number; layer: Layer; dispatch: Dispatch<Action> }) => {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [done, setDone] = useState<string | null>(null);
+  const rows = timeline.scenes.map((s, si) => ({ si, id: s.id, why: si === sceneIndex ? null : copyProblem(timeline, sceneIndex, index, si) })).filter((r) => r.si !== sceneIndex);
+  const free = rows.filter((r) => !r.why).map((r) => r.si);
+  if (!open) {
+    return (
+      <div className="layer-copy-row">
+        <button className="btn small" onClick={() => (setOpen(true), setDone(null))} disabled={free.length === 0} title={free.length ? `Copy “${layer.id}” into other scenes` : `Every other scene already has a layer named “${layer.id}” or is full`} data-layer-copy-open>
+          Copy to other scenes…
+        </button>
+        {done && <span className="dim" data-layer-copy-done>{done}</span>}
+      </div>
+    );
+  }
+  const toggle = (si: number, on: boolean) => setPicked((p) => (on ? [...p, si] : p.filter((x) => x !== si)));
+  const copy = () => {
+    if (picked.length === 0) return;
+    dispatch({ type: "copyLayerTo", sceneIndex, index, targets: picked });
+    const names = picked.map((si) => timeline.scenes[si].id);
+    setDone(`Copied into ${names.join(", ")}.`);
+    setPicked([]);
+    setOpen(false);
   };
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const on = (choice.copies && copies.length > 0) || (choice.others && others.length > 0);
   return (
-    <div className={`layer-links${on ? " on" : ""}`} data-layer-links>
-      <span className="layer-links-head">
-        “{layer.id}” is also in {plural(copies.length + others.length, "other scene", "other scenes")}. A change here also changes:
-      </span>
-      {copies.length > 0 && (
-        <label className="check" title="The layers with this name that are set up exactly like this one (their animation aside). Each change is copied to them; their keyframes stay their own. One undo step.">
-          <input type="checkbox" checked={choice.copies} onChange={(e) => setLinked(layer, "copies", e.target.checked)} data-layer-link="copies" />
-          {plural(copies.length, "copy", "copies")} <span className="dim">· {names(copies)}</span>
-        </label>
-      )}
-      {others.length > 0 && (
-        <label className="check" title="The layers with this name that are set up differently (another place, size or style). Only what you change is copied to them; the rest of their setup stays.">
-          <input type="checkbox" checked={choice.others} onChange={(e) => setLinked(layer, "others", e.target.checked)} data-layer-link="others" />
-          {plural(others.length, "layer that differs", "layers that differ")} <span className="dim">· {names(others)}</span>
-        </label>
-      )}
+    <div className="layer-copy" data-layer-copy>
+      <div className="layer-copy-head">
+        <span>Copy “{layer.id}” into:</span>
+        <button className="btn ghost small" onClick={() => setPicked(picked.length === free.length ? [] : free)} disabled={free.length === 0}>
+          {picked.length === free.length && free.length > 0 ? "None" : "All"}
+        </button>
+      </div>
+      <div className="layer-copy-list">
+        {rows.map((r) => (
+          <label key={r.si} className={`check${r.why ? " dim" : ""}`} title={r.why ?? undefined}>
+            <input type="checkbox" disabled={!!r.why} checked={picked.includes(r.si)} onChange={(e) => toggle(r.si, e.target.checked)} data-layer-copy-scene={r.id} />
+            {r.id}
+            {r.why && <span className="dim"> · {r.why}</span>}
+          </label>
+        ))}
+      </div>
+      <div className="layer-copy-foot">
+        <button className="btn ghost small" onClick={() => (setOpen(false), setPicked([]))}>
+          Cancel
+        </button>
+        <button className="btn primary small" disabled={picked.length === 0} onClick={copy} data-layer-copy-go>
+          {picked.length ? `Copy into ${picked.length} scene${picked.length === 1 ? "" : "s"}` : "Copy"}
+        </button>
+      </div>
     </div>
   );
 };

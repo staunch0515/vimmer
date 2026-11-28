@@ -3,9 +3,8 @@ import type { Brand, BrandColors, BrandFont, Logo, LogoCorner, SceneTemplate, Vi
 import { BUILTIN } from "../../../src/brand";
 import type { Action } from "../state";
 import type { Selection } from "../model";
-import { insertAfter } from "../sceneOps";
 import { pickToOpen, saveTimeline } from "../project";
-import { CATALOG, parseBrand, templateInfo, type ParamSpec } from "../templates";
+import { parseBrand, templateInfo, type ParamSpec } from "../templates";
 import { Field, MediaInput, RefText } from "./fields";
 import { TextStyleFields, withPart } from "./TextStyleFields";
 import { TextLayoutFields } from "./TextLayoutFields";
@@ -56,7 +55,7 @@ const compact = (b: Brand): Brand | null => {
   return Object.keys(out).length ? out : null;
 };
 
-export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
+export const BrandEditor = ({ timeline, dispatch, av }: Props) => {
   const brand: Brand = timeline.brand ?? {};
   const [error, setError] = useState<string | null>(null);
   const set = (next: Brand) => dispatch({ type: "setBrand", brand: compact(next) });
@@ -84,9 +83,6 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
       setError(`Could not save the brand: ${(e as Error).message}`);
     }
   };
-
-  // After the selected scene(s) (the last of them), as "+ 场景" does (sceneOps.ts insertAfter).
-  const after = insertAfter(selection, timeline.scenes.length);
 
   return (
     <div className="form" data-brand-panel>
@@ -224,21 +220,6 @@ export const BrandEditor = ({ timeline, selection, dispatch, av }: Props) => {
         </>
       )}
 
-      <div className="style-group-title" data-style-group="insert">Insert template scene</div>
-      <div className="dim">Not a style: adds a scene after the selected one; edit its text in the Scene tab. Its colors and fonts follow this page.</div>
-      <div className="template-grid">
-        {CATALOG.map((t) => (
-          <button
-            key={t.name}
-            className="btn small"
-            title={t.description}
-            data-insert-template={t.name}
-            onClick={() => dispatch({ type: "insertTemplate", name: t.name, after })}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 };

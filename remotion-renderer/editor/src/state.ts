@@ -11,6 +11,8 @@ import { withAvatar, withSceneAvatar } from "./avatarUi";
 import { withBackground, withoutCarriedTrims } from "./background";
 import { allowAll, deleteCue, ownCue, regenerate, syncDerived } from "./derivedSubtitles";
 import { deleteScenes, duplicateScenes, insertScene, keptSceneSelection } from "./sceneOps";
+import { copyLayerTo } from "./layerCopy";
+import { materialize, settle, sharedIds } from "./components";
 
 export type EditorState = {
   timeline: VideoTimeline;
@@ -45,9 +47,9 @@ export type Action =
   | { type: "addLayer"; sceneIndex: number; kind: LayerKind; src?: string }
   // `patch` replaces whole keys; a key set to undefined is removed (back to its default).
   | { type: "patchLayer"; sceneIndex: number; index: number; patch: Partial<Record<string, unknown>> }
-  // Several layers patched as one undo step (the same-named layers of several scenes, layerLinks.ts);
-  // each edit as `patchLayer`. The selection stays.
-  | { type: "patchLayers"; edits: { sceneIndex: number; index: number; patch: Partial<Record<string, unknown>> }[] }
+  // Layer `index` of scene `sceneIndex` copied into the scenes `targets` (layerCopy.ts copyLayerTo):
+  // one undo step; the selection stays.
+  | { type: "copyLayerTo"; sceneIndex: number; index: number; targets: number[] }
   | { type: "deleteLayer"; sceneIndex: number; index: number }
   // Keyframes of layer `index`; `keyframe` is the keyframe's index in the layer's list.
   | { type: "addLayerKeyframe"; sceneIndex: number; index: number; atMs: number; pose: kfs.Pose }
@@ -92,6 +94,9 @@ export type Action =
   // A whole new document made by an editor command that was checked first (adding a clip, moving
   // a scene's audio to the track, aligning scenes to the voice-over): one undo step.
   | { type: "commitTimeline"; timeline: VideoTimeline; selection?: Selection }
+  // An operation on shared layers or scene masters (components.ts: make shared, reset, detach…):
+  // its result is already derived and is taken as it is (one undo step), not written back.
+  | { type: "componentOp"; timeline: VideoTimeline; selection?: Selection }
   // 按旁白对齐场景: every scene's new length at once (one undo step); keyframes, layers and
   // transitions are kept inside the new lengths like after a resize.
   | { type: "setSceneDurations"; durations: number[]; ids: string[] }
@@ -125,10 +130,30 @@ const patchedLayer = (t: VideoTimeline, sceneIndex: number, index: number, patch
   return withLayers(t, sceneIndex, layers);
 };
 
+/**
+ * An edit's result with its changes to derived content (shared layers, instances of a scene
+ * master) written back to their source in the scope the user chose, and everything derived
+ * again (components.ts `settle`).
+ */
+const settled = (before: EditorState, after: EditorState): EditorState => {
+  if (after.timeline === before.timeline) return after;
+  const timeline = settle(before.timeline, after.timeline);
+  if (timeline === after.timeline) return after;
+  // Shared layers go back to the end of each scene, so a selected layer is found again by its id.
+  let selection = after.selection;
+  if (selection.kind === "layer") {
+    const id = after.timeline.scenes[selection.sceneIndex]?.layers?.[selection.index]?.id;
+    const index = (timeline.scenes[selection.sceneIndex]?.layers ?? []).findIndex((l) => l.id === id);
+    selection = index >= 0 ? { ...selection, index } : { kind: "scene", index: selection.sceneIndex };
+  }
+  return { ...after, timeline, selection };
+};
+
 export const reducer = (state: EditorState, action: Action): EditorState => {
   switch (action.type) {
     case "load":
-      return { timeline: action.timeline, selection: { kind: "none" }, history: [], future: [], merge: null };
+      // Derived content is derived again on opening (a hand-edited or stale copy never shows).
+      return { timeline: materialize(action.timeline), selection: { kind: "none" }, history: [], future: [], merge: null };
     case "replaceRefs":
       return { ...state, timeline: action.timeline };
     case "select":
@@ -146,10 +171,12 @@ export const reducer = (state: EditorState, action: Action): EditorState => {
       const selection = keptSelection(state.selection, next);
       return { ...state, timeline: next, selection };
     }
+    case "componentOp":
+      return record(state, commit(state, action.timeline, action.selection ?? keptSelection(state.selection, action.timeline)), null, sameTimeline);
     case "coalesce":
-      return record(state, edit(state, action.action), { key: action.key, at: action.at }, sameTimeline);
+      return record(state, settled(state, edit(state, action.action)), { key: action.key, at: action.at }, sameTimeline);
     default:
-      return record(state, edit(state, action), null, sameTimeline);
+      return record(state, settled(state, edit(state, action)), null, sameTimeline);
   }
 };
 
@@ -250,6 +277,7 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "coalesce":
     case "endMerge":
     case "syncDerivedSubtitles":
+    case "componentOp":
       return state;
     case "patchScene": {
       const scenes = t.scenes.map((s, i) => {
@@ -322,7 +350,8 @@ const edit = (state: EditorState, action: Action): EditorState => {
     case "addLayer": {
       const scene = t.scenes[action.sceneIndex];
       if (!scene) return state;
-      const made = newLayer(action.kind, scene, t.resolution);
+      // Not the id of a shared layer (even one this scene leaves out): that id is the shared layer.
+      const made = newLayer(action.kind, scene, t.resolution, sharedIds(t));
       const layer = action.src && "src" in made ? ({ ...made, src: action.src } as Layer) : made;
       const layers = [...(scene.layers ?? []), layer];
       return commit(state, withLayers(t, action.sceneIndex, layers), {
@@ -333,10 +362,9 @@ const edit = (state: EditorState, action: Action): EditorState => {
       const next = patchedLayer(t, action.sceneIndex, action.index, action.patch);
       return next ? commit(state, next) : state;
     }
-    case "patchLayers": {
-      let next = t;
-      for (const e of action.edits) next = patchedLayer(next, e.sceneIndex, e.index, e.patch) ?? next;
-      return next === t ? state : commit(state, next);
+    case "copyLayerTo": {
+      const r = copyLayerTo(t, action.sceneIndex, action.index, action.targets);
+      return r.copied.length ? commit(state, r.timeline) : state;
     }
     case "deleteLayer": {
       const list = t.scenes[action.sceneIndex]?.layers;

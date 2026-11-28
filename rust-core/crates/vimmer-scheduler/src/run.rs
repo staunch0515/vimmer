@@ -434,7 +434,7 @@ pub async fn plan_render(
         name: "Checking timeline".into(),
     });
     // Template scenes become ordinary layers first; everything below sees the expanded timeline.
-    if let Err(errors) = vimmer_dsl::expand_templates(&mut timeline) {
+    if let Err(errors) = vimmer_dsl::expand(&mut timeline) {
         return Err(SchedulerError::Invalid(
             errors
                 .into_iter()

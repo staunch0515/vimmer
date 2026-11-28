@@ -289,6 +289,18 @@ pub struct Scene {
     /// Cues already in `subtitles` and word timing of hand-written cues are not affected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_subtitles: Option<bool>,
+    /// This scene is an instance of the scene master with this id (`components.scenes`, see
+    /// [`crate::components`]): its fields and layers are derived from the master, its `values`
+    /// and its `overrides`. Absent on an ordinary scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
+    /// An instance's slot values, by slot id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<serde_json::Map<String, serde_json::Value>>,
+    /// What an instance does differently from its master: scene fields, and `layers.<id>`
+    /// (a patch, or `null` to leave the layer out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<serde_json::Value>,
 }
 
 impl Scene {
@@ -741,6 +753,10 @@ pub struct VideoTimeline {
     /// defaults decide, exactly as before, and not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<crate::settings::Settings>,
+    /// Shared layers and scene masters (see [`crate::components`]). The scenes are saved with
+    /// everything derived from them written out, and derived again before any use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub components: Option<serde_json::Value>,
 }
 
 impl VideoTimeline {

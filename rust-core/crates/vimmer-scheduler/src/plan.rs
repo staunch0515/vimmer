@@ -100,6 +100,7 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
         .collect();
 
     let mut out = VideoTimeline {
+        components: None,
         // The brand draws the logo and sets fonts and default colors in every chunk.
         brand: timeline.brand.clone(),
         // Where the subtitles sit: the same in every chunk.
@@ -198,6 +199,9 @@ mod tests {
 
     fn scene(id: &str, ms: u64) -> Scene {
         Scene {
+            master: None,
+            overrides: None,
+            values: None,
             sfx: vec![],
             template: None,
             id: id.into(),
@@ -225,6 +229,7 @@ mod tests {
 
     fn timeline(durations: &[u64]) -> VideoTimeline {
         VideoTimeline {
+            components: None,
             brand: None,
             fps: 30,
             resolution: Resolution {

@@ -894,9 +894,9 @@ pub fn validate(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError>> {
     if let Some(a) = &timeline.avatar {
         errors.extend(a.problems().into_iter().map(ValidationError::BadAvatar));
     }
-    let result = if timeline.scenes.iter().any(|s| s.template.is_some()) {
+    let result = if timeline.components.is_some() || timeline.scenes.iter().any(|s| s.template.is_some() || s.master.is_some()) {
         let mut expanded = timeline.clone();
-        match crate::template::expand_templates(&mut expanded) {
+        match crate::components::expand(&mut expanded) {
             Ok(()) => validate_expanded(&expanded),
             Err(es) => Err(es
                 .into_iter()
@@ -1194,6 +1194,9 @@ mod tests {
 
     fn scene(id: &str, ms: u64) -> Scene {
         Scene {
+            master: None,
+            overrides: None,
+            values: None,
             sfx: vec![],
             template: None,
             id: id.into(),
@@ -1221,6 +1224,7 @@ mod tests {
 
     fn timeline(scenes: Vec<Scene>) -> VideoTimeline {
         VideoTimeline {
+            components: None,
             brand: None,
             fps: 30,
             resolution: Resolution {
@@ -1296,6 +1300,7 @@ mod tests {
         let mut bad = scene("dup", 0);
         bad.text = None;
         let t = VideoTimeline {
+            components: None,
             brand: None,
             fps: 24,
             resolution: Resolution {

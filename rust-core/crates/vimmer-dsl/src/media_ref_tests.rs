@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 #[allow(dead_code, unused_variables)]
 fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
     let VideoTimeline {
+        components: _,
         fps: _,
         resolution: _,
         scenes,
@@ -27,6 +28,9 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
     } = t;
     for scene in scenes {
         let Scene {
+            master: _,
+            values: _,
+            overrides: _,
             id: _,
             duration_ms: _,
             duration_mode: _,

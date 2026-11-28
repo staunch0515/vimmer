@@ -440,6 +440,7 @@ mod tests {
 
     fn timeline(lengths: &[u64]) -> VideoTimeline {
         VideoTimeline {
+            components: None,
             fps: 30,
             resolution: Resolution {
                 width: 1920,
