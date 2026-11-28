@@ -18,6 +18,39 @@ const patchLayer = (t: VideoTimeline, scene: string, id: string, patch: Record<s
   scenes: t.scenes.map((s) => (s.id === scene ? { ...s, layers: s.layers!.map((l) => (l.id === id ? ({ ...l, ...patch } as typeof l) : l)) } : s)),
 });
 
+const positions = JSON.parse(readFileSync(new URL("../../fixtures/components/positions.json", import.meta.url), "utf8")) as { input: VideoTimeline; expected: VideoTimeline };
+
+test("numbering, a repeated row and bound counts derive as in the renderer, and edits keep them", () => {
+  const t = c.materialize(positions.input);
+  assert.deepEqual(norm(t), positions.expected);
+  assert.deepEqual(norm(c.materialize(positions.expected)), positions.expected);
+  // A fourth point: every row gets a fourth segment, the numbers and the count follow.
+  const four = c.newInstance(t, "point", 3)!.timeline;
+  assert.equal(four.scenes[4].id, "point-4");
+  assert.equal(layer(four, "p1", "num").text, "01 / 04");
+  assert.equal(layer(four, "p2", "seg-4").fill, "#cccccc");
+  assert.equal(layer(four, "point-4", "seg-4").fill, "#ff0000");
+  assert.equal(layer(four, "intro", "count").to, 4);
+  assert.equal(layer(four, "intro", "kicker").text, "4 things to know");
+  // An edit of a segment goes to the repeated layer (all of them); its place in the row stays derived.
+  const taller = c.settle(t, patchLayer(t, "p1", "seg-2", { height: 0.01, x: 0.5 }), "definition");
+  assert.deepEqual([layer(taller, "p3", "seg-1").height, layer(taller, "p1", "seg-2").x], [0.01, 0.38]);
+  // Typing over a number from its place is not kept; typing over a bound count unbinds it.
+  const typed = c.settle(t, patchLayer(t, "p1", "num", { text: "07 / 03" }), "definition");
+  assert.equal(layer(typed, "p1", "num").text, "01 / 03");
+  assert.deepEqual(typed.scenes[1].values, { title: "First" });
+  const own = c.settle(t, patchLayer(t, "intro", "kicker", { text: "Some things" }), "definition");
+  assert.equal(layer(own, "intro", "kicker").text, "Some things");
+  assert.equal(own.components!.bound!.length, 1);
+  // Binding from the editor, and where a layer comes from.
+  const rebound = c.bindCount(own, 0, 1, "point")!;
+  assert.equal(layer(rebound, "intro", "kicker").text, "3 Some things", "no number in it: the count goes before");
+  assert.deepEqual(c.provenance(t, 0, 0), { kind: "own", counted: ["to"] });
+  const seg = c.provenance(t, 2, 1) as { kind: string; layer: string; repeated: boolean };
+  assert.deepEqual([seg.kind, seg.layer, seg.repeated], ["master", "seg", true]);
+  assert.deepEqual((c.provenance(t, 2, 3) as { numbered: string[] }).numbered, ["text"]);
+});
+
 test("the editor derives exactly what the renderer derives", () => {
   assert.deepEqual(norm(c.materialize(fixture.input)), fixture.expected);
   assert.deepEqual(norm(c.materialize(fixture.expected)), fixture.expected, "deriving again changes nothing");

@@ -246,7 +246,7 @@
               "x": 0.72,
               "y": 0.08,
               "width": 0.2,
-              "text": "01 / 03",
+              "text": "[[@n|00]] / [[@count|00]]",
               "font_size": 0.026,
               "weight": 700,
               "align": "right",
@@ -504,9 +504,6 @@
           "duration_ms": 500
         },
         "layers": {
-          "index": {
-            "text": "02 / 03"
-          },
           "number": {
             "align": "right",
             "x": 0.34
@@ -537,9 +534,6 @@
       },
       "overrides": {
         "layers": {
-          "index": {
-            "text": "03 / 03"
-          },
           "icon": {
             "rotation": -45,
             "src": "assets/icons/arrow-right.svg"

@@ -18,8 +18,8 @@
       "id": "kicker",
       "label": "Line above the title",
       "kind": "text",
-      "max": 32,
-      "example": "{{count.point}} things to know about",
+      "max": 40,
+      "example": "[[@count.point]] things to know about",
       "hint": "Says how many things the list has, in the video's language."
     },
     {

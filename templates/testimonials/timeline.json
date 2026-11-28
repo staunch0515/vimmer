@@ -138,45 +138,42 @@
               "z": -10
             },
             {
-              "id": "seg-1",
+              "id": "seg",
               "kind": "shape",
               "x": 0.08,
               "y": 0.045,
-              "width": 0.26,
+              "width": 0,
               "height": 0.005,
               "corner_radius": 0.0025,
-              "fill": "{{accent_color}}",
-              "keyframes": [
-                {
-                  "at_ms": 0,
-                  "scale": 0.4,
-                  "ease": "back_out"
-                },
-                {
-                  "at_ms": 500,
-                  "scale": 1.0
+              "fill": {
+                "$step": {
+                  "before": "#1f1a17",
+                  "at": "{{accent_color}}",
+                  "after": "#cfc5b8"
                 }
-              ]
-            },
-            {
-              "id": "seg-2",
-              "kind": "shape",
-              "x": 0.37,
-              "y": 0.045,
-              "width": 0.26,
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#cfc5b8"
-            },
-            {
-              "id": "seg-3",
-              "kind": "shape",
-              "x": 0.6599999999999999,
-              "y": 0.045,
-              "width": 0.26,
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#cfc5b8"
+              },
+              "keyframes": {
+                "$step": {
+                  "at": [
+                    {
+                      "at_ms": 0,
+                      "scale": 0.4,
+                      "ease": "back_out"
+                    },
+                    {
+                      "at_ms": 500,
+                      "scale": 1.0
+                    }
+                  ]
+                }
+              },
+              "$each": {
+                "x": [
+                  0.08,
+                  0.92
+                ],
+                "gap": 0.03
+              }
             },
             {
               "id": "ring",
@@ -540,28 +537,6 @@
         "detail": "{{detail_2}}",
         "rating": "{{rating_2}}",
         "narration": "{{narration_2}}"
-      },
-      "overrides": {
-        "layers": {
-          "seg-1": {
-            "keyframes": null,
-            "fill": "#1f1a17"
-          },
-          "seg-2": {
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ],
-            "fill": "{{accent_color}}"
-          }
-        }
       }
     },
     {
@@ -574,31 +549,6 @@
         "detail": "{{detail_3}}",
         "rating": "{{rating_3}}",
         "narration": "{{narration_3}}"
-      },
-      "overrides": {
-        "layers": {
-          "seg-1": {
-            "keyframes": null,
-            "fill": "#1f1a17"
-          },
-          "seg-2": {
-            "fill": "#1f1a17"
-          },
-          "seg-3": {
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ],
-            "fill": "{{accent_color}}"
-          }
-        }
       }
     },
     {

@@ -547,7 +547,10 @@ export type MasterSlot = {
 /** A whole scene with places to fill, written `[[slot_id]]` in its strings. */
 export type SceneMaster = { id: string; name: string; slots: MasterSlot[]; scene: Record<string, unknown> };
 
-export type Components = { layers?: SharedLayer[]; scenes?: SceneMaster[] };
+/** A layer field of an ordinary scene that shows how many instances a master has: `value` holds `[[@count.<master>]]`. */
+export type BoundField = { scene: string; layer: string; field: string; value: unknown };
+
+export type Components = { layers?: SharedLayer[]; scenes?: SceneMaster[]; bound?: BoundField[] };
 
 /** What an instance does differently: scene fields, and `layers.<id>` (a patch, or null: left out). */
 export type SceneOverrides = Record<string, unknown> & { layers?: Record<string, Record<string, unknown> | null> };

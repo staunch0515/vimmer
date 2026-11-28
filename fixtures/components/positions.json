@@ -1,0 +1,527 @@
+{
+  "about": "Positions: numbering, a repeated row and bound counts (vimmer-dsl components.rs, editor components.ts). Regenerate `expected` with VIMMER_UPDATE_FIXTURES=1 cargo test -p vimmer-dsl components_fixture.",
+  "expected": {
+    "components": {
+      "bound": [
+        {
+          "field": "to",
+          "layer": "count",
+          "scene": "intro",
+          "value": "[[@count.point]]"
+        },
+        {
+          "field": "text",
+          "layer": "kicker",
+          "scene": "intro",
+          "value": "[[@count.point]] things to know"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "point",
+          "name": "Point",
+          "scene": {
+            "audio": null,
+            "duration_ms": 3000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "$each": {
+                  "gap": 0.02,
+                  "x": [
+                    0.1,
+                    0.92
+                  ]
+                },
+                "fill": {
+                  "$step": {
+                    "after": "#cccccc",
+                    "at": "#ff0000",
+                    "before": "#111111"
+                  }
+                },
+                "height": 0.005,
+                "id": "seg",
+                "keyframes": {
+                  "$step": {
+                    "at": [
+                      {
+                        "at_ms": 0,
+                        "scale": 0.4
+                      },
+                      {
+                        "at_ms": 500,
+                        "scale": 1.0
+                      }
+                    ]
+                  }
+                },
+                "kind": "shape",
+                "width": 0,
+                "x": 0,
+                "y": 0.05
+              },
+              {
+                "font_size": 0.03,
+                "id": "num",
+                "kind": "text",
+                "text": "[[@n|00]] / [[@count|00]]",
+                "width": 0.5,
+                "x": 0.1,
+                "y": 0.1
+              },
+              {
+                "font_size": 0.05,
+                "id": "title",
+                "kind": "text",
+                "text": "[[title]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.3
+              }
+            ],
+            "motion": "static",
+            "text": null
+          },
+          "slots": [
+            {
+              "example": "A point",
+              "id": "title",
+              "kind": "text",
+              "label": "Title",
+              "max": 40
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "from": 0,
+            "id": "count",
+            "kind": "counter",
+            "to": 3,
+            "width": 0.3,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.03,
+            "id": "kicker",
+            "kind": "text",
+            "text": "3 things to know",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.4
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "p1",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-1",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "scale": 0.4
+              },
+              {
+                "at_ms": 500,
+                "scale": 1.0
+              }
+            ],
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.1,
+            "y": 0.05
+          },
+          {
+            "fill": "#cccccc",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.38,
+            "y": 0.05
+          },
+          {
+            "fill": "#cccccc",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.66,
+            "y": 0.05
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "01 / 03",
+            "width": 0.5,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "First",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.3
+          }
+        ],
+        "master": "point",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "title": "First"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "p2",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#111111",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.1,
+            "y": 0.06
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-2",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "scale": 0.4
+              },
+              {
+                "at_ms": 500,
+                "scale": 1.0
+              }
+            ],
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.38,
+            "y": 0.06
+          },
+          {
+            "fill": "#cccccc",
+            "height": 0.005,
+            "id": "seg-3",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.66,
+            "y": 0.06
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "02 / 03",
+            "width": 0.5,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "Second",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.3
+          }
+        ],
+        "master": "point",
+        "motion": "static",
+        "overrides": {
+          "layers": {
+            "seg": {
+              "y": 0.06
+            }
+          }
+        },
+        "text": null,
+        "values": {
+          "title": "Second"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "p3",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#111111",
+            "height": 0.005,
+            "id": "seg-1",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.1,
+            "y": 0.05
+          },
+          {
+            "fill": "#111111",
+            "height": 0.005,
+            "id": "seg-2",
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.38,
+            "y": 0.05
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.005,
+            "id": "seg-3",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "scale": 0.4
+              },
+              {
+                "at_ms": 500,
+                "scale": 1.0
+              }
+            ],
+            "kind": "shape",
+            "width": 0.26,
+            "x": 0.66,
+            "y": 0.05
+          },
+          {
+            "font_size": 0.03,
+            "id": "num",
+            "kind": "text",
+            "text": "03 / 03",
+            "width": 0.5,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.05,
+            "id": "title",
+            "kind": "text",
+            "text": "Third",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.3
+          }
+        ],
+        "master": "point",
+        "motion": "static",
+        "text": null,
+        "values": {
+          "title": "Third"
+        }
+      }
+    ],
+    "subtitles": []
+  },
+  "input": {
+    "components": {
+      "bound": [
+        {
+          "field": "to",
+          "layer": "count",
+          "scene": "intro",
+          "value": "[[@count.point]]"
+        },
+        {
+          "field": "text",
+          "layer": "kicker",
+          "scene": "intro",
+          "value": "[[@count.point]] things to know"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "point",
+          "name": "Point",
+          "scene": {
+            "audio": null,
+            "duration_ms": 3000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "$each": {
+                  "gap": 0.02,
+                  "x": [
+                    0.1,
+                    0.92
+                  ]
+                },
+                "fill": {
+                  "$step": {
+                    "after": "#cccccc",
+                    "at": "#ff0000",
+                    "before": "#111111"
+                  }
+                },
+                "height": 0.005,
+                "id": "seg",
+                "keyframes": {
+                  "$step": {
+                    "at": [
+                      {
+                        "at_ms": 0,
+                        "scale": 0.4
+                      },
+                      {
+                        "at_ms": 500,
+                        "scale": 1.0
+                      }
+                    ]
+                  }
+                },
+                "kind": "shape",
+                "width": 0,
+                "x": 0,
+                "y": 0.05
+              },
+              {
+                "font_size": 0.03,
+                "id": "num",
+                "kind": "text",
+                "text": "[[@n|00]] / [[@count|00]]",
+                "width": 0.5,
+                "x": 0.1,
+                "y": 0.1
+              },
+              {
+                "font_size": 0.05,
+                "id": "title",
+                "kind": "text",
+                "text": "[[title]]",
+                "width": 0.8,
+                "x": 0.1,
+                "y": 0.3
+              }
+            ],
+            "motion": "static",
+            "text": null
+          },
+          "slots": [
+            {
+              "example": "A point",
+              "id": "title",
+              "kind": "text",
+              "label": "Title",
+              "max": 40
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 3000,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "from": 0,
+            "id": "count",
+            "kind": "counter",
+            "to": 9,
+            "width": 0.3,
+            "x": 0.1,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.03,
+            "id": "kicker",
+            "kind": "text",
+            "text": "9 things to know",
+            "width": 0.8,
+            "x": 0.1,
+            "y": 0.4
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "id": "p1",
+        "master": "point",
+        "values": {
+          "title": "First"
+        }
+      },
+      {
+        "id": "p2",
+        "master": "point",
+        "overrides": {
+          "layers": {
+            "seg": {
+              "y": 0.06
+            }
+          }
+        },
+        "values": {
+          "title": "Second"
+        }
+      },
+      {
+        "id": "p3",
+        "layers": [
+          {
+            "fill": "#000",
+            "height": 0.1,
+            "id": "seg-9",
+            "kind": "shape",
+            "width": 0.1,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "master": "point",
+        "values": {
+          "title": "Third"
+        }
+      }
+    ],
+    "subtitles": []
+  }
+}

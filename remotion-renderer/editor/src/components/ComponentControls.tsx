@@ -6,7 +6,7 @@ import type { Dispatch } from "react";
 import { useState, useSyncExternalStore } from "react";
 import type { Layer, MasterSlot, VideoTimeline } from "../../../src/types/timeline";
 import {
-  detachInstance, detachShared, editScope, makeMaster, makeShared, masterOf, provenance, resetInstance,
+  bindCount, detachInstance, detachShared, unbindCount, editScope, makeMaster, makeShared, masterOf, provenance, resetInstance,
   resetInstanceLayer, resetShared, sameShape, setEditScope, setInstanceValues, setSharedScenes, sharedScenes,
   slotCandidates, slotValueProblem, slotValues, stopSharing, subscribeScope, type SlotCandidate,
 } from "../components";
@@ -124,6 +124,8 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
             {bound.map(([field, slot]) => `${field} is this scene's “${master?.slots.find((s) => s.id === slot)?.label ?? slot}”`).join(" · ")}
           </span>
         )}
+        {p.repeated && <span className="dim comp-note" data-comp-repeated>One of a row: one per scene of this master, the current one marked.</span>}
+        {p.numbered.length > 0 && <span className="dim comp-note" data-comp-numbered>{p.numbered.join(", ")} numbered by this scene's place.</span>}
         <ScopeSwitch definition="The master" />
         {p.overridden.length > 0 && (
           <div className="comp-diff">
@@ -138,9 +140,40 @@ export const LayerOrigin = ({ timeline, sceneIndex, index, layer, dispatch }: { 
   }
   // The scene's own layer.
   if (timeline.scenes.length < 2) return null;
+  const masters = timeline.components?.scenes ?? [];
+  const countable = !scene.master && (layer.kind === "text" || layer.kind === "counter") && masters.length > 0;
+  const counted = p.counted ?? [];
   if (!picking) {
     return (
       <div className="layer-copy-row">
+        {counted.length > 0 ? (
+          <span className="dim comp-note" data-comp-counted>
+            {counted.join(", ")} shows how many scenes a master has.{" "}
+            <button className="btn ghost small" onClick={() => op(dispatch, unbindCount(timeline, scene.id, layer.id))} data-comp-unbind>
+              Unbind
+            </button>
+          </span>
+        ) : (
+          countable && (
+            <select
+              className="btn small"
+              value=""
+              title="Keep a number here equal to how many scenes a master has"
+              onChange={(e) => {
+                const next = e.target.value ? bindCount(timeline, sceneIndex, index, e.target.value) : null;
+                if (next) op(dispatch, next);
+              }}
+              data-comp-bind
+            >
+              <option value="">Count of…</option>
+              {masters.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          )
+        )}
         <button className="btn small" title={`One “${layer.id}” for several scenes: an edit changes it everywhere`} onClick={() => setPicking(timeline.scenes.map((s) => s.id))} data-comp-make-shared>
           Make shared…
         </button>

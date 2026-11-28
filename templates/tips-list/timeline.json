@@ -129,117 +129,42 @@
               "z": -9
             },
             {
-              "id": "seg-1",
+              "id": "seg",
               "kind": "shape",
-              "x": {
-                "$by_count": "point",
-                "3": 0.08,
-                "4": 0.08,
-                "5": 0.08
-              },
+              "x": 0.08,
               "y": 0.045,
-              "width": {
-                "$by_count": "point",
-                "3": 0.2667,
-                "4": 0.195,
-                "5": 0.152
-              },
+              "width": 0,
               "height": 0.005,
               "corner_radius": 0.0025,
-              "fill": "{{accent_color}}",
-              "keyframes": [
-                {
-                  "at_ms": 0,
-                  "scale": 0.4,
-                  "ease": "back_out"
-                },
-                {
-                  "at_ms": 500,
-                  "scale": 1.0
+              "fill": {
+                "$step": {
+                  "before": "#161412",
+                  "at": "{{accent_color}}",
+                  "after": "#d8d0c3"
                 }
-              ]
-            },
-            {
-              "id": "seg-2",
-              "kind": "shape",
-              "x": {
-                "$by_count": "point",
-                "3": 0.3667,
-                "4": 0.295,
-                "5": 0.252
               },
-              "y": 0.045,
-              "width": {
-                "$by_count": "point",
-                "3": 0.2667,
-                "4": 0.195,
-                "5": 0.152
+              "keyframes": {
+                "$step": {
+                  "at": [
+                    {
+                      "at_ms": 0,
+                      "scale": 0.4,
+                      "ease": "back_out"
+                    },
+                    {
+                      "at_ms": 500,
+                      "scale": 1.0
+                    }
+                  ]
+                }
               },
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#d8d0c3"
-            },
-            {
-              "id": "seg-3",
-              "kind": "shape",
-              "x": {
-                "$by_count": "point",
-                "3": 0.6533,
-                "4": 0.51,
-                "5": 0.424
-              },
-              "y": 0.045,
-              "width": {
-                "$by_count": "point",
-                "3": 0.2667,
-                "4": 0.195,
-                "5": 0.152
-              },
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#d8d0c3"
-            },
-            {
-              "$item": "point.4",
-              "id": "seg-4",
-              "kind": "shape",
-              "x": {
-                "$by_count": "point",
-                "3": 0.94,
-                "4": 0.725,
-                "5": 0.596
-              },
-              "y": 0.045,
-              "width": {
-                "$by_count": "point",
-                "3": 0.2667,
-                "4": 0.195,
-                "5": 0.152
-              },
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#d8d0c3"
-            },
-            {
-              "$item": "point.5",
-              "id": "seg-5",
-              "kind": "shape",
-              "x": {
-                "$by_count": "point",
-                "3": 1.2267,
-                "4": 0.94,
-                "5": 0.7679999999999999
-              },
-              "y": 0.045,
-              "width": {
-                "$by_count": "point",
-                "3": 0.2667,
-                "4": 0.195,
-                "5": 0.152
-              },
-              "height": 0.005,
-              "corner_radius": 0.0025,
-              "fill": "#d8d0c3"
+              "$each": {
+                "x": [
+                  0.08,
+                  0.92
+                ],
+                "gap": 0.02
+              }
             },
             {
               "id": "topic",
@@ -259,7 +184,7 @@
               "x": 0.08,
               "y": 0.24,
               "width": 0.6,
-              "text": "01",
+              "text": "[[@n|00]]",
               "font_size": 0.22,
               "weight": 900,
               "align": "left",
@@ -358,6 +283,20 @@
             }
           ]
         }
+      }
+    ],
+    "bound": [
+      {
+        "scene": "intro",
+        "layer": "count",
+        "field": "to",
+        "value": "[[@count.point]]"
+      },
+      {
+        "scene": "intro",
+        "layer": "kicker",
+        "field": "text",
+        "value": "{{kicker}}"
       }
     ]
   },
@@ -553,27 +492,6 @@
               }
             ],
             "x": 0.32
-          },
-          "seg-1": {
-            "fill": "#161412",
-            "keyframes": null
-          },
-          "seg-2": {
-            "fill": "{{accent_color}}",
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ]
-          },
-          "num": {
-            "text": "02"
           }
         }
       }
@@ -585,34 +503,6 @@
         "narration": "{{narration_3}}",
         "headline": "{{point_3_title}}",
         "body": "{{point_3_body}}"
-      },
-      "overrides": {
-        "layers": {
-          "seg-1": {
-            "fill": "#161412",
-            "keyframes": null
-          },
-          "seg-2": {
-            "fill": "#161412"
-          },
-          "seg-3": {
-            "fill": "{{accent_color}}",
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ]
-          },
-          "num": {
-            "text": "03"
-          }
-        }
       }
     },
     {
@@ -650,33 +540,6 @@
               }
             ],
             "x": 0.32
-          },
-          "seg-1": {
-            "fill": "#161412",
-            "keyframes": null
-          },
-          "seg-2": {
-            "fill": "#161412"
-          },
-          "seg-3": {
-            "fill": "#161412"
-          },
-          "seg-4": {
-            "fill": "{{accent_color}}",
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ]
-          },
-          "num": {
-            "text": "04"
           }
         }
       }
@@ -689,40 +552,6 @@
         "narration": "{{narration_5}}",
         "headline": "{{point_5_title}}",
         "body": "{{point_5_body}}"
-      },
-      "overrides": {
-        "layers": {
-          "seg-1": {
-            "fill": "#161412",
-            "keyframes": null
-          },
-          "seg-2": {
-            "fill": "#161412"
-          },
-          "seg-3": {
-            "fill": "#161412"
-          },
-          "seg-4": {
-            "fill": "#161412"
-          },
-          "seg-5": {
-            "fill": "{{accent_color}}",
-            "keyframes": [
-              {
-                "at_ms": 0,
-                "scale": 0.4,
-                "ease": "back_out"
-              },
-              {
-                "at_ms": 500,
-                "scale": 1.0
-              }
-            ]
-          },
-          "num": {
-            "text": "05"
-          }
-        }
       }
     },
     {

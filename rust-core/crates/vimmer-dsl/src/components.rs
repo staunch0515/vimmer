@@ -61,8 +61,8 @@ pub fn fill(v: &Value, values: &Map<String, Value>) -> Value {
             let t = s.trim();
             if let Some(id) = t.strip_prefix(SLOT_OPEN).and_then(|r| r.strip_suffix(SLOT_CLOSE)) {
                 if !id.contains(SLOT_OPEN) && !id.contains(SLOT_CLOSE) {
-                    if let Some(value) = values.get(id.trim()) {
-                        return value.clone();
+                    if let Some(value) = lookup(values, id) {
+                        return value;
                     }
                 }
             }
@@ -72,7 +72,7 @@ pub fn fill(v: &Value, values: &Map<String, Value>) -> Value {
                 let after = &rest[start + 2..];
                 let Some(end) = after.find(SLOT_CLOSE) else { break };
                 out.push_str(&rest[..start]);
-                match values.get(after[..end].trim()) {
+                match lookup(values, &after[..end]).as_ref() {
                     Some(Value::String(text)) => out.push_str(text),
                     Some(Value::Null) | None => out.push_str(&rest[start..start + 2 + end + 2]),
                     Some(other) => out.push_str(&other.to_string()),
@@ -86,6 +86,86 @@ pub fn fill(v: &Value, values: &Map<String, Value>) -> Value {
         Value::Object(o) => Value::Object(o.iter().map(|(k, i)| (k.clone(), fill(i, values))).collect()),
         other => other.clone(),
     }
+}
+
+/// The value of placeholder `key`: a slot or a position (`@n`, `@count`, `@i`, `@count.<master>`),
+/// with an optional zero padding written `|00` (`[[@n|00]]` is "03" for the third).
+fn lookup(values: &Map<String, Value>, key: &str) -> Option<Value> {
+    let (name, pad) = match key.split_once('|') {
+        Some((n, p)) => (n.trim(), p.trim().len()),
+        None => (key.trim(), 0),
+    };
+    let v = values.get(name)?.clone();
+    if pad == 0 {
+        return Some(v);
+    }
+    match v.as_f64() {
+        Some(n) => Some(Value::String(format!("{:0pad$}", n.round() as i64))),
+        None => Some(v),
+    }
+}
+
+/// Whether `r` (a placeholder, padding included) is a position: `@n`, `@count`, `@i` (in a
+/// repeated layer) or `@count.<master>`, the master being one of `masters`.
+fn is_position(r: &str, masters: &BTreeSet<String>) -> bool {
+    let name = r.split_once('|').map_or(r, |(n, _)| n).trim();
+    matches!(name, "@n" | "@count" | "@i") || name.strip_prefix("@count.").is_some_and(|m| masters.contains(m))
+}
+
+/// The prefix of a repeated layer's copies (`seg` → `seg-1`, `seg-2`…).
+fn copy_of(id: &str, base: &str) -> bool {
+    id.strip_prefix(base).and_then(|r| r.strip_prefix('-')).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `v` with each `{"$step": {"before": …, "at": …, "after": …}}` replaced by the entry for copy
+/// `i` of a repeated layer in instance `n`: before it, at it, after it (a missing entry: none).
+fn stepped(v: &Value, i: usize, n: usize) -> Option<Value> {
+    match v {
+        Value::Object(o) if o.contains_key("$step") => {
+            let key = match i.cmp(&n) {
+                std::cmp::Ordering::Less => "before",
+                std::cmp::Ordering::Equal => "at",
+                std::cmp::Ordering::Greater => "after",
+            };
+            o["$step"].get(key).and_then(|x| stepped(x, i, n))
+        }
+        Value::Object(o) => Some(Value::Object(o.iter().filter_map(|(k, x)| stepped(x, i, n).map(|y| (k.clone(), y))).collect())),
+        Value::Array(a) => Some(Value::Array(a.iter().filter_map(|x| stepped(x, i, n)).collect())),
+        other => Some(other.clone()),
+    }
+}
+
+fn round6(x: f64) -> Value {
+    serde_json::Number::from_f64((x * 1e6).round() / 1e6).map_or(Value::Null, Value::Number)
+}
+
+/// A master layer with `"$each": {"x": [left, right], "gap": g}`: `count` copies side by side from
+/// `left` to `right` (ids `<id>-1`…, equal widths, `gap` between them), each with `[[@i]]` its
+/// number and its `$step` values for instance `n`. Any other layer: itself.
+fn repeated(layer: &Value, count: usize, n: usize) -> Result<Vec<Value>, String> {
+    let Some(each) = layer.get("$each") else { return Ok(vec![layer.clone()]) };
+    let id = layer["id"].as_str().unwrap_or("");
+    let (Some(left), Some(right)) = (each["x"][0].as_f64(), each["x"][1].as_f64()) else {
+        return Err(format!("layer `{id}`: `$each` needs `x`: [left, right]"));
+    };
+    let gap = each["gap"].as_f64().unwrap_or(0.0);
+    let width = if count == 0 { 0.0 } else { (right - left - gap * (count as f64 - 1.0)) / count as f64 };
+    if count > 0 && width <= 0.0 {
+        return Err(format!("layer `{id}`: {count} copies do not fit between {left} and {right}"));
+    }
+    let mut out = Vec::new();
+    for i in 1..=count {
+        let mut copy = stepped(layer, i, n).unwrap_or(Value::Null);
+        let Some(o) = copy.as_object_mut() else { continue };
+        o.remove("$each");
+        o.insert("id".into(), Value::String(format!("{id}-{i}")));
+        o.insert("x".into(), round6(left + (i as f64 - 1.0) * (width + gap)));
+        o.insert("width".into(), round6(width));
+        let mut at = Map::new();
+        at.insert("@i".into(), Value::from(i));
+        out.push(fill(&copy, &at));
+    }
+    Ok(out)
 }
 
 fn is_color(s: &str) -> bool {
@@ -224,6 +304,8 @@ const INSTANCE_KEYS: [&str; 4] = ["id", "master", "values", "overrides"];
 pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
     let mut errors = Vec::new();
     let masters: Vec<Value> = timeline["components"]["scenes"].as_array().cloned().unwrap_or_default();
+    let master_ids: BTreeSet<String> = masters.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect();
+    let bound: Vec<Value> = timeline["components"]["bound"].as_array().cloned().unwrap_or_default();
     let shared: Vec<Value> = timeline["components"]["layers"].as_array().cloned().unwrap_or_default();
     let shared_ids: BTreeSet<String> = shared.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
 
@@ -239,7 +321,7 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
         collect_strings(&m["scene"], &mut strings);
         for s in strings {
             for r in slot_refs(&s) {
-                if !slot_ids.contains(r) {
+                if !slot_ids.contains(r.split_once('|').map_or(r, |(n, _)| n).trim()) && !is_position(r, &master_ids) {
                     errors.push(err(id, format!("scene master `{id}` uses `[[{r}]]`, which is not one of its slots")));
                 }
             }
@@ -256,10 +338,34 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
         }
     }
 
+    for b in &bound {
+        let mut strings = Vec::new();
+        collect_strings(&b["value"], &mut strings);
+        let scene = b["scene"].as_str().unwrap_or("");
+        if b["layer"].as_str().is_none() || b["field"].as_str().is_none() {
+            errors.push(err(scene, "a bound field needs `scene`, `layer`, `field` and `value`"));
+        }
+        for r in strings.iter().flat_map(|x| slot_refs(x)) {
+            let name = r.split_once('|').map_or(r, |(n, _)| n).trim();
+            if !name.strip_prefix("@count.").is_some_and(|m| master_ids.contains(m)) {
+                errors.push(err(scene, format!("a bound field uses `[[{r}]]`: only `[[@count.<master>]]` can be bound outside a master")));
+            }
+        }
+    }
     let Some(scenes) = timeline.get_mut("scenes").and_then(Value::as_array_mut) else {
         return if errors.is_empty() { Ok(()) } else { Err(errors) };
     };
-    for scene in scenes.iter_mut() {
+    // Positions: how many instances each master has, and which one each instance is (in scene order).
+    let mut counts = Map::new();
+    let mut place = Vec::with_capacity(scenes.len());
+    for scene in scenes.iter() {
+        place.push(scene.get("master").and_then(Value::as_str).filter(|m| master_ids.contains(*m)).map(|m| {
+            let n = counts.get(&format!("@count.{m}")).and_then(Value::as_u64).unwrap_or(0) + 1;
+            counts.insert(format!("@count.{m}"), Value::from(n));
+            n as usize
+        }));
+    }
+    for (index, scene) in scenes.iter_mut().enumerate() {
         let scene_id = scene["id"].as_str().unwrap_or("").to_string();
         // 1. An instance: its master, filled, with its overrides and its extra layers.
         if let Some(master_id) = scene.get("master").and_then(Value::as_str).map(str::to_string) {
@@ -278,7 +384,12 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
                     }
                 }
             }
-            let values = slot_values(master, given.as_ref());
+            let mut values = slot_values(master, given.as_ref());
+            let n = place[index].unwrap_or(1);
+            let count = counts.get(&format!("@count.{master_id}")).and_then(Value::as_u64).unwrap_or(1) as usize;
+            values.extend(counts.clone());
+            values.insert("@n".into(), Value::from(n));
+            values.insert("@count".into(), Value::from(count));
             // The overrides go on the master first (they may keep a `[[slot]]`, as when only a
             // narration's voice differs), then everything is filled: scene fields (a `null` removes
             // one), then the master's layers, patched or left out.
@@ -290,14 +401,23 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
                 own = merged(&own, &Value::Object(fields));
             }
             let master_layers: Vec<Value> = own["layers"].as_array().cloned().unwrap_or_default();
-            let master_ids: BTreeSet<String> = master_layers.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
+            let layer_ids: BTreeSet<String> = master_layers.iter().filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
             let mut patched = Vec::new();
+            // Repeated layers: their copies are the master's too (and stale ones go).
+            let each_ids: Vec<String> = master_layers.iter().filter(|l| l.get("$each").is_some()).filter_map(|l| l["id"].as_str().map(str::to_string)).collect();
             for l in master_layers {
                 let lid = l["id"].as_str().unwrap_or("").to_string();
-                match overrides["layers"].get(&lid) {
-                    Some(Value::Null) => {}
-                    Some(patch) => patched.push(merged(&l, patch)),
-                    None => patched.push(l),
+                let l = match overrides["layers"].get(&lid) {
+                    Some(Value::Null) => continue,
+                    Some(patch) => merged(&l, patch),
+                    None => l,
+                };
+                match repeated(&l, count, n) {
+                    Ok(copies) => patched.extend(copies),
+                    Err(e) => {
+                        errors.push(err(&scene_id, e));
+                        patched.push(l);
+                    }
                 }
             }
             own["layers"] = Value::Array(patched);
@@ -309,7 +429,7 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
             // What the scene had besides its master's layers and the shared ones: its extra layers.
             for l in scene["layers"].as_array().into_iter().flatten() {
                 let lid = l["id"].as_str().unwrap_or("");
-                if !master_ids.contains(lid) && !shared_ids.contains(lid) {
+                if !layer_ids.contains(lid) && !shared_ids.contains(lid) && !each_ids.iter().any(|b| copy_of(lid, b)) {
                     layers.push(l.clone());
                 }
             }
@@ -341,6 +461,14 @@ pub fn materialize(timeline: &mut Value) -> Result<(), Vec<TemplateError>> {
                 layer = merged(&layer, patch);
             }
             layers.push(fitted(layer, scene_ms));
+        }
+        // 3. Bound fields: a field of one of its layers that says how many instances a master has
+        //    (`components.bound`; one whose scene or layer is gone does nothing).
+        for b in bound.iter().filter(|b| b["scene"].as_str() == Some(scene_id.as_str())) {
+            let (Some(lid), Some(field)) = (b["layer"].as_str(), b["field"].as_str()) else { continue };
+            if let Some(layer) = layers.iter_mut().find(|l| l["id"].as_str() == Some(lid)).and_then(Value::as_object_mut) {
+                layer.insert(field.to_string(), fill(&b["value"], &counts));
+            }
         }
         if let Some(o) = scene.as_object_mut() {
             o.insert("layers".into(), Value::Array(layers));
@@ -523,16 +651,24 @@ mod tests {
     /// The fixture the editor's `components.ts` is checked against too.
     #[test]
     fn components_fixture() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/components/basic.json");
-        let mut fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let mut got = fixture["input"].clone();
-        materialize(&mut got).unwrap();
-        if std::env::var_os("VIMMER_UPDATE_FIXTURES").is_some() {
-            fixture["expected"] = got;
-            std::fs::write(&path, serde_json::to_string_pretty(&fixture).unwrap() + "\n").unwrap();
-            return;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/components");
+        let mut got_all = Vec::new();
+        for name in ["basic.json", "positions.json"] {
+            let path = dir.join(name);
+            let mut fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let mut got = fixture["input"].clone();
+            materialize(&mut got).unwrap();
+            if std::env::var_os("VIMMER_UPDATE_FIXTURES").is_some() {
+                fixture["expected"] = got.clone();
+                std::fs::write(&path, serde_json::to_string_pretty(&fixture).unwrap() + "\n").unwrap();
+            } else {
+                assert_eq!(got, fixture["expected"], "{name}: run with VIMMER_UPDATE_FIXTURES=1 after a deliberate change");
+            }
+            let t: VideoTimeline = serde_json::from_value(got.clone()).unwrap();
+            crate::validate(&t).unwrap();
+            got_all.push(got);
         }
-        assert_eq!(got, fixture["expected"], "run with VIMMER_UPDATE_FIXTURES=1 after a deliberate change");
+        let got = got_all.swap_remove(0);
         // It renders as an ordinary timeline.
         let t: VideoTimeline = serde_json::from_value(got.clone()).unwrap();
         crate::validate(&t).unwrap();
@@ -542,6 +678,46 @@ mod tests {
         assert!(got["scenes"][1].get("narration").is_none());
         let has = |i: usize, id: &str| got["scenes"][i]["layers"].as_array().unwrap().iter().any(|l| l["id"] == id);
         assert!(has(1, "detail") && !has(2, "detail"));
+    }
+
+    #[test]
+    fn positions_number_the_instances_and_repeat_a_row() {
+        let seg = json!({"id": "seg", "kind": "shape", "x": 0, "y": 0.05, "width": 0, "height": 0.005,
+            "fill": {"$step": {"before": "#111111", "at": "#ff0000", "after": "#cccccc"}},
+            "keyframes": {"$step": {"at": [{"at_ms": 0, "scale": 0.4}, {"at_ms": 500, "scale": 1.0}]}},
+            "$each": {"x": [0.1, 0.92], "gap": 0.02}});
+        let num = json!({"id": "num", "kind": "text", "x": 0, "y": 0, "width": 0.5, "text": "[[@n|00]] / [[@count|00]]", "font_size": 0.03});
+        let mut v = json!({"fps": 30, "resolution": {"width": 1080, "height": 1920}, "subtitles": [],
+            "components": {
+                "scenes": [{"id": "point", "name": "Point", "slots": [], "scene": {"duration_ms": 3000, "layers": [seg, num]}}],
+                "bound": [{"scene": "intro", "layer": "count", "field": "to", "value": "[[@count.point]]"},
+                          {"scene": "intro", "layer": "kicker", "field": "text", "value": "[[@count.point]] things"},
+                          {"scene": "gone", "layer": "x", "field": "text", "value": "[[@count.point]]"}]},
+            "scenes": [
+                {"id": "intro", "duration_ms": 3000, "layers": [
+                    {"id": "count", "kind": "counter", "x": 0, "y": 0, "width": 0.3, "from": 0, "to": 9},
+                    {"id": "kicker", "kind": "text", "x": 0, "y": 0.2, "width": 0.5, "text": "9 things", "font_size": 0.03}]},
+                {"id": "p1", "master": "point", "values": {}},
+                {"id": "p2", "master": "point", "values": {}, "layers": [{"id": "seg-7", "kind": "shape", "x": 0, "y": 0, "width": 0.1, "height": 0.1}]},
+                {"id": "p3", "master": "point", "values": {}}]});
+        materialize(&mut v).unwrap();
+        let s = &v["scenes"];
+        assert_eq!(s[0]["layers"][0]["to"], 3, "a bound number");
+        assert_eq!(s[0]["layers"][1]["text"], "3 things");
+        assert_eq!(ids(&s[2]), ["seg-1", "seg-2", "seg-3", "num"], "a stale copy goes");
+        assert_eq!(s[2]["layers"][3]["text"], "02 / 03");
+        let fills: Vec<&str> = (0..3).map(|i| s[2]["layers"][i]["fill"].as_str().unwrap()).collect();
+        assert_eq!(fills, ["#111111", "#ff0000", "#cccccc"]);
+        assert!(s[2]["layers"][0].get("keyframes").is_none() && s[2]["layers"][1]["keyframes"].is_array());
+        let xs: Vec<f64> = (0..3).map(|i| s[2]["layers"][i]["x"].as_f64().unwrap()).collect();
+        assert_eq!((xs, s[2]["layers"][0]["width"].as_f64().unwrap()), (vec![0.1, 0.38, 0.66], 0.26));
+        assert!(s[2]["layers"][0].get("$each").is_none());
+        let t: VideoTimeline = serde_json::from_value(v.clone()).unwrap();
+        crate::validate(&t).unwrap();
+        // Only counts can be bound outside a master.
+        let mut bad = v.clone();
+        bad["components"]["bound"][0]["value"] = json!("[[@n]]");
+        assert!(materialize(&mut bad).unwrap_err()[0].message.contains("only `[[@count.<master>]]`"));
     }
 
     #[test]

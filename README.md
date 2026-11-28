@@ -724,10 +724,30 @@ In the editor:
 - **+ Scene** lists the project's masters under **This project**: a new instance (`customer-4`)
   with the examples, ready to fill in.
 
+**Numbering and rows that follow the instances.** Inside a master, `[[@n]]` is this instance's
+place among the master's instances (in scene order) and `[[@count]]` how many there are; `|00`
+pads with zeros (`"[[@n|00]] / [[@count|00]]"` → `02 / 05`). A master layer with `"$each": {"x":
+[left, right], "gap": g}` is repeated once per instance across that span (ids `seg-1`, `seg-2`…,
+equal widths), and in it `[[@i]]` is the copy's number and `{"$step": {"before": …, "at": …,
+"after": …}}` picks a value by whether the copy comes before this instance, is it, or comes after
+(a missing entry: no value), as in a progress row:
+
+```json
+{ "id": "seg", "kind": "shape", "x": 0, "y": 0.045, "width": 0, "height": 0.005, "$each": { "x": [0.08, 0.92], "gap": 0.02 },
+  "fill": { "$step": { "before": "#161412", "at": "#d9381e", "after": "#d8d0c3" } },
+  "keyframes": { "$step": { "at": [{ "at_ms": 0, "scale": 0.4 }, { "at_ms": 500, "scale": 1 }] } } }
+```
+
+Outside a master, a field of a layer can show how many instances a master has:
+`components.bound` lists `{"scene", "layer", "field", "value"}` with `[[@count.<master>]]` in the
+value (a title card's "5 things", a counter's `to`). In the editor, **Count of…** on a text or
+counter layer binds it (a text's first number becomes the count), and typing over a bound field
+makes it plain text again. Numbers from a place are derived: typing over them is not kept; edit
+the master's text instead (typing `[[@n]]` into a master text in "The master" scope works).
+
 The video templates Testimonials, Tips list, Product intro, By the numbers and Profile come with
-masters and shared layers. What depends on how many instances there are (the progress segments,
-"01 / 05", "5 things") is not updated when you add one later: it is an override or a text you
-change by hand.
+masters and shared layers; their progress rows, "01 / 05" numbers and Tips list's count follow
+the instances, so a fourth customer gets a fourth segment everywhere.
 
 ## Commands
 
