@@ -14,6 +14,7 @@ mod assets_ai;
 mod assets_cmd;
 mod avatar_cmd;
 mod beats_cmd;
+mod breakdown_cmd;
 mod check_cmd;
 mod cut_cmd;
 mod edit_cmd;
@@ -352,6 +353,8 @@ async fn main() -> ExitCode {
         return expand_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "beats") {
         return beats_cmd::main(args);
+    } else if args.get(1).is_some_and(|a| a == "breakdown") {
+        return breakdown_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "rasterize") {
         return rasterize_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "music") {

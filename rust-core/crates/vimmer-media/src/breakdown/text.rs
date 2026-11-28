@@ -1,0 +1,655 @@
+//! Text on screen: recognition of sampled frames with the macOS Vision framework, and the
+//! merging of what was read in several frames into text **items**.
+//!
+//! Vision is reached through a small Swift program, `ocr_helper.swift`, embedded in this crate
+//! and compiled with the system's `swiftc` on first use into the user's cache folder (keyed by
+//! a hash of its source, so a changed helper is compiled again). It is run as a child process
+//! like every other tool here (`run_limited`, with a timeout), takes many images per call and
+//! prints one JSON line per image. `$VIMMER_OCR_HELPER` names a prebuilt helper instead (the
+//! desktop app can ship one). Without macOS, without a Swift compiler or when the helper fails,
+//! [`OcrEngine::locate`] says why, and the breakdown runs without text.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::process::{run_limited, Limits};
+use crate::MediaError;
+
+/// Environment variable naming a prebuilt OCR helper.
+pub const ENV_OCR_HELPER: &str = "VIMMER_OCR_HELPER";
+/// The helper's source.
+pub const HELPER_SOURCE: &str = include_str!("ocr_helper.swift");
+/// Languages asked of Vision, in order of preference.
+pub const OCR_LANGUAGES: &str = "zh-Hans,zh-Hant,ja-JP,en-US";
+
+/// One line Vision read in one image. Box in fractions of the image, origin top left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OcrLine {
+    pub text: String,
+    pub conf: f32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Height of one line when this is a block of several (see [`join_lines`]); 0: `h`.
+    #[serde(default, skip_serializing)]
+    pub line_h: f32,
+}
+
+/// The located helper.
+#[derive(Debug, Clone)]
+pub struct OcrEngine {
+    pub binary: PathBuf,
+}
+
+fn source_hash() -> String {
+    crate::video_norm::fingerprint_str(HELPER_SOURCE)
+}
+
+impl OcrEngine {
+    /// The helper: `$VIMMER_OCR_HELPER`, else the one compiled for this source in `cache`
+    /// (compiled now when missing; about 20 s once). `Err` says why text recognition is not
+    /// available.
+    pub fn locate(cache: &Path) -> Result<Self, String> {
+        if let Some(p) = std::env::var_os(ENV_OCR_HELPER).filter(|p| !p.is_empty()) {
+            let p = PathBuf::from(p);
+            return if p.is_file() {
+                Ok(Self { binary: p })
+            } else {
+                Err(format!("{ENV_OCR_HELPER} names {}, which does not exist", p.display()))
+            };
+        }
+        if !cfg!(target_os = "macos") {
+            return Err("text recognition uses the macOS Vision framework, which this system does not have".into());
+        }
+        let binary = cache.join(format!("vimmer-ocr-{}", source_hash()));
+        if binary.is_file() {
+            return Ok(Self { binary });
+        }
+        std::fs::create_dir_all(cache).map_err(|e| format!("cannot create {}: {e}", cache.display()))?;
+        let src = cache.join(format!("vimmer-ocr-{}.swift", source_hash()));
+        std::fs::write(&src, HELPER_SOURCE).map_err(|e| format!("cannot write {}: {e}", src.display()))?;
+        let part = binary.with_extension("part");
+        let mut cmd = Command::new("xcrun");
+        cmd.args(["swiftc", "-O", "-o"]).arg(&part).arg(&src);
+        let out = run_limited(cmd, &Limits::none().with_timeout(Duration::from_secs(300)))
+            .map_err(|e| format!("cannot compile the text recognition helper (is a Swift compiler installed? `xcode-select --install`): {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let tail: Vec<&str> = err.lines().rev().take(4).collect();
+            return Err(format!(
+                "the text recognition helper did not compile (install the Command Line Tools: `xcode-select --install`): {}",
+                tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+            ));
+        }
+        std::fs::rename(&part, &binary).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&src);
+        Ok(Self { binary })
+    }
+
+    /// Reads every image; one result per image, in order.
+    pub fn read(&self, images: &[PathBuf], limits: &Limits) -> Result<Vec<Vec<OcrLine>>, MediaError> {
+        let mut out = Vec::with_capacity(images.len());
+        // Batches keep the command line short and the timeout meaningful.
+        for chunk in images.chunks(64) {
+            let mut cmd = Command::new(&self.binary);
+            cmd.args(["--langs", OCR_LANGUAGES]).args(chunk);
+            let secs = 30 + 2 * chunk.len() as u64;
+            let res = run_limited(cmd, &limits.with_timeout(Duration::from_secs(secs)))?;
+            if !res.status.success() {
+                return Err(MediaError::Video {
+                    path: chunk[0].display().to_string(),
+                    reason: format!("text recognition failed: {}", String::from_utf8_lossy(&res.stderr).trim()),
+                });
+            }
+            let text = String::from_utf8_lossy(&res.stdout);
+            let mut lines = text.lines().filter(|l| l.contains("\"image\""));
+            for _ in chunk {
+                let parsed = lines
+                    .next()
+                    .and_then(|l| serde_json::from_str::<HelperLine>(l).ok())
+                    .map(|h| h.lines)
+                    .unwrap_or_default();
+                out.push(parsed);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Deserialize)]
+struct HelperLine {
+    #[serde(default)]
+    lines: Vec<OcrLine>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Merging lines into items
+
+/// What a text item probably is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextKind {
+    Title,
+    Body,
+    /// A burned-in caption or subtitle: changes every few seconds, low and centred, or the
+    /// same words as the speech.
+    Caption,
+    /// Small text (a credit, a date, a source).
+    Label,
+    /// The same small text near an edge in most of the video (a channel name, a logo).
+    Watermark,
+}
+
+/// Text read at one sample time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    /// Time in the video, ms.
+    pub at_ms: u64,
+    pub lines: Vec<OcrLine>,
+}
+
+/// One text item of a shot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextItem {
+    pub text: String,
+    /// Box of the text, fractions of the frame (origin top left).
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Height of a line relative to the frame height (a rough font size).
+    pub size: f32,
+    /// When it is visible, ms in the video.
+    pub from_ms: u64,
+    pub to_ms: u64,
+    pub kind: TextKind,
+    /// Vision's confidence, the best seen (0..1).
+    pub confidence: f32,
+    /// How many samples it was read in.
+    pub seen: u32,
+    /// The item repeats what is said while it is visible (see [`SPEECH_MATCH`]): true for a
+    /// subtitle, and for a title the narrator reads out as it appears.
+    #[serde(default)]
+    pub matches_speech: bool,
+}
+
+/// Text reduced for comparison: lower case, no spaces or punctuation.
+pub fn normalize(text: &str) -> Vec<char> {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn levenshtein(a: &[char], b: &[char]) -> usize {
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + usize::from(ca != cb));
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// 1 - edit distance / longer length, on [`normalize`]d text.
+pub fn similarity(a: &str, b: &str) -> f32 {
+    let (a, b) = (normalize(a), normalize(b));
+    let long = a.len().max(b.len());
+    if long == 0 {
+        return if a.is_empty() && b.is_empty() { 1.0 } else { 0.0 };
+    }
+    1.0 - levenshtein(&a, &b) as f32 / long as f32
+}
+
+/// Character error rate of `found` against `truth` (edit distance / truth length).
+pub fn char_error_rate(truth: &str, found: &str) -> f32 {
+    let (t, f) = (normalize(truth), normalize(found));
+    if t.is_empty() {
+        return if f.is_empty() { 0.0 } else { 1.0 };
+    }
+    levenshtein(&t, &f) as f32 / t.len() as f32
+}
+
+/// Longest common subsequence length.
+fn lcs(a: &[char], b: &[char]) -> usize {
+    let mut prev = vec![0usize; b.len() + 1];
+    for ca in a {
+        let mut cur = vec![0usize; b.len() + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur[j + 1] = if ca == cb { prev[j] + 1 } else { prev[j + 1].max(cur[j]) };
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The fraction of `text`'s characters found, in order, in `speech` (both [`normalize`]d).
+pub fn covered_by(text: &str, speech: &str) -> f32 {
+    let (t, s) = (normalize(text), normalize(speech));
+    if t.is_empty() {
+        return 0.0;
+    }
+    lcs(&t, &s) as f32 / t.len() as f32
+}
+
+/// The same text: similar, or one the start of the other (a title typed in letter by letter
+/// or revealed word by word).
+fn same_text(a: &str, b: &str) -> bool {
+    // 0.8: OCR slips stay together, two captions that share words ("first caption line",
+    // "second caption line") do not.
+    if similarity(a, b) >= 0.8 {
+        return true;
+    }
+    let (na, nb) = (normalize(a), normalize(b));
+    let (short, long) = if na.len() <= nb.len() { (na, nb) } else { (nb, na) };
+    short.len() >= 3 && long.starts_with(&short)
+}
+
+fn iou(a: &OcrLine, b: &OcrLine) -> f32 {
+    let x0 = a.x.max(b.x);
+    let y0 = a.y.max(b.y);
+    let x1 = (a.x + a.w).min(b.x + b.w);
+    let y1 = (a.y + a.h).min(b.y + b.h);
+    let inter = (x1 - x0).max(0.0) * (y1 - y0).max(0.0);
+    let union = a.w * a.h + b.w * b.h - inter;
+    if union <= 0.0 {
+        0.0
+    } else {
+        inter / union
+    }
+}
+
+/// Same place: overlapping boxes, or the same left edge or centre on about the same line (text
+/// that grows keeps its anchor).
+fn same_place(a: &OcrLine, b: &OcrLine) -> bool {
+    if iou(a, b) >= 0.3 {
+        return true;
+    }
+    let same_row = ((a.y + a.h / 2.0) - (b.y + b.h / 2.0)).abs() < 0.6 * a.h.max(b.h);
+    let same_left = (a.x - b.x).abs() < 0.03;
+    let same_centre = ((a.x + a.w / 2.0) - (b.x + b.w / 2.0)).abs() < 0.03;
+    same_row && (same_left || same_centre)
+}
+
+struct Track {
+    obs: Vec<(usize, OcrLine)>,
+}
+
+/// Lines Vision reads in a frame that are not worth an item.
+fn keep_line(l: &OcrLine) -> bool {
+    let n = normalize(&l.text);
+    match n.len() {
+        0 => false,
+        1 => l.conf >= 0.8 && (crate::align::is_cjk(n[0]) || n[0].is_ascii_digit()),
+        _ => l.conf >= 0.3,
+    }
+}
+
+/// Joins the lines of one block of text read in one frame: a line directly below another (gap
+/// under 0.7 line heights), of about the same height (within 25 %; 15 % split wrapped titles,
+/// whose line boxes vary with ascenders and descenders, so a name and a slightly smaller role
+/// line under it are joined too), with the same left edge or
+/// the same centre, continues it. Vision reads a wrapped title as separate lines.
+pub fn join_lines(lines: &[OcrLine]) -> Vec<OcrLine> {
+    let mut sorted: Vec<OcrLine> = lines.iter().filter(|l| keep_line(l)).cloned().collect();
+    sorted.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut blocks: Vec<(OcrLine, OcrLine)> = Vec::new(); // (block, its last line)
+    for l in sorted {
+        let found = blocks.iter_mut().find(|(_, last)| {
+            let gap = l.y - (last.y + last.h);
+            let similar = (l.h - last.h).abs() <= 0.25 * l.h.max(last.h);
+            let aligned = (l.x - last.x).abs() < 0.02 || ((l.x + l.w / 2.0) - (last.x + last.w / 2.0)).abs() < 0.02;
+            gap > -0.3 * l.h && gap < 0.7 * l.h.max(last.h) && similar && aligned
+        });
+        match found {
+            Some((block, last)) => {
+                let cjk_join = block.text.chars().last().is_some_and(crate::align::is_cjk) && l.text.chars().next().is_some_and(crate::align::is_cjk);
+                if !cjk_join {
+                    block.text.push(' ');
+                }
+                block.text.push_str(l.text.trim());
+                let x1 = (block.x + block.w).max(l.x + l.w);
+                block.x = block.x.min(l.x);
+                block.w = x1 - block.x;
+                block.h = l.y + l.h - block.y;
+                block.conf = block.conf.min(l.conf);
+                block.line_h = if block.line_h > 0.0 { block.line_h } else { last.h };
+                *last = l;
+            }
+            None => blocks.push((l.clone(), l)),
+        }
+    }
+    blocks.into_iter().map(|(b, _)| b).collect()
+}
+
+/// Text items of one shot `[shot_from_ms, shot_to_ms)` from its samples (in time order). Kinds
+/// are a first guess; [`classify`] decides them with the whole video in view.
+pub fn merge_samples(samples: &[Sample], shot_from_ms: u64, shot_to_ms: u64) -> Vec<TextItem> {
+    let mut tracks: Vec<Track> = Vec::new();
+    for (si, s) in samples.iter().enumerate() {
+        let mut claimed = vec![false; tracks.len()];
+        for line in join_lines(&s.lines).iter() {
+            let found = tracks.iter().enumerate().position(|(ti, t)| {
+                let last = &t.obs.last().expect("an observation").1;
+                !claimed[ti] && t.obs.last().map(|o| o.0) != Some(si) && same_text(&last.text, &line.text) && (same_place(last, line) || similarity(&last.text, &line.text) >= 0.9)
+            });
+            match found {
+                Some(ti) => {
+                    claimed[ti] = true;
+                    tracks[ti].obs.push((si, line.clone()));
+                }
+                None => {
+                    tracks.push(Track { obs: vec![(si, line.clone())] });
+                    claimed.push(true);
+                }
+            }
+        }
+    }
+    let time = |i: usize| samples[i].at_ms;
+    let items: Vec<TextItem> = tracks
+        .into_iter()
+        .map(|t| {
+            // The text: the most frequent of the full-length readings.
+            let max_len = t.obs.iter().map(|(_, l)| normalize(&l.text).len()).max().unwrap_or(0);
+            let full: Vec<&OcrLine> = t.obs.iter().map(|(_, l)| l).filter(|l| normalize(&l.text).len() * 10 >= max_len * 9).collect();
+            let best = full
+                .iter()
+                .max_by(|a, b| {
+                    let ca = full.iter().filter(|o| o.text == a.text).count();
+                    let cb = full.iter().filter(|o| o.text == b.text).count();
+                    ca.cmp(&cb).then(a.conf.total_cmp(&b.conf))
+                })
+                .copied()
+                .expect("a reading");
+            let mid = |v: &mut Vec<f32>| {
+                v.sort_by(|a, b| a.total_cmp(b));
+                v[v.len() / 2]
+            };
+            let (mut xs, mut ys, mut ws, mut hs, mut ls) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            for l in &full {
+                xs.push(l.x);
+                ys.push(l.y);
+                ws.push(l.w);
+                hs.push(l.h);
+                ls.push(if l.line_h > 0.0 { l.line_h } else { l.h });
+            }
+            let (first, last) = (t.obs[0].0, t.obs[t.obs.len() - 1].0);
+            // Visible from half-way to the previous sample to half-way to the next one.
+            let from = if first == 0 { shot_from_ms } else { (time(first - 1) + time(first)) / 2 };
+            let to = if last + 1 >= samples.len() { shot_to_ms } else { (time(last) + time(last + 1)) / 2 };
+            let h = mid(&mut hs);
+            TextItem {
+                text: best.text.trim().to_string(),
+                x: mid(&mut xs),
+                y: mid(&mut ys),
+                w: mid(&mut ws),
+                h,
+                size: mid(&mut ls),
+                from_ms: from.max(shot_from_ms),
+                to_ms: to.min(shot_to_ms).max(from),
+                kind: TextKind::Body,
+                confidence: t.obs.iter().map(|(_, l)| l.conf).fold(0.0, f32::max),
+                seen: t.obs.len() as u32,
+                matches_speech: false,
+            }
+        })
+        .collect();
+    // A reading caught half-way through a reveal ("where you" of "... where you need them"),
+    // seen less often than the full text containing it, is not an item of its own.
+    let norms: Vec<String> = items.iter().map(|i| normalize(&i.text).into_iter().collect()).collect();
+    let keep: Vec<bool> = (0..items.len())
+        .map(|i| {
+            !(0..items.len()).any(|j| {
+                let (a, b) = (&items[i], &items[j]);
+                let overlaps = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                j != i && overlaps && norms[j].len() > norms[i].len() && norms[j].contains(&norms[i]) && b.seen > a.seen
+            })
+        })
+        .collect();
+    let mut items: Vec<TextItem> = items.into_iter().zip(keep).filter(|(_, k)| *k).map(|(i, _)| i).collect();
+    sort_reading_order(&mut items);
+    items
+}
+
+/// Top to bottom, then left to right within a line; items in the same place one after the
+/// other (captions) by time.
+pub fn sort_reading_order(items: &mut [TextItem]) {
+    items.sort_by(|a, b| {
+        let (ca, cb) = (a.y + a.h / 2.0, b.y + b.h / 2.0);
+        if (ca - cb).abs() < 0.5 * a.h.min(b.h) {
+            let overlap = (a.x + a.w).min(b.x + b.w) > a.x.max(b.x);
+            if overlap {
+                a.from_ms.cmp(&b.from_ms).then(a.x.total_cmp(&b.x))
+            } else {
+                a.x.total_cmp(&b.x)
+            }
+        } else {
+            ca.total_cmp(&cb)
+        }
+    });
+}
+
+/// A timed word of the speech, for telling subtitles from scene text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpokenWord {
+    pub text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+/// Size thresholds (line height / frame height).
+pub const TITLE_SIZE: f32 = 0.06;
+pub const LABEL_SIZE: f32 = 0.028;
+/// An item is a subtitle of the speech when at least [`SPEECH_MATCH`] of its letters are found,
+/// in order, in what is said while it is visible (±1 s), and at least [`SPEECH_BACK`] of what is
+/// said while it is visible is found in it (a title read out once while it stays on screen for
+/// a long sentence fails the second test).
+pub const SPEECH_MATCH: f32 = 0.7;
+pub const SPEECH_BACK: f32 = 0.35;
+
+/// Decides every item's kind with the whole video in view: `shots[i]` are the items of shot `i`
+/// and `(from, to)` its time; `words` the speech.
+pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
+    let n_shots = shots.len();
+    // Watermarks: the same small text near an edge in at least half of the shots (3 or more).
+    let mut marks: Vec<(String, f32, f32)> = Vec::new();
+    {
+        let mut seen: Vec<(String, f32, f32, usize)> = Vec::new();
+        for (_, _, items) in shots.iter() {
+            let mut here: Vec<usize> = Vec::new();
+            for it in items.iter().filter(|it| it.size < 0.045) {
+                let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
+                if !(cx < 0.25 || cx > 0.75 || cy < 0.15 || cy > 0.85) {
+                    continue;
+                }
+                match seen.iter().position(|(t, x, y, _)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
+                    Some(i) => {
+                        if !here.contains(&i) {
+                            seen[i].3 += 1;
+                            here.push(i);
+                        }
+                    }
+                    None => {
+                        seen.push((it.text.clone(), cx, cy, 1));
+                        here.push(seen.len() - 1);
+                    }
+                }
+            }
+        }
+        for (t, x, y, count) in seen {
+            if n_shots >= 3 && count >= 3 && count * 2 >= n_shots {
+                marks.push((t, x, y));
+            }
+        }
+    }
+    for (from, to, items) in shots.iter_mut() {
+        let shot_len = to.saturating_sub(*from).max(1);
+        let biggest = items.iter().map(|i| i.size).fold(0f32, f32::max);
+        let snapshot = items.clone();
+        for it in items.iter_mut() {
+            let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
+            let said = |from: u64, to: u64, mid_only: bool| -> String {
+                words
+                    .iter()
+                    .filter(|w| {
+                        if mid_only {
+                            let m = (w.start_ms + w.end_ms) / 2;
+                            m + 300 >= from && m <= to + 300
+                        } else {
+                            w.end_ms + 1000 > from && w.start_ms < to + 1000
+                        }
+                    })
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            // A subtitle of the speech: its words are said around it, and much of what is
+            // said while it shows is in it.
+            let forward = covered_by(&it.text, &said(it.from_ms, it.to_ms, false));
+            let back = covered_by(&said(it.from_ms, it.to_ms, true), &it.text);
+            // A subtitle goes when its words have been said (or when the shot ends).
+            let words_end = words
+                .iter()
+                .filter(|w| {
+                    let m = (w.start_ms + w.end_ms) / 2;
+                    m + 300 >= it.from_ms && m <= it.to_ms + 300
+                })
+                .map(|w| w.end_ms)
+                .max()
+                .unwrap_or(0);
+            let goes_with_words = it.to_ms <= words_end + 1200 || words_end + 300 >= *to;
+            it.matches_speech = normalize(&it.text).len() >= 2 && forward >= SPEECH_MATCH && back >= SPEECH_BACK;
+            let visible = it.to_ms.saturating_sub(it.from_ms);
+            let low_centred = cy > 0.62 && (cx - 0.5).abs() < 0.15;
+            // A line in the same place replaced by another within the shot.
+            let succeeded = snapshot.iter().any(|o| {
+                o.text != it.text
+                    && ((o.y + o.h / 2.0) - cy).abs() < 0.04
+                    && ((o.x + o.w / 2.0) - cx).abs() < 0.2
+                    && (o.from_ms >= it.to_ms.saturating_sub(300) || o.to_ms <= it.from_ms + 300)
+            });
+            it.kind = if marks.iter().any(|(t, x, y)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
+                TextKind::Watermark
+            } else if (it.matches_speech && (succeeded || (goes_with_words && (low_centred || visible * 10 < shot_len * 7))))
+                || (low_centred && succeeded && visible < 6000)
+            {
+                TextKind::Caption
+            } else if it.size >= TITLE_SIZE || (it.size >= 0.04 && it.size >= biggest * 0.999 && snapshot.len() > 1) {
+                TextKind::Title
+            } else if it.size < LABEL_SIZE {
+                TextKind::Label
+            } else {
+                TextKind::Body
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(text: &str, x: f32, y: f32, h: f32) -> OcrLine {
+        OcrLine { text: text.into(), conf: 0.9, x, y, w: 0.4, h, line_h: 0.0 }
+    }
+
+    fn samples(lines: Vec<Vec<OcrLine>>) -> Vec<Sample> {
+        lines.into_iter().enumerate().map(|(i, lines)| Sample { at_ms: i as u64 * 500, lines }).collect()
+    }
+
+    #[test]
+    fn the_same_text_in_several_frames_is_one_item() {
+        let s = samples(vec![
+            vec![line("Getting", 0.1, 0.4, 0.08)],
+            vec![line("Getting started", 0.1, 0.4, 0.08), line("Part 2", 0.1, 0.3, 0.03)],
+            vec![line("Getting started", 0.1, 0.4, 0.08), line("Part 2", 0.1, 0.3, 0.03)],
+            vec![line("Gettinq started", 0.1, 0.401, 0.08), line("Part 2", 0.1, 0.3, 0.03)],
+        ]);
+        let items = merge_samples(&s, 0, 2000);
+        assert_eq!(items.len(), 2, "{items:?}");
+        // Reading order: the label above comes first.
+        assert_eq!(items[0].text, "Part 2");
+        assert_eq!(items[1].text, "Getting started");
+        assert_eq!(items[1].seen, 4);
+        assert_eq!((items[1].from_ms, items[1].to_ms), (0, 2000));
+        assert_eq!((items[0].from_ms, items[0].to_ms), (250, 2000));
+    }
+
+    #[test]
+    fn changing_captions_are_separate_items_and_classified_as_captions() {
+        let s = samples(vec![
+            vec![line("Big title", 0.2, 0.2, 0.09), line("first caption line", 0.3, 0.85, 0.04)],
+            vec![line("Big title", 0.2, 0.2, 0.09), line("first caption line", 0.3, 0.85, 0.04)],
+            vec![line("Big title", 0.2, 0.2, 0.09), line("second caption here", 0.3, 0.85, 0.04)],
+            vec![line("Big title", 0.2, 0.2, 0.09), line("second caption here", 0.3, 0.85, 0.04)],
+        ]);
+        let items = merge_samples(&s, 0, 2000);
+        assert_eq!(items.len(), 3, "{items:?}");
+        let mut shots = vec![(0, 2000, items)];
+        classify(&mut shots, &[]);
+        let kinds: Vec<(String, TextKind)> = shots[0].2.iter().map(|i| (i.text.clone(), i.kind)).collect();
+        assert!(kinds.contains(&("Big title".into(), TextKind::Title)), "{kinds:?}");
+        assert!(kinds.contains(&("first caption line".into(), TextKind::Caption)), "{kinds:?}");
+        assert!(kinds.contains(&("second caption here".into(), TextKind::Caption)), "{kinds:?}");
+    }
+
+    #[test]
+    fn text_that_repeats_the_speech_is_a_caption() {
+        let items = merge_samples(&samples(vec![vec![line("你好世界", 0.3, 0.85, 0.05)]]), 0, 3000);
+        let mut shots = vec![(0, 3000, items)];
+        let words = vec![
+            SpokenWord { text: "你好".into(), start_ms: 100, end_ms: 600 },
+            SpokenWord { text: "世界".into(), start_ms: 600, end_ms: 2000 },
+        ];
+        classify(&mut shots, &words);
+        assert!(shots[0].2[0].matches_speech);
+        assert_eq!(shots[0].2[0].kind, TextKind::Caption);
+    }
+
+    #[test]
+    fn a_small_corner_text_in_most_shots_is_a_watermark() {
+        let mut shots: Vec<(u64, u64, Vec<TextItem>)> = (0..4)
+            .map(|i| {
+                let s = samples(vec![vec![line("@channel", 0.85, 0.92, 0.025), line(&format!("Shot {i} title"), 0.2, 0.4, 0.08)]]);
+                (i * 1000, i * 1000 + 1000, merge_samples(&s, i * 1000, i * 1000 + 1000))
+            })
+            .collect();
+        classify(&mut shots, &[]);
+        for (_, _, items) in &shots {
+            let mark = items.iter().find(|i| i.text == "@channel").unwrap();
+            assert_eq!(mark.kind, TextKind::Watermark);
+            assert_eq!(items.iter().find(|i| i.text != "@channel").unwrap().kind, TextKind::Title);
+        }
+    }
+
+    #[test]
+    fn the_lines_of_a_wrapped_title_are_one_block() {
+        let lines = vec![
+            line("Your notes are everywhere,", 0.14, 0.39, 0.08),
+            line("where you need them", 0.14, 0.475, 0.08),
+            line("small credit", 0.14, 0.58, 0.03),
+        ];
+        let blocks = join_lines(&lines);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].text, "Your notes are everywhere, where you need them");
+        assert!((blocks[0].line_h - 0.08).abs() < 1e-6);
+        assert!((blocks[0].h - 0.165).abs() < 1e-4);
+    }
+
+    #[test]
+    fn text_measures() {
+        assert!((similarity("Hello, World", "hello world") - 1.0).abs() < 1e-6);
+        assert!(similarity("abc", "xyz") < 0.01);
+        assert!((char_error_rate("abcd", "abed") - 0.25).abs() < 1e-6);
+        assert!((covered_by("你好", "我说你好呀") - 1.0).abs() < 1e-6);
+        assert!(same_text("Getting", "Getting started"));
+        assert!(!same_text("Go", "Going home"));
+    }
+}

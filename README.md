@@ -2416,6 +2416,52 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
 - Command line: `vimmer assets transcribe | understand <project> [--ids …] [--estimate]`,
   `vimmer generate-from-media <project> --intent "…" [--ids …] [--seconds N] [--estimate]`.
 
+## Breaking down a finished video (`vimmer breakdown`)
+
+The first step of "import a finished video, get an editable project with its structure": a
+local analysis of the video's skeleton. Nothing is sent anywhere and no model is called; there
+is no UI yet. The measurements, the rejected alternatives and the known failure cases are in
+`docs/导入成片-第1步-本地分析-报告.md`.
+
+```bash
+vimmer breakdown clip.mp4                    # the shot table
+vimmer breakdown clip.mp4 --out /tmp/bd      # + breakdown.json, frames/shot-NN.jpg, sheet.jpg
+vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on stdout
+# --no-text / --no-speech / --no-music, --language zh, --force (ignore the cache)
+```
+
+- **Shots** from the pixels (every frame decoded at 128 px): hard cuts frame-accurate, dissolves,
+  fades through black/white, wipes and other transitions with their length. A flash, a burned-in
+  caption changing and a title popping in are not cuts; a change of only part of the picture is
+  a cut with low confidence (`?` on the contact sheet), dropped when the text recognized before
+  it is still there after it. Shots under 0.2 s are merged; under 0.5 s flagged `short`. Each shot
+  has a representative frame (the stillest between 40 % and 85 % of it).
+- **Text on screen** with the macOS Vision framework (Chinese, Japanese, English), read every
+  0.5 s in each shot and merged into **items**: text, box (fractions of the frame), when it is
+  visible, size (line height / frame height) and kind: `title`, `body`, `caption`, `label`,
+  `watermark`. A caption that repeats the speech heard while it shows has `matches_speech`.
+  Vision is reached through a small Swift helper compiled on first use with the system's `swiftc`
+  into `~/Library/Caches/vimmer/ocr` (`VIMMER_OCR_HELPER` names a prebuilt one). Without it the
+  analysis runs and says text recognition is unavailable and why.
+- **Speech** through the usual whisper setup, split by shot (a sentence goes whole to the shot
+  where most of it is spoken); **music**: tempo and beat confidence (`vimmer beats`), and how many
+  cuts fall within 70 ms of a beat compared with chance.
+- **The JSON** (`vimmer-breakdown/1`): `video` (size, fps, length, orientation, `background` and
+  `accent` colours), `text_recognition` / `speech` / `music` (each says whether it ran and why
+  not), `shots[]` (`start_ms`, `end_ms`, frames, `starts: {kind, transition_ms}`, `confidence`,
+  `note`, `short`, `frame`, `text[]`, `speech: {text, sentences}`, `on_beat`) and `timings`. It is
+  cached by the file's content key in `<public>/generated/media/<key>/breakdown/`, next to the
+  other derived files (outside a checkout: `~/Library/Caches/vimmer/media`), with the frames and
+  the contact sheet; analysing the same file again takes milliseconds.
+- **Speed** on an M1: a 60 s 1080p video takes about 21 s the first time (decoding and shots 1 s,
+  text 11 s, whisper 7 s); shots alone (`--no-text --no-speech --no-music`) 3 s.
+- **Accuracy** on rendered templates, scene-library samples and ffmpeg-made clips (report set,
+  never tuned on): 53 of 55 boundaries found, 1 false, cuts within one frame; 95 of 97 texts
+  found at 98.4 % character accuracy. Real footage will be worse; the report says where.
+- Library: `vimmer_media::breakdown` (`frames`, `shots`, `text`, `speech`, `sheet`). The test set
+  is made by `scripts/breakdown/` (`make_test_clips.py`, `truth_from_timeline.py`) and scored by
+  `eval_breakdown.py`; `ffmpeg_baseline.py` scores ffmpeg's own scene score for comparison.
+
 ## Quality check
 
 `vimmer check` finds quality problems in a timeline before rendering, and in its MP4 after.

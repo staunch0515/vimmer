@@ -1,0 +1,167 @@
+//! Speech of a finished video, split by shot.
+//!
+//! Recognition is the existing whisper path ([`crate::WhisperCli`]); its tokens become words
+//! here, words become sentences with [`crate::segments_from_words`] (a new one after clause
+//! punctuation or a pause of 0.7 s), and each sentence goes **whole** to the shot in which most
+//! of its time is spoken (ties: the earlier shot). A sentence entirely in a gap between shots
+//! cannot happen (shots cover the video).
+
+use serde::{Deserialize, Serialize};
+
+use crate::align::{is_cjk, RecognizedToken};
+use crate::understanding::{segments_from_words, Span, TimedWord};
+
+/// Words from whisper tokens: a token that starts with a space, or holds a CJK character,
+/// starts a new word; any other token continues the previous one (whisper splits words into
+/// pieces). Times in ms; texts keep their leading space so they concatenate to the text.
+pub fn words_from_tokens(tokens: &[RecognizedToken]) -> Vec<TimedWord> {
+    let mut out: Vec<TimedWord> = Vec::new();
+    for t in tokens {
+        if t.text.is_empty() {
+            continue;
+        }
+        let starts_word = t.text.starts_with(char::is_whitespace) || t.text.chars().any(is_cjk) || out.is_empty();
+        let continues_cjk = out.last().is_some_and(|w| w.text.chars().last().is_some_and(is_cjk));
+        let punct_only = t.text.chars().all(|c| !c.is_alphanumeric());
+        if punct_only && !out.is_empty() {
+            let last = out.last_mut().expect("a word");
+            last.text.push_str(&t.text);
+            last.end_ms = last.end_ms.max(t.end_ms);
+        } else if starts_word || continues_cjk {
+            out.push(TimedWord { text: t.text.clone(), start_ms: t.start_ms, end_ms: t.end_ms.max(t.start_ms) });
+        } else {
+            let last = out.last_mut().expect("a word");
+            last.text.push_str(&t.text);
+            last.end_ms = last.end_ms.max(t.end_ms);
+        }
+    }
+    out
+}
+
+/// What is said in one shot.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ShotSpeech {
+    /// The sentences, joined.
+    pub text: String,
+    /// The sentences (each wholly in this shot), times in the video.
+    pub sentences: Vec<Span>,
+}
+
+/// Splits the speech by shot: `shots` are `(from_ms, to_ms)` in order. A sentence belongs to
+/// the shot that holds most of its time.
+pub fn split_by_shot(words: &[TimedWord], shots: &[(u64, u64)]) -> Vec<ShotSpeech> {
+    let mut out = vec![ShotSpeech::default(); shots.len()];
+    if shots.is_empty() {
+        return out;
+    }
+    for s in segments_from_words(words) {
+        let overlap = |&(a, b): &(u64, u64)| s.end_ms.min(b).saturating_sub(s.start_ms.max(a));
+        let mut best = 0;
+        let mut best_ms = 0;
+        for (i, shot) in shots.iter().enumerate() {
+            let o = overlap(shot);
+            if o > best_ms {
+                best_ms = o;
+                best = i;
+            }
+        }
+        if best_ms == 0 {
+            // A zero-length sentence: the shot holding its start.
+            best = shots.iter().rposition(|&(a, _)| a <= s.start_ms).unwrap_or(0);
+        }
+        out[best].sentences.push(s);
+    }
+    for sp in &mut out {
+        let mut text = String::new();
+        for s in &sp.sentences {
+            let cjk = s.text.chars().next().is_some_and(is_cjk) && text.chars().last().is_some_and(is_cjk);
+            if !text.is_empty() && !cjk {
+                text.push(' ');
+            }
+            text.push_str(&s.text);
+        }
+        sp.text = text;
+    }
+    out
+}
+
+/// How the cuts sit on the music's beats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BeatFit {
+    /// Cuts within [`ON_BEAT_MS`] of a beat.
+    pub on_beat: usize,
+    pub cuts: usize,
+    /// What chance alone would give: `2 * ON_BEAT_MS / beat period`.
+    pub by_chance: f64,
+    /// Mean distance of a cut from its nearest beat, ms.
+    pub mean_offset_ms: f64,
+}
+
+/// A cut this close to a beat is on it (two frames at 30 fps).
+pub const ON_BEAT_MS: f64 = 70.0;
+
+/// How `cuts_ms` sit on `beats_ms` (sorted).
+pub fn beat_fit(cuts_ms: &[f64], beats_ms: &[f64], bpm: f64) -> BeatFit {
+    let mut on = 0;
+    let mut total = 0.0;
+    for &c in cuts_ms {
+        let d = beats_ms.iter().map(|b| (b - c).abs()).fold(f64::INFINITY, f64::min);
+        if d.is_finite() {
+            total += d;
+            on += usize::from(d <= ON_BEAT_MS);
+        }
+    }
+    let period = if bpm > 0.0 { 60_000.0 / bpm } else { f64::INFINITY };
+    BeatFit {
+        on_beat: on,
+        cuts: cuts_ms.len(),
+        by_chance: (2.0 * ON_BEAT_MS / period).min(1.0),
+        mean_offset_ms: if cuts_ms.is_empty() { 0.0 } else { (total / cuts_ms.len() as f64).round() },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(text: &str, s: u64, e: u64) -> TimedWord {
+        TimedWord { text: text.into(), start_ms: s, end_ms: e }
+    }
+
+    #[test]
+    fn tokens_become_words() {
+        let t = |s: &str, a, b| RecognizedToken::new(s, a, b);
+        let words = words_from_tokens(&[t(" Hel", 0, 100), t("lo", 100, 200), t(",", 200, 210), t(" world", 300, 500), t("你", 600, 700), t("好", 700, 800)]);
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, vec![" Hello,", " world", "你", "好"]);
+        assert_eq!((words[0].start_ms, words[0].end_ms), (0, 210));
+    }
+
+    #[test]
+    fn a_sentence_goes_to_the_shot_where_most_of_it_is_spoken() {
+        let words = vec![
+            w(" One", 0, 400),
+            w(" two.", 400, 900),
+            // Crosses the cut at 2000: 1500..2100 is mostly before it.
+            w(" Three", 1500, 1900),
+            w(" four.", 1900, 2100),
+            // 2800..3600, mostly after.
+            w(" Five", 2800, 2950),
+            w(" six.", 2950, 3600),
+        ];
+        let split = split_by_shot(&words, &[(0, 2000), (2000, 3000), (3000, 5000)]);
+        assert_eq!(split[0].text, "One two. Three four.");
+        assert_eq!(split[1].text, "");
+        assert_eq!(split[2].text, "Five six.");
+        assert_eq!(split[0].sentences.len(), 2);
+    }
+
+    #[test]
+    fn cuts_on_beats() {
+        let beats: Vec<f64> = (0..20).map(|i| i as f64 * 500.0).collect();
+        let fit = beat_fit(&[1000.0, 2030.0, 3250.0], &beats, 120.0);
+        assert_eq!(fit.on_beat, 2);
+        assert_eq!(fit.cuts, 3);
+        assert!((fit.by_chance - 0.28).abs() < 1e-9);
+    }
+}

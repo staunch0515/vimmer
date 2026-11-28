@@ -5,6 +5,7 @@ pub mod align;
 pub mod audio;
 pub mod avatar;
 pub mod beats;
+pub mod breakdown;
 mod cdp;
 pub mod chrome_local;
 pub mod estimate;
