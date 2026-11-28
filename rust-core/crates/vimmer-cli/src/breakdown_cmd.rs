@@ -197,6 +197,21 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
+/// Shot numbers as ranges: `3-5, 8`.
+fn ranges(v: &[usize]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        let mut j = i;
+        while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
+            j += 1;
+        }
+        out.push(if j > i { format!("#{}-#{}", v[i], v[j]) } else { format!("#{}", v[i]) });
+        i = j + 1;
+    }
+    out.join(", ")
+}
+
 /// The readable table.
 pub fn table(doc: &Breakdown) -> String {
     let v = &doc.video;
@@ -236,7 +251,20 @@ pub fn table(doc: &Breakdown) -> String {
         format!("music: not analysed ({})", m.reason.as_deref().unwrap_or("?"))
     };
     out.push_str(&format!("{text}; {speech}; {music}\n"));
-    out.push_str(&format!("{} shots\n\n", doc.shots.len()));
+    out.push_str(&format!("{} shots\n", doc.shots.len()));
+    for l in &doc.layouts {
+        let slots: Vec<&str> = l.slots.iter().map(|s| s.name.as_str()).collect();
+        out.push_str(&format!("layout {} used by {} shots ({}): slots {}\n", l.id, l.shots.len(), ranges(&l.shots), slots.join(" / ")));
+    }
+    for u in &doc.speech.unreliable {
+        out.push_str(&format!(
+            "speech: recognition repeated \"{}\" from {} to {}; dropped\n",
+            clip(&u.text, 60),
+            clock(u.start_ms),
+            clock(u.end_ms)
+        ));
+    }
+    out.push('\n');
     for s in &doc.shots {
         let start = match s.starts.kind {
             StartKind::Start | StartKind::Cut => kind(s.starts.kind).to_string(),
@@ -279,6 +307,13 @@ pub fn table(doc: &Breakdown) -> String {
         }
         if !s.speech.text.is_empty() {
             out.push_str(&format!("      says      \"{}\"\n", clip(&s.speech.text, 100)));
+        }
+        if s.speech.unreliable {
+            out.push_str("      says      (unreliable here: recognition repeated itself, and that was dropped)\n");
+        }
+        if let (Some(sl), Some(l)) = (&s.layout, s.layout.as_ref().and_then(|sl| doc.layouts.iter().find(|l| l.id == sl.id))) {
+            let filled: Vec<String> = l.slots.iter().zip(&sl.slots).filter_map(|(slot, v)| v.as_ref().map(|v| format!("{}=\"{}\"", slot.name, clip(v, 40)))).collect();
+            out.push_str(&format!("      layout {}: {}\n", sl.id, filled.join("  ")));
         }
         if !s.steps.is_empty() {
             out.push_str(&format!("      {} steps inside the shot:\n", s.steps.len()));

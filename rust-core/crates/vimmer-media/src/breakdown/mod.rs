@@ -10,6 +10,7 @@
 //! Measurements, rejected alternatives and known failures: `docs/导入成片-第1步-本地分析-报告.md`.
 
 pub mod frames;
+pub mod layouts;
 pub mod sheet;
 pub mod shots;
 pub mod speech;
@@ -37,7 +38,7 @@ use text::{classify, merge_samples, similarity, OcrEngine, OcrLine, Sample, Spok
 pub const SCHEMA: &str = "vimmer-breakdown/1";
 /// Bumped whenever the analysis changes its results: cached documents of older versions are
 /// made again.
-pub const ANALYSIS_VERSION: u32 = 2;
+pub const ANALYSIS_VERSION: u32 = 3;
 /// Folder of a file's breakdown inside its derived-files folder.
 pub const BREAKDOWN_DIR: &str = "breakdown";
 pub const BREAKDOWN_FILE: &str = "breakdown.json";
@@ -63,6 +64,10 @@ pub struct Breakdown {
     pub text_recognition: Availability,
     pub speech: SpeechFacts,
     pub music: MusicFacts,
+    /// Layouts used by several shots ([`layouts`]): where their text slots are. Added in
+    /// analysis version 3.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<layouts::Layout>,
     pub shots: Vec<Shot>,
     /// How long each stage took, ms (of the run that made this document).
     pub timings: Timings,
@@ -111,6 +116,10 @@ pub struct SpeechFacts {
     /// Recognized words, times in the video.
     #[serde(default)]
     pub words: Vec<Span>,
+    /// Stretches where recognition repeated one sentence over and over
+    /// ([`speech::repetition_loops`]), with that sentence. Their words are not in any shot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreliable: Vec<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +201,10 @@ pub struct Shot {
     /// version 2; older documents have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<Step>,
+    /// The layout this shot uses and the text of each of its slots (see `layouts`). Added in
+    /// analysis version 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<layouts::ShotLayout>,
 }
 
 /// A region of the frame, fractions (origin top left).
@@ -328,7 +341,31 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
             p.sort_unstable();
         }
     }
-    let mut wanted: Vec<usize> = plan.iter().flatten().copied().collect();
+    // Frames that look the same as the one read before them in the shot reuse its text: within
+    // 2 s when they differ very little, at any distance when not one thumbnail pixel changed
+    // (a static card is read once). Only the frames read, and the shots' frames, are extracted.
+    let mut to_read: Vec<usize> = Vec::new();
+    let mut same_as: Vec<(usize, usize)> = Vec::new();
+    for p in &plan {
+        let mut last: Option<usize> = None;
+        for &f in p {
+            let unchanged = |l: usize| {
+                (thumb_diff(&frames.thumbs[l], &frames.thumbs[f]) < 0.002 && f - l < (2.0 * fps) as usize) || steps::changed_fraction(&th, l, f) <= 0.0005
+            };
+            match last {
+                Some(l) if unchanged(l) => same_as.push((f, l)),
+                _ => {
+                    to_read.push(f);
+                    last = Some(f);
+                }
+            }
+        }
+    }
+    to_read.sort_unstable();
+    to_read.dedup();
+    let reading = matches!(ocr, Some(Ok(_)));
+    let mut wanted: Vec<usize> = if reading { to_read.clone() } else { Vec::new() };
+    wanted.extend(&reps);
     wanted.sort_unstable();
     wanted.dedup();
     extract_frames(&opts.ffmpeg, video, fps, &info, &wanted, &samples_dir, &opts.limits)?;
@@ -341,23 +378,6 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
         None => availability.reason = Some("not asked for".into()),
         Some(Err(why)) => availability.reason = Some(why.clone()),
         Some(Ok(engine)) => {
-            // Frames that look the same as the one read before them in the shot reuse its text.
-            let mut to_read: Vec<usize> = Vec::new();
-            let mut same_as: Vec<(usize, usize)> = Vec::new();
-            for p in &plan {
-                let mut last: Option<usize> = None;
-                for &f in p {
-                    match last {
-                        Some(l) if thumb_diff(&frames.thumbs[l], &frames.thumbs[f]) < 0.002 && f - l < (2.0 * fps) as usize => same_as.push((f, l)),
-                        _ => {
-                            to_read.push(f);
-                            last = Some(f);
-                        }
-                    }
-                }
-            }
-            to_read.sort_unstable();
-            to_read.dedup();
             progress(&format!("reading text in {} frames", to_read.len()));
             let files: Vec<PathBuf> = to_read.iter().map(|&f| file_of(f)).collect();
             match engine.read(&files, &opts.limits) {
@@ -403,7 +423,9 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
                 let none_new = ta.iter().all(|t| tb.iter().any(|u| similarity(t, u) >= 0.8));
                 // Text added, or the very same text (a highlight on it, switched on or off).
                 let same = kept && none_new && !tb.is_empty();
-                if (local && kept && (ta.len() > tb.len() || same)) || (bounded && same && tb.len() >= 2) {
+                // Text appearing on the unchanged background, all that was read before still there.
+                let adds = bounded && shots::classify_change(&th.frames[t - 2], &th.frames[t + 2], th.w, th.h) == shots::Change::Adds;
+                if (local && kept && (ta.len() > tb.len() || same)) || (bounded && same && tb.len() >= 2) || (adds && kept && !tb.is_empty() && ta.len() > tb.len()) {
                     let gone = spans.remove(i);
                     let prev = &mut spans[i - 1];
                     prev.end = gone.end;
@@ -421,7 +443,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
 
     // Speech.
     let t0 = Instant::now();
-    let mut speech = SpeechFacts { available: false, reason: None, language: opts.language.clone(), text: String::new(), words: Vec::new() };
+    let mut speech = SpeechFacts { available: false, reason: None, language: opts.language.clone(), text: String::new(), words: Vec::new(), unreliable: Vec::new() };
     let mut words: Vec<TimedWord> = Vec::new();
     if !info.has_audio {
         speech.reason = Some("the video has no sound".into());
@@ -435,7 +457,10 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
                     speech.language = crate::guess_language(&speech.text).map(String::from);
                 }
                 speech.words = w.iter().map(|w| Span { start_ms: w.start_ms, end_ms: w.end_ms, text: w.text.trim().to_string() }).collect();
-                words = w;
+                // What recognition repeated in a loop is not speech.
+                speech.unreliable = speech::repetition_loops(&w);
+                let looped = |x: &TimedWord| speech.unreliable.iter().any(|l| x.start_ms + 1 >= l.start_ms && x.end_ms <= l.end_ms + 1);
+                words = w.into_iter().filter(|x| !looped(x)).collect();
             }
             Err(MediaError::Cancelled) => return Err(MediaError::Cancelled),
             Err(e) => speech.reason = Some(e.to_string()),
@@ -471,7 +496,10 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
 
     // The shots.
     let times: Vec<(u64, u64)> = spans.iter().map(|s| (ms_of(s.start, fps), ms_of(s.end, fps))).collect();
-    let by_shot = split_by_shot(&words, &times);
+    let mut by_shot = split_by_shot(&words, &times);
+    for (sp, &(a, b)) in by_shot.iter_mut().zip(&times) {
+        sp.unreliable = speech.unreliable.iter().any(|l| l.end_ms.min(b).saturating_sub(l.start_ms.max(a)) >= 500.min(b.saturating_sub(a)));
+    }
     let spoken: Vec<SpokenWord> = words.iter().map(|w| SpokenWord { text: w.text.clone(), start_ms: w.start_ms, end_ms: w.end_ms }).collect();
     let mut items: Vec<(u64, u64, Vec<TextItem>)> = spans
         .iter()
@@ -486,6 +514,10 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
         })
         .collect();
     classify(&mut items, &spoken);
+    let (layouts, mut shot_layouts) = {
+        let refs: Vec<&[TextItem]> = items.iter().map(|(_, _, t)| t.as_slice()).collect();
+        layouts::find_layouts(&refs)
+    };
     let cut_ms: Vec<f64> = spans.iter().skip(1).filter(|s| s.starts == StartKind::Cut).map(|s| ms_of(s.start, fps) as f64).collect();
     if music.detected {
         music.cuts_on_beat = Some(beat_fit(&cut_ms, &beats_ms, music.bpm.unwrap_or(0.0)));
@@ -524,6 +556,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
             speech: sp,
             on_beat,
             steps,
+            layout: shot_layouts[i].take(),
         });
     }
     let _ = std::fs::remove_dir_all(&samples_dir);
@@ -547,6 +580,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
         text_recognition: availability,
         speech,
         music,
+        layouts,
         shots: shots_out,
         timings: Timings { total_ms: started.elapsed().as_millis() as u64, ..timings },
     };
@@ -559,7 +593,9 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
 /// The steps of a shot as reported: times, the text items inside each region (most of their
 /// box in it), the sentences said during each. With text recognition, a step whose region had text
 /// before it that is gone after its start is a `change`, and one whose region had no text
-/// before and has some after is an `appear`.
+/// before and has some after is an `appear`. With text recognition, a step with no text in its
+/// region and nothing said during it is dropped: a player's control bar showing up, a
+/// background drifting.
 fn steps_of_shot(found: &[StepSpan], text: &[TextItem], speech: &ShotSpeech, fps: f64, text_read: bool) -> Vec<Step> {
     let times: Vec<(u64, u64)> = found.iter().map(|s| (ms_of(s.start, fps), ms_of(s.end, fps))).collect();
     let said = split_by_steps(&speech.sentences, &times);
@@ -604,6 +640,9 @@ fn steps_of_shot(found: &[StepSpan], text: &[TextItem], speech: &ShotSpeech, fps
                 speech,
             }
         })
+        .filter(|s| !text_read || !s.text.is_empty() || !s.speech.sentences.is_empty())
+        .enumerate()
+        .map(|(k, s)| Step { index: k + 1, ..s })
         .collect()
 }
 
@@ -731,7 +770,8 @@ fn transcribe(ffmpeg: &Path, video: &Path, dir: &Path, tr: &dyn Transcriber, lan
         }
         std::fs::rename(&part, &wav)?;
     }
-    let request = TranscribeRequest { language, prompt: None };
+    // No context between windows: on long recordings whisper otherwise loops on one sentence.
+    let request = TranscribeRequest { language, prompt: None, no_context: true };
     let tokens = tr.transcribe(&wav, &request, limits)?;
     Ok(words_from_tokens(&tokens))
 }

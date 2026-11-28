@@ -2443,23 +2443,34 @@ vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on st
   each with its time, the region that changed (fractions of the frame), its kind (`highlight`,
   `appear`, `change`), the text items in the region and the sentences said during it. A step
   starts only on a layout that was still for half a second, so animations coming in are not
-  steps; footage that keeps moving has none. The contact sheet outlines each step's region.
+  steps; footage that keeps moving has none, and with text recognition a step with no text in
+  its region and nothing said during it (a player's control bar) is dropped. The contact sheet
+  outlines each step's region.
 - **Text on screen** with the macOS Vision framework (Chinese, Japanese, English), read every
-  0.5 s in each shot and merged into **items**: text, box (fractions of the frame), when it is
+  0.5 s in each shot (a frame whose thumbnail has not changed reuses the text read before it, so
+  a static card is read once) and merged into **items**: text, box (fractions of the frame), when it is
   visible, size (line height / frame height) and kind: `title`, `body`, `caption`, `label`,
   `watermark`. A caption that repeats the speech heard while it shows has `matches_speech`.
   Vision is reached through a small Swift helper compiled on first use with the system's `swiftc`
   into `~/Library/Caches/vimmer/ocr` (`VIMMER_OCR_HELPER` names a prebuilt one). Without it the
   analysis runs and says text recognition is unavailable and why.
-- **Speech** through the usual whisper setup, split by shot (a sentence goes whole to the shot
-  where most of it is spoken); **music**: tempo and beat confidence (`vimmer beats`), and how many
+- **Layouts**: shots whose text sits in the same places at the same sizes (a drill video's
+  cards, a deck's slides) are one layout with named slots (`title`, `body 1`, `label`,
+  `watermark` ...); each of its shots gives the text of each slot, so a video of 165 cards reads
+  as one scene and a table of rows.
+- **Speech** through the usual whisper setup, each 30-second window recognized without the text
+  before it as context (on long videos whisper otherwise loops on one sentence for minutes), split
+  by shot (a sentence goes whole to the shot where most of it is spoken). A sentence repeated
+  for 30 s or more, or 6 times in a row, is recognition looping: it is dropped, listed under
+  `speech.unreliable`, and the shots it covered say `unreliable`; **music**: tempo and beat confidence (`vimmer beats`), and how many
   cuts fall within 70 ms of a beat compared with chance.
 - **The JSON** (`vimmer-breakdown/1`): `video` (size, fps, length, orientation, `background` and
   `accent` colours), `text_recognition` / `speech` / `music` (each says whether it ran and why
   not), `shots[]` (`start_ms`, `end_ms`, frames, `starts: {kind, transition_ms}`, `confidence`,
   `note`, `short`, `frame`, `text[]`, `speech: {text, sentences}`, `on_beat`, `steps[]`) and
-  `timings`. `steps` came with analysis version 2 (the schema name is unchanged: older documents
-  simply have none, and are analysed again when read from the cache). It is
+  `timings`, and `layouts[]` with each shot's `layout`. `steps` came with analysis version 2 and
+  layouts with 3 (the schema name is unchanged: older documents simply have none, and are
+  analysed again when read from the cache). It is
   cached by the file's content key in `<public>/generated/media/<key>/breakdown/`, next to the
   other derived files (outside a checkout: `~/Library/Caches/vimmer/media`), with the frames and
   the contact sheet; analysing the same file again takes milliseconds.

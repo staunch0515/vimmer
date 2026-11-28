@@ -234,6 +234,7 @@ pub async fn align_to_voiceover(
             None => guess_language(&script).map(String::from),
         },
         prompt: Some(script.clone()),
+        no_context: false,
     };
     let wav = clip.wav.clone();
     let tokens = tokio::task::spawn_blocking(move || engine.transcribe(&wav, &request, &limits))

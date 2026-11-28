@@ -35,6 +35,10 @@ pub struct TranscribeRequest {
     pub language: Option<String>,
     /// Text the speech is expected to contain, passed to whisper as its initial prompt.
     pub prompt: Option<String>,
+    /// Recognize each 30-second window on its own, without the text of the windows before
+    /// it as context (`whisper-cli -mc 0`). For long recordings of unknown speech: with the
+    /// context, whisper can fall into repeating one sentence for minutes.
+    pub no_context: bool,
 }
 
 /// Turns a speech clip into timed tokens, with times relative to the start of the clip.
@@ -258,8 +262,10 @@ impl WhisperCli {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Without `no_context` the key is what it always was, so existing caches stay valid.
+        let nc = if request.no_context { "\nno-context" } else { "" };
         fnv1a(&format!(
-            "v1\n{model_name}\n{:?}\n{:?}\n{:?}\ngpu={}",
+            "v1\n{model_name}\n{:?}\n{:?}\n{:?}\ngpu={}{nc}",
             request.language, request.prompt, self.dtw, self.gpu
         ))
     }
@@ -288,6 +294,9 @@ impl WhisperCli {
         }
         if !self.gpu {
             cmd.arg("-ng");
+        }
+        if request.no_context {
+            cmd.args(["-mc", "0"]);
         }
         if let Some(preset) = dtw {
             // whisper.cpp silently skips DTW while flash attention is on.

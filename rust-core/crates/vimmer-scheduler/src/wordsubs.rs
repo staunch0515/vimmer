@@ -319,6 +319,7 @@ pub(crate) fn recognize_batch(
     let request = TranscribeRequest {
         language: batch.language.clone(),
         prompt: (!prompt.trim().is_empty()).then_some(prompt),
+        no_context: false,
     };
     if let [(clip, _, _)] = batch.members[..] {
         return Ok(vec![engine.transcribe(

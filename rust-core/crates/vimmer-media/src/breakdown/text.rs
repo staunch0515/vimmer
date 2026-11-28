@@ -292,24 +292,58 @@ fn keep_line(l: &OcrLine) -> bool {
     }
 }
 
+/// Length of a line in ems: a CJK character 1 em, any other 0.58 em, spaces not counted.
+pub fn ems(text: &str) -> f32 {
+    text.chars().filter(|c| !c.is_whitespace()).map(|c| if crate::align::is_cjk(c) { 1.0 } else { 0.58 }).sum()
+}
+
+/// Font size of a line estimated from its width: width per em. `None` for lines too short to
+/// say (under 2.5 ems).
+pub fn em_size(l: &OcrLine) -> Option<f32> {
+    let n = ems(&l.text);
+    (n >= 2.5).then(|| l.w / n)
+}
+
 /// Joins the lines of one block of text read in one frame: a line directly below another (gap
-/// under 0.7 line heights), of about the same height (within 25 %; 15 % split wrapped titles,
-/// whose line boxes vary with ascenders and descenders, so a name and a slightly smaller role
-/// line under it are joined too), with the same left edge or
-/// the same centre, continues it. Vision reads a wrapped title as separate lines.
+/// under 0.7 line heights), with the same left edge or the same centre, in the same font size,
+/// continues it. Vision reads a wrapped title as separate lines.
+///
+/// Same font size: line heights within 25 % (box heights vary with ascenders and descenders;
+/// 15 % split wrapped titles; 50 % when the widths per character agree within 10 %, as a mouse
+/// pointer or an apostrophe makes a box taller) and widths per character ([`em_size`]) within
+/// 20 % of the block's so far (30 % when the line is under 6 ems, as "come." ending a sentence): a paragraph in smaller type directly under a larger one, or a
+/// phonetic line under its sentence, is a block of its own. A line that nearly repeats the one
+/// above (the same sentence in traditional and simplified characters) is one too.
 pub fn join_lines(lines: &[OcrLine]) -> Vec<OcrLine> {
+    const EM_SPREAD: f32 = 0.2;
+    const EM_SPREAD_SHORT: f32 = 0.3;
     let mut sorted: Vec<OcrLine> = lines.iter().filter(|l| keep_line(l)).cloned().collect();
     sorted.sort_by(|a, b| a.y.total_cmp(&b.y));
-    let mut blocks: Vec<(OcrLine, OcrLine)> = Vec::new(); // (block, its last line)
+    // (block, its last line, width and ems of its lines long enough to measure)
+    let mut blocks: Vec<(OcrLine, OcrLine, f32, f32)> = Vec::new();
     for l in sorted {
-        let found = blocks.iter_mut().find(|(_, last)| {
+        let found = blocks.iter_mut().find(|(_, last, bw, bems)| {
             let gap = l.y - (last.y + last.h);
-            let similar = (l.h - last.h).abs() <= 0.25 * l.h.max(last.h);
+            let block_em = (*bems >= 2.5).then(|| *bw / *bems);
+            let em = match (em_size(&l), block_em) {
+                (Some(a), Some(b)) => Some((a - b).abs() / a.max(b)),
+                _ => None,
+            };
+            let spread = if ems(&l.text) < 6.0 || *bems < 6.0 { EM_SPREAD_SHORT } else { EM_SPREAD };
+            let em_ok = em.is_none_or(|d| d <= spread);
+            // A box made taller by something in the line (a mouse pointer, an accent) is
+            // forgiven when the widths per character agree closely.
+            let height_limit = if em.is_some_and(|d| d <= 0.1) { 0.5 } else { 0.25 };
+            let similar = (l.h - last.h).abs() <= height_limit * l.h.max(last.h) && em_ok && similarity(&l.text, &last.text) < 0.5;
             let aligned = (l.x - last.x).abs() < 0.02 || ((l.x + l.w / 2.0) - (last.x + last.w / 2.0)).abs() < 0.02;
             gap > -0.3 * l.h && gap < 0.7 * l.h.max(last.h) && similar && aligned
         });
         match found {
-            Some((block, last)) => {
+            Some((block, last, bw, bems)) => {
+                if ems(&l.text) >= 2.5 {
+                    *bw += l.w;
+                    *bems += ems(&l.text);
+                }
                 let cjk_join = block.text.chars().last().is_some_and(crate::align::is_cjk) && l.text.chars().next().is_some_and(crate::align::is_cjk);
                 if !cjk_join {
                     block.text.push(' ');
@@ -323,10 +357,14 @@ pub fn join_lines(lines: &[OcrLine]) -> Vec<OcrLine> {
                 block.line_h = if block.line_h > 0.0 { block.line_h } else { last.h };
                 *last = l;
             }
-            None => blocks.push((l.clone(), l)),
+            None => {
+                let n = ems(&l.text);
+                let (w, n) = if n >= 2.5 { (l.w, n) } else { (0.0, 0.0) };
+                blocks.push((l.clone(), l, w, n))
+            }
         }
     }
-    blocks.into_iter().map(|(b, _)| b).collect()
+    blocks.into_iter().map(|(b, ..)| b).collect()
 }
 
 /// Text items of one shot `[shot_from_ms, shot_to_ms)` from its samples (in time order). Kinds
@@ -451,6 +489,13 @@ pub const LABEL_SIZE: f32 = 0.028;
 pub const SHORT_LABEL_SIZE: f32 = 0.032;
 /// The smallest heading (see [`classify`]).
 pub const HEADING_SIZE: f32 = 0.02;
+/// Text larger than this is never a watermark.
+pub const WATERMARK_MAX_SIZE: f32 = 0.06;
+/// Text longer than this (letters and digits, a CJK character counting 2) is a paragraph: never
+/// a title.
+pub const PARAGRAPH_CHARS: usize = 90;
+/// A second large text clearly smaller than the largest (below this fraction of it) is body.
+pub const SECOND_TITLE: f32 = 0.85;
 /// Lines of a list start at the same left edge, within this (centred lines do not).
 pub const LIST_LEFT_EDGE: f32 = 0.015;
 /// Lines of a list differ in size by at most this fraction (a line with descenders reads taller).
@@ -471,32 +516,34 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
     // the time is not enough (a card shown for the whole video keeps all its text).
     let mut marks: Vec<(String, f32, f32)> = Vec::new();
     {
-        let mut seen: Vec<(String, f32, f32, usize, Vec<usize>)> = Vec::new();
+        // (text, centre x, centre y, shots, which shots, largest size)
+        let mut seen: Vec<(String, f32, f32, usize, Vec<usize>, f32)> = Vec::new();
         for (k, (_, _, items)) in shots.iter().enumerate() {
             let mut here: Vec<usize> = Vec::new();
-            for it in items.iter().filter(|it| it.size < 0.035) {
+            for it in items.iter().filter(|it| it.size < WATERMARK_MAX_SIZE) {
                 let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
                 let corner = (cx < 0.25 || cx > 0.75) && (cy < 0.15 || cy > 0.85);
                 let edge = cy < 0.07 || cy > 0.93 || cx < 0.06 || cx > 0.94;
                 if !(corner || edge) {
                     continue;
                 }
-                match seen.iter().position(|(t, x, y, _, _)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
+                match seen.iter().position(|(t, x, y, _, _, _)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
                     Some(i) => {
                         if !here.contains(&i) {
                             seen[i].3 += 1;
                             seen[i].4.push(k);
+                            seen[i].5 = seen[i].5.max(it.size);
                             here.push(i);
                         }
                     }
                     None => {
-                        seen.push((it.text.clone(), cx, cy, 1, vec![k]));
+                        seen.push((it.text.clone(), cx, cy, 1, vec![k], it.size));
                         here.push(seen.len() - 1);
                     }
                 }
             }
         }
-        for (t, x, y, count, in_shots) in seen {
+        for (t, x, y, count, in_shots, size) in seen {
             // The other text of the shots it is in, as one string per shot.
             let mut others: Vec<String> = in_shots
                 .iter()
@@ -504,7 +551,10 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
                 .collect();
             others.sort();
             others.dedup();
-            if n_shots >= 3 && count >= 3 && count * 2 >= n_shots && others.len() >= 2 {
+            // Small: in half of the shots. Larger (a brand name in a corner): in nearly all of
+            // many shots.
+            let often = if size < 0.035 { count >= 3 && count * 2 >= n_shots } else { count >= 5 && count * 5 >= n_shots * 4 };
+            if n_shots >= 3 && often && others.len() >= 2 {
                 marks.push((t, x, y));
             }
         }
@@ -527,6 +577,29 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
             })
             .collect();
         let biggest = items.iter().zip(&in_list).filter(|(_, l)| !**l).map(|(i, _)| i.size).fold(0f32, f32::max);
+        // The largest text of 3 characters or more, not a list row nor a paragraph.
+        let largest_wordy = items
+            .iter()
+            .zip(&in_list)
+            .filter(|(i, l)| !**l && normalize(&i.text).len() >= 3 && normalize(&i.text).iter().map(|c| if crate::align::is_cjk(*c) { 2 } else { 1 }).sum::<usize>() <= PARAGRAPH_CHARS)
+            .map(|(i, _)| i.size)
+            .fold(0f32, f32::max);
+        let wordy_ok = |i: &TextItem| normalize(&i.text).len() >= 3 && normalize(&i.text).iter().map(|c| if crate::align::is_cjk(*c) { 2 } else { 1 }).sum::<usize>() <= PARAGRAPH_CHARS;
+        let n_items = items.len();
+        // A title by its size: large, or the largest of the shot.
+        let title_sized = move |i: &TextItem, list: bool| {
+            !list
+                && i.size >= largest_wordy * SECOND_TITLE
+                && (i.size >= TITLE_SIZE || (normalize(&i.text).len() >= 3 && i.size >= 0.04 && i.size >= biggest * 0.999 && n_items > 1))
+        };
+        // When several texts are title-sized, the top one is the title and those under it are
+        // body (a sentence and its translations).
+        let top_large = items
+            .iter()
+            .zip(&in_list)
+            .filter(|(i, l)| wordy_ok(i) && title_sized(i, **l))
+            .map(|(i, _)| i.y)
+            .fold(f32::INFINITY, f32::min);
         // The heading of a layout: the largest text of at least 3 characters in the upper part
         // that is not a row of a list, clearly larger than the shot's typical text.
         // Candidates: words (3 characters or more, not a number in a badge) outside the list.
@@ -584,6 +657,11 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
             // A tag, a chip, a number: a few words.
             let short = if cjk * 2 >= chars { chars <= 6 } else { words <= 4 };
             let in_list = in_list[k];
+            let weight = normalize(&it.text).iter().map(|c| if crate::align::is_cjk(*c) { 2 } else { 1 }).sum::<usize>();
+            let paragraph = weight > PARAGRAPH_CHARS;
+            // A lesson or page number in a corner.
+            let corner_number = chars <= 3 && it.text.trim().chars().all(|c| c.is_ascii_digit() || c == '.' || c == '/' || c == ' ')
+                && (cx < 0.2 || cx > 0.8) && (cy < 0.15 || cy > 0.85);
             let low_centred = cy > 0.62 && (cx - 0.5).abs() < 0.15;
             // A line in the same place replaced by another within the shot.
             let succeeded = snapshot.iter().any(|o| {
@@ -598,7 +676,12 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
                 || (low_centred && succeeded && visible < 6000)
             {
                 TextKind::Caption
-            } else if heading == Some(k) || (!in_list && (it.size >= TITLE_SIZE || (chars >= 3 && it.size >= 0.04 && it.size >= biggest * 0.999 && snapshot.len() > 1))) {
+            } else if corner_number {
+                TextKind::Label
+            } else if !paragraph
+                && (heading == Some(k)
+                    || (title_sized(it, in_list) && it.y <= top_large + 0.01))
+            {
                 TextKind::Title
             } else if in_list {
                 TextKind::Body
@@ -652,6 +735,41 @@ mod tests {
             assert_eq!(kind(l), TextKind::Label, "{l}");
         }
         assert!(shots[0].2.iter().all(|i| i.kind != TextKind::Watermark && i.kind != TextKind::Caption));
+    }
+
+    #[test]
+    fn drill_cards_have_one_title_a_corner_number_and_a_brand_watermark() {
+        let sentences = ["I'm sure I'll be fine.", "How much do you earn?", "It's very nice of you to come.", "When shall we meet again?", "I don't like this kind of music."];
+        let mut shots: Vec<(u64, u64, Vec<TextItem>)> = sentences
+            .iter()
+            .enumerate()
+            .map(|(k, sentence)| {
+                let k = k as u64;
+                let items = vec![
+                    TextItem { w: 0.02, ..item(&(k + 8).to_string(), 0.03, 0.04, 0.045) },
+                    TextItem { w: 0.13, ..item("知心英文", 0.85, 0.04, 0.045) },
+                    TextItem { w: 0.6, ..item(sentence, 0.2, 0.34, 0.09) },
+                    TextItem { w: 0.34, ..item("/aɪm ʃʊr aɪl bi faɪn./", 0.33, 0.48, 0.05) },
+                    TextItem { w: 0.36, ..item(&format!("我確信會沒事的{k}。"), 0.32, 0.65, 0.07) },
+                    TextItem { w: 0.36, ..item(&format!("我确信会没事的{k}。"), 0.32, 0.76, 0.07) },
+                ];
+                (k * 12_000, k * 12_000 + 12_000, items)
+            })
+            .collect();
+        classify(&mut shots, &[]);
+        for (_, _, items) in &shots {
+            let kinds: Vec<TextKind> = items.iter().map(|i| i.kind).collect();
+            assert_eq!(kinds, vec![TextKind::Label, TextKind::Watermark, TextKind::Title, TextKind::Body, TextKind::Body, TextKind::Body], "{items:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_paragraph_is_body_whatever_its_size() {
+        let para = "The difficulty of this sentence is to understand that this is what the master said to Tzu-Kung, and why.";
+        let mut shots = vec![(0u64, 10_000u64, vec![item("Analects No.02-13", 0.05, 0.04, 0.11), item(para, 0.22, 0.3, 0.07)])];
+        classify(&mut shots, &[]);
+        assert_eq!(shots[0].2[0].kind, TextKind::Title);
+        assert_eq!(shots[0].2[1].kind, TextKind::Body);
     }
 
     #[test]
@@ -728,13 +846,36 @@ mod tests {
 
     #[test]
     fn the_lines_of_a_wrapped_title_are_one_block() {
+        // Widths as rendered: 0.58 em per Latin character, an em of 0.045 of the frame width.
+        let wide = |l: OcrLine, em: f32| OcrLine { w: em * 0.58 * l.text.chars().filter(|c| !c.is_whitespace()).count() as f32, ..l };
         let lines = vec![
-            line("Your notes are everywhere,", 0.14, 0.39, 0.08),
-            line("where you need them", 0.14, 0.475, 0.08),
-            line("small credit", 0.14, 0.58, 0.03),
+            wide(line("Your notes are everywhere,", 0.14, 0.39, 0.08), 0.045),
+            wide(line("where you need them", 0.14, 0.475, 0.08), 0.045),
+            wide(line("small credit", 0.14, 0.58, 0.03), 0.017),
         ];
         let blocks = join_lines(&lines);
         assert_eq!(blocks.len(), 2);
+        // A paragraph in clearly smaller type right under it, same left edge: its own block.
+        let para = vec![
+            wide(line("Tzu-Kung asked the master for the way.", 0.2, 0.22, 0.07), 0.04),
+            wide(line("Confucius said: first, practice it.", 0.2, 0.3, 0.07), 0.04),
+            // As measured on the slide: 27 % lower, 22 % narrower per character.
+            wide(line("The difficulty of this sentence is to", 0.2, 0.38, 0.051), 0.031),
+            wide(line("understand who the master said it to.", 0.2, 0.44, 0.051), 0.031),
+        ];
+        assert_eq!(join_lines(&para).len(), 2);
+        // The same sentence in traditional and simplified characters: two items.
+        let cjk = |t: &str, y: f32| OcrLine { w: 0.06 * t.chars().count() as f32, ..line(t, 0.3, y, 0.07) };
+        assert_eq!(join_lines(&[cjk("我確信會沒事的。", 0.62), cjk("我确信会没事的。", 0.71)]).len(), 2);
+        // A centred sentence wrapped before its last word, then its phonetics in smaller type:
+        // the tall box of the first line (an apostrophe) does not keep "come." away from it.
+        let card = vec![
+            OcrLine { w: 0.718, ..line("It's very nice of you to", 0.137, 0.256, 0.145) },
+            OcrLine { w: 0.201, ..line("come.", 0.401, 0.436, 0.086) },
+            OcrLine { w: 0.475, ..line("/rts veri nars Av ju tu kam./", 0.263, 0.548, 0.074) },
+        ];
+        let joined = join_lines(&card);
+        assert_eq!(joined.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), vec!["It's very nice of you to come.", "/rts veri nars Av ju tu kam./"]);
         assert_eq!(blocks[0].text, "Your notes are everywhere, where you need them");
         assert!((blocks[0].line_h - 0.08).abs() < 1e-6);
         assert!((blocks[0].h - 0.165).abs() < 1e-4);

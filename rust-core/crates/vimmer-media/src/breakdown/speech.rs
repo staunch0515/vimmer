@@ -45,6 +45,39 @@ pub struct ShotSpeech {
     pub text: String,
     /// The sentences (each wholly in this shot), times in the video.
     pub sentences: Vec<Span>,
+    /// Recognition repeated itself during this shot ([`repetition_loops`]): what it heard
+    /// there was dropped, and what is left may be incomplete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreliable: bool,
+}
+
+/// A run of the same sentence this long is recognition looping, not someone repeating it (s).
+pub const LOOP_MIN_S: u64 = 30;
+/// ... as is a run of this many.
+pub const LOOP_MIN_COUNT: usize = 6;
+
+/// Stretches where recognition repeated itself: runs of the same sentence (letters and digits
+/// compared, at least 8 of them), one after another, lasting [`LOOP_MIN_S`] or more or
+/// [`LOOP_MIN_COUNT`] times or more. A teacher reading a sentence three times in ten seconds
+/// is not one. Each stretch with the repeated sentence.
+pub fn repetition_loops(words: &[TimedWord]) -> Vec<Span> {
+    let key = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let sentences = segments_from_words(words);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < sentences.len() {
+        let k = key(&sentences[i].text);
+        let mut j = i + 1;
+        while j < sentences.len() && key(&sentences[j].text) == k {
+            j += 1;
+        }
+        let (from, to) = (sentences[i].start_ms, sentences[j - 1].end_ms);
+        if k.chars().count() >= 8 && j - i >= 2 && (to.saturating_sub(from) >= LOOP_MIN_S * 1000 || j - i >= LOOP_MIN_COUNT) {
+            out.push(Span { start_ms: from, end_ms: to, text: sentences[i].text.clone() });
+        }
+        i = j;
+    }
+    out
 }
 
 /// Splits the speech by shot: `shots` are `(from_ms, to_ms)` in order. A sentence belongs to
@@ -184,6 +217,24 @@ mod tests {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, vec![" Hello,", " world", "你", "好"]);
         assert_eq!((words[0].start_ms, words[0].end_ms), (0, 210));
+    }
+
+    #[test]
+    fn a_sentence_repeated_for_a_minute_is_a_loop_and_read_three_times_is_not() {
+        let mut words = Vec::new();
+        // Read three times in 12 s.
+        for k in 0..3u64 {
+            words.push(w(" How much do you earn?", k * 4000, k * 4000 + 1500));
+        }
+        words.push(w(" Fine, thanks.", 13_000, 14_000));
+        // Then the same sentence every 4 s for 40 s.
+        for k in 0..10u64 {
+            words.push(w(" I would like to see my son.", 20_000 + k * 4000, 21_500 + k * 4000));
+        }
+        let loops = repetition_loops(&words);
+        assert_eq!(loops.len(), 1, "{loops:?}");
+        assert_eq!((loops[0].start_ms, loops[0].end_ms), (20_000, 57_500));
+        assert!(loops[0].text.contains("see my son"));
     }
 
     #[test]
