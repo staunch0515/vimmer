@@ -256,7 +256,7 @@ export type MediaProgress = {
 export type TemplateSlot = {
   id: string;
   label: string;
-  kind: "text" | "number" | "color" | "image";
+  kind: "text" | "number" | "color" | "image" | "video";
   example: string | number;
   hint?: string;
   /** Text: most characters. Number: largest value. */
@@ -266,6 +266,20 @@ export type TemplateSlot = {
   required?: boolean;
   /** The text is spoken (narration). */
   spoken?: boolean;
+};
+
+/** An optional, repeated part of a video template (`vimmer_storyboard::template_groups::Group`):
+ *  "3 to 5 points". Its count goes to the shell under its id. */
+export type TemplateGroup = {
+  id: string;
+  /** The form's heading ("Points"). */
+  label: string;
+  /** What one item is called ("point"); absent: the label. */
+  item?: string;
+  /** The least number of items (absent: 1). The most is `items.length`. */
+  min?: number;
+  /** Each item's slot ids, in order. */
+  items: string[][];
 };
 
 /** A video template: a whole timeline with named places to fill. */
@@ -282,6 +296,10 @@ export type TemplateInfo = {
   goodFor?: string[];
   /** How many scenes the video has. */
   scenes?: number;
+  /** Its optional, repeated parts (absent or empty: none). */
+  groups?: TemplateGroup[];
+  /** Scenes with every group at its least (absent: `scenes`). */
+  minScenes?: number;
   /** `thumb.jpg` of the template (a path for `fileUrl`), or null. */
   thumb: string | null;
   /** `preview.mp4`: a short, silent, sped-up look at the sample video, or null. */

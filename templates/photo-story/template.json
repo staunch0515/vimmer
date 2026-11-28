@@ -2,17 +2,17 @@
   "schema": "vimmer-template/1",
   "id": "photo-story",
   "name": "Photo story",
-  "description": "A calm 40-second story in five pictures: a title over a stack of prints, each picture full screen with a slow camera move and its caption, one shown as a framed print, and an ending with all five. Narration over every picture, soft crossfades and calm music.",
+  "description": "A calm story in three to five pictures (40 seconds with five): a title over a stack of prints, each picture full screen with a slow camera move and its caption, the third shown as a framed print, and an ending with all of them. Narration over every picture, soft crossfades and calm music.",
   "orientation": "landscape",
   "duration_s": 40,
-  "summary": "Five pictures with captions and narration, slow camera moves and crossfades.",
+  "summary": "Three to five pictures with captions and narration, slow camera moves and crossfades.",
   "good_for": [
     "Trips and holidays",
     "Events",
     "How it was made"
   ],
   "poster_ms": 3600,
-  "guidance": "Write a short, warm story told in five pictures, in the order the description gives. You cannot see the pictures: each caption names the moment the description says that picture shows, in one short line (no \"in this picture\"). The narration for a picture adds to its caption instead of repeating it, in the first person when the description is personal. Keep the title plain and specific, and the ending line a quiet thought rather than a summary. Never invent places, dates or names the description does not give; leave optional fields empty when it does not say.",
+  "guidance": "Write a short, warm story told in three to five pictures, one per picture the description mentions (five when it gives five or more), in the order it gives. You cannot see the pictures: each caption names the moment the description says that picture shows, in one short line (no \"in this picture\"). The narration for a picture adds to its caption instead of repeating it, in the first person when the description is personal. Keep the title plain and specific, and the ending line a quiet thought rather than a summary. Never invent places, dates or names the description does not give; leave optional fields empty when it does not say.",
   "slots": [
     {
       "id": "title",
@@ -136,7 +136,7 @@
       "kind": "text",
       "max": 160,
       "example": "This is the story of a weekend up north, in five pictures.",
-      "hint": "Spoken over the title. One sentence.",
+      "hint": "Spoken over the title. One sentence; if it says how many pictures, say the number used.",
       "spoken": true
     },
     {
@@ -192,6 +192,41 @@
       "example": "Some places stay with you long after you leave.",
       "hint": "Spoken over the ending.",
       "spoken": true
+    }
+  ],
+  "groups": [
+    {
+      "id": "photo",
+      "label": "Pictures",
+      "item": "picture",
+      "min": 3,
+      "items": [
+        [
+          "photo_1",
+          "caption_1",
+          "narration_1"
+        ],
+        [
+          "photo_2",
+          "caption_2",
+          "narration_2"
+        ],
+        [
+          "photo_3",
+          "caption_3",
+          "narration_3"
+        ],
+        [
+          "photo_4",
+          "caption_4",
+          "narration_4"
+        ],
+        [
+          "photo_5",
+          "caption_5",
+          "narration_5"
+        ]
+      ]
     }
   ]
 }

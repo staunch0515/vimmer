@@ -298,6 +298,16 @@
 .st-template-fields .field.wide { grid-column: 1 / -1; }
 .st-template-fields textarea { width: 100%; resize: vertical; }
 .st-template-fields input { width: 100%; }
+/* An optional, repeated part ("3 to 5 points") and a picture or clip field (TemplateDialog.tsx). */
+.st-template-group { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px 12px; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.st-template-group legend { padding: 0 6px; font-size: 12px; font-weight: 600; }
+.st-template-item { width: 100%; border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.st-template-item:first-of-type { border-top: 0; padding-top: 0; }
+.st-template-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st-template-item-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.st-template-item-fields .field.wide { grid-column: 1 / -1; }
+.st-media-slot { display: flex; align-items: center; gap: 6px; min-height: 30px; min-width: 0; }
+.st-media-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .st-count { margin-left: 8px; font-size: 11px; font-family: var(--mono); }
 .st-count.bad { color: var(--danger); }
 .st-color { display: flex; gap: 6px; align-items: center; }

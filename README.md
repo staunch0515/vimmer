@@ -1438,15 +1438,22 @@ kept while the dialog is open (its card says **Started**).
 The form shows the template's fields (texts, numbers, a color); each shows the template's own
 example as its placeholder, and a field left empty keeps that example, so **Create project** with
 nothing typed gives the sample video. The project is an ordinary one: every scene, layer and
-keyframe can be edited afterwards. A template's pictures start as its placeholders; swap in your
-own in the asset panel (**Replace file…** keeps every scene that uses it). **Write it for me**
+keyframe can be edited afterwards. A template's pictures and clips start as its placeholders:
+**Choose file…** on such a field picks your own file (it is imported into the new project like any
+import, a phone video converted when needed, and the placeholder is not kept), or swap it later in
+the asset panel (**Replace file…** keeps every scene that uses it). A template's optional parts
+("3 to 5 points") are a section of the form that says how many the video will have, with
+**Remove** on each item (the later ones move up) and **+ Add** within the template's range.
+**Write it for me**
 asks Claude to write the fields from your description: it only fills those fields within their
 limits and cannot change the video's structure, the cost is shown first, and only the description
 and the template's field list are sent, after you confirm. What it writes lands in the form to
-read and change; values that do not fit are listed and not used.
+read and change; values that do not fit are listed and not used. It may write fewer items of an
+optional part than the most (a point it has nothing for is not padded), and the form's count
+follows what it wrote.
 
-Nine templates ship, six 16:9 and three 9:16 (with four or more in both formats the gallery shows
-its All / 16:9 / 9:16 switch):
+Eleven templates ship, seven 16:9 and four 9:16 (with four or more in both formats the gallery
+shows its All / 16:9 / 9:16 switch):
 
 | template | format | about | what it is | look |
 |---|---|---|---|---|
@@ -1459,6 +1466,11 @@ its All / 16:9 / 9:16 switch):
 | `profile` **Profile** (人物介绍) | 16:9 | 32 s, 5 scenes | a real person: portrait with name, role and years, three moments each with a photo, the year and a few factual lines, a quote with its source | editorial, cream paper, framed photos, big accent years; reflective music |
 | `field-report` **Field report** (现场纪实) | 16:9 | 41 s, 7 scenes | a real event: headline over the scene with place and date, four photos with factual captions and a photo credit, four facts at a glance, a closing line | dark documentary look; upright photos beside their caption, wide ones with a news-style caption bar; reflective music |
 | `testimonials` **Testimonials** (客户评价) | 9:16 | 27 s, 5 scenes | an opening over your own picture with five stars, three customers (round photo, their words, name, a rating that counts up), a button | warm cream, progress segments, a large quote mark; warm music |
+| `talking-head` **Talking head** (口播) | 9:16 | about 34 s with the sample, 3–9 scenes | an opening card (title, your name), your opening take with a lower third, 0 to 3 key points (a card, then your take for it with the point pinned on top), an ending card with a button | your clips full screen with their own sound and automatic subtitles from their speech, accent cards between takes; quiet music that ducks under the speech |
+| `footage-montage` **Footage montage** (素材混剪) | 16:9 | about 22 s, 5–8 scenes | a title card, 3 to 6 of your clips each with an optional caption, an ending card | muted clips cut to upbeat music with beat sync, slow pushes and drifts, mostly hard cuts; boxed captions |
+
+The counts in the first three are their most: tips list takes 3 to 5 points, photo story 3 to 5
+pictures, and product intro's proof scene is optional (0 or 1).
 
 Photo story's slots: `title` (40), `subtitle` (where and when, 50, optional), `photo_1`..`photo_5`
 (images; placeholders in its `assets/`), `caption_1`..`caption_5` (70), `ending` (50), `credit`
@@ -1466,7 +1478,9 @@ Photo story's slots: `title` (40), `subtitle` (where and when, 50, optional), `p
 `narration_end`. Tips list's slots: `kicker` (the line above the title, 32), `title` (the topic,
 40), `point_1_title`..`point_5_title` (36) and `point_1_body`..`point_5_body` (100), `wrap_title`
 (36), `wrap_body` (80, optional), `cta` (22), `accent_color`, and the spoken `narration_intro`,
-`narration_1`..`narration_5`, `narration_wrap`.
+`narration_1`..`narration_5`, `narration_wrap`. Points 4 and 5 (and pictures 4 and 5) are
+optional: the "5" on the title card, the progress segments, "01 / 05" and the photo strip at the
+end follow the number used.
 
 By the numbers: `title` (44), `period` (32), for each of three numbers `stat_N_value` (a number,
 0 and up), `stat_N_prefix` (4, optional), `stat_N_suffix` (8, optional) and `stat_N_label` (60);
@@ -1493,9 +1507,9 @@ frame), `caption_1`..`caption_4` (90), `photo_credit` (50), `facts_title` (30),
 `detail_N` (40, optional) and `rating_N` (a number 0..5); `closing` (40), `cta` (22), `link` (36,
 optional), `accent_color`, and five spoken lines.
 
-Every template has a fixed number of items (the format has no optional scenes). All eight newer
-ones are written by `scripts/templates/write_template_timelines.py` (edit it and run it again
-rather than the JSON). The drawn placeholder pictures come from
+The six templates added with the real-photo work have a fixed number of items (they could use
+groups later). Tips list, Photo story and these six are written by
+`scripts/templates/write_template_timelines.py` (edit it and run it again rather than the JSON). The drawn placeholder pictures come from
 `scripts/templates/photo-story/draw_placeholders.py`, `scripts/templates/event-invite/draw_placeholders.py`
 (a stage cover and a speaker silhouette) and `scripts/templates/before-after/draw_placeholders.py`
 (the same living room before and after): SVG drawn there, rasterized with `vimmer rasterize`, so
@@ -1524,6 +1538,18 @@ person's mouth.**
 Each template's `guidance` tells the model the same: use only facts, names, quotes and ratings the
 description gives, and leave a field empty rather than invent one.
 
+Talking head's slots: `kicker` (28,
+optional), `title` (48), `speaker_name` (28), `speaker_role` (40, optional), the clip
+`clip_intro`, then per key point `point_k_title` (40) and the clip `clip_k` (k = 1..3), `ending`
+(48), `cta` (22), `handle` (30, optional), `accent_color`. Footage montage's: `title` (40),
+`kicker` (40, optional), per cut `clip_k` and `caption_k` (40, optional; k = 1..6), `ending` (40),
+`credit` (40, optional), `accent_color`. Both are written by
+`scripts/templates/write_video_templates.py`; their placeholder clips by
+`scripts/templates/clips/make_placeholder_clips.py` (a drawn presenter with speech from macOS
+`say`, and slow camera moves over the photo-story drawings; nothing third-party): the four
+talking-head takes are 4–5.7 s, 720x1280, 97–138 KB each, the six footage clips 3.4 s, 960x540,
+no sound, 37–54 KB each.
+
 A template is a folder under `templates/`:
 
 ```text
@@ -1543,12 +1569,52 @@ empty). All three are optional, so older template files load unchanged. `thumb.j
 
 A slot is `{ id, label, kind, example, hint?, max?, min?, required?, spoken? }` with kind `text`
 (`max` characters, 200 by default), `number` (`min`..`max`; a string that is exactly its
-placeholder becomes a JSON number), `color` or `image` (a file of the project). A blank value takes
-the `example`; an optional text (`required: false`) may be emptied. Loading a template checks it:
-every placeholder names a slot, every slot is used, the examples alone make a valid timeline, and
-the gallery fields keep their limits. From the command line: `vimmer template list`, and
+placeholder becomes a JSON number), `color`, `image` (a file of the project) or `video` (a video
+file of the project: `.mp4`, `.mov`, `.m4v`, `.webm`). A blank value takes the `example`; an
+optional text (`required: false`) may be emptied, and a text layer left empty is then left out (an
+empty caption would still draw its box). Loading a template checks it: every placeholder names a
+slot, every slot is used, the examples alone make a valid timeline (also with every optional text
+emptied, and at every count of its groups), and the gallery fields keep their limits.
+
+**Optional and repeated parts** (`groups`, `vimmer-storyboard/src/template_groups.rs`). A group is
+a part of the video that may appear fewer times: `{ "id": "point", "label": "Points", "item":
+"point", "min": 3, "items": [["point_1_title", "point_1_body", "narration_1"], …] }`. Each item
+lists its slots; every item has the same kinds of slots in the same order; the most is the number
+of items and `min` (default 1; 0 makes a part optional) the least the template needs. The
+timeline says what depends on the count with three pieces of data: `"$item": "point.4"` on any
+object in a list (a scene, a layer, a sound effect, a keyframe) keeps it only when at least 4
+items are used; `{"$by_count": "point", "3": …, "4": …, "5": …}` in place of any value is the entry
+for the count (one key per count from `min` to the most: positions such as "segment k of n");
+`{{count.point}}` is the count (a number when the string is only that, else text; a slot's example
+may use it, so the sample's "5 things" says "3 things"). The items used are always the first ones,
+so whatever a template draws by position stays in order; a scene left out takes its transition
+and sounds with it, and if it was the first scene the new first one loses its transition.
+
+The rule for empty values in a group, which keeps both "nothing typed is the full sample" and "three
+points typed are three points": **the values may give a group's count under its id (`"point": 3`;
+the form always does). Then items 1..n are used, a blank slot of a used item takes its example as
+anywhere else, and a value for an item beyond n is an error. Without a count, an item is given when
+any of its slots has a value: no item given means every item with its examples (the sample);
+otherwise only the given items are used, moved up in order to the first places, with example items
+after them only to reach `min`.** A model's reply is settled the same way except that a group it
+left empty gets its least (it said there is nothing for it), and its items are taken whole: an item
+with a value turned down or a required one missing is left out entirely (and asked for once more).
+
+**Video slots.** A `video` slot is a clip of the project used as a scene's `video.src` or a
+`video` layer's `src`. The template fixes how it plays: its sound (`volume`: 1 for a talking head,
+0 for b-roll under music), `fit`, `fit_time` and the scene's `duration_mode` (`clip`: the scene
+lasts as long as the clip; else the scene's length, the clip looped or frozen to it, see
+"Video clips"). The file brings its picture, sound and length. Templates set no trims on these
+clips: a trim belongs to one file and means nothing for the next. Speech in a clip that is heard
+becomes subtitles with `settings.subtitles.auto: "on"` (recognized on this machine, see "Speech in
+video clips"). A model never fills a video slot. Each video slot ships its own placeholder clip
+under `assets/` (one file per slot, so replacing one changes only that slot), copied into the
+project like the template's other files.
+
+From the command line: `vimmer template list`, and
 `vimmer template fill <id> [--values values.json] -o <dir>` writes `<dir>/timeline.json` and the
-template's files, ready for `vimmer <dir>/timeline.json -o out.mp4`.
+template's files, ready for `vimmer <dir>/timeline.json -o out.mp4` (`--values` may hold a
+group's count, `{"point": 3}`).
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the
@@ -1556,8 +1622,8 @@ render) and writes into its folder:
 
 | file | what | size |
 |---|---|---|
-| `thumb.jpg` | the frame at `poster_ms`, 640 px on the long side (640x360 or 360x640), JPEG quality 3 | 16–33 KB (70 KB for Field report's busy photo); the command fails above 80 KB |
-| `preview.mp4` | the whole sample at twice the speed, at most 18 s, 480 px on the long side, 15 fps, H.264 CRF 26, no sound, `+faststart` | 97–172 KB (467 KB for Field report); the command fails above 900 KB |
+| `thumb.jpg` | the frame at `poster_ms`, 640 px on the long side (640x360 or 360x640), JPEG quality 3 | 11–33 KB (70 KB for Field report's busy photo); the command fails above 80 KB |
+| `preview.mp4` | the whole sample at twice the speed, at most 18 s, 480 px on the long side, 15 fps, H.264 CRF 26, no sound, `+faststart` | 97–175 KB (467 KB for Field report); the command fails above 900 KB |
 
 `--from <video>` takes an existing render of one template instead of rendering, and `--keep <dir>`
 keeps the sample render. The shipped templates render in about 40 s each on the
@@ -1570,10 +1636,11 @@ Adding `--describe "<what the video is about>" [--language zh|en|ja] [--model �
 Claude for the values first (`--estimate` prints the cost and sends nothing); values from
 `--values` win over the model's. One fill of `product-intro` with Sonnet 5.5 was measured at
 $0.017 and 15 s (4 683 input and 614 output tokens, a Chinese description of 80 characters); the
-eight newer templates have not been filled by a model yet. The model's reply is a required string
-per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only values that fit
-their slot, a rejected value is asked for once more, and anything else in the
-reply is ignored.
+newer templates, and any template since groups exist, have not been filled by a model yet. The
+model's reply is a required string per slot (`""` leaves the slot to the user); `template::accept_reply`
+keeps only values that fit their slot and items of a group whole, a rejected value is asked for
+once more, and anything else in the reply is ignored. The request also lists each group's range
+and items, and the model is told to write from `min` to the most items, in order, each whole.
 
 #### Scene library ("+ Scene")
 
@@ -1584,7 +1651,8 @@ length and one line, and for the selected one its moving preview, its descriptio
 to fill and how it will match the video. The first card, **Blank scene**, does what the button
 always did. Choosing a scene opens a short form with the template dialog's rules: each field shows
 the example as its placeholder and a field left empty keeps it, limits are counted, picture fields
-offer the project's own pictures (or the scene's sample). **Insert scene** puts it after the
+offer the project's own pictures (or the scene's sample; clip fields take a project path).
+**Insert scene** puts it after the
 selected scene (or the scene at the playhead) as one undo step and selects it. Only scenes with a
 version for the project's format are listed. The browser editor without the desktop shell has no
 library: there + Scene adds a blank scene, as before.
@@ -1602,7 +1670,7 @@ timeline contract, is unchanged and still hard-coded):
      thumb-<format>.jpg, preview-<format>.mp4   the picker's picture and preview, per format
 ```
 
-Slots are the video templates' slots (same kinds, limits and filling; one implementation,
+Slots are the video templates' slots (same kinds, `video` included, limits and filling; one implementation,
 `vimmer-storyboard` `template.rs`, used by `scene_template.rs`). The rules a single scene needs:
 
 - **Formats: one scene file per format.** A 16:9 and a 9:16 layout differ in more than size (side
@@ -1667,7 +1735,7 @@ Desktop commands: `scene_library` (the list and the fit for the open timeline) a
 `fill_scene_template` (`desktop/src-tauri/src/scene_templates.rs`). The mocked shell lists the real
 shipped scene templates; its dev server serves their files (`editor/vite.config.ts`).
 
-The library (33 scenes):
+The library (35 scenes):
 
 | category | scene (id) | formats | you fill in |
 |---|---|---|---|
@@ -1697,6 +1765,8 @@ The library (33 scenes):
 | Pictures | News photo (`news-photo`) | both | picture, tag, caption bar, photographer's credit |
 | Pictures | Photo and text (`photo-split`) | both | picture, line above, headline, detail |
 | People | Customer review (`testimonial`) | both | photo (round), words, name, who, rating (counts up) |
+| Pictures | Full-screen clip (`full-clip`) | both | clip (muted, looped to 5 s), caption |
+| Pictures | Clip and text (`clip-text`) | both | clip on one half (muted, looped), line above, headline, detail |
 | People | Name and role (`lower-third`) | both | picture, name, role |
 | People | Portrait introduction (`portrait-intro`) | both | framed portrait, name, who, years, one line |
 | People | Speaker card (`speaker-card`) | both | picture (round), name, role |
@@ -1709,15 +1779,16 @@ templates' scenes, generalized (product intro: opening title, problem statement,
 cards, key number, call to action; photo story: title over prints, full-screen photo, framed
 print, photo strip; tips list: list title, numbered point, wrap-up); eleven are new (chapter,
 quote, before and after, checklist, three steps, stacked feature card, bar chart, two numbers,
-photo and text, name and role, speaker card). Nine come from the later video templates (event
-invite: event cover, save the date; before & after: before & after photos; profile: portrait
-introduction, milestone, quote over a photo; field report: news photo, facts at a glance;
-testimonials: customer review). Their samples keep the real photographs' rules: Quote over a photo
-and Portrait introduction show Grace Hopper with her documented words and facts, Milestone the
-1947 Mark II logbook, News photo a NOAA picture with its own caption and credit (all public
-domain), and Customer review a CC0 photo that shows no face beside an invented name and words;
-their hints ask for real words, real reviews and photos one may use. The project templates are not
-rebuilt from these scenes (their generator and hand-written timeline stay as they were).
+photo and text, name and role, speaker card), and two take a video clip (full-screen clip, clip
+and text; their placeholders are two of the footage-montage clips). Nine come from the later
+video templates (event invite: event cover, save the date; before & after: before & after photos;
+profile: portrait introduction, milestone, quote over a photo; field report: news photo, facts at
+a glance; testimonials: customer review). Their samples keep the real photographs' rules: Quote
+over a photo and Portrait introduction show Grace Hopper with her documented words and facts,
+Milestone the 1947 Mark II logbook, News photo a NOAA picture with its own caption and credit (all
+public domain), and Customer review a CC0 photo that shows no face beside an invented name and
+words; their hints ask for real words, real reviews and photos one may use. The project templates
+are not rebuilt from these scenes (their generator and hand-written timeline stay as they were).
 
 **Old timelines and videos.** **Import timeline…** makes a project from a timeline JSON: every
 file it names is copied into the project at the same relative path (from next to the timeline

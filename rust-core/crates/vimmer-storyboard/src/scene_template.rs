@@ -684,7 +684,11 @@ impl SceneTemplate {
         if let Some(f) = self.asset_files().iter().find(|f| !f.starts_with(&own)) {
             return Err(self.invalid(format!("its file {f} must be under {own}")));
         }
-        for slot in m.slots.iter().filter(|s| s.kind == SlotKind::Image) {
+        for slot in m
+            .slots
+            .iter()
+            .filter(|s| matches!(s.kind, SlotKind::Image | SlotKind::Video))
+        {
             let path = slot.example.as_str().unwrap_or("");
             if !path.starts_with(&own) || !self.dir.join(path).is_file() {
                 return Err(self.invalid(format!(

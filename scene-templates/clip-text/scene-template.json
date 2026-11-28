@@ -1,0 +1,66 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "clip-text",
+  "name": "Clip and text",
+  "summary": "A video clip on one half, a headline and a sentence on the other.",
+  "description": "One of your clips plays on the left half (16:9) or the top half (9:16), muted and looped; beside it a small accent line, a headline revealed word by word, a rule and a sentence.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3500,
+  "slots": [
+    {
+      "id": "clip",
+      "label": "Clip",
+      "kind": "video",
+      "example": "assets/scene-library/clip-text/clip.mp4",
+      "hint": "A video of the project; cropped to fill its half, muted."
+    },
+    {
+      "id": "kicker",
+      "label": "Line above",
+      "kind": "text",
+      "max": 30,
+      "example": "Day two",
+      "hint": "A place, a time or a topic.",
+      "required": false
+    },
+    {
+      "id": "title",
+      "label": "Headline",
+      "kind": "text",
+      "max": 44,
+      "example": "A lake so still it looked like glass",
+      "hint": "The point of the clip."
+    },
+    {
+      "id": "body",
+      "label": "Detail",
+      "kind": "text",
+      "max": 100,
+      "example": "We walked for an hour and did not meet a soul.",
+      "hint": "One or two short sentences.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

@@ -4,6 +4,8 @@
 //! - `fill <id> -o <dir>`: writes `<dir>/timeline.json` with every slot filled (`--values`
 //!   file.json holds `{"slot_id": value}`; a slot left out takes its example) and copies the
 //!   template's own files to `<dir>`. The result renders with `vimmer <dir>/timeline.json`.
+//!   A template with groups also takes `"<group id>": n`, how many of the group's items to use;
+//!   without it the items given decide (`vimmer_storyboard::template_groups`).
 //!   With `--describe "<text>"` Claude writes the text and number slots from that description
 //!   (`vimmer_storyboard::template_ai`): only the template's slots and the description are sent,
 //!   what does not fit a slot is dropped and listed, and `--values` wins over what the model
@@ -268,6 +270,9 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
                     for s in &t.meta.slots {
                         println!("    {:<22} {}", s.id, s.label);
                     }
+                    for g in &t.meta.groups {
+                        println!("    group {:<16} {}: {} to {} (give `\"{}\": n` to choose; slots of item 1: {})", g.id, g.label, g.min, g.max(), g.id, g.items[0].join(", "));
+                    }
                 }
                 if found.is_empty() {
                     println!("no templates in {}", root.display());
@@ -311,7 +316,13 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
                 let result = template_ai::fill_with_model(&helper, &t, &opts, &work_dir, &Limits::none(), api_key_present());
                 let _ = std::fs::remove_dir_all(&work_dir);
                 let got = result?;
-                println!("{} wrote {} slot(s) · {}", got.model, got.values.len(), got.usage);
+                let written = got.values.keys().filter(|k| t.slot(k).is_some()).count();
+                println!("{} wrote {} slot(s) · {}", got.model, written, got.usage);
+                for g in &t.meta.groups {
+                    if let Some(n) = got.values.get(&g.id) {
+                        println!("{}: {n} (from {} to {})", g.label, g.min, g.max());
+                    }
+                }
                 for line in &got.rejected {
                     println!("not taken: {line}");
                 }
@@ -320,7 +331,13 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 all = got.values;
             }
-            // The user's own values win over the model's.
+            // The user's own values win over the model's. A group the user's values say anything
+            // about is counted from them, not from the model's count.
+            for g in &t.meta.groups {
+                if given.contains_key(&g.id) || g.items.iter().flatten().any(|id| given.contains_key(id)) {
+                    all.remove(&g.id);
+                }
+            }
             all.extend(given.clone());
             let out = out.ok_or("give the folder to write into with -o <dir>")?;
             let filled = t.fill(&all)?;
@@ -328,7 +345,8 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
             let copied = t.copy_assets(&out)?;
             let target = out.join("timeline.json");
             std::fs::write(&target, serde_json::to_string_pretty(&filled)? + "\n")?;
-            println!("wrote {} ({} of {} slots given, {} file(s) copied)", target.display(), all.len(), t.meta.slots.len(), copied.len());
+            let given_slots = all.keys().filter(|k| t.slot(k).is_some()).count();
+            println!("wrote {} ({} of {} slots given, {} file(s) copied)", target.display(), given_slots, t.meta.slots.len(), copied.len());
             Ok(())
         }
         Command::Previews { ids, from, keep, render_args } => {
@@ -374,5 +392,47 @@ mod tests {
         assert_eq!(p[t + 1], "18.00", "40 s at twice the speed is capped");
         assert_eq!(preview_args(Path::new("in.mp4"), 20.0, true, Path::new("p.mp4"))[t + 1], "10.00");
         assert!(p.iter().any(|a| a == "setpts=PTS/2,fps=15,scale=480:-2:flags=lanczos"));
+    }
+
+    fn scene_ids(dir: &Path) -> Vec<String> {
+        let t: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("timeline.json")).unwrap()).unwrap();
+        t["scenes"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// `vimmer template fill` with the two templates made of the user's clips: their placeholder
+    /// clips come along, and a values file chooses how many parts there are.
+    #[test]
+    fn the_clip_templates_fill_with_their_placeholders_and_fewer_parts() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates");
+        let out = std::env::temp_dir().join(format!("vimmer-template-cli-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let fill = |id: &str, values: Option<Value>, dir: &Path| {
+            let mut args = vec!["vimmer template".to_string(), "--templates".into(), root.display().to_string(), "fill".into(), id.into()];
+            if let Some(v) = values {
+                let file = out.join(format!("{id}-values.json"));
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(&file, v.to_string()).unwrap();
+                args.extend(["--values".into(), file.display().to_string()]);
+            }
+            args.extend(["-o".into(), dir.display().to_string()]);
+            run(TemplateCli::parse_from(args)).unwrap();
+        };
+        let talk = out.join("talk");
+        fill("talking-head", None, &talk);
+        assert_eq!(scene_ids(&talk), ["title", "talk", "card-1", "talk-1", "card-2", "talk-2", "card-3", "talk-3", "ending"]);
+        assert!(talk.join("assets/clips/talk-intro.mp4").is_file() && talk.join("assets/clips/talk-3.mp4").is_file());
+        let text = std::fs::read_to_string(talk.join("timeline.json")).unwrap();
+        assert!(text.contains("\"duration_mode\": \"clip\"") && text.contains("\"auto\": \"on\""), "the scene follows the clip; its speech becomes subtitles");
+        // One key point typed: one card and one take, nothing of the sample's other two.
+        let one = out.join("talk-one");
+        fill("talking-head", Some(json!({"point_1_title": "Breathe"})), &one);
+        assert_eq!(scene_ids(&one), ["title", "talk", "card-1", "talk-1", "ending"]);
+        // The montage: three clips chosen, cut to the beat.
+        let montage = out.join("montage");
+        fill("footage-montage", Some(json!({"clip": 3, "caption_2": ""})), &montage);
+        assert_eq!(scene_ids(&montage), ["title", "clip-1", "clip-2", "clip-3", "ending"]);
+        let text = std::fs::read_to_string(montage.join("timeline.json")).unwrap();
+        assert!(text.contains("\"beat_sync\"") && !text.contains("A lake like glass"), "an emptied caption leaves no box");
+        let _ = std::fs::remove_dir_all(&out);
     }
 }

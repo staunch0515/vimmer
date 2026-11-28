@@ -11,6 +11,10 @@ renders/
 *.mp4
 # The template gallery's small previews are part of a template (`vimmer template previews`).
 !templates/*/preview.mp4
+# The scene library's previews, and placeholder clips that templates and scenes ship in assets/.
+!scene-templates/*/preview-*.mp4
+!templates/*/assets/**/*.mp4
+!scene-templates/*/assets/**/*.mp4
 # Generated test clips (see remotion-renderer/public/assets/clips/README.md)
 !remotion-renderer/public/assets/clips/*.mp4
 

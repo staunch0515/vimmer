@@ -1,0 +1,158 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "talking-head",
+  "name": "Talking head",
+  "description": "A vertical video around your own recordings (口播): an opening card with the title and your name, your opening take with a lower third, up to three key points (a card each, then your take for it with the point pinned on top), and an ending card with a button. Your clips keep their sound, set their own length and get subtitles from their speech; quiet music ducks under them.",
+  "orientation": "portrait",
+  "duration_s": 34,
+  "summary": "Your own takes with a title, a lower third, key-point cards and subtitles.",
+  "good_for": [
+    "Talking to camera",
+    "Tips and opinions",
+    "Shorts and Reels"
+  ],
+  "poster_ms": 5000,
+  "guidance": "The speaker's own recordings carry the content; you write only what is shown around them. The title is a hook of a few words that says what the viewer will get, not a sentence. Write one key point per idea the description lists, at most three, in its order; each is a short imperative or claim, because it is shown on a card and pinned over the take where the speaker says it. Use the speaker's name and role only as the description gives them; never invent a handle or a web address. The closing line is a short invitation, not a summary.",
+  "slots": [
+    {
+      "id": "kicker",
+      "label": "Line above the title",
+      "kind": "text",
+      "max": 28,
+      "example": "On camera",
+      "hint": "A topic, a series or a date. Optional.",
+      "required": false
+    },
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 48,
+      "example": "How to sound confident on camera",
+      "hint": "What the video is about, as a hook. Shown on the opening card."
+    },
+    {
+      "id": "speaker_name",
+      "label": "Your name",
+      "kind": "text",
+      "max": 28,
+      "example": "Sam Rivera",
+      "hint": "Shown on the opening card and as a lower third over your first take."
+    },
+    {
+      "id": "speaker_role",
+      "label": "Your role",
+      "kind": "text",
+      "max": 40,
+      "example": "Presenter coach",
+      "hint": "Under your name in the lower third. Optional.",
+      "required": false
+    },
+    {
+      "id": "clip_intro",
+      "label": "Opening take",
+      "kind": "video",
+      "example": "assets/clips/talk-intro.mp4",
+      "hint": "Your recording that opens the video: who you are and what this is about. Its own sound is kept, its speech becomes subtitles, and the scene lasts as long as the clip. Replace it in Assets after the project is made (or choose a file here)."
+    },
+    {
+      "id": "point_1_title",
+      "label": "Point 1",
+      "kind": "text",
+      "max": 40,
+      "example": "Look into the lens",
+      "hint": "The point as a short headline: on its card and pinned over its take."
+    },
+    {
+      "id": "clip_1",
+      "label": "Point 1 take",
+      "kind": "video",
+      "example": "assets/clips/talk-1.mp4",
+      "hint": "Your take for point 1: its own sound is kept, its speech becomes subtitles, and the scene lasts as long as the clip. Replace it in Assets after the project is made (or choose a file here)."
+    },
+    {
+      "id": "point_2_title",
+      "label": "Point 2",
+      "kind": "text",
+      "max": 40,
+      "example": "Slow down",
+      "hint": "The point as a short headline: on its card and pinned over its take."
+    },
+    {
+      "id": "clip_2",
+      "label": "Point 2 take",
+      "kind": "video",
+      "example": "assets/clips/talk-2.mp4",
+      "hint": "Your take for point 2: its own sound is kept, its speech becomes subtitles, and the scene lasts as long as the clip. Replace it in Assets after the project is made (or choose a file here)."
+    },
+    {
+      "id": "point_3_title",
+      "label": "Point 3",
+      "kind": "text",
+      "max": 40,
+      "example": "Pause before the point",
+      "hint": "The point as a short headline: on its card and pinned over its take."
+    },
+    {
+      "id": "clip_3",
+      "label": "Point 3 take",
+      "kind": "video",
+      "example": "assets/clips/talk-3.mp4",
+      "hint": "Your take for point 3: its own sound is kept, its speech becomes subtitles, and the scene lasts as long as the clip. Replace it in Assets after the project is made (or choose a file here)."
+    },
+    {
+      "id": "ending",
+      "label": "Closing line",
+      "kind": "text",
+      "max": 48,
+      "example": "Try one of these on your next call",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 22,
+      "example": "Follow for more",
+      "hint": "A button label: what the viewer should do next."
+    },
+    {
+      "id": "handle",
+      "label": "Handle or site",
+      "kind": "text",
+      "max": 30,
+      "example": "@samrivera",
+      "hint": "Under the button. Optional.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#e4572e",
+      "hint": "The point cards, the lower third's bar and the button. Pick one dark enough for white text."
+    }
+  ],
+  "groups": [
+    {
+      "id": "point",
+      "label": "Key points",
+      "item": "point",
+      "min": 0,
+      "items": [
+        [
+          "point_1_title",
+          "clip_1"
+        ],
+        [
+          "point_2_title",
+          "clip_2"
+        ],
+        [
+          "point_3_title",
+          "clip_3"
+        ]
+      ]
+    }
+  ]
+}

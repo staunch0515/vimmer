@@ -210,7 +210,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
   list_projects: () => fake.listProjects(),
   create_project: (a) => fake.createProject(a.name, a.lang, a.orientation),
   list_templates: () => fake.listTemplates(),
-  create_from_template: (a) => fake.createFromTemplate(a.templateId, a.name, a.values),
+  create_from_template: (a) => fake.createFromTemplate(a.templateId, a.name, a.values, a.files),
   template_fill_estimate: (a) => fake.templateFillEstimate(a as never),
   template_fill: (a) => fake.templateFill(a as never),
   scene_library: (a) => fake.sceneLibrary(a.timelineJson, a.after ?? null),

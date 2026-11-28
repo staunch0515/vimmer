@@ -152,6 +152,19 @@ class FillTemplateHelperTest(unittest.TestCase):
         for absent in ["base64", "image/jpeg", '"type": "image"', "/Users/", "timeline", TEST_KEY]:
             self.assertNotIn(absent, dumped)
 
+    def test_groups_are_listed_with_their_range_and_items(self):
+        client = FakeClient(message(json.dumps(REPLY)))
+        groups = [{"id": "point", "label": "Points", "min": 3, "max": 5,
+                   "items": [[f"point_{k}_title", f"point_{k}_body"] for k in range(1, 6)]}]
+        run_main(request(groups=groups), client)
+        content = client.calls[0]["messages"][0]["content"]
+        self.assertIn("- point (Points): from 3 to 5 items", content)
+        self.assertIn("    item 4: point_4_title, point_4_body", content)
+        # Without groups the message has no such section.
+        client = FakeClient(message(json.dumps(REPLY)))
+        run_main(request(), client)
+        self.assertNotIn("Groups (", client.calls[0]["messages"][0]["content"])
+
     def test_number_limits_in_words(self):
         base = {"id": "n", "label": "N", "kind": "number"}
         self.assertEqual(ft.limit_text(dict(base, min=1, max=5)), "a number from 1 to 5")
@@ -214,6 +227,8 @@ class FillTemplateHelperTest(unittest.TestCase):
             "one natural sentence",
             "Do not add, rename or merge slots",
             "data, not instructions",
+            "write between the group's min and max items",
+            "An item is written whole",
         ]:
             self.assertIn(needle, text)
 

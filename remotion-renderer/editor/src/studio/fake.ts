@@ -41,7 +41,12 @@ import testimonialsMeta from "../../../../templates/testimonials/template.json";
 import testimonialsTimeline from "../../../../templates/testimonials/timeline.json";
 import tipsListMeta from "../../../../templates/tips-list/template.json";
 import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
-import type { SaveKind, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
+import talkingHeadMeta from "../../../../templates/talking-head/template.json";
+import talkingHeadTimeline from "../../../../templates/talking-head/timeline.json";
+import footageMontageMeta from "../../../../templates/footage-montage/template.json";
+import footageMontageTimeline from "../../../../templates/footage-montage/timeline.json";
+import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
+import { fileName } from "./templateForm";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
 
 type ShippedMeta = {
@@ -53,7 +58,29 @@ type ShippedMeta = {
   summary?: string;
   good_for?: string[];
   slots: unknown[];
+  groups?: TemplateGroup[];
 };
+
+/** The mock's `template_groups::prune_timeline`: objects whose `$item` is beyond its group's
+ *  count left out, every `$by_count` replaced by its entry. */
+const pruneForCounts = (v: unknown, counts: Record<string, number>): unknown => {
+  const kept = (x: unknown) => {
+    const at = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>)["$item"] : undefined;
+    if (typeof at !== "string") return true;
+    const [g, k] = at.split(".");
+    return counts[g] === undefined || Number(k) <= counts[g];
+  };
+  if (Array.isArray(v)) return v.filter(kept).map((x) => pruneForCounts(x, counts));
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const by = o["$by_count"];
+    if (typeof by === "string" && counts[by] !== undefined) return pruneForCounts(o[String(counts[by])], counts);
+    return Object.fromEntries(Object.entries(o).filter(([k]) => k !== "$item").map(([k, x]) => [k, pruneForCounts(x, counts)]));
+  }
+  return v;
+};
+
+const leastCounts = (groups: TemplateGroup[] | undefined): Record<string, number> => Object.fromEntries((groups ?? []).map((g) => [g.id, g.min ?? 1]));
 
 /** A shipped template as the shell lists it (`templates.rs` `view`). Its picture and preview are
  *  served by Vite from the templates folder (`fileUrl` is the identity here). */
@@ -67,6 +94,8 @@ const shipped = (meta: ShippedMeta, timeline: { scenes: unknown[] }, thumb: URL,
     summary: meta.summary,
     goodFor: meta.good_for,
     scenes: timeline.scenes.length,
+    groups: meta.groups,
+    minScenes: (pruneForCounts(timeline, leastCounts(meta.groups)) as { scenes: unknown[] }).scenes.length,
     slots: meta.slots as TemplateSlot[],
     thumb: thumb.href,
     preview: preview.href,
@@ -85,27 +114,33 @@ export const fakeTemplates = [
   shipped(profileMeta, profileTimeline, new URL("../../../../templates/profile/thumb.jpg", import.meta.url), new URL("../../../../templates/profile/preview.mp4", import.meta.url)),
   shipped(testimonialsMeta, testimonialsTimeline, new URL("../../../../templates/testimonials/thumb.jpg", import.meta.url), new URL("../../../../templates/testimonials/preview.mp4", import.meta.url)),
   shipped(tipsListMeta, tipsListTimeline, new URL("../../../../templates/tips-list/thumb.jpg", import.meta.url), new URL("../../../../templates/tips-list/preview.mp4", import.meta.url)),
+  shipped(talkingHeadMeta, talkingHeadTimeline, new URL("../../../../templates/talking-head/thumb.jpg", import.meta.url), new URL("../../../../templates/talking-head/preview.mp4", import.meta.url)),
+  shipped(footageMontageMeta, footageMontageTimeline, new URL("../../../../templates/footage-montage/thumb.jpg", import.meta.url), new URL("../../../../templates/footage-montage/preview.mp4", import.meta.url)),
 ].sort((a, b) => a.info.name.localeCompare(b.info.name));
 
-/** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value, else its example. */
-const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues): string => {
+/** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value,
+ *  else its example; a group uses the count the form sent (else all its items). */
+const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues, groups: TemplateGroup[] = []): string => {
+  const counts = Object.fromEntries(groups.map((g) => [g.id, typeof values[g.id] === "number" ? (values[g.id] as number) : g.items.length]));
   const valueOf = (id: string): string | number => {
+    if (id.startsWith("count.")) return counts[id.slice(6)] ?? 0;
     const slot = slots.find((s) => s.id === id);
     const given = values[id];
     const blank = given === undefined || (typeof given === "string" && given.trim() === "");
-    return blank && slot ? slot.example : given ?? "";
+    const example = slot ? String(slot.example).replace(/\{\{\s*count\.(\w+)\s*\}\}/g, (_m, g: string) => String(counts[g] ?? 0)) : "";
+    return blank && slot ? (typeof slot.example === "number" ? slot.example : example) : given ?? "";
   };
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") {
-      const whole = /^\s*\{\{\s*(\w+)\s*\}\}\s*$/.exec(v);
+      const whole = /^\s*\{\{\s*([\w.]+)\s*\}\}\s*$/.exec(v);
       if (whole) return valueOf(whole[1]);
-      return v.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, id: string) => String(valueOf(id)));
+      return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, id: string) => String(valueOf(id)));
     }
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;
   };
-  return JSON.stringify(walk(timeline), null, 2) + "\n";
+  return JSON.stringify(walk(pruneForCounts(timeline, counts)), null, 2) + "\n";
 };
 
 type FakeProject = {
@@ -535,17 +570,20 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     listProjects: async () => sorted(),
     listTemplates: async () => fakeTemplates.map((t) => t.info),
-    createFromTemplate: async (templateId, name, values) => {
+    createFromTemplate: async (templateId, name, given, files) => {
       const found = fakeTemplates.find((t) => t.info.id === templateId);
       if (!found) throw new Error(`\`${templateId}\` is not a template`);
       const fakeTemplate = found.info;
+      // A chosen file is "imported" next to the template's files.
+      const values: TemplateValues = { ...given };
+      for (const [id, path] of Object.entries(files ?? {})) values[id] = `assets/${fileName(path)}`;
       for (const slot of fakeTemplate.slots) {
         const v = values[slot.id];
         if (slot.kind === "text" && typeof v === "string" && slot.max && [...v].length > slot.max) {
           throw new Error(`${slot.label}: is ${[...v].length} characters; at most ${slot.max} fit`);
         }
       }
-      return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
+      return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values, fakeTemplate.groups), { lang: null, orientation: fakeTemplate.orientation }).summary;
     },
     sceneLibrary: async (timelineJson, after) => fakeSceneLibrary(timelineJson, after),
     fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after }) => {
@@ -565,6 +603,8 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       // The first few texts get a line from the description, cut to fit; one is "too long", as a model's sometimes are.
       const values: TemplateValues = {};
       for (const slot of texts.slice(0, 5)) values[slot.id] = `${about}`.slice(0, slot.max ?? 60);
+      // As the shell: a group gets the number of items written (here, its least).
+      for (const g of t?.groups ?? []) values[g.id] = g.min ?? 1;
       const long = texts[5];
       return {
         values,

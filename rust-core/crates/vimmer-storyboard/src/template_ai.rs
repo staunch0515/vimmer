@@ -116,7 +116,7 @@ fn slot_json(s: &AiSlot) -> Value {
 /// The helper's request (everything that is sent; see the module docs).
 pub fn request(template: &Template, opts: &FillOptions, history: &[(String, String)]) -> Value {
     let m = &template.meta;
-    json!({
+    let mut req = json!({
         "template": {"id": m.id, "name": m.name, "description": m.description, "guidance": m.guidance},
         "slots": template::ai_slots(m).iter().map(slot_json).collect::<Vec<_>>(),
         "description": opts.description.trim(),
@@ -126,7 +126,14 @@ pub fn request(template: &Template, opts: &FillOptions, history: &[(String, Stri
         "max_tokens": opts.max_tokens,
         "timeout_secs": opts.timeout.as_secs().max(1),
         "history": history.iter().map(|(a, f)| json!({"assistant": a, "feedback": f})).collect::<Vec<_>>(),
-    })
+    });
+    // Optional and repeated parts: how many items to write and which slots make one. Only sent
+    // when the template has them, so the request of other templates is unchanged.
+    let groups = template::ai_groups(m);
+    if !groups.is_empty() {
+        req["groups"] = serde_json::to_value(groups).expect("serializes");
+    }
+    req
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -181,7 +188,7 @@ pub fn estimate(template: &Template, opts: &FillOptions) -> Result<FillEstimate,
 #[serde(rename_all = "camelCase")]
 pub struct Filled {
     /// The accepted values, by slot id. A slot that is not here keeps its example (or what the
-    /// user typed).
+    /// user typed). For a template with groups, also each group's count under its id.
     pub values: Map<String, Value>,
     /// One line per value that was not taken, naming the slot's label and why.
     pub rejected: Vec<String>,
@@ -301,6 +308,9 @@ pub fn fill_with_model(
     let mut rejected: Vec<String> = Vec::new();
     // Slots whose value was turned down and sent back (id, label).
     let mut retried: Vec<(String, String)> = Vec::new();
+    // What the first reply gave for the retried slots of a group's items: an item is judged whole,
+    // so a value that fitted but went with its item stands unless the correction replaces it.
+    let mut held = Map::new();
     let mut note = None;
     let mut model = opts.model.clone();
     for number in 1..=MAX_RETRIES + 1 {
@@ -372,12 +382,18 @@ pub fn fill_with_model(
         let accepted = template::accept_reply(template, &read.values);
         if number == 1 {
             note = read.note;
-            // What the model may fill, gave, and was turned down for: worth one more try.
+            // What the model may fill and was turned down for (or left out of an item it began):
+            // worth one more try.
             retried = ai_slots
                 .iter()
-                .filter(|s| read.values.get(&s.id).is_some() && !accepted.values.contains_key(&s.id))
+                .filter(|s| !accepted.values.contains_key(&s.id))
+                .filter(|s| read.values.get(&s.id).is_some() || line_about(&accepted.rejected, &s.label).is_some())
                 .map(|s| (s.id.clone(), s.label.clone()))
                 .collect();
+            let in_item = |id: &str| template.meta.groups.iter().any(|g| g.item_of(id).is_some());
+            if let Some(first) = read.values.as_object() {
+                held = retried.iter().filter(|(id, _)| in_item(id)).filter_map(|(id, _)| Some((id.clone(), first.get(id)?.clone()))).collect();
+            }
             values = accepted.values;
             rejected = accepted.rejected;
             if retried.is_empty() {
@@ -396,11 +412,18 @@ pub fn fill_with_model(
             attempts.push(attempt);
             history.push((raw, feedback));
         } else {
-            // The correction: its values are added to what was kept. A slot that is fixed loses
-            // its line; one that is still wrong gets the newer reason.
+            // The correction, checked together with what was kept (so an item of a group is
+            // judged whole). A slot that is fixed loses its line; one that is still wrong gets the
+            // newer reason; one the correction left out keeps its first.
             if read.note.is_some() {
                 note = read.note;
             }
+            let mut combined = values.clone();
+            combined.extend(held.clone());
+            if let Some(map) = read.values.as_object() {
+                combined.extend(map.clone());
+            }
+            let accepted = template::accept_reply(template, &Value::Object(combined));
             for (id, label) in &retried {
                 let old = line_about(&rejected, label).cloned();
                 let newer = line_about(&accepted.rejected, label).cloned();
@@ -413,10 +436,13 @@ pub fn fill_with_model(
                     rejected.push(line);
                 }
             }
-            values.extend(accepted.values);
+            values = accepted.values;
             attempts.push(attempt);
         }
     }
+    // Groups: the items written, in order, and how many (a group the model left empty is not
+    // the full sample but its least). A reply with no value at all says nothing about them.
+    let values = if values.is_empty() { values } else { crate::template_groups::settle_counts(&template.meta.groups, &values) };
     Ok(Filled {
         values,
         rejected,
