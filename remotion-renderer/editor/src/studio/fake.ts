@@ -23,10 +23,22 @@ import type {
   UnderstandingEstimate,
   UnderstandingProgress,
 } from "./types";
+import beforeAfterMeta from "../../../../templates/before-after/template.json";
+import beforeAfterTimeline from "../../../../templates/before-after/timeline.json";
+import byTheNumbersMeta from "../../../../templates/by-the-numbers/template.json";
+import byTheNumbersTimeline from "../../../../templates/by-the-numbers/timeline.json";
+import eventInviteMeta from "../../../../templates/event-invite/template.json";
+import eventInviteTimeline from "../../../../templates/event-invite/timeline.json";
+import fieldReportMeta from "../../../../templates/field-report/template.json";
+import fieldReportTimeline from "../../../../templates/field-report/timeline.json";
 import photoStoryMeta from "../../../../templates/photo-story/template.json";
 import photoStoryTimeline from "../../../../templates/photo-story/timeline.json";
 import productIntroMeta from "../../../../templates/product-intro/template.json";
 import productIntroTimeline from "../../../../templates/product-intro/timeline.json";
+import profileMeta from "../../../../templates/profile/template.json";
+import profileTimeline from "../../../../templates/profile/timeline.json";
+import testimonialsMeta from "../../../../templates/testimonials/template.json";
+import testimonialsTimeline from "../../../../templates/testimonials/timeline.json";
 import tipsListMeta from "../../../../templates/tips-list/template.json";
 import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
 import type { SaveKind, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
@@ -64,8 +76,14 @@ const shipped = (meta: ShippedMeta, timeline: { scenes: unknown[] }, thumb: URL,
 
 /** Every template in `templates/`, by name (as the shell sorts them). A test checks none is missing. */
 export const fakeTemplates = [
+  shipped(beforeAfterMeta, beforeAfterTimeline, new URL("../../../../templates/before-after/thumb.jpg", import.meta.url), new URL("../../../../templates/before-after/preview.mp4", import.meta.url)),
+  shipped(byTheNumbersMeta, byTheNumbersTimeline, new URL("../../../../templates/by-the-numbers/thumb.jpg", import.meta.url), new URL("../../../../templates/by-the-numbers/preview.mp4", import.meta.url)),
+  shipped(eventInviteMeta, eventInviteTimeline, new URL("../../../../templates/event-invite/thumb.jpg", import.meta.url), new URL("../../../../templates/event-invite/preview.mp4", import.meta.url)),
+  shipped(fieldReportMeta, fieldReportTimeline, new URL("../../../../templates/field-report/thumb.jpg", import.meta.url), new URL("../../../../templates/field-report/preview.mp4", import.meta.url)),
   shipped(photoStoryMeta, photoStoryTimeline, new URL("../../../../templates/photo-story/thumb.jpg", import.meta.url), new URL("../../../../templates/photo-story/preview.mp4", import.meta.url)),
   shipped(productIntroMeta, productIntroTimeline, new URL("../../../../templates/product-intro/thumb.jpg", import.meta.url), new URL("../../../../templates/product-intro/preview.mp4", import.meta.url)),
+  shipped(profileMeta, profileTimeline, new URL("../../../../templates/profile/thumb.jpg", import.meta.url), new URL("../../../../templates/profile/preview.mp4", import.meta.url)),
+  shipped(testimonialsMeta, testimonialsTimeline, new URL("../../../../templates/testimonials/thumb.jpg", import.meta.url), new URL("../../../../templates/testimonials/preview.mp4", import.meta.url)),
   shipped(tipsListMeta, tipsListTimeline, new URL("../../../../templates/tips-list/thumb.jpg", import.meta.url), new URL("../../../../templates/tips-list/preview.mp4", import.meta.url)),
 ].sort((a, b) => a.info.name.localeCompare(b.info.name));
 
@@ -93,21 +111,12 @@ const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: Template
 type FakeProject = {
   summary: ProjectSummary;
   timelineJson: string;
+  /** Saved versions, newest first (as history.rs keeps them). */
+  versions?: (VersionInfo & { text: string })[];
   assets: AssetInfo[];
   renders: RenderRecord[];
 };
 
-const ROOT = "/Users/you/Documents/Vimmer";
-const HOUR = 3_600_000;
-
-const timelineWith = (name: string, images: string[], portrait = false): string =>
-  JSON.stringify(
-  /** Saved versions, newest first (as history.rs keeps them). */
-  versions?: (VersionInfo & { text: string })[];
-    {
-      fps: 30,
-      resolution: portrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
-      scenes: (images.length ? images : [null]).map((image, i) => ({
 /** What history.rs does on a save, enough for the mock: a version per save, unchanged text skipped, automatic ones merged within 2 minutes. */
 const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   const versions = (p.versions ??= []);
@@ -123,6 +132,15 @@ const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   versions.unshift({ id: `${now}-${kind}`, savedMs: now, kind, bytes: text.length, scenes, durationMs: durationOf(text) || null, text });
 };
 
+const ROOT = "/Users/you/Documents/Vimmer";
+const HOUR = 3_600_000;
+
+const timelineWith = (name: string, images: string[], portrait = false): string =>
+  JSON.stringify(
+    {
+      fps: 30,
+      resolution: portrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
+      scenes: (images.length ? images : [null]).map((image, i) => ({
         id: `scene-${i + 1}`,
         duration_ms: 4000,
         text: i === 0 ? name : `Scene ${i + 1}`,
@@ -565,31 +583,31 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     saveProject: async (dir, timelineJson, kind = "manual") => {
       const p = find(dir);
+      // As the shell: a project without history keeps what it held as its first version.
+      if (!p.versions?.length && p.timelineJson.trim()) recordVersion(p, p.timelineJson, "manual");
       // As the shell: the project's files are named by id in what is written.
       const { timeline, changed } = toIds(JSON.parse(timelineJson) as unknown, (path) => p.assets.find((a) => a.path === path)?.id);
       const written = changed ? JSON.stringify(timeline, null, 2) + "\n" : timelineJson;
       p.timelineJson = written;
       p.summary = { ...p.summary, updatedMs: Date.now(), durationMs: durationOf(written) || p.summary.durationMs };
+      recordVersion(p, written, kind);
       return { ...p.summary, timelineJson: written, converted: changed };
     },
-    renameProject: async (dir, name) => {
-      const p = find(dir);
-      // As the shell: a project without history keeps what it held as its first version.
-      if (!p.versions?.length && p.timelineJson.trim()) recordVersion(p, p.timelineJson, "manual");
-      const next = name.trim();
-      if (!next) throw new Error("The name is empty.");
-      if (projects.some((x) => x !== p && x.summary.name === next)) throw new Error(`A project named "${next}" already exists.`);
-      const newDir = `${root}/${next}`;
-      recent = recent.map((d) => (d === dir ? newDir : d));
-      recordVersion(p, written, kind);
-      p.summary = { ...p.summary, name: next, dir: newDir, updatedMs: Date.now() };
-      return p.summary;
     projectHistory: async (dir) => (find(dir).versions ?? []).map(({ text, ...v }) => v),
     readVersion: async (dir, id) => {
       const v = (find(dir).versions ?? []).find((x) => x.id === id);
       if (!v) throw new Error("That version is no longer in the project's history.");
       return v.text;
     },
+    renameProject: async (dir, name) => {
+      const p = find(dir);
+      const next = name.trim();
+      if (!next) throw new Error("The name is empty.");
+      if (projects.some((x) => x !== p && x.summary.name === next)) throw new Error(`A project named "${next}" already exists.`);
+      const newDir = `${root}/${next}`;
+      recent = recent.map((d) => (d === dir ? newDir : d));
+      p.summary = { ...p.summary, name: next, dir: newDir, updatedMs: Date.now() };
+      return p.summary;
     },
     duplicateProject: async (dir) => {
       const p = find(dir);

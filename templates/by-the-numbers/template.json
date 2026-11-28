@@ -1,0 +1,302 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "by-the-numbers",
+  "name": "By the numbers",
+  "description": "A 33-second data highlight: a title, three big numbers that count up, a bar chart of four values, and a closing line. Navy with a fine grid, one bright accent, rising bars as a motif; narration and hopeful music.",
+  "orientation": "landscape",
+  "duration_s": 33,
+  "summary": "Three big numbers that count up and a four-bar chart.",
+  "good_for": [
+    "Year in review",
+    "Reports",
+    "Fundraising"
+  ],
+  "poster_ms": 7800,
+  "guidance": "Write a short data highlight from the facts in the description. Use only numbers the description gives; never invent or round them up. Pick the three strongest numbers for the big screens and four comparable values for the chart (same unit, such as months, regions or products). Each label is the sentence the number belongs to, read right after it. Narration says each number in words, with its meaning, and does not repeat the label word for word. If the description has fewer numbers than the template needs, leave those fields empty.",
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 44,
+      "example": "A year of fixing bikes together",
+      "hint": "What the numbers are about."
+    },
+    {
+      "id": "period",
+      "label": "Period",
+      "kind": "text",
+      "max": 32,
+      "example": "2026 at a glance",
+      "hint": "The time the numbers cover, or a short label. Shown on every screen."
+    },
+    {
+      "id": "stat_1_value",
+      "label": "Number 1",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 1248,
+      "hint": "A whole number you can stand behind; use the suffix for units (36 and k for 36,000).",
+      "min": 0
+    },
+    {
+      "id": "stat_1_prefix",
+      "label": "Number 1 before",
+      "kind": "text",
+      "max": 4,
+      "example": "",
+      "hint": "Shown before the number, such as $ or €.",
+      "required": false
+    },
+    {
+      "id": "stat_1_suffix",
+      "label": "Number 1 after",
+      "kind": "text",
+      "max": 8,
+      "example": "",
+      "hint": "Shown after the number: %, k, M, + or a short unit.",
+      "required": false
+    },
+    {
+      "id": "stat_1_label",
+      "label": "Number 1 means",
+      "kind": "text",
+      "max": 60,
+      "example": "bikes repaired and back on the road",
+      "hint": "The sentence the number belongs to."
+    },
+    {
+      "id": "stat_2_value",
+      "label": "Number 2",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 36,
+      "hint": "A whole number you can stand behind; use the suffix for units (36 and k for 36,000).",
+      "min": 0
+    },
+    {
+      "id": "stat_2_prefix",
+      "label": "Number 2 before",
+      "kind": "text",
+      "max": 4,
+      "example": "$",
+      "hint": "Shown before the number, such as $ or €.",
+      "required": false
+    },
+    {
+      "id": "stat_2_suffix",
+      "label": "Number 2 after",
+      "kind": "text",
+      "max": 8,
+      "example": "k",
+      "hint": "Shown after the number: %, k, M, + or a short unit.",
+      "required": false
+    },
+    {
+      "id": "stat_2_label",
+      "label": "Number 2 means",
+      "kind": "text",
+      "max": 60,
+      "example": "raised from neighbors and local shops",
+      "hint": "The sentence the number belongs to."
+    },
+    {
+      "id": "stat_3_value",
+      "label": "Number 3",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 92,
+      "hint": "A whole number you can stand behind; use the suffix for units (36 and k for 36,000).",
+      "min": 0
+    },
+    {
+      "id": "stat_3_prefix",
+      "label": "Number 3 before",
+      "kind": "text",
+      "max": 4,
+      "example": "",
+      "hint": "Shown before the number, such as $ or €.",
+      "required": false
+    },
+    {
+      "id": "stat_3_suffix",
+      "label": "Number 3 after",
+      "kind": "text",
+      "max": 8,
+      "example": "%",
+      "hint": "Shown after the number: %, k, M, + or a short unit.",
+      "required": false
+    },
+    {
+      "id": "stat_3_label",
+      "label": "Number 3 means",
+      "kind": "text",
+      "max": 60,
+      "example": "of riders were cycling again within a week",
+      "hint": "The sentence the number belongs to."
+    },
+    {
+      "id": "chart_title",
+      "label": "Chart title",
+      "kind": "text",
+      "max": 40,
+      "example": "Volunteers each season",
+      "hint": "What the four bars compare."
+    },
+    {
+      "id": "bar_1_label",
+      "label": "Bar 1",
+      "kind": "text",
+      "max": 14,
+      "example": "Spring",
+      "hint": "A short name under the bar."
+    },
+    {
+      "id": "bar_1_value",
+      "label": "Bar 1 value",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 18,
+      "hint": "Zero or more; the tallest bar fills the chart.",
+      "min": 0
+    },
+    {
+      "id": "bar_2_label",
+      "label": "Bar 2",
+      "kind": "text",
+      "max": 14,
+      "example": "Summer",
+      "hint": "A short name under the bar."
+    },
+    {
+      "id": "bar_2_value",
+      "label": "Bar 2 value",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 34,
+      "hint": "Zero or more; the tallest bar fills the chart.",
+      "min": 0
+    },
+    {
+      "id": "bar_3_label",
+      "label": "Bar 3",
+      "kind": "text",
+      "max": 14,
+      "example": "Autumn",
+      "hint": "A short name under the bar."
+    },
+    {
+      "id": "bar_3_value",
+      "label": "Bar 3 value",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 27,
+      "hint": "Zero or more; the tallest bar fills the chart.",
+      "min": 0
+    },
+    {
+      "id": "bar_4_label",
+      "label": "Bar 4",
+      "kind": "text",
+      "max": 14,
+      "example": "Winter",
+      "hint": "A short name under the bar."
+    },
+    {
+      "id": "bar_4_value",
+      "label": "Bar 4 value",
+      "kind": "number",
+      "max": 1000000000000,
+      "example": 12,
+      "hint": "Zero or more; the tallest bar fills the chart.",
+      "min": 0
+    },
+    {
+      "id": "chart_suffix",
+      "label": "Chart unit",
+      "kind": "text",
+      "max": 6,
+      "example": "",
+      "hint": "Shown after each bar's value, such as % or k.",
+      "required": false
+    },
+    {
+      "id": "closing",
+      "label": "Closing line",
+      "kind": "text",
+      "max": 48,
+      "example": "Thank you for riding with us",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "credit",
+      "label": "Credit",
+      "kind": "text",
+      "max": 48,
+      "example": "Northside Bike Workshop",
+      "hint": "Who the numbers are from.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#fbbf24",
+      "hint": "The numbers, bars and lines. A bright color that reads on navy."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 140,
+      "example": "Here is our year at the workshop, in numbers.",
+      "hint": "Spoken over the title.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: number 1",
+      "kind": "text",
+      "max": 150,
+      "example": "We repaired one thousand two hundred and forty-eight bikes.",
+      "hint": "Spoken over number 1. Say the number in words.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: number 2",
+      "kind": "text",
+      "max": 150,
+      "example": "Neighbors and local shops gave thirty-six thousand dollars.",
+      "hint": "Spoken over number 2. Say the number in words.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: number 3",
+      "kind": "text",
+      "max": 150,
+      "example": "And ninety-two percent of riders were back on their bikes within a week.",
+      "hint": "Spoken over number 3. Say the number in words.",
+      "spoken": true
+    },
+    {
+      "id": "narration_chart",
+      "label": "Voice: chart",
+      "kind": "text",
+      "max": 150,
+      "example": "Every season, more volunteers joined in, with summer the busiest.",
+      "hint": "Spoken over the chart: what it shows, not every value.",
+      "spoken": true
+    },
+    {
+      "id": "narration_closing",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Thank you for riding with us. See you next year.",
+      "hint": "Spoken over the closing line.",
+      "spoken": true
+    }
+  ]
+}

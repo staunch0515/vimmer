@@ -632,7 +632,7 @@ mod tests {
         let (found, skipped) = list(&shipped());
         assert_eq!(skipped, Vec::<String>::new());
         let ids: Vec<&str> = found.iter().map(|t| t.meta.id.as_str()).collect();
-        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "photo-story", "product-intro", "profile", "testimonials", "tips-list"], "by name");
         assert!(found.iter().any(|t| t.meta.orientation == "portrait"), "both formats ship");
         for t in &found {
             // The gallery's card and look: a line, tags, a picture and a preview made from the sample.
@@ -642,6 +642,16 @@ mod tests {
             assert!(t.scene_count() >= 3, "{}", t.meta.id);
             // Narration is marked, and there is an accent color to make it one's own.
             assert!(t.meta.slots.iter().any(|s| s.spoken) && t.meta.slots.iter().any(|s| s.kind == SlotKind::Color), "{}", t.meta.id);
+            // Templates whose samples are real photographs say where each one comes from.
+            let credits = t.dir.join("CREDITS.md");
+            if ["profile", "field-report", "testimonials"].contains(&t.meta.id.as_str()) {
+                assert!(credits.is_file(), "{}: CREDITS.md names the photos' sources", t.meta.id);
+            }
+            if let Ok(text) = fs::read_to_string(&credits) {
+                for f in t.asset_files().iter().filter(|f| f.ends_with(".jpg")) {
+                    assert!(text.contains(&format!("`{f}`")), "{}: CREDITS.md does not name {f}", t.meta.id);
+                }
+            }
             // The gallery files are not part of a project made from it.
             assert!(t.asset_files().iter().all(|f| f.starts_with("assets/")), "{}", t.meta.id);
             let filled = t.fill(&Map::new()).unwrap_or_else(|e| panic!("{}: {e}", t.meta.id));

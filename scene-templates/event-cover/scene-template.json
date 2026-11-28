@@ -1,0 +1,74 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "event-cover",
+  "name": "Event cover",
+  "summary": "An event's name over a picture, with the date on an accent band.",
+  "description": "Opens an invitation: a picture fills the screen and pushes in, a tag and the event's name come in over it, and an accent band slides across the lower part with the day and the time.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2600,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/event-cover/cover.jpg",
+      "hint": "The venue, the stage or the people; cropped to fill the screen."
+    },
+    {
+      "id": "tag",
+      "label": "Kind of event",
+      "kind": "text",
+      "max": 24,
+      "example": "Free evening talk",
+      "hint": "Talk, workshop, live stream, opening.",
+      "required": false
+    },
+    {
+      "id": "title",
+      "label": "Event name",
+      "kind": "text",
+      "max": 48,
+      "example": "Made by hand: stories from the workshop",
+      "hint": "The event's name."
+    },
+    {
+      "id": "when",
+      "label": "Day",
+      "kind": "text",
+      "max": 30,
+      "example": "Thursday 14 May",
+      "hint": "The day, as people say it."
+    },
+    {
+      "id": "hours",
+      "label": "Time",
+      "kind": "text",
+      "max": 24,
+      "example": "7:00 – 9:00 pm",
+      "hint": "When it starts (and ends).",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#ffd23f",
+      "hint": "The tag and the band. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

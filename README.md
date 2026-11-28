@@ -1445,13 +1445,20 @@ limits and cannot change the video's structure, the cost is shown first, and onl
 and the template's field list are sent, after you confirm. What it writes lands in the form to
 read and change; values that do not fit are listed and not used.
 
-Three templates ship:
+Nine templates ship, six 16:9 and three 9:16 (with four or more in both formats the gallery shows
+its All / 16:9 / 9:16 switch):
 
 | template | format | about | what it is | look |
 |---|---|---|---|---|
 | `product-intro` **Product intro** | 16:9 | 35 s, 7 scenes | name and hero image, the problem, three features, one number that proves it, a call to action | dark, glowing accent, animated panels and icons, a counter inside a drawn ring, a progress bar; upbeat music |
 | `photo-story` **Photo story** (图文故事) | 16:9 | 40 s, 7 scenes | a title over a stack of prints, five pictures each with a caption and a spoken line, an ending line with all five pictures | full-screen pictures with slow camera moves (push in, drift, pull out; scene keyframes), the third as a framed print, crossfades and a wipe; calm music |
 | `tips-list` **Tips list** (知识要点) | 9:16 | 36 s, 7 scenes | a title card that counts to five, five numbered points (headline + one sentence), a wrap-up with a button | bold type on cream, progress segments at the top, a timer bar, typewriter details, elastic numbers; playful music |
+| `by-the-numbers` **By the numbers** (数据亮点) | 16:9 | 33 s, 6 scenes | a title, three big numbers that count up (prefix, suffix, a sentence each), a bar chart of four values, a closing line | navy with a fine grid, one bright accent, rising bars as a motif, numbers mirrored left and right; hopeful music |
+| `event-invite` **Event invite** (活动预告) | 9:16 | 27 s, 5 scenes | the event over a cover picture with a slanted date band, a calendar page, the speaker with a name bar, the place and three highlights, a sign-up button | poster colors: a bright accent with dark type, calendar card that pops and sways, ticked highlights; energetic music |
+| `before-after` **Before & after** (前后对比) | 16:9 | 33 s, 6 scenes | a title with both pictures as prints, the before picture, a wipe to the after picture, both side by side with a divider, three changes, a call to action | light and clean, grey and accent tags, slow push in on before and pull out on after; warm music |
+| `profile` **Profile** (人物介绍) | 16:9 | 32 s, 5 scenes | a real person: portrait with name, role and years, three moments each with a photo, the year and a few factual lines, a quote with its source | editorial, cream paper, framed photos, big accent years; reflective music |
+| `field-report` **Field report** (现场纪实) | 16:9 | 41 s, 7 scenes | a real event: headline over the scene with place and date, four photos with factual captions and a photo credit, four facts at a glance, a closing line | dark documentary look; upright photos beside their caption, wide ones with a news-style caption bar; reflective music |
+| `testimonials` **Testimonials** (客户评价) | 9:16 | 27 s, 5 scenes | an opening over your own picture with five stars, three customers (round photo, their words, name, a rating that counts up), a button | warm cream, progress segments, a large quote mark; warm music |
 
 Photo story's slots: `title` (40), `subtitle` (where and when, 50, optional), `photo_1`..`photo_5`
 (images; placeholders in its `assets/`), `caption_1`..`caption_5` (70), `ending` (50), `credit`
@@ -1459,11 +1466,63 @@ Photo story's slots: `title` (40), `subtitle` (where and when, 50, optional), `p
 `narration_end`. Tips list's slots: `kicker` (the line above the title, 32), `title` (the topic,
 40), `point_1_title`..`point_5_title` (36) and `point_1_body`..`point_5_body` (100), `wrap_title`
 (36), `wrap_body` (80, optional), `cta` (22), `accent_color`, and the spoken `narration_intro`,
-`narration_1`..`narration_5`, `narration_wrap`. Tips list always has five points (the format has
-no optional scenes). Both are written by `scripts/templates/write_template_timelines.py` (edit it
-and run it again rather than the JSON); the placeholder pictures by
-`scripts/templates/photo-story/draw_placeholders.py` (SVG drawn there, rasterized with
-`vimmer rasterize`, so they carry no third-party licence).
+`narration_1`..`narration_5`, `narration_wrap`.
+
+By the numbers: `title` (44), `period` (32), for each of three numbers `stat_N_value` (a number,
+0 and up), `stat_N_prefix` (4, optional), `stat_N_suffix` (8, optional) and `stat_N_label` (60);
+`chart_title` (40), `bar_1_label`..`bar_4_label` (14) and `bar_1_value`..`bar_4_value` (numbers),
+`chart_suffix` (6, optional), `closing` (48), `credit` (48, optional), `accent_color`, and six
+spoken lines. A number slot fills the bar chart's values directly (a placeholder that is the
+whole string becomes a JSON number). Counters show whole numbers; a unit goes in the suffix
+(36 and `k`). Event invite: `event_type` (24), `title` (48), `cover_image`, `date_kicker` (24),
+`month` (12), `day` (4), `weekday` (14), `time` (24), `speaker_kicker` (20), `speaker_photo`,
+`speaker_name` (32), `speaker_role` (44), `speaker_line` (90), `place` (48),
+`highlight_1`..`highlight_3` (44), `cta` (22), `link` (36), `accent_color`, and five spoken lines.
+Before & after: `title` (44), `subtitle` (40, optional), `before_image`, `after_image`,
+`before_label` and `after_label` (12), `before_text` and `after_text` (70), `changes_title` (32),
+`change_1`..`change_3` (60), `closing` (48), `cta` (20), `accent_color`, and six spoken lines.
+Profile: `name` (36), `role` (60), `years` (20, optional), `intro` (110), `portrait`, for each of
+three moments `year_N` (12), `photo_N`, `headline_N` (50), `detail_N` (140) and `photo_caption_N`
+(80, optional); `quote` (160), `quote_source` (80), `closing_photo`, `accent_color`, and five
+spoken lines. Field report: `kicker` (20), `headline` (60), `place` (40), `date` (30),
+`cover_image`, `photo_1`..`photo_4` (1 and 2 are shown upright beside their caption, 3 and 4 full
+frame), `caption_1`..`caption_4` (90), `photo_credit` (50), `facts_title` (30),
+`fact_1_label`..`fact_4_label` (16) and `fact_1_value`..`fact_4_value` (48), `closing` (70),
+`accent_color`, and seven spoken lines. Testimonials: `brand` (28), `headline` (40),
+`background_image`, for each of three customers `photo_N`, `quote_N` (100), `name_N` (30),
+`detail_N` (40, optional) and `rating_N` (a number 0..5); `closing` (40), `cta` (22), `link` (36,
+optional), `accent_color`, and five spoken lines.
+
+Every template has a fixed number of items (the format has no optional scenes). All eight newer
+ones are written by `scripts/templates/write_template_timelines.py` (edit it and run it again
+rather than the JSON). The drawn placeholder pictures come from
+`scripts/templates/photo-story/draw_placeholders.py`, `scripts/templates/event-invite/draw_placeholders.py`
+(a stage cover and a speaker silhouette) and `scripts/templates/before-after/draw_placeholders.py`
+(the same living room before and after): SVG drawn there, rasterized with `vimmer rasterize`, so
+they carry no third-party licence.
+
+**Real photographs.** Profile, Field report and Testimonials ship with real photographs from
+Wikimedia Commons, all public domain or CC0 (no attribution required). Each of those templates
+has a `CREDITS.md` beside `template.json` naming every picture's Commons page, author, date and
+licence and what the source says it shows; it is not copied into projects (a test checks every
+picture is named in it). The pictures are Commons' 1600–1920 px versions, cropped where the
+frame needed it and recompressed to 20–260 KB each (about 1.8 MB for the three templates). The
+samples follow one rule: **sample text never puts invented words in an identifiable real
+person's mouth.**
+
+- Profile's sample is Grace Hopper, with US Navy, White House and Smithsonian photographs in the
+  public domain. Every line is a documented fact, and the quote ("It's easier to ask forgiveness
+  than it is to get permission.") has its source in `quote_source` (*Chips Ahoy* magazine, July
+  1986).
+- Field report's sample is the 2012 International Coastal Cleanup in Honolulu (15 September
+  2012), in public-domain photos by the NOAA Marine Debris Program. Captions say only what the
+  source says or what is visible; the facts screen gives the date, place, event and photographer,
+  no invented numbers.
+- Testimonials' sample is a made-up café: the names, words and ratings are invented, so its CC0
+  photos show hands and cups, never a face.
+
+Each template's `guidance` tells the model the same: use only facts, names, quotes and ratings the
+description gives, and leave a field empty rather than invent one.
 
 A template is a folder under `templates/`:
 
@@ -1497,11 +1556,11 @@ render) and writes into its folder:
 
 | file | what | size |
 |---|---|---|
-| `thumb.jpg` | the frame at `poster_ms`, 640 px on the long side (640x360 or 360x640), JPEG quality 3 | 15–25 KB; the command fails above 80 KB |
-| `preview.mp4` | the whole sample at twice the speed, at most 18 s, 480 px on the long side, 15 fps, H.264 CRF 26, no sound, `+faststart` | 130–175 KB; the command fails above 900 KB |
+| `thumb.jpg` | the frame at `poster_ms`, 640 px on the long side (640x360 or 360x640), JPEG quality 3 | 16–33 KB (70 KB for Field report's busy photo); the command fails above 80 KB |
+| `preview.mp4` | the whole sample at twice the speed, at most 18 s, 480 px on the long side, 15 fps, H.264 CRF 26, no sound, `+faststart` | 97–172 KB (467 KB for Field report); the command fails above 900 KB |
 
 `--from <video>` takes an existing render of one template instead of rendering, and `--keep <dir>`
-keeps the sample render. All three shipped templates render in about two minutes together on the
+keeps the sample render. The shipped templates render in about 40 s each on the
 Intel Mac here. Run it again after changing a template's look. The desktop app serves the files
 through its asset protocol (`list_templates` adds the templates folder to the scope, as project
 folders are added); the mocked shell (`studio/fake.ts`) imports every shipped template and Vite
@@ -1511,7 +1570,7 @@ Adding `--describe "<what the video is about>" [--language zh|en|ja] [--model �
 Claude for the values first (`--estimate` prints the cost and sends nothing); values from
 `--values` win over the model's. One fill of `product-intro` with Sonnet 5.5 was measured at
 $0.017 and 15 s (4 683 input and 614 output tokens, a Chinese description of 80 characters); the
-two newer templates have not been filled by a model yet. The model's reply is a required string
+eight newer templates have not been filled by a model yet. The model's reply is a required string
 per slot (`""` leaves the slot to the user); `template::accept_reply` keeps only values that fit
 their slot, a rejected value is asked for once more, and anything else in the
 reply is ignored.
@@ -1598,23 +1657,32 @@ four minutes for both on the Intel Mac here) and cuts each scene's `thumb-<forma
 at `poster_ms`, else two thirds in; 480 px long side, 4–15 KB) and `preview-<format>.mp4` (the
 scene at real speed, 400 px, 15 fps, H.264 CRF 28, no sound; 6–40 KB) out of it; it fails above
 60 / 300 KB. The three full-screen picture scenes use the photo-story drawings at 3200x1800
-(`scripts/templates/scene-library/draw_large_placeholders.py`) so they fill a 9:16 frame sharply.
+(`scripts/templates/scene-library/draw_large_placeholders.py`) so they fill a 9:16 frame sharply;
+Event cover uses the event-invite stage drawn square (`event-cover-large.jpg`, written by
+`scripts/templates/event-invite/draw_placeholders.py`), and News photo and Quote over a photo use
+larger copies of the public-domain originals (`field-cover-large.jpg`, `hopper-portrait-large.jpg`).
+A scene whose sample picture is a real photograph has a `CREDITS.md` beside its
+`scene-template.json` (source, author, licence; not copied into projects).
 Desktop commands: `scene_library` (the list and the fit for the open timeline) and
 `fill_scene_template` (`desktop/src-tauri/src/scene_templates.rs`). The mocked shell lists the real
 shipped scene templates; its dev server serves their files (`editor/vite.config.ts`).
 
-The library (24 scenes):
+The library (33 scenes):
 
 | category | scene (id) | formats | you fill in |
 |---|---|---|---|
 | Titles | Chapter divider (`chapter`) | both | label, title |
+| Titles | Event cover (`event-cover`) | both | picture, kind of event, name, day, time (on an accent band) |
 | Titles | List title (`count-title`) | both | how many (counts up), line above, title |
 | Titles | Opening title (`opening-title`) | both | title, tagline (typed out), picture |
+| Titles | Save the date (`date-card`) | both | line above, month, day, weekday (on a calendar page), time |
 | Titles | Title over prints (`photo-title`) | both | title, line above, three pictures |
 | Text | Before and after (`comparison`) | both | title, two headings, two texts |
 | Text | Problem statement (`statement`) | both | heading, sentence |
 | Text | Quote (`quote`) | both | quote, who, about them |
+| Text | Quote over a photo (`photo-quote`) | both | picture (dimmed), quote, source |
 | Lists and steps | Checklist (`checklist`) | both | title, three items that tick themselves |
+| Lists and steps | Facts at a glance (`facts-glance`) | both | heading, three labels and facts |
 | Lists and steps | Feature card left / right (`feature-left`, `feature-right`) | 16:9 | number, headline, detail |
 | Lists and steps | Feature card stacked (`feature-stack`) | 9:16 | number, headline, detail |
 | Lists and steps | Numbered point (`numbered-point`) | both | number, headline, detail (typed out) |
@@ -1622,10 +1690,15 @@ The library (24 scenes):
 | Numbers and charts | Bar chart (`bar-chart`) | both | title, three labels and values, unit |
 | Numbers and charts | Key number (`key-number`) | both | number (counter in a closing ring), before / after it, meaning |
 | Numbers and charts | Two numbers (`stat-pair`) | both | two numbers, units and meanings |
+| Pictures | Before & after photos (`before-after-photos`) | both | two pictures (side by side / stacked, with a divider), two tags |
 | Pictures | Framed print (`framed-print`) | both | picture, caption |
 | Pictures | Full-screen photo (`full-photo`) | both | picture, caption |
+| Pictures | Milestone (`milestone`) | both | year, headline, detail, framed picture, its caption |
+| Pictures | News photo (`news-photo`) | both | picture, tag, caption bar, photographer's credit |
 | Pictures | Photo and text (`photo-split`) | both | picture, line above, headline, detail |
+| People | Customer review (`testimonial`) | both | photo (round), words, name, who, rating (counts up) |
 | People | Name and role (`lower-third`) | both | picture, name, role |
+| People | Portrait introduction (`portrait-intro`) | both | framed portrait, name, who, years, one line |
 | People | Speaker card (`speaker-card`) | both | picture (round), name, role |
 | Endings | Call to action (`call-to-action`) | both | name, button, where |
 | Endings | Photo strip ending (`photo-strip`) | both | last line, credit, four pictures |
@@ -1636,8 +1709,15 @@ templates' scenes, generalized (product intro: opening title, problem statement,
 cards, key number, call to action; photo story: title over prints, full-screen photo, framed
 print, photo strip; tips list: list title, numbered point, wrap-up); eleven are new (chapter,
 quote, before and after, checklist, three steps, stacked feature card, bar chart, two numbers,
-photo and text, name and role, speaker card). The project templates are not rebuilt from these scenes (their generator and
-hand-written timeline stay as they were).
+photo and text, name and role, speaker card). Nine come from the later video templates (event
+invite: event cover, save the date; before & after: before & after photos; profile: portrait
+introduction, milestone, quote over a photo; field report: news photo, facts at a glance;
+testimonials: customer review). Their samples keep the real photographs' rules: Quote over a photo
+and Portrait introduction show Grace Hopper with her documented words and facts, Milestone the
+1947 Mark II logbook, News photo a NOAA picture with its own caption and credit (all public
+domain), and Customer review a CC0 photo that shows no face beside an invented name and words;
+their hints ask for real words, real reviews and photos one may use. The project templates are not
+rebuilt from these scenes (their generator and hand-written timeline stay as they were).
 
 **Old timelines and videos.** **Import timeline…** makes a project from a timeline JSON: every
 file it names is copied into the project at the same relative path (from next to the timeline

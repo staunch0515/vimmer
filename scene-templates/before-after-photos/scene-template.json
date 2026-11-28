@@ -1,0 +1,63 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "before-after-photos",
+  "name": "Before & after photos",
+  "summary": "Two pictures side by side (16:9) or stacked (9:16), with a divider and tags.",
+  "description": "Shows a change at a glance: the before picture and the after picture slide in from either side (16:9) or from the top and bottom (9:16), a white divider with a round handle appears between them, and a grey and an accent tag name them.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 2500,
+  "slots": [
+    {
+      "id": "before",
+      "label": "Before picture",
+      "kind": "image",
+      "example": "assets/scene-library/before-after-photos/before.jpg",
+      "hint": "How it was; best taken from the same spot as the after picture."
+    },
+    {
+      "id": "after",
+      "label": "After picture",
+      "kind": "image",
+      "example": "assets/scene-library/before-after-photos/after.jpg",
+      "hint": "How it is now."
+    },
+    {
+      "id": "before_label",
+      "label": "Before tag",
+      "kind": "text",
+      "max": 12,
+      "example": "BEFORE",
+      "hint": "In the video's language."
+    },
+    {
+      "id": "after_label",
+      "label": "After tag",
+      "kind": "text",
+      "max": 12,
+      "example": "AFTER",
+      "hint": "In the video's language."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#1f7a6e",
+      "hint": "The after tag. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

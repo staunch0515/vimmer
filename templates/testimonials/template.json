@@ -1,0 +1,241 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "testimonials",
+  "name": "Testimonials",
+  "description": "A 27-second vertical video of three customer reviews: an opening over your own photo with five stars, then one customer per screen with a round photo, their words, their name and a rating that counts up, and an ending with a button. Warm and simple; narration and warm music. The sample is a made-up café: the names and words are invented and the CC0 photos show no faces.",
+  "orientation": "portrait",
+  "duration_s": 27,
+  "summary": "Three customers' words, photos and ratings, for vertical feeds.",
+  "good_for": [
+    "Shops and cafés",
+    "Services",
+    "Courses"
+  ],
+  "poster_ms": 7200,
+  "guidance": "Use only reviews the description quotes or clearly gives, with the names and ratings it gives; never invent a review, a name or a rating, and leave those fields empty when they are missing. Shorten a review only by cutting words, keeping its meaning. Narration retells each review in the third person and names the customer as the description does. No superlatives the reviews do not contain.",
+  "slots": [
+    {
+      "id": "brand",
+      "label": "Name",
+      "kind": "text",
+      "max": 28,
+      "example": "Corner Cup Coffee",
+      "hint": "Your business or product."
+    },
+    {
+      "id": "headline",
+      "label": "Headline",
+      "kind": "text",
+      "max": 40,
+      "example": "What our regulars say",
+      "hint": "The opening line."
+    },
+    {
+      "id": "background_image",
+      "label": "Background picture",
+      "kind": "image",
+      "example": "assets/background.jpg",
+      "hint": "Your place or product; shown dimmed behind the opening and the ending. An upright picture works best."
+    },
+    {
+      "id": "photo_1",
+      "label": "Customer 1: photo",
+      "kind": "image",
+      "example": "assets/customer-1.jpg",
+      "hint": "Shown in a circle. Use a photo the customer agreed to, or one that does not show a face."
+    },
+    {
+      "id": "quote_1",
+      "label": "Customer 1: what they said",
+      "kind": "text",
+      "max": 100,
+      "example": "The oat latte is worth the walk across town. Every single morning.",
+      "hint": "Their real words, shortened if needed but not changed in meaning."
+    },
+    {
+      "id": "name_1",
+      "label": "Customer 1: name",
+      "kind": "text",
+      "max": 30,
+      "example": "Ana R.",
+      "hint": "As they agreed to be named (a first name and an initial is enough)."
+    },
+    {
+      "id": "detail_1",
+      "label": "Customer 1: who",
+      "kind": "text",
+      "max": 40,
+      "example": "Comes in before work",
+      "hint": "A few words about them.",
+      "required": false
+    },
+    {
+      "id": "rating_1",
+      "label": "Customer 1: rating",
+      "kind": "number",
+      "max": 5,
+      "example": 5,
+      "hint": "Their rating out of 5.",
+      "min": 0
+    },
+    {
+      "id": "photo_2",
+      "label": "Customer 2: photo",
+      "kind": "image",
+      "example": "assets/customer-2.jpg",
+      "hint": "Shown in a circle. Use a photo the customer agreed to, or one that does not show a face."
+    },
+    {
+      "id": "quote_2",
+      "label": "Customer 2: what they said",
+      "kind": "text",
+      "max": 100,
+      "example": "They remember my order and my dog's name. That is why I keep coming back.",
+      "hint": "Their real words, shortened if needed but not changed in meaning."
+    },
+    {
+      "id": "name_2",
+      "label": "Customer 2: name",
+      "kind": "text",
+      "max": 30,
+      "example": "Tom K.",
+      "hint": "As they agreed to be named (a first name and an initial is enough)."
+    },
+    {
+      "id": "detail_2",
+      "label": "Customer 2: who",
+      "kind": "text",
+      "max": 40,
+      "example": "A regular since 2019",
+      "hint": "A few words about them.",
+      "required": false
+    },
+    {
+      "id": "rating_2",
+      "label": "Customer 2: rating",
+      "kind": "number",
+      "max": 5,
+      "example": 4.8,
+      "hint": "Their rating out of 5.",
+      "min": 0
+    },
+    {
+      "id": "photo_3",
+      "label": "Customer 3: photo",
+      "kind": "image",
+      "example": "assets/customer-3.jpg",
+      "hint": "Shown in a circle. Use a photo the customer agreed to, or one that does not show a face."
+    },
+    {
+      "id": "quote_3",
+      "label": "Customer 3: what they said",
+      "kind": "text",
+      "max": 100,
+      "example": "Quiet corner, good wifi, better coffee. My favorite place to write.",
+      "hint": "Their real words, shortened if needed but not changed in meaning."
+    },
+    {
+      "id": "name_3",
+      "label": "Customer 3: name",
+      "kind": "text",
+      "max": 30,
+      "example": "Lea M.",
+      "hint": "As they agreed to be named (a first name and an initial is enough)."
+    },
+    {
+      "id": "detail_3",
+      "label": "Customer 3: who",
+      "kind": "text",
+      "max": 40,
+      "example": "Writes here on Fridays",
+      "hint": "A few words about them.",
+      "required": false
+    },
+    {
+      "id": "rating_3",
+      "label": "Customer 3: rating",
+      "kind": "number",
+      "max": 5,
+      "example": 4.9,
+      "hint": "Their rating out of 5.",
+      "min": 0
+    },
+    {
+      "id": "closing",
+      "label": "Closing line",
+      "kind": "text",
+      "max": 40,
+      "example": "Come and find your corner",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 22,
+      "example": "Visit us today",
+      "hint": "What to do next, as a button label."
+    },
+    {
+      "id": "link",
+      "label": "Where",
+      "kind": "text",
+      "max": 36,
+      "example": "cornercup.example",
+      "hint": "A web address or an address.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#b4471c",
+      "hint": "Stars, ratings, lines and the button. Dark enough for white text on it."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 120,
+      "example": "Here is what our regulars say about Corner Cup.",
+      "hint": "Spoken over the opening.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: customer 1",
+      "kind": "text",
+      "max": 140,
+      "example": "Ana says the oat latte is worth the walk across town.",
+      "hint": "Spoken over customer 1: what they said, in the third person.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: customer 2",
+      "kind": "text",
+      "max": 140,
+      "example": "Tom keeps coming back because we remember his order, and his dog's name.",
+      "hint": "Spoken over customer 2: what they said, in the third person.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: customer 3",
+      "kind": "text",
+      "max": 140,
+      "example": "And for Lea, it is the best quiet corner to write in.",
+      "hint": "Spoken over customer 3: what they said, in the third person.",
+      "spoken": true
+    },
+    {
+      "id": "narration_outro",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Come and find your corner. We will save you a seat.",
+      "hint": "Spoken over the ending.",
+      "spoken": true
+    }
+  ]
+}

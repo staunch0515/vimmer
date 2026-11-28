@@ -1,0 +1,57 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "photo-quote",
+  "name": "Quote over a photo",
+  "summary": "Someone's own words over their dimmed picture, with the source.",
+  "description": "Lets a person speak: their picture fills the screen, dimmed, while a large quotation mark pops in, their words come word by word and the source fades in under an accent rule. Use only words the person really said.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 4000,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/photo-quote/portrait.jpg",
+      "hint": "The person, or where they said it; shown dimmed."
+    },
+    {
+      "id": "quote",
+      "label": "Quote",
+      "kind": "text",
+      "max": 160,
+      "example": "It's easier to ask forgiveness than it is to get permission.",
+      "hint": "Their real words, without quotation marks."
+    },
+    {
+      "id": "source",
+      "label": "Source",
+      "kind": "text",
+      "max": 80,
+      "example": "Grace Hopper, Chips Ahoy magazine, July 1986",
+      "hint": "Who said it and where it was published.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#f59e0b",
+      "hint": "The rule under the quote. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

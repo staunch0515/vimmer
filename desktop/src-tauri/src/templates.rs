@@ -123,14 +123,14 @@ mod tests {
             assert!(v.scenes > 2 && !v.summary.is_empty() && !v.good_for.is_empty(), "{}", v.id);
         }
         let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
-        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "photo-story", "product-intro", "profile", "testimonials", "tips-list"], "by name");
         assert!(views.iter().any(|v| v.orientation == "portrait") && views.iter().any(|v| v.orientation == "landscape"));
     }
 
     #[test]
     fn a_project_from_each_template_has_its_files_but_not_the_gallery_files() {
         let fixture = crate::studio::tests::Fixture::new("from-each-template");
-        for id in ["photo-story", "tips-list"] {
+        for id in ["photo-story", "tips-list", "by-the-numbers", "event-invite", "before-after", "profile", "field-report", "testimonials"] {
             let made = create(&fixture.studio, &templates_dir(), id, "", &Map::new(), None).unwrap();
             let dir = PathBuf::from(&made.dir);
             let timeline = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
@@ -142,6 +142,18 @@ mod tests {
                     assert!(dir.join(format!("assets/photo-{i}.jpg")).is_file(), "the placeholder pictures are copied");
                 }
             }
+            let pictures: &[&str] = match id {
+                "event-invite" => &["assets/cover.jpg", "assets/speaker.jpg"],
+                "before-after" => &["assets/before.jpg", "assets/after.jpg"],
+                "profile" => &["assets/portrait.jpg", "assets/milestone-1.jpg", "assets/milestone-2.jpg", "assets/milestone-3.jpg", "assets/closing.jpg"],
+                "field-report" => &["assets/cover.jpg", "assets/photo-1.jpg", "assets/photo-2.jpg", "assets/photo-3.jpg", "assets/photo-4.jpg"],
+                "testimonials" => &["assets/background.jpg", "assets/customer-1.jpg", "assets/customer-2.jpg", "assets/customer-3.jpg"],
+                _ => &[],
+            };
+            for p in pictures {
+                assert!(dir.join(p).is_file(), "{id}: {p} is copied");
+            }
+            assert!(!dir.join("CREDITS.md").exists(), "{id}: the credits stay in the template folder");
         }
     }
 

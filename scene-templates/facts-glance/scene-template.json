@@ -1,0 +1,89 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "facts-glance",
+  "name": "Facts at a glance",
+  "summary": "Three short facts as label and value rows.",
+  "description": "Sums up the what, where and when: a heading behind an accent bar, then three rows slide in one after another, a label in the accent and the fact beside it (16:9) or under it (9:16).",
+  "category": "Lists and steps",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3500,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Heading",
+      "kind": "text",
+      "max": 30,
+      "example": "At a glance",
+      "hint": "The heading over the three facts."
+    },
+    {
+      "id": "label_1",
+      "label": "Fact 1",
+      "kind": "text",
+      "max": 16,
+      "example": "Date",
+      "hint": "A short label."
+    },
+    {
+      "id": "value_1",
+      "label": "Fact 1 value",
+      "kind": "text",
+      "max": 48,
+      "example": "15 September 2012",
+      "hint": "The fact; only what can be checked."
+    },
+    {
+      "id": "label_2",
+      "label": "Fact 2",
+      "kind": "text",
+      "max": 16,
+      "example": "Place",
+      "hint": "A short label."
+    },
+    {
+      "id": "value_2",
+      "label": "Fact 2 value",
+      "kind": "text",
+      "max": 48,
+      "example": "Honolulu, Hawaiʻi",
+      "hint": "The fact; only what can be checked."
+    },
+    {
+      "id": "label_3",
+      "label": "Fact 3",
+      "kind": "text",
+      "max": 16,
+      "example": "Part of",
+      "hint": "A short label."
+    },
+    {
+      "id": "value_3",
+      "label": "Fact 3 value",
+      "kind": "text",
+      "max": 48,
+      "example": "2012 International Coastal Cleanup",
+      "hint": "The fact; only what can be checked."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#c92a2a",
+      "hint": "Lines, numbers and highlights. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

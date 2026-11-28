@@ -1,0 +1,214 @@
+{
+  "id": "before-after-photos",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "wipe_left",
+    "duration_ms": 700
+  },
+  "sfx": [
+    {
+      "src": "assets/sfx/pop.wav",
+      "on": {
+        "layer": "handle",
+        "event": "enter"
+      },
+      "volume": 0.5
+    }
+  ],
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "#1c1c1c",
+      "z": -10
+    },
+    {
+      "id": "before",
+      "kind": "image",
+      "src": "{{before}}",
+      "fit": "cover",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 0.5,
+      "z": -2,
+      "enter": {
+        "kind": "slide_down",
+        "duration_ms": 700,
+        "ease": "ease_out"
+      },
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 6000,
+          "scale": 1.05
+        }
+      ]
+    },
+    {
+      "id": "after",
+      "kind": "image",
+      "src": "{{after}}",
+      "fit": "cover",
+      "x": 0,
+      "y": 0.5,
+      "width": 1,
+      "height": 0.5,
+      "z": -2,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 700,
+        "ease": "ease_out"
+      },
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 6000,
+          "scale": 1.05
+        }
+      ]
+    },
+    {
+      "id": "divider",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0,
+      "y": 0.5,
+      "width": 1,
+      "height": 0,
+      "stroke": "#ffffff",
+      "stroke_width": 0.004,
+      "start_ms": 600,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "handle",
+      "kind": "shape",
+      "shape": "ellipse",
+      "x": 0.5,
+      "y": 0.5,
+      "width": 0.12,
+      "height": 0.0675,
+      "anchor": "center",
+      "fill": "#ffffff",
+      "start_ms": 800,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "elastic_out"
+      },
+      "keyframes": [
+        {
+          "at_ms": 1400,
+          "scale": 1.0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2100,
+          "scale": 1.08,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 2800,
+          "scale": 1.0,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 3500,
+          "scale": 1.08
+        },
+        {
+          "at_ms": 4200,
+          "scale": 1.0
+        }
+      ]
+    },
+    {
+      "id": "arrow",
+      "kind": "icon",
+      "src": "assets/icons/arrow-right.svg",
+      "color": "#1c1c1c",
+      "x": 0.5,
+      "y": 0.5,
+      "width": 0.06,
+      "height": 0.03375,
+      "anchor": "center",
+      "rotation": 90,
+      "start_ms": 900,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "before-tag",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.05,
+      "width": 0.3,
+      "text": "{{before_label}}",
+      "font_size": 0.024,
+      "color": "#ffffff",
+      "weight": 800,
+      "align": "left",
+      "background": {
+        "color": "#3a3a3ae6",
+        "padding": 0.45,
+        "radius": 0.5
+      },
+      "start_ms": 900,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "after-tag",
+      "kind": "text",
+      "x": 0.07,
+      "y": 0.55,
+      "width": 0.3,
+      "text": "{{after_label}}",
+      "font_size": 0.024,
+      "color": "{{look.on_accent}}",
+      "weight": 800,
+      "align": "left",
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 0.5
+      },
+      "start_ms": 1100,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 500,
+        "ease": "back_out"
+      }
+    }
+  ]
+}
