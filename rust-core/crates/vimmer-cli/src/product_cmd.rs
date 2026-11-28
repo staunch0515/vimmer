@@ -7,14 +7,31 @@
 //! they have transparency; clips as they are). Pictures smaller than `--min-side` px are left
 //! out, as are repeats. Fetching uses the system's `curl`; nothing is sent anywhere else.
 //!
+//! Each picture has an id (`P01`…), and the page's text is also kept with a `[P01]` mark where
+//! each picture stands (`page.text_marked`), so a model can tell what a picture shows. Run again
+//! into the same folder, pictures already there are not fetched again.
+//!
+//! `vimmer product video <url | folder> [-o <dir>]`: the whole video. Imports the page (unless
+//! given a folder with `product.json`), has Claude write the template's values from it, pictures
+//! chosen by id (`vimmer_storyboard::product_video`; the cost is shown and asked for first),
+//! writes them to `<dir>/rows.json` and renders `<dir>/videos/<name>.mp4` with
+//! `vimmer template batch`. Edit `rows.json` and run that batch again to change the video.
+//!
 //! Use it for your own shop or one that allowed you: the pictures and words are the shop's.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use clap::Parser;
-use serde_json::{json, Value};
-use vimmer_storyboard::product_import::{self, footnotes, main_product_link, page_facts, Product};
+use std::io::{IsTerminal, Write};
+
+use clap::{Parser, ValueEnum};
+use serde_json::{json, Map, Value};
+use vimmer_media::Limits;
+use vimmer_storyboard::generate::{api_key_present, LlmHelper};
+use vimmer_storyboard::product_import::{self, footnotes, main_product_link, marked_text, page_facts, Product};
+use vimmer_storyboard::product_video;
+use vimmer_storyboard::template_ai::{self, FillOptions};
+use vimmer_storyboard::{template, Language};
 
 #[derive(Debug, Parser)]
 #[command(name = "vimmer product")]
@@ -41,7 +58,56 @@ enum Cmd {
         /// At most this many clips.
         #[arg(long, default_value_t = 3)]
         max_clips: usize,
+        /// The shop's product data (Shopify's `/products/<handle>.js`) saved from a browser, for a
+        /// shop that refuses it to curl.
+        #[arg(long)]
+        shop_data: Option<PathBuf>,
     },
+    /// A whole product video from its page: import, Claude writes the values, render.
+    Video {
+        /// The product page, or a folder `vimmer product import` wrote.
+        source: String,
+        /// The folder for the import, rows.json and the video (default: the folder given).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// The template.
+        #[arg(long, default_value = "product-showcase")]
+        template: String,
+        /// The folder holding one folder per template.
+        #[arg(long)]
+        templates: Option<PathBuf>,
+        /// The language Claude writes in (default: the page's).
+        #[arg(long, value_enum)]
+        language: Option<Lang>,
+        /// Claude model ID.
+        #[arg(long, default_value = template_ai::DEFAULT_MODEL, value_parser = clap::builder::PossibleValuesParser::new(template_ai::MODELS))]
+        model: String,
+        /// Print what Claude would cost; send nothing.
+        #[arg(long)]
+        estimate: bool,
+        /// Do not ask before paying for Claude.
+        #[arg(long)]
+        yes: bool,
+        /// Write rows.json only; do not render.
+        #[arg(long)]
+        no_render: bool,
+        /// Python interpreter with the anthropic SDK.
+        #[arg(long)]
+        llm_python: Option<PathBuf>,
+        /// The shop's product data saved from a browser (as for `import`).
+        #[arg(long)]
+        shop_data: Option<PathBuf>,
+        /// Arguments for the render, after `--` (for example `-- --tts say`).
+        #[arg(last = true)]
+        render_args: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Lang {
+    Zh,
+    En,
+    Ja,
 }
 
 pub fn main(args: Vec<std::ffi::OsString>) -> ExitCode {
@@ -127,7 +193,156 @@ fn shopify_currency(html: &str) -> Option<String> {
 }
 
 fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
-    let Cmd::Import { url, out, min_side, max_pictures, max_clips } = cli.command;
+    match cli.command {
+        Cmd::Import { url, out, min_side, max_pictures, max_clips, shop_data } => import(&url, &out, min_side, max_pictures, max_clips, shop_data.as_deref()),
+        Cmd::Video { source, out, template, templates, language, model, estimate, yes, no_render, llm_python, shop_data, render_args } => {
+            let dir = match (&out, Path::new(&source).join("product.json").is_file()) {
+                (Some(o), _) => o.clone(),
+                (None, true) => PathBuf::from(&source),
+                (None, false) => return Err("give the folder to write into with -o <dir>".into()),
+            };
+            if !Path::new(&source).join("product.json").is_file() {
+                import(&source, &dir, 500, 60, 3, shop_data.as_deref())?;
+            } else if dir != Path::new(&source) {
+                return Err("a folder is used in place: leave out -o".into());
+            }
+            let doc: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("product.json"))?)?;
+            let root = crate::template_cmd::templates_dir(templates.as_deref());
+            let tdir = if Path::new(&template).join("template.json").is_file() { PathBuf::from(&template) } else { root.join(&template) };
+            let t = template::load(&tdir)?;
+            let seen = product_video::with_picture_slots(&t);
+            let page_text = doc["page"]["text"].as_str().unwrap_or("");
+            let language = match language {
+                Some(Lang::Zh) => Language::Zh,
+                Some(Lang::En) => Language::En,
+                Some(Lang::Ja) => Language::Ja,
+                None => product_video::language_of(page_text),
+            };
+            let mut opts = FillOptions::new(product_video::description(&doc), language);
+            opts.model = model;
+            opts.material = Some(product_video::material(&doc));
+            opts.timeout = std::time::Duration::from_secs(300);
+            if let Some(why) = template_ai::problem(&seen, &opts) {
+                return Err(why.into());
+            }
+            // In parts: one reply for every slot is too long to come back whole.
+            let parts = product_video::parts(&seen, product_video::SLOTS_PER_CALL);
+            let (mut usd, mut input, mut output) = (0.0, 0, 0);
+            for part in &parts {
+                let e = template_ai::estimate(part, &opts)?;
+                usd += e.usd;
+                input += e.input_tokens;
+                output += e.output_tokens;
+            }
+            let cost = format!("about ${usd:.3} with {} in {} calls (about {input} input + {output} output tokens)", opts.model, parts.len());
+            if estimate {
+                println!("{cost}; nothing was sent");
+                return Ok(());
+            }
+            if !yes {
+                if !std::io::stdin().is_terminal() {
+                    return Err(format!("Claude writes the video's words: {cost}. Add --yes to go ahead").into());
+                }
+                print!("Claude writes the video's words: {cost}. Go ahead? [y/N] ");
+                std::io::stdout().flush()?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    return Err("nothing was sent".into());
+                }
+            }
+            let helper = LlmHelper::locate(llm_python.as_deref())?;
+            let work_dir = std::env::temp_dir().join(format!("vimmer-product-{}", std::process::id()));
+            let mut written: Map<String, Value> = Map::new();
+            let mut total = vimmer_storyboard::generate::Usage::default();
+            let base = opts.description.clone();
+            // Then once more for any required slot a part left empty (a part once took slots of
+            // its own for another part's).
+            let mut calls: Vec<template::Template> = parts.clone();
+            let mut k = 0;
+            while k < calls.len() {
+                let part = calls[k].clone();
+                let used: Vec<String> = part_pictures(&seen, &written);
+                let last = k >= parts.len();
+                opts.description = format!(
+                    "{base} The video is written in several calls; this one is {}. Every slot listed below belongs to this call and to no other: write each of them from the material, leaving one empty only when the material has nothing for it.{}",
+                    if last { "a last call for slots still empty".to_string() } else { format!("call {} of {}", k + 1, parts.len()) },
+                    if used.is_empty() { String::new() } else { format!(" Pictures already used (choose others where you can): {}.", used.join(", ")) }
+                );
+                if last {
+                    eprintln!("Asking {} again for {} slot(s) left empty", opts.model, template::ai_slots(&part.meta).len());
+                } else {
+                    eprintln!("Asking {} to write part {} of {} ({} slots)", opts.model, k + 1, parts.len(), template::ai_slots(&part.meta).len());
+                }
+                let result = template_ai::fill_with_model(&helper, &part, &opts, &work_dir, &Limits::none(), api_key_present());
+                let got = match result {
+                    Ok(g) => g,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&work_dir);
+                        if k > 0 {
+                            eprintln!("{} of {} calls were made ({total}) before this failed", k, calls.len());
+                        }
+                        return Err(e.into());
+                    }
+                };
+                total.add(&got.usage);
+                for line in &got.rejected {
+                    println!("not taken: {line}");
+                }
+                if let Some(note) = &got.note {
+                    println!("note: {note}");
+                }
+                written.extend(got.values.into_iter().filter(|(k, _)| t.slot(k).is_some()));
+                k += 1;
+                if k == parts.len() {
+                    if let Some(missing) = product_video::still_empty(&seen, &written) {
+                        calls.push(missing);
+                    }
+                }
+            }
+            let _ = std::fs::remove_dir_all(&work_dir);
+            println!("{} wrote {} value(s) · {}", opts.model, written.len(), total);
+            let name = product_video::video_name(&doc);
+            let row = product_video::row(&t, &written, &doc, &name);
+            for p in &row.problems {
+                println!("{p}");
+            }
+            let rows = dir.join("rows.json");
+            std::fs::write(&rows, serde_json::to_string_pretty(&json!([row.values]))? + "\n")?;
+            println!("wrote {}", rows.display());
+            let videos = dir.join("videos");
+            let mut args = vec!["--templates".to_string(), root.display().to_string(), "batch".into(), tdir.display().to_string(), "--rows".into(), rows.display().to_string(), "-o".into(), videos.display().to_string()];
+            if !no_render {
+                args.push("--render".into());
+            }
+            if !render_args.is_empty() {
+                args.push("--".into());
+                args.extend(render_args);
+            }
+            crate::template_cmd::run_args(&args)?;
+            if !no_render {
+                println!("video: {}", videos.join(format!("{name}.mp4")).display());
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The picture ids among `written`'s picture slots, in order, without repeats.
+fn part_pictures(seen: &template::Template, written: &Map<String, Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in seen.meta.slots.iter().filter(|s| s.hint.starts_with("A picture id")) {
+        if let Some(id) = written.get(&s.id).and_then(Value::as_str).map(str::trim).filter(|i| !i.is_empty()) {
+            if !out.iter().any(|o| o == id) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn import(url: &str, out: &Path, min_side: u32, max_pictures: usize, max_clips: usize, shop_data: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
+    let url = url.to_string();
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("give the page's address (https://…)".into());
     }
@@ -137,7 +352,14 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
     // The product: the shop's own data when it is a Shopify shop, else the page's schema.org mark.
     let mut platform = "page";
     let mut product: Option<Product> = None;
-    if facts.shopify {
+    if let Some(file) = shop_data {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(file)?).map_err(|e| format!("{} is not the shop's product JSON: {e}", file.display()))?;
+        let handle = v["handle"].as_str().unwrap_or("");
+        let link = if url.contains("/products/") || handle.is_empty() { url.split(['?', '#']).next().unwrap_or(&url).to_string() } else { main_product_link(&url, &facts.title, &facts.product_links).unwrap_or_else(|| url.clone()) };
+        product = Some(product_import::shopify_product(&v, &link, shopify_currency(&html).as_deref()));
+        platform = "shopify";
+        eprintln!("Shopify product from {}", file.display());
+    } else if facts.shopify {
         let link = if url.contains("/products/") { Some(url.split(['?', '#']).next().unwrap_or(&url).to_string()) } else { main_product_link(&url, &facts.title, &facts.product_links) };
         if let Some(link) = link {
             match fetch_text(&format!("{link}.js")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
@@ -168,6 +390,29 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(og) = &facts.og_image {
         sources.push((og.clone(), String::new(), "og"));
     }
+    // Pictures already fetched into this folder (an earlier import) are used again.
+    let earlier: Vec<(String, PathBuf)> = std::fs::read_to_string(out.join("product.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|d| d["pictures"].as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p["url"].as_str()?.to_string(), out.join(p["file"].as_str()?))))
+        .filter(|(_, f)| f.is_file())
+        .collect();
+    let keep = std::env::temp_dir().join(format!("vimmer-product-earlier-{}", std::process::id()));
+    if !earlier.is_empty() {
+        std::fs::create_dir_all(&keep)?;
+    }
+    let earlier: Vec<(String, PathBuf)> = earlier
+        .into_iter()
+        .enumerate()
+        .filter_map(|(k, (u, f))| {
+            let copy = keep.join(format!("{k}"));
+            std::fs::copy(&f, &copy).ok().map(|_| (u, copy))
+        })
+        .collect();
+    let mut marks: Vec<(usize, String)> = Vec::new();
     let mut pictures: Vec<Value> = Vec::new();
     let mut page_count = 0;
     let mut sizes_seen: Vec<(u32, u32, u64)> = Vec::new();
@@ -176,7 +421,9 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
             break;
         }
         let raw = tmp.join(format!("{k}"));
-        if let Err(e) = fetch_file(src, &raw) {
+        if let Some((_, f)) = earlier.iter().find(|(u, _)| u == src) {
+            std::fs::copy(f, &raw)?;
+        } else if let Err(e) = fetch_file(src, &raw) {
             eprintln!("warning: {e}");
             continue;
         }
@@ -200,7 +447,13 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
         if *from != "product" {
             page_count += 1;
         }
-        pictures.push(json!({"file": format!("assets/product/{name}"), "url": src, "alt": alt, "width": w, "height": h, "from": from}));
+        let id = product_video::picture_id(pictures.len());
+        if *from == "page" {
+            if let Some(img) = facts.images.get(k - product.images.len()) {
+                marks.push((img.at, id.clone()));
+            }
+        }
+        pictures.push(json!({"id": id, "file": format!("assets/product/{name}"), "url": src, "alt": alt, "width": w, "height": h, "from": from}));
     }
     let mut clips: Vec<Value> = Vec::new();
     for (k, src) in facts.videos.iter().take(max_clips).enumerate() {
@@ -213,12 +466,13 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
         clips.push(json!({"file": format!("assets/product/clip-{:02}.mp4", k + 1), "url": src, "width": w, "height": h, "duration_s": d}));
     }
     let _ = std::fs::remove_dir_all(&tmp);
+    let _ = std::fs::remove_dir_all(&keep);
     let doc = json!({
         "schema": "vimmer-product/1",
         "source": url,
         "platform": platform,
         "product": product,
-        "page": {"title": facts.title, "description": facts.description, "text": facts.text, "footnotes": footnotes(&facts.text)},
+        "page": {"title": facts.title, "description": facts.description, "text": facts.text, "text_marked": marked_text(&html, &marks), "footnotes": footnotes(&facts.text)},
         "pictures": pictures,
         "clips": clips,
     });

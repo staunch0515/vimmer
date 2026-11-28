@@ -9,7 +9,8 @@
 //!
 //! **What is sent** (and nothing else): the template's name, description and guidance, its text
 //! and number slots ([`template::ai_slots`]: id, label, kind, hint, limits, required, spoken,
-//! example), the language, and the description. No file, no path, no timeline, no project name.
+//! example), the language, the description, and the material when the caller gives one (a
+//! product page's text, its pictures named by id). No file, no path, no timeline, no project name.
 //!
 //! Nothing here writes a timeline: the result is the values, for the caller to show, edit and
 //! pass to [`Template::fill`].
@@ -32,11 +33,13 @@ pub const MODELS: [&str; 3] = crate::cut::MODELS;
 pub const DEFAULT_EFFORT: &str = "low";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_DESCRIPTION_CHARS: usize = 4_000;
+/// The material (a product page's text and pictures) may be longer than a description.
+pub const MAX_MATERIAL_CHARS: usize = 40_000;
 /// Values turned down are sent back this many times.
 pub const MAX_RETRIES: u32 = 1;
 
 /// Fixed input of every request (the instructions), for the estimate.
-pub const PROMPT_TOKENS: u64 = 1_100;
+pub const PROMPT_TOKENS: u64 = 1_500;
 /// Per slot: its entry in the reply schema (input), and its key and punctuation in the reply.
 pub const SCHEMA_TOKENS_PER_SLOT: u64 = 25;
 pub const OUTPUT_TOKENS_PER_SLOT: u64 = 12;
@@ -56,6 +59,9 @@ pub struct FillOptions {
     pub timeout: Duration,
     /// When set, each raw API reply is saved here as `fill-reply-<attempt>.json`.
     pub record_dir: Option<PathBuf>,
+    /// The source to write from, besides the description: a product page's text and pictures
+    /// (`product_video::material`). Sent as data; every fact comes from it.
+    pub material: Option<String>,
 }
 
 impl FillOptions {
@@ -68,6 +74,7 @@ impl FillOptions {
             max_tokens: None,
             timeout: DEFAULT_TIMEOUT,
             record_dir: None,
+            material: None,
         }
     }
 }
@@ -88,6 +95,9 @@ pub fn problem(template: &Template, opts: &FillOptions) -> Option<String> {
     }
     if description.chars().count() > MAX_DESCRIPTION_CHARS {
         return Some(format!("the description is longer than {MAX_DESCRIPTION_CHARS} characters"));
+    }
+    if opts.material.as_ref().is_some_and(|m| m.chars().count() > MAX_MATERIAL_CHARS) {
+        return Some(format!("the material is longer than {MAX_MATERIAL_CHARS} characters"));
     }
     if !MODELS.contains(&opts.model.as_str()) {
         return Some(format!("unknown model {} (one of {})", opts.model, MODELS.join(", ")));
@@ -133,6 +143,9 @@ pub fn request(template: &Template, opts: &FillOptions, history: &[(String, Stri
     if !groups.is_empty() {
         req["groups"] = serde_json::to_value(groups).expect("serializes");
     }
+    if let Some(material) = opts.material.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        req["material"] = json!(material);
+    }
     req
 }
 
@@ -163,7 +176,7 @@ pub fn estimate(template: &Template, opts: &FillOptions) -> Result<FillEstimate,
         .map(|s| rough_tokens(&s.id) + rough_tokens(&s.label) + rough_tokens(&s.hint) + rough_tokens(&s.example.to_string()) + 20)
         .sum();
     let n = slots.len() as u64;
-    let input = PROMPT_TOKENS + SCHEMA_TOKENS_PER_SLOT * n + about + listed + rough_tokens(opts.description.trim()) + 60;
+    let input = PROMPT_TOKENS + SCHEMA_TOKENS_PER_SLOT * n + about + listed + rough_tokens(opts.description.trim()) + opts.material.as_deref().map_or(0, rough_tokens) + 60;
     // The values: every text slot written to its limit (about 4 characters a token in English,
     // 2 in Chinese and Japanese, whose lines are also shorter than the limits allow).
     let per_token = if opts.language == Language::En { 4 } else { 2 };

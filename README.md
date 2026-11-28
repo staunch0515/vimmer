@@ -1797,12 +1797,41 @@ and writes `<dir>/product.json` (schema `vimmer-product/1`) with the media under
 - the page: title, description, its visible text, and its footnotes (lines starting with `※`),
   which go with the claims they back;
 - every picture on the page (`img`, `srcset`, `og:image`), the largest of each, as JPEG (PNG
-  when it has transparency), pictures under `--min-side` and repeats left out, each with its
-  address, alt text and size; and up to `--max-clips` clips.
+  when it has transparency), pictures under `--min-side` and repeats left out, each with an id
+  (`P01`…), its address, alt text and size; and up to `--max-clips` clips;
+- the page's text once more with a `[P07]` line where each picture stands (`page.text_marked`):
+  the words around a picture say what it shows, which its alt text rarely does.
 It fetches with the system's `curl`, one request at a time with a pause between them; on 429
 or 503 it waits (20, 60, 120 s) and tries again. Some shops still block it after many pictures
-(KINUJO answered 403); open the page in a browser and try later. The words and pictures are the
-shop's: use it for your own shop or with its permission.
+(KINUJO answered 403); try later. Run again into the same folder: pictures already there are
+not fetched again. When the shop refuses its product data to curl but not to a browser, save
+`<shop>/products/<handle>.js` from the browser and give it with `--shop-data <file>`. The words
+and pictures are the shop's: use it for your own shop or with its permission.
+
+**A product video in one command.** `vimmer product video <url> -o <dir>` (or `vimmer product
+video <dir>` on a folder already imported) imports the page, has Claude write Product
+showcase from it, and renders `<dir>/videos/<name>.mp4` (`vimmer_storyboard::product_video`):
+- Claude gets the material: the shop's data (name, brand, price and its range, options,
+  variants, description), the pictures by id with their size and shape, and the page's text
+  with the marks; at most 40,000 characters, the page's text cut at the end. No file name,
+  path or picture address is sent. It writes every text and number slot, and each picture
+  slot as a picture id (the template is shown to it with its picture slots as 4-character
+  text slots), using only facts from the material; claims keep their ※ footnotes.
+- It is written in parts of at most 50 slots (`product_video::parts`, a group never split),
+  one call each with the same material; later parts are told which pictures are taken. One
+  reply for all 185 slots of Product showcase lost its connection before it ended.
+- The cost is printed and asked for first (about $0.20 with Sonnet in 5 calls for the KINUJO
+  dryer page);
+  `--estimate` prints it and sends nothing, `--yes` does not ask. `--language zh|ja|en`
+  (default: the page's), `--model`, `--template`.
+- The reply is checked like any template fill (one retry for values that do not fit), then
+  made a row: each id becomes its file; an item with words but no picture is left out whole,
+  and a part Claude left empty is left out of the video (not filled with the sample); a
+  required picture it did not choose is the shop's first photo. Each such fix is printed.
+- The row is written to `<dir>/rows.json` and rendered with `vimmer template batch`
+  (`--no-render` stops before; arguments after `--` go to the render). Edit `rows.json` and
+  run `vimmer template batch product-showcase --rows <dir>/rows.json -o <dir>/videos --render`
+  to change the video without asking Claude again.
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the

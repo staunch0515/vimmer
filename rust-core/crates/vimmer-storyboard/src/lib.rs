@@ -19,6 +19,7 @@ pub mod template_groups;
 pub mod template_ai;
 pub mod template_batch;
 pub mod product_import;
+pub mod product_video;
 pub mod understand;
 
 pub use convert::{

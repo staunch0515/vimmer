@@ -281,6 +281,11 @@ pub fn main(args: Vec<OsString>) -> ExitCode {
     }
 }
 
+/// Runs `vimmer template <args>` (`args` without the program's name), for other commands.
+pub fn run_args(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    run(TemplateCli::try_parse_from(std::iter::once("vimmer template".to_string()).chain(args.iter().cloned()))?)
+}
+
 fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
     let root = templates_dir(cli.templates.as_deref());
     match cli.command {

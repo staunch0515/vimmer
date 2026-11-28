@@ -373,6 +373,23 @@ class MainProgram(unittest.TestCase):
                 )
             self.assertEqual((code, result["error"]["kind"]), (1, kind))
             self.assertNotIn(FAKE_KEY, json.dumps(result))
+        # A connection error names what lies under it, and a proxy when one is set.
+        try:
+            try:
+                raise ConnectionResetError(54, "Connection reset by peer")
+            except ConnectionResetError as cause:
+                raise anthropic.APIConnectionError(request=request) from cause
+        except anthropic.APIConnectionError as e:
+            cut = e
+        with TextFile() as path:
+            code, result = run_main(["--text-file", path, "--lang", "zh"], FakeClient(error=cut))
+        self.assertIn("ConnectionResetError: [Errno 54] Connection reset by peer", result["error"]["message"])
+        self.assertNotIn("proxy", result["error"]["message"])
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:7890"}, clear=True):
+            with self.assertRaises(gs.Failure) as raised:
+                gs.call_api(FakeClient(error=cut), {})
+        self.assertIn("a proxy is set (HTTPS_PROXY)", raised.exception.message)
+        self.assertNotIn("127.0.0.1", raised.exception.message, "the proxy's address is not printed")
 
     @unittest.skipUnless(HAS_SDK, "anthropic SDK not installed")
     def test_real_client_is_built_from_the_env_key_only(self):
