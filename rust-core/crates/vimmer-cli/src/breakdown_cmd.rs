@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 use vimmer_media::breakdown::shots::StartKind;
+use vimmer_media::breakdown::steps::StepKind;
 use vimmer_media::breakdown::text::TextKind;
 use vimmer_media::breakdown::{breakdown, Breakdown, BreakdownOptions, BREAKDOWN_FILE, FRAMES_DIR, SHEET_FILE};
 use vimmer_media::{Limits, Transcriber, WhisperCli, MEDIA_CACHE_DIR};
@@ -278,6 +279,33 @@ pub fn table(doc: &Breakdown) -> String {
         }
         if !s.speech.text.is_empty() {
             out.push_str(&format!("      says      \"{}\"\n", clip(&s.speech.text, 100)));
+        }
+        if !s.steps.is_empty() {
+            out.push_str(&format!("      {} steps inside the shot:\n", s.steps.len()));
+        }
+        for st in &s.steps {
+            let kind = match st.kind {
+                StepKind::Appear => "appear",
+                StepKind::Highlight => "highlight",
+                StepKind::Change => "change",
+            };
+            out.push_str(&format!(
+                "      step {:<2} {} - {}  {:<9} region {:.2},{:.2} {:.2}x{:.2}\n",
+                st.index,
+                clock(st.start_ms),
+                clock(st.end_ms),
+                kind,
+                st.region.x,
+                st.region.y,
+                st.region.w,
+                st.region.h
+            ));
+            if !st.text.is_empty() {
+                out.push_str(&format!("               text  \"{}\"\n", clip(&st.text.join(" / "), 90)));
+            }
+            if !st.speech.text.is_empty() {
+                out.push_str(&format!("               says  \"{}\"\n", clip(&st.speech.text, 90)));
+            }
         }
     }
     out

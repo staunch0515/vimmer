@@ -13,6 +13,7 @@ pub mod frames;
 pub mod sheet;
 pub mod shots;
 pub mod speech;
+pub mod steps;
 pub mod text;
 
 use std::path::{Path, PathBuf};
@@ -28,14 +29,15 @@ use crate::MediaError;
 
 use frames::{decode_frames, thumb_diff, Frames};
 use shots::{detect, representative_frame, shots_from_boundaries, Params, ShotSpan, StartKind, Thumbs};
-use speech::{beat_fit, split_by_shot, words_from_tokens, BeatFit, ShotSpeech};
+use speech::{beat_fit, split_by_shot, split_by_steps, words_from_tokens, BeatFit, ShotSpeech};
+use steps::{find_steps, StepKind, StepSpan};
 use text::{classify, merge_samples, similarity, OcrEngine, OcrLine, Sample, SpokenWord, TextItem};
 
 /// Schema name of the document.
 pub const SCHEMA: &str = "vimmer-breakdown/1";
 /// Bumped whenever the analysis changes its results: cached documents of older versions are
 /// made again.
-pub const ANALYSIS_VERSION: u32 = 1;
+pub const ANALYSIS_VERSION: u32 = 2;
 /// Folder of a file's breakdown inside its derived-files folder.
 pub const BREAKDOWN_DIR: &str = "breakdown";
 pub const BREAKDOWN_FILE: &str = "breakdown.json";
@@ -185,6 +187,40 @@ pub struct Shot {
     /// The shot starts on a beat (a cut within 70 ms of one); `None` without music.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_beat: Option<bool>,
+    /// Steps inside the shot: the layout stays and one region changes (a row highlighted, an
+    /// item appearing). Empty for footage and for shots that do not change. Added in analysis
+    /// version 2; older documents have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+}
+
+/// A region of the frame, fractions (origin top left).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// One step inside a shot (see [`steps`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    /// 1-based within the shot.
+    pub index: usize,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub start_frame: usize,
+    /// Exclusive.
+    pub end_frame: usize,
+    /// Where the picture changed.
+    pub region: Region,
+    pub kind: StepKind,
+    /// Text items of the shot inside the region (their `text`), in reading order.
+    pub text: Vec<String>,
+    /// The sentences said during the step (each goes to the step that holds most of it; a
+    /// sentence said between steps goes to none).
+    pub speech: ShotSpeech,
 }
 
 /// What to analyse and with what.
@@ -270,6 +306,12 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     let th = Thumbs { w: frames.thumb_w as usize, h: frames.thumb_h as usize, frames: &frames.thumbs };
     let boundaries = detect(&frames.stats, &th, fps, &params);
     let mut spans = shots_from_boundaries(&boundaries, n, fps, &params);
+    // Without text recognition, a highlight switched on and off is told from a cut by its
+    // pixels going back; with it, by the text staying (below), which is safer: a new scene on
+    // the same empty background also looks like pixels going back.
+    if !matches!(ocr, Some(Ok(_))) {
+        merge_changes_that_go_back(&mut spans, &th, fps);
+    }
     timings.detect_ms = t0.elapsed().as_millis() as u64;
     progress(&format!("{} shots", spans.len()));
 
@@ -341,18 +383,27 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     }
 
     // A cut that only changed part of the picture, after which the same text is still there
-    // and more has appeared, is text coming in, not a cut.
+    // and more has appeared, is text coming in, not a cut; one after which the very same text
+    // is there is a highlight switched on or off. A cut that changed more of the picture (a
+    // row tinted, a second row lit) is a highlight too when the very same text (two lines or
+    // more) is there before and after and less than half of the picture changed.
     if availability.available {
         let mut i = 1;
         while i < spans.len() {
-            let local = spans[i].starts == StartKind::Cut && spans[i].confidence < 0.5;
+            let cut = spans[i].starts == StartKind::Cut;
+            let local = cut && spans[i].confidence < 0.5;
+            let t = spans[i].start;
+            let bounded = cut && t >= 2 && t + 2 < n && steps::changed_fraction(&th, t - 2, t + 2) < 0.5;
             let before = plan[i - 1].last().and_then(|f| read.get(f));
             let after = plan[i].first().and_then(|f| read.get(f));
-            if let (true, Some(b), Some(a)) = (local, before, after) {
+            if let (true, Some(b), Some(a)) = (local || bounded, before, after) {
                 let texts = |v: &Vec<OcrLine>| v.iter().filter(|l| l.conf >= 0.3).map(|l| l.text.clone()).collect::<Vec<_>>();
                 let (tb, ta) = (texts(b), texts(a));
                 let kept = tb.iter().all(|t| ta.iter().any(|u| similarity(t, u) >= 0.8));
-                if kept && ta.len() > tb.len() {
+                let none_new = ta.iter().all(|t| tb.iter().any(|u| similarity(t, u) >= 0.8));
+                // Text added, or the very same text (a highlight on it, switched on or off).
+                let same = kept && none_new && !tb.is_empty();
+                if (local && kept && (ta.len() > tb.len() || same)) || (bounded && same && tb.len() >= 2) {
                     let gone = spans.remove(i);
                     let prev = &mut spans[i - 1];
                     prev.end = gone.end;
@@ -454,6 +505,8 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
         let (start_ms, end_ms) = times[i];
         let on_beat = (music.detected && i > 0 && span.starts == StartKind::Cut)
             .then(|| beats_ms.iter().any(|b| (b - start_ms as f64).abs() <= speech::ON_BEAT_MS));
+        let from = span.start + span.transition_frames.min((span.end - span.start) / 2);
+        let steps = steps_of_shot(&find_steps(&th, from, span.end, fps), &text, &sp, fps, availability.available);
         shots_out.push(Shot {
             index: i + 1,
             start_ms,
@@ -464,12 +517,13 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
             starts: ShotStart { kind: span.starts, transition_ms: ms_of(span.transition_frames, fps) },
             confidence: (span.confidence * 100.0).round() / 100.0,
             note: span.note.map(String::from),
-            short: span.short,
+            short: span.end - span.start < ((params.short_below_s * fps).round() as usize),
             merged_ms: span.merged.iter().map(|&f| ms_of(f, fps)).collect(),
             frame: ShotFrame { frame: rep, at_ms: ms_of(rep, fps), file: name },
             text,
             speech: sp,
             on_beat,
+            steps,
         });
     }
     let _ = std::fs::remove_dir_all(&samples_dir);
@@ -500,6 +554,88 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     let json = serde_json::to_string_pretty(&doc).map_err(|e| MediaError::Io(std::io::Error::other(e)))?;
     crate::write_atomic(&dir.join(BREAKDOWN_FILE), json.as_bytes())?;
     Ok((doc, dir))
+}
+
+/// The steps of a shot as reported: times, the text items inside each region (most of their
+/// box in it), the sentences said during each. With text recognition, a step whose region had text
+/// before it that is gone after its start is a `change`, and one whose region had no text
+/// before and has some after is an `appear`.
+fn steps_of_shot(found: &[StepSpan], text: &[TextItem], speech: &ShotSpeech, fps: f64, text_read: bool) -> Vec<Step> {
+    let times: Vec<(u64, u64)> = found.iter().map(|s| (ms_of(s.start, fps), ms_of(s.end, fps))).collect();
+    let said = split_by_steps(&speech.sentences, &times);
+    found
+        .iter()
+        .zip(times)
+        .zip(said)
+        .enumerate()
+        .map(|(k, ((s, (start_ms, end_ms)), speech))| {
+            let [x, y, w, h] = s.region;
+            // Most of the item's box inside the region.
+            let inside: Vec<&TextItem> = text
+                .iter()
+                .filter(|it| {
+                    let ox = (it.x + it.w).min(x + w) - it.x.max(x);
+                    let oy = (it.y + it.h).min(y + h) - it.y.max(y);
+                    ox > 0.0 && oy > 0.0 && ox * oy >= 0.6 * it.w * it.h
+                })
+                .collect();
+            let mut kind = s.kind;
+            if text_read && !inside.is_empty() {
+                let before: Vec<&&TextItem> = inside.iter().filter(|it| it.from_ms + 300 < start_ms).collect();
+                // Text is read every half second: what was last read up to 0.7 s after the start
+                // went at the start.
+                let gone = before.iter().any(|it| it.to_ms <= start_ms + 700);
+                let new = inside.iter().any(|it| it.from_ms + 300 >= start_ms && it.from_ms <= start_ms + 1000);
+                if before.is_empty() && new {
+                    kind = StepKind::Appear;
+                } else if gone && new {
+                    kind = StepKind::Change;
+                }
+            }
+            Step {
+                index: k + 1,
+                start_ms,
+                end_ms,
+                start_frame: s.start,
+                end_frame: s.end,
+                region: Region { x: round3(x), y: round3(y), w: round3(w), h: round3(h) },
+                kind,
+                text: inside.iter().filter(|it| it.from_ms < end_ms && it.to_ms > start_ms).map(|it| it.text.clone()).collect(),
+                speech,
+            }
+        })
+        .collect()
+}
+
+fn round3(v: f32) -> f32 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// A local cut (one that changed only part of the picture) whose change goes back within the
+/// run of shots around it (see [`steps::goes_back`]) is a highlight switched on or off: the
+/// shots on either side are one.
+fn merge_changes_that_go_back(spans: &mut Vec<ShotSpan>, th: &Thumbs, fps: f64) {
+    let local = |s: &ShotSpan| s.starts == StartKind::Cut && s.confidence < 0.5;
+    let decide: Vec<bool> = (0..spans.len())
+        .map(|i| {
+            if i == 0 || !local(&spans[i]) {
+                return false;
+            }
+            let lo = (0..i).rev().find(|&j| j == 0 || !local(&spans[j])).map_or(0, |j| spans[j].start + spans[j].transition_frames);
+            let hi = (i + 1..spans.len()).find(|&j| !local(&spans[j])).map_or(spans[spans.len() - 1].end, |j| spans[j].start);
+            steps::goes_back(th, spans[i].start, lo, hi, fps)
+        })
+        .collect();
+    for i in (1..spans.len()).rev() {
+        if decide[i] {
+            let gone = spans.remove(i);
+            let prev = &mut spans[i - 1];
+            prev.end = gone.end;
+            prev.merged.push(gone.start);
+            prev.merged.extend(gone.merged);
+            prev.merged.sort_unstable();
+        }
+    }
 }
 
 /// Frames of a shot to read text in: every [`TEXT_STEP_MS`] after its transition (at least 3,

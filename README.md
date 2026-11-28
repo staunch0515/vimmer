@@ -2434,8 +2434,16 @@ vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on st
   fades through black/white, wipes and other transitions with their length. A flash, a burned-in
   caption changing and a title popping in are not cuts; a change of only part of the picture is
   a cut with low confidence (`?` on the contact sheet), dropped when the text recognized before
-  it is still there after it. Shots under 0.2 s are merged; under 0.5 s flagged `short`. Each shot
-  has a representative frame (the stillest between 40 % and 85 % of it).
+  it is still there after it. A change after which the very same text is there and less than
+  half of the picture changed (a row lit up, tinted or underlined) is not a cut either. Shots
+  under 0.2 s are merged; under 0.5 s flagged `short`. Each shot has a representative frame (the
+  stillest between 40 % and 85 % of it).
+- **Steps inside a shot**: when the layout stays and one region changes (a highlight moving down
+  the rows of a teaching card, the items of a list appearing one by one), the shot has `steps`,
+  each with its time, the region that changed (fractions of the frame), its kind (`highlight`,
+  `appear`, `change`), the text items in the region and the sentences said during it. A step
+  starts only on a layout that was still for half a second, so animations coming in are not
+  steps; footage that keeps moving has none. The contact sheet outlines each step's region.
 - **Text on screen** with the macOS Vision framework (Chinese, Japanese, English), read every
   0.5 s in each shot and merged into **items**: text, box (fractions of the frame), when it is
   visible, size (line height / frame height) and kind: `title`, `body`, `caption`, `label`,
@@ -2449,7 +2457,9 @@ vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on st
 - **The JSON** (`vimmer-breakdown/1`): `video` (size, fps, length, orientation, `background` and
   `accent` colours), `text_recognition` / `speech` / `music` (each says whether it ran and why
   not), `shots[]` (`start_ms`, `end_ms`, frames, `starts: {kind, transition_ms}`, `confidence`,
-  `note`, `short`, `frame`, `text[]`, `speech: {text, sentences}`, `on_beat`) and `timings`. It is
+  `note`, `short`, `frame`, `text[]`, `speech: {text, sentences}`, `on_beat`, `steps[]`) and
+  `timings`. `steps` came with analysis version 2 (the schema name is unchanged: older documents
+  simply have none, and are analysed again when read from the cache). It is
   cached by the file's content key in `<public>/generated/media/<key>/breakdown/`, next to the
   other derived files (outside a checkout: `~/Library/Caches/vimmer/media`), with the frames and
   the contact sheet; analysing the same file again takes milliseconds.
@@ -2457,9 +2467,11 @@ vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on st
   text 11 s, whisper 7 s); shots alone (`--no-text --no-speech --no-music`) 3 s.
 - **Accuracy** on rendered templates, scene-library samples and ffmpeg-made clips (report set,
   never tuned on): 53 of 55 boundaries found, 1 false, cuts within one frame; 95 of 97 texts
-  found at 98.4 % character accuracy. Real footage will be worse; the report says where.
-- Library: `vimmer_media::breakdown` (`frames`, `shots`, `text`, `speech`, `sheet`). The test set
-  is made by `scripts/breakdown/` (`make_test_clips.py`, `truth_from_timeline.py`) and scored by
+  found at 98.4 % character accuracy. Generated cards with highlights and lists: every step
+  found. Real footage will be worse; the report says where.
+- Library: `vimmer_media::breakdown` (`frames`, `shots`, `steps`, `text`, `speech`, `sheet`). The
+  test set is made by `scripts/breakdown/` (`make_test_clips.py`, `make_card_clips.py`,
+  `truth_from_timeline.py`) and scored by
   `eval_breakdown.py`; `ffmpeg_baseline.py` scores ffmpeg's own scene score for comparison.
 
 ## Quality check

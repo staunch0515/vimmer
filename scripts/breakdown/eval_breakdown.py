@@ -10,6 +10,12 @@ at least 50 % like it (normalized edit similarity); character accuracy = 1 - CER
 texts. Items matching no truth text (nor a counter/chart label, nor a burned-in subtitle of the
 narration) are wrong. Captions: subtitle chunks (items whose letters are >= 70 % in the scene's
 narration and that match no scene text) should be `caption`; scene texts should not.
+
+Steps (truth files with "steps", see make_card_clips.py): a truth step is found when a found step
+starts within 6 frames of it and their regions overlap by at least half of the smaller one (a
+found region may be the row's text where the truth is the row's box). Start and end errors are in frames; "says ok" counts found steps whose speech reads
+at least 80 % like the narrated sentence. For videos without step truth, the steps found are
+only counted (a template's titles coming in are steps too, and nobody wrote down which).
 """
 import json
 import sys
@@ -89,9 +95,59 @@ def truth_texts(truth):
     return out
 
 
+def overlap(a, b):
+    """Intersection of two boxes over the smaller one's area."""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    ix = max(0.0, min(ax + aw, bx + bw) - max(ax, bx))
+    iy = max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    small = min(aw * ah, bw * bh)
+    return ix * iy / small if small > 0 else 0.0
+
+
+def score_steps(name, doc, truth, verbose):
+    found = [st for s in doc["shots"] for st in s.get("steps", [])]
+    if "steps" not in truth:
+        return dict(steps_unscored=len(found))
+    used = [False] * len(found)
+    r = dict(steps_truth=len(truth["steps"]), steps_found=0, steps_missed=0, start_err=0, end_err=0, says_ok=0, says_total=0)
+    for t in truth["steps"]:
+        best = None
+        for i, st in enumerate(found):
+            reg = st["region"]
+            o = overlap(t["region"], [reg["x"], reg["y"], reg["w"], reg["h"]])
+            d = abs(st["start_frame"] - t["start_frame"])
+            if not used[i] and d <= 6 and o >= 0.5 and (best is None or d < best[0]):
+                best = (d, i, o)
+        if best is None:
+            r["steps_missed"] += 1
+            if verbose:
+                print(f"   {name}: STEP MISSED {t['start_frame']}-{t['end_frame']} {t['region']}")
+            continue
+        d, i, o = best
+        used[i] = True
+        st = found[i]
+        r["steps_found"] += 1
+        r["start_err"] += d
+        r["end_err"] += abs(st["end_frame"] - t["end_frame"])
+        if t.get("says"):
+            r["says_total"] += 1
+            r["says_ok"] += sim(t["says"], st["speech"]["text"]) >= 0.8
+            if verbose and sim(t["says"], st["speech"]["text"]) < 0.8:
+                print(f"   {name}: STEP SAYS {st['speech']['text']!r} truth {t['says']!r}")
+        if verbose and (d or abs(st["end_frame"] - t["end_frame"]) > 3):
+            print(f"   {name}: STEP {t['start_frame']}-{t['end_frame']} found {st['start_frame']}-{st['end_frame']} overlap {o:.2f}")
+    r["steps_false"] = used.count(False)
+    if verbose:
+        for i, st in enumerate(found):
+            if not used[i]:
+                print(f"   {name}: STEP FALSE {st['start_frame']}-{st['end_frame']} {st['region']}")
+    return r
+
+
 def score(name, doc, truth, verbose):
     fps = truth["fps"]
-    r = {}
+    r = score_steps(name, doc, truth, verbose)
     # --- shots
     det = []
     for s in doc["shots"][1:]:
@@ -158,6 +214,8 @@ def score(name, doc, truth, verbose):
             cer_sum += c * len(norm(t["text"]))
             chars += len(norm(t["text"]))
             kinds[(t["kind"], items[i]["kind"])] = kinds.get((t["kind"], items[i]["kind"]), 0) + 1
+            if verbose and t["kind"] != items[i]["kind"]:
+                print(f"   {name}: KIND {t['text']!r} truth {t['kind']} found {items[i]['kind']} size {items[i]['size']:.3f}")
             if verbose and c > 0.1:
                 print(f"   {name}: READ {t['text']!r} as {items[i]['text']!r}")
         else:
@@ -254,6 +312,17 @@ def main():
         print(line)
     if "kinds" in tot:
         print("scene text kinds (truth -> found):", ", ".join(f"{a}->{b}: {n}" for (a, b), n in sorted(tot["kinds"].items())))
+    if any("steps_truth" in r for _, r in rows):
+        print(f"{'steps':<15}{'truth':>6}{'found':>6}{'miss':>5}{'false':>6}{'start err':>10}{'end err':>8}{'says ok':>8}")
+        for name, r in rows + [("TOTAL", tot)]:
+            if "steps_truth" not in r:
+                continue
+            n = max(1, r["steps_found"])
+            print(f"{name:<15}{r['steps_truth']:>6}{r['steps_found']:>6}{r['steps_missed']:>5}{r['steps_false']:>6}"
+                  f"{r['start_err'] / n:>10.2f}{r['end_err'] / n:>8.2f}{r['says_ok']:>5}/{r['says_total']:<2}")
+    unscored = [(name, r["steps_unscored"]) for name, r in rows if r.get("steps_unscored")]
+    if unscored:
+        print("steps found where nobody wrote them down:", ", ".join(f"{n} {k}" for n, k in unscored))
 
 
 if __name__ == "__main__":

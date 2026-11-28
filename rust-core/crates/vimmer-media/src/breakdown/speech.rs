@@ -72,15 +72,64 @@ pub fn split_by_shot(words: &[TimedWord], shots: &[(u64, u64)]) -> Vec<ShotSpeec
         out[best].sentences.push(s);
     }
     for sp in &mut out {
-        let mut text = String::new();
-        for s in &sp.sentences {
-            let cjk = s.text.chars().next().is_some_and(is_cjk) && text.chars().last().is_some_and(is_cjk);
-            if !text.is_empty() && !cjk {
-                text.push(' ');
-            }
-            text.push_str(&s.text);
+        sp.text = join_sentences(&sp.sentences);
+    }
+    out
+}
+
+fn join_sentences(sentences: &[Span]) -> String {
+    let mut text = String::new();
+    for s in sentences {
+        let cjk = s.text.chars().next().is_some_and(is_cjk) && text.chars().last().is_some_and(is_cjk);
+        if !text.is_empty() && !cjk {
+            text.push(' ');
         }
-        sp.text = text;
+        text.push_str(&s.text);
+    }
+    text
+}
+
+/// Splits a shot's sentences by step (`steps` are `(from_ms, to_ms)`, in order, with gaps
+/// between them): a sentence goes to the step that overlaps most of it; a sentence that
+/// overlaps no step, or a step by less than a third of its time, goes to none.
+pub fn split_by_steps(sentences: &[Span], steps: &[(u64, u64)]) -> Vec<ShotSpeech> {
+    let mut out = vec![ShotSpeech::default(); steps.len()];
+    // A fragment without closing punctuation (whisper broke a sentence at a pause) joins the
+    // sentence after it when that follows within 1.5 s.
+    let mut joined: Vec<Span> = Vec::new();
+    let mut carry: Option<Span> = None;
+    for s in sentences {
+        let mut s = s.clone();
+        if let Some(c) = carry.take() {
+            if s.start_ms <= c.end_ms + 1500 {
+                s = Span { start_ms: c.start_ms, end_ms: s.end_ms, text: format!("{} {}", c.text, s.text) };
+            } else {
+                joined.push(c);
+            }
+        }
+        let open = !s.text.trim_end().ends_with(['.', '!', '?', '。', '！', '？', '…', '"', '”']);
+        if open {
+            carry = Some(s);
+        } else {
+            joined.push(s);
+        }
+    }
+    joined.extend(carry);
+    for s in &joined {
+        let len = s.end_ms.saturating_sub(s.start_ms).max(1);
+        let best = steps
+            .iter()
+            .enumerate()
+            .map(|(i, &(a, b))| (s.end_ms.min(b).saturating_sub(s.start_ms.max(a)), i))
+            .max_by_key(|&(o, i)| (o, std::cmp::Reverse(i)));
+        if let Some((o, i)) = best {
+            if o * 3 >= len {
+                out[i].sentences.push(s.clone());
+            }
+        }
+    }
+    for sp in &mut out {
+        sp.text = join_sentences(&sp.sentences);
     }
     out
 }
@@ -135,6 +184,15 @@ mod tests {
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, vec![" Hello,", " world", "你", "好"]);
         assert_eq!((words[0].start_ms, words[0].end_ms), (0, 210));
+    }
+
+    #[test]
+    fn sentences_go_to_the_step_that_holds_them() {
+        let sp = |t: &str, a, b| Span { start_ms: a, end_ms: b, text: t.into() };
+        let sentences = vec![sp("Before any.", 0, 400), sp("One", 600, 700), sp("more.", 1500, 2300), sp("Two.", 3000, 5800), sp("Between.", 6000, 6400)];
+        let split = split_by_steps(&sentences, &[(800, 2400), (3000, 5900)]);
+        assert_eq!(split[0].text, "One more.");
+        assert_eq!(split[1].text, "Two.");
     }
 
     #[test]

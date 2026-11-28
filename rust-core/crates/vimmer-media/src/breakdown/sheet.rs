@@ -1,5 +1,6 @@
 //! The contact sheet: every shot's frame in one picture, with its number, start, length and
-//! how it starts, so a person can check a breakdown at a glance. Labels are drawn with a tiny
+//! how it starts, so a person can check a breakdown at a glance. A shot with steps has each
+//! step's region outlined on its frame, numbered in order. Labels are drawn with a tiny
 //! built-in bitmap font (no font files needed).
 
 use std::path::Path;
@@ -92,6 +93,29 @@ fn secs(ms: u64) -> String {
     }
 }
 
+/// Colours of the steps' outlines, in turn.
+const STEP_COLORS: [Rgb<u8>; 5] = [Rgb([255, 64, 64]), Rgb([40, 200, 255]), Rgb([60, 220, 90]), Rgb([255, 190, 0]), Rgb([230, 80, 255])];
+
+/// A 2 px rectangle outline from (x0, y0) to (x1, y1), inclusive.
+fn outline(img: &mut RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, color: Rgb<u8>) {
+    for t in 0..2 {
+        for x in x0..=x1 {
+            for y in [y0 + t, y1.saturating_sub(t)] {
+                if x < img.width() && y < img.height() {
+                    img.put_pixel(x, y, color);
+                }
+            }
+        }
+        for y in y0..=y1 {
+            for x in [x0 + t, x1.saturating_sub(t)] {
+                if x < img.width() && y < img.height() {
+                    img.put_pixel(x, y, color);
+                }
+            }
+        }
+    }
+}
+
 /// Writes the contact sheet of `doc` (frames read from `dir`) to `out` as JPEG.
 pub fn write_contact_sheet(doc: &Breakdown, dir: &Path, out: &Path) -> Result<(), MediaError> {
     let portrait = doc.video.height > doc.video.width;
@@ -113,6 +137,14 @@ pub fn write_contact_sheet(doc: &Breakdown, dir: &Path, out: &Path) -> Result<()
             let small = imageops::resize(&img.to_rgb8(), tile_w, tile_h, imageops::FilterType::Triangle);
             imageops::replace(&mut sheet, &small, x as i64, y as i64);
         }
+        for st in &shot.steps {
+            let color = STEP_COLORS[(st.index - 1) % STEP_COLORS.len()];
+            let px = |f: f32, len: u32| ((f.clamp(0.0, 1.0) * len as f32).round() as u32).min(len - 1);
+            let (x0, y0) = (x + px(st.region.x, tile_w), y + px(st.region.y, tile_h));
+            let (x1, y1) = (x + px(st.region.x + st.region.w, tile_w), y + px(st.region.y + st.region.h, tile_h));
+            outline(&mut sheet, x0, y0, x1, y1, color);
+            draw_text(&mut sheet, x0 + 3, y0 + 3, 2, &st.index.to_string(), color);
+        }
         let (kind, color) = kind_label(shot.starts.kind);
         let ly = y + tile_h + 4;
         draw_text(&mut sheet, x + 2, ly, 2, &format!("{}  AT {}S", shot.index, secs(shot.start_ms)), Rgb([255, 255, 255]));
@@ -122,6 +154,9 @@ pub fn write_contact_sheet(doc: &Breakdown, dir: &Path, out: &Path) -> Result<()
         }
         if shot.confidence < 0.5 {
             second.push_str(" ?");
+        }
+        if !shot.steps.is_empty() {
+            second.push_str(&format!(" {} STEPS", shot.steps.len()));
         }
         draw_text(&mut sheet, x + 2, ly + 14, 2, &second, color);
     }
@@ -142,5 +177,9 @@ mod tests {
         assert!(lit > 20);
         assert_eq!(secs(61_500), "1:01.5");
         assert_eq!(secs(4_000), "4.0");
+        let mut img = RgbImage::new(20, 20);
+        outline(&mut img, 2, 2, 10, 8, Rgb([255, 0, 0]));
+        assert_eq!(img.get_pixel(2, 5).0, [255, 0, 0]);
+        assert_eq!(img.get_pixel(6, 5).0, [0, 0, 0]);
     }
 }

@@ -447,6 +447,14 @@ pub struct SpokenWord {
 /// Size thresholds (line height / frame height).
 pub const TITLE_SIZE: f32 = 0.06;
 pub const LABEL_SIZE: f32 = 0.028;
+/// A few words (a tag, a chip, a number, a kicker) smaller than this are a label.
+pub const SHORT_LABEL_SIZE: f32 = 0.032;
+/// The smallest heading (see [`classify`]).
+pub const HEADING_SIZE: f32 = 0.02;
+/// Lines of a list start at the same left edge, within this (centred lines do not).
+pub const LIST_LEFT_EDGE: f32 = 0.015;
+/// Lines of a list differ in size by at most this fraction (a line with descenders reads taller).
+pub const LIST_SIZE_SPREAD: f32 = 0.35;
 /// An item is a subtitle of the speech when at least [`SPEECH_MATCH`] of its letters are found,
 /// in order, in what is said while it is visible (±1 s), and at least [`SPEECH_BACK`] of what is
 /// said while it is visible is found in it (a title read out once while it stays on screen for
@@ -458,42 +466,83 @@ pub const SPEECH_BACK: f32 = 0.35;
 /// and `(from, to)` its time; `words` the speech.
 pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
     let n_shots = shots.len();
-    // Watermarks: the same small text near an edge in at least half of the shots (3 or more).
+    // Watermarks: the same small text in a corner or at the very edge in at least half of the
+    // shots (3 or more), while the rest of the text of those shots changes: being there all
+    // the time is not enough (a card shown for the whole video keeps all its text).
     let mut marks: Vec<(String, f32, f32)> = Vec::new();
     {
-        let mut seen: Vec<(String, f32, f32, usize)> = Vec::new();
-        for (_, _, items) in shots.iter() {
+        let mut seen: Vec<(String, f32, f32, usize, Vec<usize>)> = Vec::new();
+        for (k, (_, _, items)) in shots.iter().enumerate() {
             let mut here: Vec<usize> = Vec::new();
-            for it in items.iter().filter(|it| it.size < 0.045) {
+            for it in items.iter().filter(|it| it.size < 0.035) {
                 let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
-                if !(cx < 0.25 || cx > 0.75 || cy < 0.15 || cy > 0.85) {
+                let corner = (cx < 0.25 || cx > 0.75) && (cy < 0.15 || cy > 0.85);
+                let edge = cy < 0.07 || cy > 0.93 || cx < 0.06 || cx > 0.94;
+                if !(corner || edge) {
                     continue;
                 }
-                match seen.iter().position(|(t, x, y, _)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
+                match seen.iter().position(|(t, x, y, _, _)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
                     Some(i) => {
                         if !here.contains(&i) {
                             seen[i].3 += 1;
+                            seen[i].4.push(k);
                             here.push(i);
                         }
                     }
                     None => {
-                        seen.push((it.text.clone(), cx, cy, 1));
+                        seen.push((it.text.clone(), cx, cy, 1, vec![k]));
                         here.push(seen.len() - 1);
                     }
                 }
             }
         }
-        for (t, x, y, count) in seen {
-            if n_shots >= 3 && count >= 3 && count * 2 >= n_shots {
+        for (t, x, y, count, in_shots) in seen {
+            // The other text of the shots it is in, as one string per shot.
+            let mut others: Vec<String> = in_shots
+                .iter()
+                .map(|&k| shots[k].2.iter().filter(|o| similarity(&o.text, &t) < 0.8).map(|o| normalize(&o.text).into_iter().collect::<String>()).collect::<Vec<_>>().join("|"))
+                .collect();
+            others.sort();
+            others.dedup();
+            if n_shots >= 3 && count >= 3 && count * 2 >= n_shots && others.len() >= 2 {
                 marks.push((t, x, y));
             }
         }
     }
     for (from, to, items) in shots.iter_mut() {
         let shot_len = to.saturating_sub(*from).max(1);
-        let biggest = items.iter().map(|i| i.size).fold(0f32, f32::max);
+        // The rows of a card: one of a stacked list of similar lines (the same left edge, sizes
+        // within a third of each other, 3 or more): body, however small or large.
+        let in_list: Vec<bool> = items
+            .iter()
+            .enumerate()
+            .map(|(k, it)| {
+                normalize(&it.text).len() >= 6
+                    && items
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, o)| *j != k && (o.x - it.x).abs() < LIST_LEFT_EDGE && (o.size - it.size).abs() <= LIST_SIZE_SPREAD * it.size.max(o.size) && normalize(&o.text).len() >= 6)
+                        .count()
+                        >= 2
+            })
+            .collect();
+        let biggest = items.iter().zip(&in_list).filter(|(_, l)| !**l).map(|(i, _)| i.size).fold(0f32, f32::max);
+        // The heading of a layout: the largest text of at least 3 characters in the upper part
+        // that is not a row of a list, clearly larger than the shot's typical text.
+        // Candidates: words (3 characters or more, not a number in a badge) outside the list.
+        let wordy = |k: usize| normalize(&items[k].text).len() >= 3 && !in_list[k];
+        let heading = (0..items.len())
+            .filter(|&k| wordy(k) && items[k].y + items[k].h / 2.0 < 0.35)
+            .max_by(|&a, &b| items[a].size.total_cmp(&items[b].size))
+            .filter(|&k| {
+                let mut others: Vec<f32> = (0..items.len()).filter(|&j| j != k && normalize(&items[j].text).len() >= 3).map(|j| items[j].size).collect();
+                others.sort_by(|a, b| a.total_cmp(b));
+                let median = others.get(others.len() / 2).copied().unwrap_or(f32::MAX);
+                let size = items[k].size;
+                items.len() >= 4 && size >= HEADING_SIZE && size >= median * 0.8 && (0..items.len()).filter(|&j| wordy(j) && j != k).all(|j| size >= items[j].size * 1.15)
+            });
         let snapshot = items.clone();
-        for it in items.iter_mut() {
+        for (k, it) in items.iter_mut().enumerate() {
             let (cx, cy) = (it.x + it.w / 2.0, it.y + it.h / 2.0);
             let said = |from: u64, to: u64, mid_only: bool| -> String {
                 words
@@ -527,6 +576,14 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
             let goes_with_words = it.to_ms <= words_end + 1200 || words_end + 300 >= *to;
             it.matches_speech = normalize(&it.text).len() >= 2 && forward >= SPEECH_MATCH && back >= SPEECH_BACK;
             let visible = it.to_ms.saturating_sub(it.from_ms);
+            // On screen for all of a long shot: part of the layout, not a subtitle.
+            let whole_long_shot = shot_len >= 6000 && visible * 10 >= shot_len * 9;
+            let chars = normalize(&it.text).len();
+            let words = it.text.split_whitespace().count();
+            let cjk = it.text.chars().filter(|c| crate::align::is_cjk(*c)).count();
+            // A tag, a chip, a number: a few words.
+            let short = if cjk * 2 >= chars { chars <= 6 } else { words <= 4 };
+            let in_list = in_list[k];
             let low_centred = cy > 0.62 && (cx - 0.5).abs() < 0.15;
             // A line in the same place replaced by another within the shot.
             let succeeded = snapshot.iter().any(|o| {
@@ -537,13 +594,15 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
             });
             it.kind = if marks.iter().any(|(t, x, y)| similarity(t, &it.text) >= 0.8 && (x - cx).abs() < 0.05 && (y - cy).abs() < 0.05) {
                 TextKind::Watermark
-            } else if (it.matches_speech && (succeeded || (goes_with_words && (low_centred || visible * 10 < shot_len * 7))))
+            } else if (it.matches_speech && (succeeded || (goes_with_words && ((low_centred && !whole_long_shot) || visible * 10 < shot_len * 7))))
                 || (low_centred && succeeded && visible < 6000)
             {
                 TextKind::Caption
-            } else if it.size >= TITLE_SIZE || (it.size >= 0.04 && it.size >= biggest * 0.999 && snapshot.len() > 1) {
+            } else if heading == Some(k) || (!in_list && (it.size >= TITLE_SIZE || (chars >= 3 && it.size >= 0.04 && it.size >= biggest * 0.999 && snapshot.len() > 1))) {
                 TextKind::Title
-            } else if it.size < LABEL_SIZE {
+            } else if in_list {
+                TextKind::Body
+            } else if it.size < LABEL_SIZE || (short && it.size < SHORT_LABEL_SIZE) {
                 TextKind::Label
             } else {
                 TextKind::Body
@@ -562,6 +621,44 @@ mod tests {
 
     fn samples(lines: Vec<Vec<OcrLine>>) -> Vec<Sample> {
         lines.into_iter().enumerate().map(|(i, lines)| Sample { at_ms: i as u64 * 500, lines }).collect()
+    }
+
+    fn item(text: &str, x: f32, y: f32, size: f32) -> TextItem {
+        TextItem { text: text.into(), x, y, w: 0.3, h: size, size, from_ms: 0, to_ms: 20_000, kind: TextKind::Body, confidence: 0.9, seen: 9, matches_speech: false }
+    }
+
+    #[test]
+    fn a_card_shown_for_the_whole_video_has_a_heading_rows_and_labels_and_no_watermark() {
+        let mut items = vec![item("Core Sentence Expansion", 0.18, 0.09, 0.032), item("Adding Details", 0.67, 0.12, 0.015), item("1", 0.2, 0.18, 0.026), item("2", 0.2, 0.28, 0.028)];
+        let rows = ["I called my friend.", "I called my friend last night.", "I called my friend last night after dinner.", "I called my friend last night after dinner to ask for advice."];
+        for (k, r) in rows.iter().enumerate() {
+            items.push(item(r, 0.33, 0.17 + 0.1 * k as f32, 0.024 + 0.001 * k as f32));
+            items.push(item("增加时间", 0.16, 0.21 + 0.1 * k as f32, 0.018));
+        }
+        items.extend([item("last night", 0.31, 0.83, 0.012), item("after dinner", 0.44, 0.83, 0.010)]);
+        let words: Vec<SpokenWord> = "I called my friend last night after dinner"
+            .split(' ')
+            .enumerate()
+            .map(|(k, w)| SpokenWord { text: format!(" {w}"), start_ms: 1000 + 300 * k as u64, end_ms: 1250 + 300 * k as u64 })
+            .collect();
+        let mut shots = vec![(0u64, 20_000u64, items)];
+        classify(&mut shots, &words);
+        let kind = |t: &str| shots[0].2.iter().find(|i| i.text == t).unwrap().kind;
+        assert_eq!(kind("Core Sentence Expansion"), TextKind::Title);
+        for r in rows {
+            assert_eq!(kind(r), TextKind::Body, "{r}");
+        }
+        for l in ["Adding Details", "1", "2", "增加时间", "last night", "after dinner"] {
+            assert_eq!(kind(l), TextKind::Label, "{l}");
+        }
+        assert!(shots[0].2.iter().all(|i| i.kind != TextKind::Watermark && i.kind != TextKind::Caption));
+    }
+
+    #[test]
+    fn text_in_every_shot_is_no_watermark_when_nothing_else_changes() {
+        let mut shots: Vec<(u64, u64, Vec<TextItem>)> = (0..4u64).map(|i| (i * 1000, i * 1000 + 1000, vec![item("@channel", 0.85, 0.92, 0.02), item("Same card", 0.2, 0.4, 0.08)])).collect();
+        classify(&mut shots, &[]);
+        assert!(shots.iter().all(|(_, _, items)| items[0].kind != TextKind::Watermark));
     }
 
     #[test]
