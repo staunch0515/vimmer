@@ -8,6 +8,12 @@
 //! voices are Kokoro. When Kokoro is needed but cannot run, the render stops with an error that
 //! says how to install it: it never switches to `say` on its own. `say` is used for every scene
 //! only when chosen (`--tts say`, `$VIMMER_TTS=say`, the render panel).
+//!
+//! A scene whose voice is an Azure voice name (its own, or the timeline's default for its
+//! language) is spoken by Azure (paid, `vimmer_media::azure_tts`) under any engine. Its clip is
+//! cached by voice and text like the others; one not cached yet is made only when the caller
+//! allows paid narration (`TtsConfig::allow_paid`), else the render stops and says what it would
+//! cost ([`paid_narration`] tells callers before they ask).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
@@ -42,6 +48,34 @@ pub struct TtsConfig {
     /// The voice of a scene that names none, by language (`settings.tts.voices`). Empty: the
     /// built-in voices.
     pub voices: Voices,
+    /// Azure's key and region, for scenes with an Azure voice. `None`: such a scene that is not
+    /// in the cache cannot be made.
+    pub azure: Option<AzureKey>,
+    /// Paid narration may be made (the user agreed to its cost). Clips already in the cache are
+    /// used either way.
+    pub allow_paid: bool,
+}
+
+/// Azure Speech's key and region (the key never printed).
+#[derive(Clone, PartialEq, Eq)]
+pub struct AzureKey {
+    pub key: String,
+    pub region: String,
+}
+
+impl std::fmt::Debug for AzureKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AzureKey").field("region", &self.region).field("key", &"[hidden]").finish()
+    }
+}
+
+impl AzureKey {
+    /// `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` from `env`, when both are set.
+    pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<AzureKey> {
+        let key = env(vimmer_media::azure_tts::ENV_AZURE_KEY).filter(|k| !k.trim().is_empty())?;
+        let region = env(vimmer_media::azure_tts::ENV_AZURE_REGION).filter(|r| !r.trim().is_empty())?;
+        Some(AzureKey { key: key.trim().to_string(), region: region.trim().to_ascii_lowercase() })
+    }
 }
 
 impl TtsConfig {
@@ -141,6 +175,133 @@ pub(crate) async fn synthesize(
     ctx: &RenderContext,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<Narrated>, TtsEngine), SchedulerError> {
+    // Azure voices first, under any engine; the rest as before.
+    let (azure_jobs, jobs): (Vec<Job>, Vec<Job>) = jobs
+        .iter()
+        .cloned()
+        .partition(|j| engine_for_voice(TtsEngine::Kokoro, j.voice.as_deref()) == TtsEngine::Azure);
+    let jobs = &jobs[..];
+    let mut azure_files = if azure_jobs.is_empty() {
+        Vec::new()
+    } else {
+        narrate_azure(timeline, &azure_jobs, cfg, tts_dir, ctx).await?
+    };
+    if jobs.is_empty() {
+        azure_files.sort_by_key(|f| f.index);
+        return Ok((azure_files, TtsEngine::Azure));
+    }
+    let (mut files, engine) = synthesize_local(timeline, jobs, cfg, speech, tts_dir, ctx, warnings).await?;
+    files.extend(azure_files);
+    files.sort_by_key(|f| f.index);
+    Ok((files, engine))
+}
+
+/// The Azure cache file name of a scene's clip (in `generated/tts/`), by voice and text.
+pub fn azure_file_name(scene_id: &str, voice: &str, text: &str) -> String {
+    format!("{}-azure-{:016x}.wav", sanitize(scene_id), fnv1a(&format!("{}\n{text}", voice.trim())))
+}
+
+/// What paid narration a render (or a preview of `only`) would have to make: the scenes whose
+/// Azure clip is not in the cache, their billable characters and the pay-as-you-go cost.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaidNarration {
+    pub scenes: Vec<String>,
+    pub chars: u64,
+    pub usd: f64,
+    /// The voices used.
+    pub voices: Vec<String>,
+    /// Azure's key or region is not set.
+    pub missing_key: bool,
+}
+
+/// See [`PaidNarration`]. Nothing is synthesized.
+pub fn paid_narration(timeline: &VideoTimeline, only: Option<&[String]>, cfg: &SchedulerConfig) -> PaidNarration {
+    let dir = tts_dir(cfg);
+    let mut out = PaidNarration { missing_key: cfg.tts.azure.is_none(), ..PaidNarration::default() };
+    for job in collect_jobs(timeline, only, &cfg.tts) {
+        let Some(voice) = job.voice.as_deref().filter(|v| vimmer_media::azure_tts::looks_like_azure_voice(v)) else { continue };
+        let scene = &timeline.scenes[job.index];
+        if dir.join(azure_file_name(&scene.id, voice, &job.text)).exists() {
+            continue;
+        }
+        out.scenes.push(scene.id.clone());
+        out.chars += vimmer_media::azure_tts::billable_chars(job.text.trim());
+        if !out.voices.iter().any(|v| v == voice) {
+            out.voices.push(voice.to_string());
+        }
+    }
+    out.usd = vimmer_media::azure_tts::cost_usd(out.chars);
+    if out.scenes.is_empty() {
+        out.missing_key = false;
+    }
+    out
+}
+
+/// Azure: each scene's clip from the cache, else synthesized when paid narration is allowed.
+async fn narrate_azure(
+    timeline: &VideoTimeline,
+    jobs: &[Job],
+    cfg: &SchedulerConfig,
+    tts_dir: &Path,
+    ctx: &RenderContext,
+) -> Result<Vec<Narrated>, SchedulerError> {
+    let mut files = Vec::with_capacity(jobs.len());
+    let mut missing = Vec::new();
+    for job in jobs {
+        let scene = &timeline.scenes[job.index];
+        let voice = job.voice.clone().unwrap_or_default();
+        let file = azure_file_name(&scene.id, &voice, &job.text);
+        let dst = tts_dir.join(&file);
+        let cached = dst.exists();
+        if !cached {
+            missing.push((scene.id.clone(), job.text.clone(), voice));
+        }
+        files.push(Narrated { index: job.index, public_rel: format!("generated/tts/{file}"), path: dst, cached });
+    }
+    if missing.is_empty() {
+        return Ok(files);
+    }
+    let chars: u64 = missing.iter().map(|(_, t, _)| vimmer_media::azure_tts::billable_chars(t.trim())).sum();
+    let scenes = missing.iter().map(|(s, _, _)| s.as_str()).collect::<Vec<_>>().join(", ");
+    if !cfg.tts.allow_paid {
+        return Err(SchedulerError::Narration(format!(
+            "{} scene(s) use a paid Azure voice and are not made yet ({scenes}): {chars} characters, about ${:.2}. Allow paid narration to make them (the editor asks; the CLI takes --allow-paid-voices).",
+            missing.len(),
+            vimmer_media::azure_tts::cost_usd(chars)
+        )));
+    }
+    let Some(key) = cfg.tts.azure.clone() else {
+        return Err(SchedulerError::Narration(format!(
+            "Scenes {scenes} use an Azure voice: set {} and {} (the Speech resource's key and region).",
+            vimmer_media::azure_tts::ENV_AZURE_KEY,
+            vimmer_media::azure_tts::ENV_AZURE_REGION
+        )));
+    };
+    let speech = vimmer_media::azure_tts::AzureSpeech::new(key.key, key.region);
+    for (scene_id, text, voice) in missing {
+        ctx.check()?;
+        ctx.emit(Progress::Stage { name: format!("Narrating {scene_id} (Azure)") });
+        let dst = tts_dir.join(azure_file_name(&scene_id, &voice, &text));
+        let speech = speech.clone();
+        tokio::task::spawn_blocking(move || speech.synthesize(&text, &voice, &dst))
+            .await
+            .map_err(|e| SchedulerError::Join(e.to_string()))?
+            .map_err(|e| SchedulerError::Narration(format!("Azure narration of `{scene_id}` failed: {e}")))?;
+    }
+    Ok(files)
+}
+
+/// Kokoro and `say` (see [`synthesize`]).
+async fn synthesize_local(
+    timeline: &VideoTimeline,
+    jobs: &[Job],
+    cfg: &SchedulerConfig,
+    speech: Arc<dyn Speech>,
+    tts_dir: &Path,
+    ctx: &RenderContext,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<Narrated>, TtsEngine), SchedulerError> {
     if cfg.tts.resolve_engine(warnings) == TtsEngine::Say {
         let files = narrate_say(timeline, jobs, speech, tts_dir, ctx, warnings)
             .await
@@ -206,6 +367,7 @@ pub fn override_hint(tts: &TtsConfig, engine: TtsEngine) -> String {
     let other = match engine {
         TtsEngine::Kokoro => TtsEngine::Say,
         TtsEngine::Say => TtsEngine::Kokoro,
+        TtsEngine::Azure => return String::new(),
     };
     format!(
         ". This timeline asks for the {0} engine (settings.tts.engine), which this machine cannot run: install it, or narrate with {1} this once with `--tts {1}` (the timeline keeps asking for {0}; in the editor, choosing {1} in the render panel changes the timeline's setting)",
@@ -675,6 +837,9 @@ mod tests {
 
     fn scene(id: &str, ms: u64, text: Option<&str>, narration: bool) -> Scene {
         Scene {
+            master: None,
+            overrides: None,
+            values: None,
             sfx: vec![],
             template: None,
             id: id.into(),
@@ -702,6 +867,7 @@ mod tests {
 
     fn timeline(scenes: Vec<Scene>) -> VideoTimeline {
         VideoTimeline {
+            components: None,
             brand: None,
             fps: 30,
             resolution: Resolution {
@@ -726,6 +892,51 @@ mod tests {
         // Pinned, so a `$VIMMER_TTS` in the test environment cannot change the engine.
         cfg.tts.engine = Some(TtsEngine::Say);
         cfg
+    }
+
+    /// Azure voices: never paid without permission (the error says what it would cost), a cached
+    /// clip used either way, the estimate counts only what is missing, and the key is needed
+    /// only to make a clip.
+    #[tokio::test]
+    async fn an_azure_voice_is_paid_only_when_allowed_and_cached_clips_are_free() {
+        let dir = std::env::temp_dir().join(format!("vimmer-narrate-azure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = cfg(dir.clone());
+        let speech = Arc::new(FakeSpeech(AtomicUsize::new(0)));
+        let ctx = RenderContext::silent();
+        let mut t = timeline(vec![scene("a", 1_000, Some("家賃は九万円"), true), scene("b", 1_000, Some("Hello"), true)]);
+        t.scenes[0].narration = Some(Narration { voice: Some("ja-JP-NanamiNeural".into()), text: None });
+        // The estimate: scene a only (b is `say`); 5 kanji count twice, は once.
+        let paid = paid_narration(&t, None, &cfg);
+        assert_eq!((paid.scenes.clone(), paid.chars, paid.missing_key), (vec!["a".to_string()], 11, true));
+        assert!((paid.usd - 11.0 * 15.0 / 1e6).abs() < 1e-12);
+        // Not allowed: stops, names the cost; nothing was synthesized.
+        let (r, _) = narrate(&mut t.clone(), &cfg, &speech, &ctx).await;
+        let e = r.unwrap_err().to_string();
+        assert!(e.contains("paid Azure voice") && e.contains("11 characters") && e.contains("--allow-paid-voices"), "{e}");
+        // Allowed but no key: says which variables.
+        cfg.tts.allow_paid = true;
+        let (r, _) = narrate(&mut t.clone(), &cfg, &speech, &ctx).await;
+        assert!(r.unwrap_err().to_string().contains("AZURE_SPEECH_KEY"));
+        // A clip in the cache: used without permission or key, and the estimate is zero.
+        cfg.tts.allow_paid = false;
+        let tts = dir.join("generated").join("tts");
+        std::fs::create_dir_all(&tts).unwrap();
+        std::fs::write(tts.join(azure_file_name("a", "ja-JP-NanamiNeural", "家賃は九万円")), b"wav").unwrap();
+        assert_eq!(paid_narration(&t, None, &cfg), PaidNarration::default());
+        let mut done = t.clone();
+        let (r, _) = narrate(&mut done, &cfg, &speech, &ctx).await;
+        assert_eq!(r.unwrap(), 2);
+        assert!(done.scenes[0].audio.as_ref().unwrap().source.contains("-azure-"));
+        assert_eq!(speech.0.load(Ordering::SeqCst), 1, "only `b`, by say");
+        // A default voice of the timeline for Japanese counts too.
+        let mut d = timeline(vec![scene("c", 1_000, Some("こんにちは"), true)]);
+        cfg.tts.voices = Voices { ja: Some("ja-JP-KeitaNeural".into()), zh: None, en: None };
+        assert_eq!(paid_narration(&d, None, &cfg).voices, ["ja-JP-KeitaNeural"]);
+        d.scenes[0].narration = Some(Narration { voice: Some("Kyoko".into()), text: None });
+        assert_eq!(paid_narration(&d, None, &cfg).chars, 0, "its own voice wins");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

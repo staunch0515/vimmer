@@ -11,14 +11,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { Modal } from "./Modal";
-import { BLANK, categoriesOf, fitNote, imageChoices, inCategory, scenePlaceholder, sceneFillSummary, scenesFor, secondsLabel } from "./sceneLibrary";
+import { BLANK, categoriesOf, formatOf, fitNote, imageChoices, inCategory, scenePlaceholder, sceneFillSummary, scenesFor, secondsLabel } from "./sceneLibrary";
 import { moveInGrid, slotProblem, typedValues } from "./templateForm";
 import { SlotField, TemplatePicture, type PictureSource } from "./TemplateParts";
 import type { AssetInfo, FilledScene, SceneFormat, SceneLibrary, SceneTemplateInfo } from "./types";
 
 type Props = {
-  /** The open project's folder (the scene's files are copied into it). */
-  dir: string;
+  /** The open project's folder (the scene's files are copied into it). Null: no project (the
+   * browser editor), so only the blank scene and the extras are offered. */
+  dir: string | null;
   /** The timeline as it is now, serialized. */
   timelineJson: string;
   /** The new scene goes after this scene (its index). */
@@ -28,7 +29,19 @@ type Props = {
   onBlank: () => void;
   /** Inserts the filled scene (one undo step). */
   onInsert: (filled: FilledScene, name: string) => void;
+  /**
+   * Scenes made without the shell's form: this project's scene masters (a new instance, filled in
+   * the Scene tab) and the built-in template scenes. Shown under their own categories.
+   */
+  extras?: LibraryExtra[];
 };
+
+/** A card of the library that is not a scene template: `use` adds it (one undo step). */
+export type LibraryExtra = { id: string; name: string; category: string; line: string; description: string; fills: string; use: () => void };
+
+/** The extras' categories: this project's masters first, the built-in scenes last. */
+export const PROJECT_CATEGORY = "This project";
+export const BUILTIN_CATEGORY = "Built-in";
 
 const picture = (t: SceneTemplateInfo, format: SceneFormat): PictureSource => ({
   name: t.name,
@@ -39,7 +52,7 @@ const picture = (t: SceneTemplateInfo, format: SceneFormat): PictureSource => ({
 
 const formatName = (f: SceneFormat) => (f === "portrait" ? "9:16" : "16:9");
 
-export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank, onInsert }: Props) => {
+export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank, onInsert, extras = [] }: Props) => {
   const api = useStudioApi();
   const [library, setLibrary] = useState<SceneLibrary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +63,16 @@ export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank,
   const [assets, setAssets] = useState<AssetInfo[]>([]);
 
   useEffect(() => {
+    if (!dir) {
+      let format: SceneFormat = "landscape";
+      try {
+        format = formatOf(JSON.parse(timelineJson));
+      } catch {
+        // The format stays landscape.
+      }
+      setLibrary({ templates: [], format, fit: { bg: null, bgFrom: null, ink: null, soft: null, accent: null, accentFrom: null } });
+      return;
+    }
     api
       .sceneLibrary(timelineJson, Math.max(0, after))
       .then(setLibrary)
@@ -81,15 +104,20 @@ export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank,
           setChosen(null);
         }}
         onClose={onClose}
-        insert={async (values) => {
-          const filled = await api.fillSceneTemplate({ dir, templateId: chosen.id, values, timelineJson, after: Math.max(0, after) });
+        insert={async (values, asMaster) => {
+          if (!dir) return;
+          const filled = await api.fillSceneTemplate({ dir, templateId: chosen.id, values, timelineJson, after: Math.max(0, after), asMaster });
           onInsert(filled, chosen.name);
           onClose();
         }}
       />
     );
   }
-  return <Picker library={library} error={error} selected={selected} typed={typed} onSelect={setSelected} onUse={setChosen} onBlank={blank} onClose={onClose} />;
+  const useExtra = (x: LibraryExtra) => {
+    x.use();
+    onClose();
+  };
+  return <Picker library={library} error={error} selected={selected} typed={typed} extras={extras} onSelect={setSelected} onUse={setChosen} onUseExtra={useExtra} onBlank={blank} onClose={onClose} />;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -100,23 +128,30 @@ type PickerProps = {
   error: string | null;
   selected: string;
   typed: Record<string, Record<string, string>>;
+  extras: LibraryExtra[];
   onSelect: (id: string) => void;
   onUse: (t: SceneTemplateInfo) => void;
+  onUseExtra: (x: LibraryExtra) => void;
   onBlank: () => void;
   onClose: () => void;
 };
 
-const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onClose }: PickerProps) => {
+const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUseExtra, onBlank, onClose }: PickerProps) => {
   const [category, setCategory] = useState("All");
   const grid = useRef<HTMLDivElement>(null);
   const format = library?.format ?? "landscape";
   const offered = useMemo(() => (library ? scenesFor(library.templates, format) : []), [library, format]);
-  const categories = categoriesOf(offered);
-  const shown = inCategory(offered, category);
-  // The cards in order: "Blank scene" first (under All), then the scenes.
-  const ids = [...(category === "All" ? [BLANK] : []), ...shown.map((t) => t.id)];
+  const mine = extras.filter((x) => x.category === PROJECT_CATEGORY);
+  const builtin = extras.filter((x) => x.category !== PROJECT_CATEGORY);
+  const categories = [...(mine.length ? [PROJECT_CATEGORY] : []), ...categoriesOf(offered), ...(builtin.length ? [BUILTIN_CATEGORY] : [])];
+  const shown = category === PROJECT_CATEGORY || category === BUILTIN_CATEGORY ? [] : inCategory(offered, category);
+  const shownMine = category === "All" || category === PROJECT_CATEGORY ? mine : [];
+  const shownBuiltin = category === "All" || category === BUILTIN_CATEGORY ? builtin : [];
+  // The cards in order: "Blank scene" first (under All), this project's masters, the scenes, the built-in ones.
+  const ids = [...(category === "All" ? [BLANK] : []), ...shownMine.map((x) => x.id), ...shown.map((t) => t.id), ...shownBuiltin.map((x) => x.id)];
   const currentId = ids.includes(selected) ? selected : ids[0] ?? BLANK;
   const current = shown.find((t) => t.id === currentId) ?? null;
+  const currentExtra = extras.find((x) => x.id === currentId) ?? null;
 
   const focusCard = (id: string) => grid.current?.querySelector<HTMLElement>(`[data-scene-card="${CSS.escape(id)}"]`)?.focus();
   const loaded = library !== null;
@@ -126,7 +161,9 @@ const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onC
   }, [loaded, category]);
 
   const use = (id: string) => {
-    if (id === BLANK) onBlank();
+    const extra = extras.find((x) => x.id === id);
+    if (extra) onUseExtra(extra);
+    else if (id === BLANK) onBlank();
     else {
       const t = shown.find((x) => x.id === id);
       if (t) onUse(t);
@@ -188,6 +225,30 @@ const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onC
                 </span>
               </button>
             )}
+            {shownMine.map((x) => {
+              const on = currentId === x.id;
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  tabIndex={on ? 0 : -1}
+                  className={`st-tcard${on ? " on" : ""}`}
+                  onClick={() => onSelect(x.id)}
+                  onDoubleClick={() => onUseExtra(x)}
+                  data-scene-card={x.id}
+                >
+                  <span className={`st-tpic st-scene-extra ${format}${x.category === PROJECT_CATEGORY ? " mine" : ""}`}>
+                    <span aria-hidden>{x.name}</span>
+                  </span>
+                  <span className="st-tcard-body">
+                    <span className="st-tcard-name">{x.name}</span>
+                    <span className="st-tcard-line dim">{x.line}</span>
+                  </span>
+                </button>
+              );
+            })}
             {shown.map((t) => {
               const on = currentId === t.id;
               return (
@@ -216,10 +277,44 @@ const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onC
                 </button>
               );
             })}
+            {shownBuiltin.map((x) => {
+              const on = currentId === x.id;
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  tabIndex={on ? 0 : -1}
+                  className={`st-tcard${on ? " on" : ""}`}
+                  onClick={() => onSelect(x.id)}
+                  onDoubleClick={() => onUseExtra(x)}
+                  data-scene-card={x.id}
+                >
+                  <span className={`st-tpic st-scene-extra ${format}${x.category === PROJECT_CATEGORY ? " mine" : ""}`}>
+                    <span aria-hidden>{x.name}</span>
+                  </span>
+                  <span className="st-tcard-body">
+                    <span className="st-tcard-name">{x.name}</span>
+                    <span className="st-tcard-line dim">{x.line}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
         <aside className="st-tdetail" data-scene-detail={currentId} aria-live="polite">
-          {current ? (
+          {currentExtra ? (
+            <div className="st-tdetail-text">
+              <h3 className="st-tdetail-name">{currentExtra.name}</h3>
+              <div className="st-tdetail-facts dim">{currentExtra.category === PROJECT_CATEGORY ? "Scene master of this project" : "Built-in scene"}</div>
+              <p className="st-tdetail-desc">{currentExtra.description}</p>
+              <div className="st-tdetail-row">
+                <span className="field-label">You fill in</span>
+                <span>{currentExtra.fills}</span>
+              </div>
+            </div>
+          ) : current ? (
             <>
               <div className={`st-tdetail-media ${format}`}>
                 <TemplatePicture key={current.id} t={picture(current, format)} large />
@@ -252,7 +347,7 @@ const Picker = ({ library, error, selected, typed, onSelect, onUse, onBlank, onC
           Cancel
         </button>
         <button type="button" className="btn primary" onClick={() => use(currentId)} data-scene-use>
-          {current ? `Use ${current.name}` : "Add blank scene"}
+          {currentExtra ? `Use ${currentExtra.name}` : current ? `Use ${current.name}` : "Add blank scene"}
         </button>
       </div>
     </Modal>
@@ -270,23 +365,24 @@ type FormProps = {
   onType: (id: string, v: string) => void;
   onBack: () => void;
   onClose: () => void;
-  insert: (values: Record<string, string | number>) => Promise<void>;
+  /** `asMaster`: the scene becomes a scene master of the video, and this its first instance. */
+  insert: (values: Record<string, string | number>, asMaster: boolean) => Promise<void>;
 };
 
 const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClose, insert }: FormProps) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const format = library.format;
-  const fields = t.slots.filter((s) => s.kind !== "image");
-  const images = t.slots.filter((s) => s.kind === "image");
-  const choices = imageChoices(assets);
+  const fields = t.slots.filter((s) => s.kind !== "image" && s.kind !== "video");
+  const images = t.slots.filter((s) => s.kind === "image" || s.kind === "video");
+  const choicesOf = (kind: string) => imageChoices(assets, kind === "video" ? "video" : "image");
   const problems = fields.filter((s) => slotProblem(s, typed[s.id]));
 
-  const submit = async () => {
+  const submit = async (asMaster = false) => {
     setBusy(true);
     setError(null);
     try {
-      await insert(typedValues(t.slots, typed));
+      await insert(typedValues(t.slots, typed), asMaster);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -326,7 +422,7 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
             <label key={slot.id} className="field" data-slot={slot.id}>
               <span className="field-label">{slot.label}</span>
               <select value={typed[slot.id] ?? ""} onChange={(e) => onType(slot.id, e.target.value)} title={slot.hint}>
-                {choices.map((c) => (
+                {choicesOf(slot.kind).map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
                   </option>
@@ -335,9 +431,10 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
             </label>
           ))}
         </div>
-        {images.length > 0 && choices.length === 1 && (
+        {images.length > 0 && images.every((s) => choicesOf(s.kind).length === 1) && (
           <p className="dim" data-scene-images>
-            The scene starts with its sample picture{images.length === 1 ? "" : "s"}; import your own in Assets to pick them here, or replace the file later.
+            The scene starts with its sample {images.some((s) => s.kind === "video") ? "clip" : "picture"}
+            {images.length === 1 ? "" : "s"}; import your own in Assets to pick them here, or replace the file later.
           </p>
         )}
         {error && <div className="st-inline bad" role="alert">{error}</div>}
@@ -348,6 +445,16 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
             Cancel
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy || problems.length > 0}
+            onClick={() => void submit(true)}
+            title="The scene becomes a scene master of this video: more scenes like it come from + Scene → This project, and changing the layout changes all of them"
+            data-scene-insert-master
+          >
+            Insert as master
           </button>
           <button type="submit" className="btn primary" disabled={busy || problems.length > 0} data-scene-insert>
             {busy ? "Adding…" : "Insert scene"}

@@ -6,6 +6,7 @@ import {
 } from "./assetInsight";
 import { ASSET_FILTERS, assetFacts, countAssets, filterAssets, usedByLabel, type AssetFilter } from "./format";
 import { Modal } from "./Modal";
+import { StockDialog } from "./StockDialog";
 import type { AssetInfo, AssetKind, ChangedAsset, UnderstandingEstimate } from "./types";
 import { assetRef } from "../mediaRefs";
 import { openTalkEditor } from "../talkOpen";
@@ -263,6 +264,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stock, setStock] = useState(false);
   /** The new name being typed for the selected file (null: not renaming). */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** Search over names, summaries, tags and transcripts. */
@@ -461,10 +463,25 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         <span className="section-label">Assets</span>
         <span className="dim">{assets ? counts.all : ""}</span>
         <span className="spacer" />
+        <button className="btn small" disabled={busy} onClick={() => setStock(true)} title="Free pictures and clips from Pexels and Pixabay" data-stock-open>
+          Stock…
+        </button>
         <button className="btn small" disabled={busy} onClick={() => void api.pickMediaFiles().then(importFiles, (e) => setError(errorText(e)))}>
           Import…
         </button>
       </div>
+      {stock && (
+        <StockDialog
+          dir={dir}
+          timelineJson={timelineJson}
+          onClose={() => setStock(false)}
+          onAdded={(path) => {
+            setSelected(path);
+            setFilter("all");
+            void load();
+          }}
+        />
+      )}
 
       {assets && assets.length > 0 && (
         <div className="st-filters" role="tablist" aria-label="Filter assets">
@@ -484,12 +501,13 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       )}
 
       {assets && assets.length > 0 && (
-        <div className="st-search">
+        <div className="st-asset-tools">
           <input
             type="search"
             value={query}
-            placeholder="Search file names, descriptions, tags, transcripts…"
-            aria-label="Search assets"
+            placeholder="Search…"
+            title="Search file names, descriptions, tags and transcripts"
+            aria-label="Search assets: file names, descriptions, tags, transcripts"
             data-asset-search
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -497,10 +515,12 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             <button
               className="btn small"
               data-analyze-all
-              title="Send frame screenshots and transcripts of unanalyzed files to Claude to generate descriptions (shows what will be sent and the cost first)"
+              title={`Analyze ${pendingAnalysis.length} unanalyzed file${pendingAnalysis.length === 1 ? "" : "s"}: send frame screenshots and transcripts to Claude to generate descriptions (shows what will be sent and the cost first)`}
               onClick={() => setAnalyzing(pendingAnalysis)}
             >
-              Analyze {pendingAnalysis.length} unanalyzed…
+              <span aria-hidden>✦</span>
+              <span className="st-tool-label">Analyze {pendingAnalysis.length}…</span>
+              <span className="st-tool-short">{pendingAnalysis.length}</span>
             </button>
           )}
           {(assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
@@ -509,8 +529,10 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               data-cut-from-media
               title="Cut from media: build a video from the analyzed media (you can change the selection) and a one-line request; only text descriptions and transcripts are sent, and the cost is shown first"
               onClick={() => openCutFromMedia(dir, null)}
+              aria-label="Cut from media…"
             >
-              Cut from media…
+              <span aria-hidden>✂</span>
+              <span className="st-tool-label">Cut…</span>
             </button>
           )}
         </div>
@@ -556,7 +578,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                   e.dataTransfer.setData("text/plain", a.path);
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                title={[a.path, assetFacts(a), usedByLabel(a.usedBy), summaryLine(a, 200), a.understanding?.tags.join(" · ")].filter(Boolean).join("\n")}
+                title={[a.path, assetFacts(a), usedByLabel(a.usedBy), a.credit, summaryLine(a, 200), a.understanding?.tags.join(" · ")].filter(Boolean).join("\n")}
               >
                 <span className="st-asset-thumb">
                   <Tile asset={a} url={api.fileUrl(a.file, a.modifiedMs)} />
@@ -605,6 +627,11 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
           )}
           <div className="dim">{assetFacts(current)}</div>
           <div className={current.usedBy.length ? "" : "dim"}>{usedByLabel(current.usedBy)}</div>
+          {current.credit && (
+            <div className="dim st-asset-credit" data-asset-credit>
+              {current.credit}
+            </div>
+          )}
           <Insight asset={current} />
           <div className="st-actions">
             {onUse && USE_LABEL[current.kind] && (

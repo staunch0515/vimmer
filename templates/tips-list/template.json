@@ -2,25 +2,25 @@
   "schema": "vimmer-template/1",
   "id": "tips-list",
   "name": "Tips list",
-  "description": "A 36-second vertical video of five tips: a title card that counts to five, then one point per screen with a big number, a headline and a typed-out sentence, and a wrap-up with a button. Progress segments at the top, a timer bar, bold type on cream; narration and playful music.",
+  "description": "A vertical video of three to five tips (36 seconds with five): a title card that counts up to their number, then one point per screen with a big number, a headline and a typed-out sentence, and a wrap-up with a button. Progress segments at the top, a timer bar, bold type on cream; narration and playful music.",
   "orientation": "portrait",
   "duration_s": 36,
-  "summary": "Five numbered tips, one per screen, for vertical feeds.",
+  "summary": "Three to five numbered tips, one per screen, for vertical feeds.",
   "good_for": [
     "Shorts and Reels",
     "How-tos",
     "Explainers"
   ],
   "poster_ms": 9500,
-  "guidance": "Write a list of exactly five tips about the topic in the description, in a sensible order (simplest or most important first). Each headline is a short imperative or claim; each detail is one concrete sentence that explains or proves it, with a number only when the description supports it. The line above the title says it is five things, in the video's language. Narration lines count the points (first, second, ...) and say each tip in different words from the screen. No filler, no hashtags, no emoji.",
+  "guidance": "Write a list of three to five tips about the topic in the description (as many as it really supports; five when it gives five or more), in a sensible order (simplest or most important first). Each headline is a short imperative or claim; each detail is one concrete sentence that explains or proves it, with a number only when the description supports it. The line above the title says how many things there are, in the video's language, and so does the opening narration if it names a number. Narration lines count the points (first, second, ..., and the last one with \"and\") and say each tip in different words from the screen. No filler, no hashtags, no emoji.",
   "slots": [
     {
       "id": "kicker",
       "label": "Line above the title",
       "kind": "text",
-      "max": 32,
-      "example": "5 things to know about",
-      "hint": "Says it is a list of five, in the video's language."
+      "max": 40,
+      "example": "[[@count.point]] things to know about",
+      "hint": "Says how many things the list has, in the video's language."
     },
     {
       "id": "title",
@@ -28,7 +28,7 @@
       "kind": "text",
       "max": 40,
       "example": "Making better coffee at home",
-      "hint": "What the five points are about. Also shown small on every point."
+      "hint": "What the points are about. Also shown small on every point."
     },
     {
       "id": "point_1_title",
@@ -148,7 +148,7 @@
       "kind": "text",
       "max": 140,
       "example": "Five simple things that make better coffee at home.",
-      "hint": "Spoken over the title. One sentence.",
+      "hint": "Spoken over the title. One sentence; if it says how many, say the number of points.",
       "spoken": true
     },
     {
@@ -204,6 +204,41 @@
       "example": "Try one tomorrow morning, and save this for later.",
       "hint": "Spoken over the wrap-up.",
       "spoken": true
+    }
+  ],
+  "groups": [
+    {
+      "id": "point",
+      "label": "Points",
+      "item": "point",
+      "min": 3,
+      "items": [
+        [
+          "point_1_title",
+          "point_1_body",
+          "narration_1"
+        ],
+        [
+          "point_2_title",
+          "point_2_body",
+          "narration_2"
+        ],
+        [
+          "point_3_title",
+          "point_3_body",
+          "narration_3"
+        ],
+        [
+          "point_4_title",
+          "point_4_body",
+          "narration_4"
+        ],
+        [
+          "point_5_title",
+          "point_5_body",
+          "narration_5"
+        ]
+      ]
     }
   ]
 }

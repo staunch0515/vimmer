@@ -1,0 +1,275 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "field-report",
+  "name": "Field report",
+  "description": "A 41-second report from a real event in real photographs: a headline over the scene with place and date, four pictures with factual captions and a photo credit (two upright beside their caption, two wide with a news-style caption bar), four facts at a glance, and a closing line. Dark documentary look; narration and reflective music. The sample is the 2012 International Coastal Cleanup in Honolulu, in public-domain photos by NOAA.",
+  "orientation": "landscape",
+  "duration_s": 41,
+  "summary": "A real event in four photos, with captions, credits and the facts.",
+  "good_for": [
+    "Event recaps",
+    "Community projects",
+    "Reportage"
+  ],
+  "poster_ms": 2700,
+  "guidance": "Write a factual report from the description. Captions say only what the description says each picture shows; never add people, numbers, names or outcomes it does not give. Dates, places and the photographer's name come from the description exactly; if one is missing, leave that field empty. The four facts are short label and value pairs anyone could check. Narration is calm and specific, like a radio report, and does not repeat the captions word for word.",
+  "slots": [
+    {
+      "id": "kicker",
+      "label": "Tag",
+      "kind": "text",
+      "max": 20,
+      "example": "Field report",
+      "hint": "A short tag above the headline."
+    },
+    {
+      "id": "headline",
+      "label": "Headline",
+      "kind": "text",
+      "max": 60,
+      "example": "Volunteers clear debris from the water in Honolulu",
+      "hint": "What happened, as a headline."
+    },
+    {
+      "id": "place",
+      "label": "Place",
+      "kind": "text",
+      "max": 40,
+      "example": "Honolulu, Hawaiʻi",
+      "hint": "Where it happened."
+    },
+    {
+      "id": "date",
+      "label": "Date",
+      "kind": "text",
+      "max": 30,
+      "example": "15 September 2012",
+      "hint": "When it happened."
+    },
+    {
+      "id": "cover_image",
+      "label": "Cover picture",
+      "kind": "image",
+      "example": "assets/cover.jpg",
+      "hint": "A wide picture of the scene; shown behind the headline and the ending."
+    },
+    {
+      "id": "photo_1",
+      "label": "Picture 1",
+      "kind": "image",
+      "example": "assets/photo-1.jpg",
+      "hint": "An upright picture works best: it fills the side of the frame."
+    },
+    {
+      "id": "photo_2",
+      "label": "Picture 2",
+      "kind": "image",
+      "example": "assets/photo-2.jpg",
+      "hint": "An upright picture works best: it fills the side of the frame."
+    },
+    {
+      "id": "photo_3",
+      "label": "Picture 3",
+      "kind": "image",
+      "example": "assets/photo-3.jpg",
+      "hint": "A wide picture: it fills the frame."
+    },
+    {
+      "id": "photo_4",
+      "label": "Picture 4",
+      "kind": "image",
+      "example": "assets/photo-4.jpg",
+      "hint": "A wide picture: it fills the frame."
+    },
+    {
+      "id": "caption_1",
+      "label": "Caption 1",
+      "kind": "text",
+      "max": 90,
+      "example": "A volunteer reaches between moored boats to scoop debris from the water",
+      "hint": "What picture 1 shows. Only what is in the picture."
+    },
+    {
+      "id": "caption_2",
+      "label": "Caption 2",
+      "kind": "text",
+      "max": 90,
+      "example": "A volunteer shows what his net brought up",
+      "hint": "What picture 2 shows. Only what is in the picture."
+    },
+    {
+      "id": "caption_3",
+      "label": "Caption 3",
+      "kind": "text",
+      "max": 90,
+      "example": "Long-handled nets reach the debris floating along the docks",
+      "hint": "What picture 3 shows. Only what is in the picture."
+    },
+    {
+      "id": "caption_4",
+      "label": "Caption 4",
+      "kind": "text",
+      "max": 90,
+      "example": "Volunteers pull floating debris from behind an orange boom",
+      "hint": "What picture 4 shows. Only what is in the picture."
+    },
+    {
+      "id": "photo_credit",
+      "label": "Photographer",
+      "kind": "text",
+      "max": 50,
+      "example": "NOAA Marine Debris Program",
+      "hint": "Who took the pictures; shown on every picture."
+    },
+    {
+      "id": "facts_title",
+      "label": "Facts heading",
+      "kind": "text",
+      "max": 30,
+      "example": "At a glance",
+      "hint": "The heading over the four facts."
+    },
+    {
+      "id": "fact_1_label",
+      "label": "Fact 1",
+      "kind": "text",
+      "max": 16,
+      "example": "Date",
+      "hint": "A short label."
+    },
+    {
+      "id": "fact_1_value",
+      "label": "Fact 1 value",
+      "kind": "text",
+      "max": 48,
+      "example": "15 September 2012",
+      "hint": "The fact itself; only what you can check."
+    },
+    {
+      "id": "fact_2_label",
+      "label": "Fact 2",
+      "kind": "text",
+      "max": 16,
+      "example": "Place",
+      "hint": "A short label."
+    },
+    {
+      "id": "fact_2_value",
+      "label": "Fact 2 value",
+      "kind": "text",
+      "max": 48,
+      "example": "Honolulu, Hawaiʻi",
+      "hint": "The fact itself; only what you can check."
+    },
+    {
+      "id": "fact_3_label",
+      "label": "Fact 3",
+      "kind": "text",
+      "max": 16,
+      "example": "Part of",
+      "hint": "A short label."
+    },
+    {
+      "id": "fact_3_value",
+      "label": "Fact 3 value",
+      "kind": "text",
+      "max": 48,
+      "example": "2012 International Coastal Cleanup",
+      "hint": "The fact itself; only what you can check."
+    },
+    {
+      "id": "fact_4_label",
+      "label": "Fact 4",
+      "kind": "text",
+      "max": 16,
+      "example": "Photos",
+      "hint": "A short label."
+    },
+    {
+      "id": "fact_4_value",
+      "label": "Fact 4 value",
+      "kind": "text",
+      "max": 48,
+      "example": "NOAA Marine Debris Program",
+      "hint": "The fact itself; only what you can check."
+    },
+    {
+      "id": "closing",
+      "label": "Closing line",
+      "kind": "text",
+      "max": 70,
+      "example": "Every piece pulled from the water is one less in the ocean.",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#ff5555",
+      "hint": "Tags, numbers and lines. Bright enough to read on near-black; dark text sits on it."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 160,
+      "example": "On the fifteenth of September 2012, volunteers in Honolulu cleared debris from the water.",
+      "hint": "Spoken over the headline: what, where, when.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: picture 1",
+      "kind": "text",
+      "max": 150,
+      "example": "Working from the docks, they reached between the boats with long nets.",
+      "hint": "Spoken over picture 1.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: picture 2",
+      "kind": "text",
+      "max": 150,
+      "example": "Every net brought something up.",
+      "hint": "Spoken over picture 2.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: picture 3",
+      "kind": "text",
+      "max": 150,
+      "example": "Piece by piece, the floating debris came out of the water.",
+      "hint": "Spoken over picture 3.",
+      "spoken": true
+    },
+    {
+      "id": "narration_4",
+      "label": "Voice: picture 4",
+      "kind": "text",
+      "max": 150,
+      "example": "Further along, a boom held the debris together, so it could be lifted out.",
+      "hint": "Spoken over picture 4.",
+      "spoken": true
+    },
+    {
+      "id": "narration_facts",
+      "label": "Voice: facts",
+      "kind": "text",
+      "max": 150,
+      "example": "It was part of the International Coastal Cleanup, photographed by NOAA's Marine Debris Program.",
+      "hint": "Spoken over the facts.",
+      "spoken": true
+    },
+    {
+      "id": "narration_closing",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Every piece pulled from the water is one less in the ocean.",
+      "hint": "Spoken over the closing line.",
+      "spoken": true
+    }
+  ]
+}

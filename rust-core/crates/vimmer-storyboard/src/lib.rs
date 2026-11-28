@@ -15,7 +15,10 @@ pub mod media_catalog;
 mod model;
 pub mod scene_template;
 pub mod template;
+pub mod template_groups;
 pub mod template_ai;
+pub mod template_batch;
+pub mod product_import;
 pub mod understand;
 
 pub use convert::{

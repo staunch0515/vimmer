@@ -6,10 +6,11 @@ import type { Narration } from "../../../src/types/timeline";
 import { listenNarration } from "../listen";
 import { withVoice } from "../narration";
 import {
-  DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, isSayVoice, kokoroVoice, sampleTimeline, sayToKokoro, textLang,
-  type VoiceLang,
+  AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, billableChars, isSayVoice, kokoroVoice,
+  looksLikeAzureVoice, sampleTimeline, sayToKokoro, textLang, type VoiceLang,
 } from "../voices";
 import { AudioClip } from "../audioClip";
+import { AZURE_USD_PER_MILLION } from "../paidText";
 
 type Props = {
   narration: Narration;
@@ -26,7 +27,9 @@ const samples = new Map<string, string>();
 export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) => {
   const voice = narration.voice ?? "";
   const old = isSayVoice(voice);
+  const paid = looksLikeAzureVoice(voice);
   const lang: VoiceLang = textLang(spoken);
+  const lineChars = spoken ? billableChars(spoken.trim()) : 0;
   // The voice the ▶ button plays: the chosen Kokoro voice, else the automatic one.
   const sampleVoice = kokoroVoice(voice) ?? kokoroVoice(DEFAULT_KOKORO[lang])!;
   const [status, setStatus] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
@@ -69,11 +72,18 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
               ))}
             </optgroup>
           ))}
-          {voice && !kokoroVoice(voice) && (
+          {(Object.keys(LANG_LABELS) as VoiceLang[]).map((l) => (
+            <optgroup key={`azure-${l}`} label={`${LANG_LABELS[l]} · Azure (paid)`}>
+              {AZURE_VOICES.filter((v) => v.lang === l).map((v) => (
+                <option key={v.id} value={v.id}>{v.label} · Azure</option>
+              ))}
+            </optgroup>
+          ))}
+          {voice && !kokoroVoice(voice) && !AZURE_VOICES.some((v) => v.id === voice) && (
             <option value={voice}>{voice}{old ? " (old macOS say voice)" : ""}</option>
           )}
         </select>
-        {audioUrl && (
+        {audioUrl && !paid && (
           <button
             type="button"
             className="btn ghost small"
@@ -86,6 +96,13 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
           </button>
         )}
       </div>
+      {paid && (
+        <div className="voice-paid dim" role="status" data-voice-paid>
+          Paid voice (Azure, {AZURE_USD_PER_MILLION} US dollars per million characters
+          {lineChars > 0 ? `; this line is ${lineChars} characters, about ${((lineChars * AZURE_USD_PER_MILLION) / 1e6).toFixed(4)} USD` : ""}). It is made when
+          you listen or render, after you confirm, and then kept.
+        </div>
+      )}
       {old && (
         <div className="voice-old" role="status" data-voice-old>
           <span>This voice is no longer recommended (macOS’s built-in say sounds fairly robotic).</span>

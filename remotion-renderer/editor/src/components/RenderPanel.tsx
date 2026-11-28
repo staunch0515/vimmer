@@ -35,7 +35,7 @@ import {
   type TtsName,
 } from "../renderOptions";
 import type { TimelineSettings } from "../../../src/types/timeline";
-import { DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeKokoroVoice, type VoiceLang } from "../voices";
+import { AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeAzureVoice, looksLikeKokoroVoice, type VoiceLang } from "../voices";
 import { CORNER_LABELS, overTextFix, type AvatarRenderWarning } from "../avatarUi";
 
 type Props = {
@@ -242,7 +242,8 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
     <div className="render-grid">
       {LANGS.map((lang) => {
         const v = voices[lang] ?? "";
-        const other = v !== "" && looksLikeKokoroVoice(v) !== (engine === "kokoro");
+        // An Azure voice (paid) speaks under either engine.
+        const other = v !== "" && !looksLikeAzureVoice(v) && looksLikeKokoroVoice(v) !== (engine === "kokoro");
         return (
           <label className="field" key={lang}>
             <span className="field-label">{LANG_LABELS[lang]}</span>
@@ -252,6 +253,11 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
                 {KOKORO_VOICES.filter((k) => k.lang === lang).map((k) => (
                   <option key={k.id} value={k.id}>{k.label} · {k.id}</option>
                 ))}
+                <optgroup label="Azure (paid)">
+                  {AZURE_VOICES.filter((k) => k.lang === lang).map((k) => (
+                    <option key={k.id} value={k.id}>{k.label} · Azure</option>
+                  ))}
+                </optgroup>
               </select>
             ) : (
               <input

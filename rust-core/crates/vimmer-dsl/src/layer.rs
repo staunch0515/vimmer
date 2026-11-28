@@ -88,6 +88,16 @@ pub enum ImageFit {
     Contain,
 }
 
+/// Which way a panned picture moves (see [`ImageLayer::pan`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImagePan {
+    /// From its left (or top) edge to its right (or bottom) edge.
+    Forward,
+    /// From its right (or bottom) edge to its left (or top) edge.
+    Back,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TextAlign {
@@ -252,6 +262,11 @@ pub struct ImageLayer {
     pub src: String,
     #[serde(default)]
     pub fit: ImageFit,
+    /// The picture fills the box (as `cover`) and moves across what is cropped off, over the
+    /// layer's time: a wide picture in a tall box from its left edge to its right (`forward`) or
+    /// back, a tall one from top to bottom or back. Any picture, any box, nothing to measure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<ImagePan>,
     /// Rounded corners, as a fraction of the frame height.
     #[serde(default)]
     pub corner_radius: f32,

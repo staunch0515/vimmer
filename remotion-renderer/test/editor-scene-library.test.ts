@@ -134,3 +134,40 @@ test("the mocked shell lists every shipped scene template, and its fill follows 
   assert.ok(!("narration" in filled.scene), "no spoken line: no narration");
   assert.throws(() => fakeFillScene(JSON.stringify(timeline(["a"], 1920, 1080)), "feature-left", {}, 0), /no portrait version/);
 });
+
+test("a library scene inserted as a master: the same scene, and more like it from This project", async () => {
+  const { fakeSceneTemplates, fakeFillScene } = await import("../editor/src/studio/fakeScenes.ts");
+  const c = await import("../editor/src/components.ts");
+  const strip = (s: Record<string, unknown>) => {
+    const { master: _m, values: _v, overrides: _o, ...rest } = s;
+    return JSON.parse(JSON.stringify(rest));
+  };
+  for (const t of fakeSceneTemplates) {
+    for (const format of ["landscape", "portrait"] as const) {
+      if (!t.formats[format]) continue;
+      const video = format === "landscape" ? timeline(["a"], 1080, 1920) : timeline(["a"], 1920, 1080);
+      const typed = Object.fromEntries(t.slots.filter((s) => s.kind === "text" && !s.spoken).map((s) => [s.id, "Hi"]));
+      for (const values of [{}, typed]) {
+        const plain = fakeFillScene(JSON.stringify(video), t.id, values, 0);
+        const made = fakeFillScene(JSON.stringify(video), t.id, values, 0, true);
+        const r = c.insertMaster(video, made.master as never, made.scene as unknown as Scene, 0)!;
+        assert.deepEqual(strip(r.timeline.scenes[1] as unknown as Record<string, unknown>), JSON.parse(JSON.stringify(plain.scene)), `${t.id} ${format}`);
+        assert.ok(!r.timeline.components!.scenes![0].slots.some((s) => s.id === "accent_color"));
+      }
+    }
+  }
+  // A second one of the same scene: its own master; a new instance of the first from This project.
+  const video = timeline(["a"]);
+  const made = fakeFillScene(JSON.stringify(video), "chapter", { title: "Part one" }, 0, true);
+  const one = c.insertMaster(video, made.master as never, made.scene as unknown as Scene, 0)!;
+  const again = fakeFillScene(JSON.stringify(one.timeline), "chapter", {}, 1, true);
+  const two = c.insertMaster(one.timeline, again.master as never, again.scene as unknown as Scene, 1)!;
+  assert.deepEqual(two.timeline.components!.scenes!.map((m) => m.id), ["chapter", "chapter-2"]);
+  assert.deepEqual(two.timeline.scenes.map((s) => [s.id, s.master]), [["a", undefined], ["chapter", "chapter"], ["chapter-2", "chapter-2"]]);
+  const more = c.newInstance(one.timeline, "chapter", 1)!;
+  assert.equal(more.timeline.scenes[2].master, "chapter");
+  // First in the video: no transition.
+  const first = c.insertMaster(video, made.master as never, made.scene as unknown as Scene, -1)!;
+  assert.equal(first.index, 0);
+  assert.equal(first.timeline.scenes[0].transition_in ?? null, null);
+});

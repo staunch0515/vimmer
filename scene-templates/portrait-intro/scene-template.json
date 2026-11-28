@@ -1,0 +1,75 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "portrait-intro",
+  "name": "Portrait introduction",
+  "summary": "A framed portrait with the person's name, years and one line about them.",
+  "description": "Introduces a real person, editorial style: their portrait fades in as a framed print, their role and name come in beside it (16:9) or under it (9:16), then their years in the accent and one line on why they matter.",
+  "category": "People",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 2800,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Portrait",
+      "kind": "image",
+      "example": "assets/scene-library/portrait-intro/portrait.jpg",
+      "hint": "Upright works best; use a photo of this person you may use."
+    },
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 36,
+      "example": "Grace Hopper",
+      "hint": "The person's name."
+    },
+    {
+      "id": "role",
+      "label": "Who they are",
+      "kind": "text",
+      "max": 60,
+      "example": "Computer scientist · US Navy rear admiral",
+      "hint": "What they are known for.",
+      "required": false
+    },
+    {
+      "id": "years",
+      "label": "Years",
+      "kind": "text",
+      "max": 20,
+      "example": "1906 – 1992",
+      "hint": "Born and died, or since when.",
+      "required": false
+    },
+    {
+      "id": "intro",
+      "label": "Introduction",
+      "kind": "text",
+      "max": 110,
+      "example": "A pioneer of programming who believed computers should speak our language.",
+      "hint": "One sentence on why they matter.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#a8322a",
+      "hint": "The years and the rule. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

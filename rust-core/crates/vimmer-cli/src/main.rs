@@ -20,6 +20,7 @@ mod cut_cmd;
 mod edit_cmd;
 mod expand_cmd;
 mod music_cmd;
+mod product_cmd;
 mod rasterize_cmd;
 mod resolve_cmd;
 mod scene_template_cmd;
@@ -281,6 +282,12 @@ pub(crate) struct RenderArgs {
     /// ~/.local/share/vimmer/models/kokoro).
     #[arg(long)]
     kokoro_models: Option<PathBuf>,
+    /// Make paid narration: scenes whose voice is an Azure voice (`ja-JP-NanamiNeural`) and whose
+    /// clip is not cached yet are synthesized by Azure Speech, which bills by character (needs
+    /// AZURE_SPEECH_KEY and AZURE_SPEECH_REGION). Without it such a render stops and says what it
+    /// would cost; cached clips are used either way.
+    #[arg(long)]
+    allow_paid_voices: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -373,6 +380,8 @@ async fn main() -> ExitCode {
         return scene_template_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "template") {
         return template_cmd::main(args);
+    } else if args.get(1).is_some_and(|a| a == "product") {
+        return product_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
         return align_cmd::main(args).await;
     } else {
@@ -471,6 +480,7 @@ fn render_options(args: &RenderArgs) -> RenderOptions {
         tts: args.tts.map(engine_of),
         kokoro_python: args.kokoro_python.clone(),
         kokoro_models: args.kokoro_models.clone(),
+        allow_paid_voices: args.allow_paid_voices,
     }
 }
 

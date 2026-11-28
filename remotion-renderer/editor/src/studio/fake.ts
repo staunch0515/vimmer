@@ -21,15 +21,35 @@ import type {
   ProjectSummary,
   RenderRecord,
   UnderstandingEstimate,
-  UnderstandingProgress,
-} from "./types";
+  UnderstandingProgress, StockItem, StockPage, StockQuery } from "./types";
+import beforeAfterMeta from "../../../../templates/before-after/template.json";
+import beforeAfterTimeline from "../../../../templates/before-after/timeline.json";
+import byTheNumbersMeta from "../../../../templates/by-the-numbers/template.json";
+import byTheNumbersTimeline from "../../../../templates/by-the-numbers/timeline.json";
+import eventInviteMeta from "../../../../templates/event-invite/template.json";
+import eventInviteTimeline from "../../../../templates/event-invite/timeline.json";
+import fieldReportMeta from "../../../../templates/field-report/template.json";
+import fieldReportTimeline from "../../../../templates/field-report/timeline.json";
 import photoStoryMeta from "../../../../templates/photo-story/template.json";
 import photoStoryTimeline from "../../../../templates/photo-story/timeline.json";
 import productIntroMeta from "../../../../templates/product-intro/template.json";
 import productIntroTimeline from "../../../../templates/product-intro/timeline.json";
+import profileMeta from "../../../../templates/profile/template.json";
+import profileTimeline from "../../../../templates/profile/timeline.json";
+import testimonialsMeta from "../../../../templates/testimonials/template.json";
+import testimonialsTimeline from "../../../../templates/testimonials/timeline.json";
 import tipsListMeta from "../../../../templates/tips-list/template.json";
 import tipsListTimeline from "../../../../templates/tips-list/timeline.json";
-import type { SaveKind, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
+import talkingHeadMeta from "../../../../templates/talking-head/template.json";
+import talkingHeadTimeline from "../../../../templates/talking-head/timeline.json";
+import footageMontageMeta from "../../../../templates/footage-montage/template.json";
+import footageMontageTimeline from "../../../../templates/footage-montage/timeline.json";
+import propertyListingMeta from "../../../../templates/property-listing/template.json";
+import propertyListingTimeline from "../../../../templates/property-listing/timeline.json";
+import productShowcaseMeta from "../../../../templates/product-showcase/template.json";
+import productShowcaseTimeline from "../../../../templates/product-showcase/timeline.json";
+import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
+import { fileName } from "./templateForm";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
 
 type ShippedMeta = {
@@ -41,7 +61,29 @@ type ShippedMeta = {
   summary?: string;
   good_for?: string[];
   slots: unknown[];
+  groups?: TemplateGroup[];
 };
+
+/** The mock's `template_groups::prune_timeline`: objects whose `$item` is beyond its group's
+ *  count left out, every `$by_count` replaced by its entry. */
+const pruneForCounts = (v: unknown, counts: Record<string, number>): unknown => {
+  const kept = (x: unknown) => {
+    const at = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>)["$item"] : undefined;
+    if (typeof at !== "string") return true;
+    const [g, k] = at.split(".");
+    return counts[g] === undefined || Number(k) <= counts[g];
+  };
+  if (Array.isArray(v)) return v.filter(kept).map((x) => pruneForCounts(x, counts));
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const by = o["$by_count"];
+    if (typeof by === "string" && counts[by] !== undefined) return pruneForCounts(o[String(counts[by])], counts);
+    return Object.fromEntries(Object.entries(o).filter(([k]) => k !== "$item").map(([k, x]) => [k, pruneForCounts(x, counts)]));
+  }
+  return v;
+};
+
+const leastCounts = (groups: TemplateGroup[] | undefined): Record<string, number> => Object.fromEntries((groups ?? []).map((g) => [g.id, g.min ?? 1]));
 
 /** A shipped template as the shell lists it (`templates.rs` `view`). Its picture and preview are
  *  served by Vite from the templates folder (`fileUrl` is the identity here). */
@@ -55,6 +97,8 @@ const shipped = (meta: ShippedMeta, timeline: { scenes: unknown[] }, thumb: URL,
     summary: meta.summary,
     goodFor: meta.good_for,
     scenes: timeline.scenes.length,
+    groups: meta.groups,
+    minScenes: (pruneForCounts(timeline, leastCounts(meta.groups)) as { scenes: unknown[] }).scenes.length,
     slots: meta.slots as TemplateSlot[],
     thumb: thumb.href,
     preview: preview.href,
@@ -64,50 +108,55 @@ const shipped = (meta: ShippedMeta, timeline: { scenes: unknown[] }, thumb: URL,
 
 /** Every template in `templates/`, by name (as the shell sorts them). A test checks none is missing. */
 export const fakeTemplates = [
+  shipped(beforeAfterMeta, beforeAfterTimeline, new URL("../../../../templates/before-after/thumb.jpg", import.meta.url), new URL("../../../../templates/before-after/preview.mp4", import.meta.url)),
+  shipped(byTheNumbersMeta, byTheNumbersTimeline, new URL("../../../../templates/by-the-numbers/thumb.jpg", import.meta.url), new URL("../../../../templates/by-the-numbers/preview.mp4", import.meta.url)),
+  shipped(eventInviteMeta, eventInviteTimeline, new URL("../../../../templates/event-invite/thumb.jpg", import.meta.url), new URL("../../../../templates/event-invite/preview.mp4", import.meta.url)),
+  shipped(fieldReportMeta, fieldReportTimeline, new URL("../../../../templates/field-report/thumb.jpg", import.meta.url), new URL("../../../../templates/field-report/preview.mp4", import.meta.url)),
   shipped(photoStoryMeta, photoStoryTimeline, new URL("../../../../templates/photo-story/thumb.jpg", import.meta.url), new URL("../../../../templates/photo-story/preview.mp4", import.meta.url)),
   shipped(productIntroMeta, productIntroTimeline, new URL("../../../../templates/product-intro/thumb.jpg", import.meta.url), new URL("../../../../templates/product-intro/preview.mp4", import.meta.url)),
+  shipped(profileMeta, profileTimeline, new URL("../../../../templates/profile/thumb.jpg", import.meta.url), new URL("../../../../templates/profile/preview.mp4", import.meta.url)),
+  shipped(testimonialsMeta, testimonialsTimeline, new URL("../../../../templates/testimonials/thumb.jpg", import.meta.url), new URL("../../../../templates/testimonials/preview.mp4", import.meta.url)),
   shipped(tipsListMeta, tipsListTimeline, new URL("../../../../templates/tips-list/thumb.jpg", import.meta.url), new URL("../../../../templates/tips-list/preview.mp4", import.meta.url)),
+  shipped(talkingHeadMeta, talkingHeadTimeline, new URL("../../../../templates/talking-head/thumb.jpg", import.meta.url), new URL("../../../../templates/talking-head/preview.mp4", import.meta.url)),
+  shipped(footageMontageMeta, footageMontageTimeline, new URL("../../../../templates/footage-montage/thumb.jpg", import.meta.url), new URL("../../../../templates/footage-montage/preview.mp4", import.meta.url)),
+  shipped(propertyListingMeta, propertyListingTimeline, new URL("../../../../templates/property-listing/thumb.jpg", import.meta.url), new URL("../../../../templates/property-listing/preview.mp4", import.meta.url)),
+  shipped(productShowcaseMeta, productShowcaseTimeline, new URL("../../../../templates/product-showcase/thumb.jpg", import.meta.url), new URL("../../../../templates/product-showcase/preview.mp4", import.meta.url)),
 ].sort((a, b) => a.info.name.localeCompare(b.info.name));
 
-/** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value, else its example. */
-const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues): string => {
+/** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value,
+ *  else its example; a group uses the count the form sent (else all its items). */
+const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues, groups: TemplateGroup[] = []): string => {
+  const counts = Object.fromEntries(groups.map((g) => [g.id, typeof values[g.id] === "number" ? (values[g.id] as number) : g.items.length]));
   const valueOf = (id: string): string | number => {
+    if (id.startsWith("count.")) return counts[id.slice(6)] ?? 0;
     const slot = slots.find((s) => s.id === id);
     const given = values[id];
     const blank = given === undefined || (typeof given === "string" && given.trim() === "");
-    return blank && slot ? slot.example : given ?? "";
+    const example = slot ? String(slot.example).replace(/\{\{\s*count\.(\w+)\s*\}\}/g, (_m, g: string) => String(counts[g] ?? 0)) : "";
+    return blank && slot ? (typeof slot.example === "number" ? slot.example : example) : given ?? "";
   };
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") {
-      const whole = /^\s*\{\{\s*(\w+)\s*\}\}\s*$/.exec(v);
+      const whole = /^\s*\{\{\s*([\w.]+)\s*\}\}\s*$/.exec(v);
       if (whole) return valueOf(whole[1]);
-      return v.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, id: string) => String(valueOf(id)));
+      return v.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, id: string) => String(valueOf(id)));
     }
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;
   };
-  return JSON.stringify(walk(timeline), null, 2) + "\n";
+  return JSON.stringify(walk(pruneForCounts(timeline, counts)), null, 2) + "\n";
 };
 
 type FakeProject = {
   summary: ProjectSummary;
   timelineJson: string;
+  /** Saved versions, newest first (as history.rs keeps them). */
+  versions?: (VersionInfo & { text: string })[];
   assets: AssetInfo[];
   renders: RenderRecord[];
 };
 
-const ROOT = "/Users/you/Documents/Vimmer";
-const HOUR = 3_600_000;
-
-const timelineWith = (name: string, images: string[], portrait = false): string =>
-  JSON.stringify(
-  /** Saved versions, newest first (as history.rs keeps them). */
-  versions?: (VersionInfo & { text: string })[];
-    {
-      fps: 30,
-      resolution: portrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
-      scenes: (images.length ? images : [null]).map((image, i) => ({
 /** What history.rs does on a save, enough for the mock: a version per save, unchanged text skipped, automatic ones merged within 2 minutes. */
 const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   const versions = (p.versions ??= []);
@@ -123,6 +172,15 @@ const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   versions.unshift({ id: `${now}-${kind}`, savedMs: now, kind, bytes: text.length, scenes, durationMs: durationOf(text) || null, text });
 };
 
+const ROOT = "/Users/you/Documents/Vimmer";
+const HOUR = 3_600_000;
+
+const timelineWith = (name: string, images: string[], portrait = false): string =>
+  JSON.stringify(
+    {
+      fps: 30,
+      resolution: portrait ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
+      scenes: (images.length ? images : [null]).map((image, i) => ({
         id: `scene-${i + 1}`,
         duration_ms: 4000,
         text: i === 0 ? name : `Scene ${i + 1}`,
@@ -140,6 +198,31 @@ const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
 /** A stable fake id for a file first seen at `path` (it keeps it when renamed, as media.json does). */
 const fakeId = (path: string): string =>
   `m_${(Math.abs([...path].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) >>> 0).toString(16).padStart(8, "0").slice(0, 8)}`;
+
+/** The mock's stock library: the listing template's placeholder pictures, by sample authors. */
+const STOCK_PICTURES = [1, 2, 3, 4, 5, 6].map((n) => new URL(`../../../../templates/property-listing/assets/photo-${n}.jpg`, import.meta.url).href);
+const fakeStock = (q: StockQuery): StockPage => {
+  const words = q.text.trim();
+  if (!words) throw new Error("Type what to look for.");
+  if (q.kind === "video") return { items: [], total: 0, more: false };
+  const items: StockItem[] = STOCK_PICTURES.map((url, i) => ({
+    provider: q.provider,
+    kind: "image",
+    id: `${q.page}${i + 1}${words.length}`,
+    width: 1600,
+    height: 1200,
+    thumb: url,
+    download: url,
+    downloadWidth: 1600,
+    downloadHeight: 1200,
+    ext: "jpg",
+    author: ["Aiko Sample", "Ben Sample", "Chen Sample"][i % 3],
+    authorUrl: q.provider === "pexels" ? "https://www.pexels.com/@sample" : "https://pixabay.com/users/sample-1/",
+    pageUrl: q.provider === "pexels" ? "https://www.pexels.com/photo/sample/" : "https://pixabay.com/photos/sample/",
+    alt: `${words} ${i + 1}`,
+  }));
+  return { items, total: 18, more: q.page < 3 };
+};
 
 const asset = (path: string, bytes: number, extra: Partial<AssetInfo> = {}): AssetInfo => ({
   path,
@@ -517,22 +600,25 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     listProjects: async () => sorted(),
     listTemplates: async () => fakeTemplates.map((t) => t.info),
-    createFromTemplate: async (templateId, name, values) => {
+    createFromTemplate: async (templateId, name, given, files) => {
       const found = fakeTemplates.find((t) => t.info.id === templateId);
       if (!found) throw new Error(`\`${templateId}\` is not a template`);
       const fakeTemplate = found.info;
+      // A chosen file is "imported" next to the template's files.
+      const values: TemplateValues = { ...given };
+      for (const [id, path] of Object.entries(files ?? {})) values[id] = `assets/${fileName(path)}`;
       for (const slot of fakeTemplate.slots) {
         const v = values[slot.id];
         if (slot.kind === "text" && typeof v === "string" && slot.max && [...v].length > slot.max) {
           throw new Error(`${slot.label}: is ${[...v].length} characters; at most ${slot.max} fit`);
         }
       }
-      return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values), { lang: null, orientation: fakeTemplate.orientation }).summary;
+      return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values, fakeTemplate.groups), { lang: null, orientation: fakeTemplate.orientation }).summary;
     },
     sceneLibrary: async (timelineJson, after) => fakeSceneLibrary(timelineJson, after),
-    fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after }) => {
+    fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after, asMaster }) => {
       const p = find(dir);
-      const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after);
+      const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after, asMaster);
       // Its files are "copied" into the project: listed as its assets, served from the library.
       const copied = files.filter((path) => !p.assets.some((a) => a.path === path));
       p.assets = [...p.assets, ...copied.map((path) => asset(path, 120_000, { file: `/${path}`, modifiedMs: Date.now(), width: 3200, height: 1800 }))];
@@ -547,6 +633,8 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       // The first few texts get a line from the description, cut to fit; one is "too long", as a model's sometimes are.
       const values: TemplateValues = {};
       for (const slot of texts.slice(0, 5)) values[slot.id] = `${about}`.slice(0, slot.max ?? 60);
+      // As the shell: a group gets the number of items written (here, its least).
+      for (const g of t?.groups ?? []) values[g.id] = g.min ?? 1;
       const long = texts[5];
       return {
         values,
@@ -565,31 +653,31 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     },
     saveProject: async (dir, timelineJson, kind = "manual") => {
       const p = find(dir);
+      // As the shell: a project without history keeps what it held as its first version.
+      if (!p.versions?.length && p.timelineJson.trim()) recordVersion(p, p.timelineJson, "manual");
       // As the shell: the project's files are named by id in what is written.
       const { timeline, changed } = toIds(JSON.parse(timelineJson) as unknown, (path) => p.assets.find((a) => a.path === path)?.id);
       const written = changed ? JSON.stringify(timeline, null, 2) + "\n" : timelineJson;
       p.timelineJson = written;
       p.summary = { ...p.summary, updatedMs: Date.now(), durationMs: durationOf(written) || p.summary.durationMs };
+      recordVersion(p, written, kind);
       return { ...p.summary, timelineJson: written, converted: changed };
     },
-    renameProject: async (dir, name) => {
-      const p = find(dir);
-      // As the shell: a project without history keeps what it held as its first version.
-      if (!p.versions?.length && p.timelineJson.trim()) recordVersion(p, p.timelineJson, "manual");
-      const next = name.trim();
-      if (!next) throw new Error("The name is empty.");
-      if (projects.some((x) => x !== p && x.summary.name === next)) throw new Error(`A project named "${next}" already exists.`);
-      const newDir = `${root}/${next}`;
-      recent = recent.map((d) => (d === dir ? newDir : d));
-      recordVersion(p, written, kind);
-      p.summary = { ...p.summary, name: next, dir: newDir, updatedMs: Date.now() };
-      return p.summary;
     projectHistory: async (dir) => (find(dir).versions ?? []).map(({ text, ...v }) => v),
     readVersion: async (dir, id) => {
       const v = (find(dir).versions ?? []).find((x) => x.id === id);
       if (!v) throw new Error("That version is no longer in the project's history.");
       return v.text;
     },
+    renameProject: async (dir, name) => {
+      const p = find(dir);
+      const next = name.trim();
+      if (!next) throw new Error("The name is empty.");
+      if (projects.some((x) => x !== p && x.summary.name === next)) throw new Error(`A project named "${next}" already exists.`);
+      const newDir = `${root}/${next}`;
+      recent = recent.map((d) => (d === dir ? newDir : d));
+      p.summary = { ...p.summary, name: next, dir: newDir, updatedMs: Date.now() };
+      return p.summary;
     },
     duplicateProject: async (dir) => {
       const p = find(dir);
@@ -623,6 +711,22 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     reveal: async () => undefined,
 
     listAssets: async (dir, timelineJson) => withUsage(find(dir), timelineJson),
+    // Stock: both libraries "have a key"; results are the template placeholders, credited to
+    // sample authors; nothing leaves the machine.
+    stockStatus: async () => ({ pexels: true, pixabay: true }),
+    stockSearch: async (q) => fakeStock(q),
+    stockImport: async (dir, item) => {
+      const p = find(dir);
+      const path = `assets/${item.provider}-${item.id}.${item.ext}`;
+      const existing = p.assets.find((a) => a.path === path);
+      if (existing) return { source: item.download, path, id: existing.id, reused: true };
+      const who = item.kind === "video" ? "Video" : "Photo";
+      const provider = item.provider === "pexels" ? "Pexels" : "Pixabay";
+      const added = asset(path, 420_000, { file: item.download, modifiedMs: Date.now(), width: item.downloadWidth, height: item.downloadHeight, credit: `${who} by ${item.author} on ${provider}` });
+      p.assets = [...p.assets, added];
+      return { source: item.download, path, id: added.id, reused: false };
+    },
+    stockOpen: async (url) => void window.open(url, "_blank"),
     importAssets: async (dir, sources) => {
       const p = find(dir);
       return sources.map((source) => {

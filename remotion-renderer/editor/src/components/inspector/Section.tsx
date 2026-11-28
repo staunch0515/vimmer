@@ -30,6 +30,7 @@ export const Section = ({
   id,
   summary,
   forceOpen,
+  openKey,
   children,
 }: {
   id: SectionId;
@@ -37,12 +38,17 @@ export const Section = ({
   summary: string;
   /** Opens it (a layer or keyframe of this section was selected on the timeline). */
   forceOpen?: boolean;
+  /** Opens it again each time it changes to a new non-zero value (a "go and edit this" link). */
+  openKey?: number;
   children: ReactNode;
 }) => {
   const [open, setOpen] = useState(() => isSectionOpen(id));
   useEffect(() => {
     if (forceOpen) setOpen(true);
   }, [forceOpen]);
+  useEffect(() => {
+    if (openKey) setOpen(true);
+  }, [openKey]);
   const toggle = () => {
     setOpen(!open);
     writeOpen(id, !open);

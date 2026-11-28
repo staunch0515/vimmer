@@ -54,7 +54,7 @@ use crate::beatsync::scene_floor;
 use crate::layer::VideoClip;
 use crate::model::{AudioMapping, Scene, VideoTimeline, MAX_DURATION_MS, MAX_FRAMES};
 use crate::page_timing::{own_narration, time_text_pages, PageTiming, PageWords};
-use crate::template::{expand_templates, template_info};
+use crate::template::template_info;
 use crate::validation::{validate, ValidationError};
 
 /// Pause after speech before a scene may end, so a sentence is not clipped. The one definition:
@@ -722,7 +722,7 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
             scene.duration_ms = len.ms;
         }
     }
-    if let Err(errors) = expand_templates(&mut tl) {
+    if let Err(errors) = crate::components::expand(&mut tl) {
         for e in errors {
             cx.issues.push(validation_issue(&ValidationError::BadTemplate {
                 scene: e.scene,
@@ -1550,7 +1550,7 @@ mod tests {
         let tl = timeline(json!([scene]));
         let r = resolve(&tl, &speech(&[("t", 20_000, false)]));
         let mut today = tl.clone();
-        expand_templates(&mut today).unwrap();
+        crate::template::expand_templates(&mut today).unwrap();
         assert_eq!(r.timeline.scenes[0].layers, today.scenes[0].layers);
     }
 

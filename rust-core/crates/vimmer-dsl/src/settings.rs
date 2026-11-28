@@ -97,7 +97,8 @@ impl Voices {
     /// engine is not used: the built-in voice speaks instead.
     pub fn for_engine(&self, lang: &str, kokoro: bool) -> Option<&str> {
         let voice = self.get(lang)?;
-        (kokoro_shaped(voice) == kokoro).then_some(voice)
+        // An Azure voice (paid) speaks under any engine.
+        (azure_shaped(voice) || kokoro_shaped(voice) == kokoro).then_some(voice)
     }
 
     /// `(language, voice)` for every voice set.
@@ -133,6 +134,20 @@ pub struct SubtitleSettings {
     /// each scene's text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+}
+
+/// True for a name shaped like an Azure voice (`ja-JP-NanamiNeural`): see
+/// `vimmer_media::azure_tts::looks_like_azure_voice`, which this mirrors.
+pub fn azure_shaped(voice: &str) -> bool {
+    let mut parts = voice.trim().splitn(3, '-');
+    let (Some(lang), Some(region), Some(name)) = (parts.next(), parts.next(), parts.next()) else { return false };
+    (2..=3).contains(&lang.len())
+        && lang.chars().all(|c| c.is_ascii_lowercase())
+        && (2..=4).contains(&region.len())
+        && region.chars().all(|c| c.is_ascii_alphanumeric())
+        && name.len() > 6
+        && name.ends_with("Neural")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// True for a name shaped like a Kokoro voice (`zf_001`, `af_heart`): a language letter, `f` or
@@ -173,6 +188,10 @@ impl Settings {
                 } else if kokoro_shaped(v) && !kokoro_speaks(lang, v) {
                     out.push(format!(
                         "settings.tts.voices.{lang} is `{v}`, a Kokoro voice of another language"
+                    ));
+                } else if azure_shaped(v) && !v.starts_with(&format!("{lang}-")) {
+                    out.push(format!(
+                        "settings.tts.voices.{lang} is `{v}`, an Azure voice of another language"
                     ));
                 }
             }
@@ -257,6 +276,15 @@ mod tests {
         let ok: Settings =
             serde_json::from_value(json!({ "subtitles": { "language": "auto" } })).unwrap();
         assert!(ok.problems().is_empty());
+    }
+
+    #[test]
+    fn an_azure_default_voice_speaks_under_any_engine() {
+        let v = Voices { ja: Some("ja-JP-NanamiNeural".into()), zh: Some("ja-JP-KeitaNeural".into()), en: None };
+        assert_eq!((v.for_engine("ja", true), v.for_engine("ja", false)), (Some("ja-JP-NanamiNeural"), Some("ja-JP-NanamiNeural")));
+        let s = Settings { tts: Some(TtsSettings { engine: None, voices: v }), ..Settings::default() };
+        assert_eq!(s.problems(), ["settings.tts.voices.zh is `ja-JP-KeitaNeural`, an Azure voice of another language"]);
+        assert!(azure_shaped("zh-CN-XiaoxiaoNeural") && !azure_shaped("zf_001") && !azure_shaped("Kyoko"));
     }
 
     #[test]

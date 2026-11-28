@@ -1,0 +1,760 @@
+{
+  "about": "Components materialized (vimmer-dsl components.rs, editor components.ts): both must turn `input` into `expected`. Regenerate `expected` with VIMMER_UPDATE_FIXTURES=1 cargo test -p vimmer-dsl components_fixture.",
+  "expected": {
+    "components": {
+      "layers": [
+        {
+          "color": "#6b6058",
+          "font_size": 0.026,
+          "id": "brand",
+          "kind": "text",
+          "per_scene": {
+            "intro": {
+              "anchor": "center",
+              "color": "#ffffff",
+              "font_size": 0.03,
+              "x": 0.5,
+              "y": 0.3
+            }
+          },
+          "show_in": {
+            "except": [
+              "outro"
+            ]
+          },
+          "text": "Corner Cup",
+          "width": 0.84,
+          "x": 0.08,
+          "y": 0.91
+        },
+        {
+          "end_ms": 9000,
+          "fill": "#ff0000",
+          "height": 0.01,
+          "id": "timer",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "x": -100
+            },
+            {
+              "at_ms": 6000,
+              "x": 0
+            }
+          ],
+          "kind": "shape",
+          "per_scene": {
+            "c2": {
+              "fill": "#00ff00"
+            }
+          },
+          "show_in": {
+            "only": [
+              "c1",
+              "c2"
+            ]
+          },
+          "width": 1,
+          "x": 0,
+          "y": 0.99
+        }
+      ],
+      "scenes": [
+        {
+          "id": "customer",
+          "name": "Customer review",
+          "scene": {
+            "audio": null,
+            "duration_ms": 6000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "fill": "#f7f1e8",
+                "height": 1,
+                "id": "bg",
+                "kind": "shape",
+                "width": 1,
+                "x": 0,
+                "y": 0,
+                "z": -10
+              },
+              {
+                "anchor": "center",
+                "fit": "cover",
+                "height": 0.225,
+                "id": "photo",
+                "kind": "image",
+                "src": "[[photo]]",
+                "width": 0.4,
+                "x": 0.5,
+                "y": 0.2
+              },
+              {
+                "font_size": 0.046,
+                "id": "quote",
+                "kind": "text",
+                "text": "“[[quote]]”",
+                "width": 0.84,
+                "x": 0.08,
+                "y": 0.4
+              },
+              {
+                "font_size": 0.036,
+                "id": "name",
+                "kind": "text",
+                "text": "[[name]]",
+                "width": 0.6,
+                "x": 0.08,
+                "y": 0.72
+              },
+              {
+                "decimals": 1,
+                "font_size": 0.05,
+                "from": 0,
+                "id": "rating",
+                "kind": "counter",
+                "to": "[[rating]]",
+                "width": 0.24,
+                "x": 0.6,
+                "y": 0.715
+              },
+              {
+                "font_size": 0.028,
+                "id": "detail",
+                "kind": "text",
+                "text": "[[detail]]",
+                "width": 0.6,
+                "x": 0.08,
+                "y": 0.8
+              }
+            ],
+            "motion": "static",
+            "narration": {
+              "text": "[[narration]]",
+              "voice": null
+            },
+            "text": null,
+            "transition_in": {
+              "duration_ms": 500,
+              "kind": "slide_left"
+            }
+          },
+          "slots": [
+            {
+              "example": "Great coffee.",
+              "id": "quote",
+              "kind": "text",
+              "label": "What they said",
+              "max": 120
+            },
+            {
+              "example": "Ana R.",
+              "id": "name",
+              "kind": "text",
+              "label": "Name",
+              "max": 30
+            },
+            {
+              "example": 5,
+              "id": "rating",
+              "kind": "number",
+              "label": "Rating",
+              "max": 5,
+              "min": 0
+            },
+            {
+              "example": "assets/customer-1.jpg",
+              "id": "photo",
+              "kind": "image",
+              "label": "Photo"
+            },
+            {
+              "example": "",
+              "id": "narration",
+              "kind": "text",
+              "label": "Spoken line",
+              "max": 200,
+              "required": false,
+              "spoken": true
+            },
+            {
+              "example": "A regular",
+              "id": "detail",
+              "kind": "text",
+              "label": "Who",
+              "max": 40,
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 4500,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "anchor": "center",
+            "font_size": 0.07,
+            "id": "headline",
+            "kind": "text",
+            "text": "What our regulars say",
+            "width": 0.84,
+            "x": 0.5,
+            "y": 0.45
+          },
+          {
+            "anchor": "center",
+            "color": "#ffffff",
+            "font_size": 0.03,
+            "id": "brand",
+            "kind": "text",
+            "text": "Corner Cup",
+            "width": 0.84,
+            "x": 0.5,
+            "y": 0.3
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "audio": null,
+        "duration_ms": 6000,
+        "highlights": [],
+        "id": "c1",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#f7f1e8",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -10
+          },
+          {
+            "anchor": "center",
+            "fit": "cover",
+            "height": 0.225,
+            "id": "photo",
+            "kind": "image",
+            "src": "assets/customer-1.jpg",
+            "width": 0.4,
+            "x": 0.5,
+            "y": 0.2
+          },
+          {
+            "font_size": 0.046,
+            "id": "quote",
+            "kind": "text",
+            "text": "“The oat latte is worth the walk.”",
+            "width": 0.84,
+            "x": 0.08,
+            "y": 0.4
+          },
+          {
+            "font_size": 0.036,
+            "id": "name",
+            "kind": "text",
+            "text": "Ana R.",
+            "width": 0.6,
+            "x": 0.08,
+            "y": 0.72
+          },
+          {
+            "decimals": 1,
+            "font_size": 0.05,
+            "from": 0,
+            "id": "rating",
+            "kind": "counter",
+            "to": 5,
+            "width": 0.24,
+            "x": 0.6,
+            "y": 0.715
+          },
+          {
+            "font_size": 0.028,
+            "id": "detail",
+            "kind": "text",
+            "text": "Comes in before work",
+            "width": 0.6,
+            "x": 0.08,
+            "y": 0.8
+          },
+          {
+            "color": "#6b6058",
+            "font_size": 0.026,
+            "id": "brand",
+            "kind": "text",
+            "text": "Corner Cup",
+            "width": 0.84,
+            "x": 0.08,
+            "y": 0.91
+          },
+          {
+            "fill": "#ff0000",
+            "height": 0.01,
+            "id": "timer",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "x": -100
+              },
+              {
+                "at_ms": 6000,
+                "x": 0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99
+          }
+        ],
+        "master": "customer",
+        "motion": "static",
+        "text": null,
+        "transition_in": {
+          "duration_ms": 500,
+          "kind": "slide_left"
+        },
+        "values": {
+          "detail": "Comes in before work",
+          "name": "Ana R.",
+          "narration": "",
+          "photo": "assets/customer-1.jpg",
+          "quote": "The oat latte is worth the walk.",
+          "rating": 5
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 7000,
+        "highlights": [],
+        "id": "c2",
+        "image": null,
+        "layers": [
+          {
+            "fill": "#f7f1e8",
+            "height": 1,
+            "id": "bg",
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0,
+            "z": -10
+          },
+          {
+            "anchor": "center",
+            "fit": "cover",
+            "height": 0.225,
+            "id": "photo",
+            "kind": "image",
+            "src": "assets/customer-1.jpg",
+            "width": 0.4,
+            "x": 0.5,
+            "y": 0.2
+          },
+          {
+            "font_size": 0.04,
+            "id": "quote",
+            "kind": "text",
+            "text": "“They remember my order.”",
+            "width": 0.84,
+            "x": 0.08,
+            "y": 0.4
+          },
+          {
+            "font_size": 0.036,
+            "id": "name",
+            "kind": "text",
+            "text": "Tom K.",
+            "width": 0.6,
+            "x": 0.08,
+            "y": 0.72
+          },
+          {
+            "fill": "#b4471c",
+            "height": 0.05,
+            "id": "sticker",
+            "kind": "shape",
+            "width": 0.1,
+            "x": 0.8,
+            "y": 0.1
+          },
+          {
+            "color": "#6b6058",
+            "font_size": 0.026,
+            "id": "brand",
+            "kind": "text",
+            "text": "Corner Cup",
+            "width": 0.84,
+            "x": 0.08,
+            "y": 0.91
+          },
+          {
+            "fill": "#00ff00",
+            "height": 0.01,
+            "id": "timer",
+            "keyframes": [
+              {
+                "at_ms": 0,
+                "x": -100
+              },
+              {
+                "at_ms": 6000,
+                "x": 0
+              }
+            ],
+            "kind": "shape",
+            "width": 1,
+            "x": 0,
+            "y": 0.99
+          }
+        ],
+        "master": "customer",
+        "motion": "static",
+        "narration": {
+          "text": "Tom keeps coming back.",
+          "voice": "af_heart"
+        },
+        "overrides": {
+          "duration_ms": 7000,
+          "layers": {
+            "quote": {
+              "font_size": 0.04
+            },
+            "rating": null
+          },
+          "narration": {
+            "text": "[[narration]]",
+            "voice": "af_heart"
+          }
+        },
+        "text": null,
+        "transition_in": {
+          "duration_ms": 500,
+          "kind": "slide_left"
+        },
+        "values": {
+          "detail": "",
+          "name": "Tom K.",
+          "narration": "Tom keeps coming back.",
+          "quote": "They remember my order.",
+          "rating": "4.8"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 5000,
+        "highlights": [],
+        "id": "outro",
+        "image": null,
+        "layers": [],
+        "motion": "static",
+        "text": "Come by"
+      }
+    ],
+    "subtitles": []
+  },
+  "input": {
+    "components": {
+      "layers": [
+        {
+          "color": "#6b6058",
+          "font_size": 0.026,
+          "id": "brand",
+          "kind": "text",
+          "per_scene": {
+            "intro": {
+              "anchor": "center",
+              "color": "#ffffff",
+              "font_size": 0.03,
+              "x": 0.5,
+              "y": 0.3
+            }
+          },
+          "show_in": {
+            "except": [
+              "outro"
+            ]
+          },
+          "text": "Corner Cup",
+          "width": 0.84,
+          "x": 0.08,
+          "y": 0.91
+        },
+        {
+          "end_ms": 9000,
+          "fill": "#ff0000",
+          "height": 0.01,
+          "id": "timer",
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "x": -100
+            },
+            {
+              "at_ms": 6000,
+              "x": 0
+            }
+          ],
+          "kind": "shape",
+          "per_scene": {
+            "c2": {
+              "fill": "#00ff00"
+            }
+          },
+          "show_in": {
+            "only": [
+              "c1",
+              "c2"
+            ]
+          },
+          "width": 1,
+          "x": 0,
+          "y": 0.99
+        }
+      ],
+      "scenes": [
+        {
+          "id": "customer",
+          "name": "Customer review",
+          "scene": {
+            "audio": null,
+            "duration_ms": 6000,
+            "highlights": [],
+            "image": null,
+            "layers": [
+              {
+                "fill": "#f7f1e8",
+                "height": 1,
+                "id": "bg",
+                "kind": "shape",
+                "width": 1,
+                "x": 0,
+                "y": 0,
+                "z": -10
+              },
+              {
+                "anchor": "center",
+                "fit": "cover",
+                "height": 0.225,
+                "id": "photo",
+                "kind": "image",
+                "src": "[[photo]]",
+                "width": 0.4,
+                "x": 0.5,
+                "y": 0.2
+              },
+              {
+                "font_size": 0.046,
+                "id": "quote",
+                "kind": "text",
+                "text": "“[[quote]]”",
+                "width": 0.84,
+                "x": 0.08,
+                "y": 0.4
+              },
+              {
+                "font_size": 0.036,
+                "id": "name",
+                "kind": "text",
+                "text": "[[name]]",
+                "width": 0.6,
+                "x": 0.08,
+                "y": 0.72
+              },
+              {
+                "decimals": 1,
+                "font_size": 0.05,
+                "from": 0,
+                "id": "rating",
+                "kind": "counter",
+                "to": "[[rating]]",
+                "width": 0.24,
+                "x": 0.6,
+                "y": 0.715
+              },
+              {
+                "font_size": 0.028,
+                "id": "detail",
+                "kind": "text",
+                "text": "[[detail]]",
+                "width": 0.6,
+                "x": 0.08,
+                "y": 0.8
+              }
+            ],
+            "motion": "static",
+            "narration": {
+              "text": "[[narration]]",
+              "voice": null
+            },
+            "text": null,
+            "transition_in": {
+              "duration_ms": 500,
+              "kind": "slide_left"
+            }
+          },
+          "slots": [
+            {
+              "example": "Great coffee.",
+              "id": "quote",
+              "kind": "text",
+              "label": "What they said",
+              "max": 120
+            },
+            {
+              "example": "Ana R.",
+              "id": "name",
+              "kind": "text",
+              "label": "Name",
+              "max": 30
+            },
+            {
+              "example": 5,
+              "id": "rating",
+              "kind": "number",
+              "label": "Rating",
+              "max": 5,
+              "min": 0
+            },
+            {
+              "example": "assets/customer-1.jpg",
+              "id": "photo",
+              "kind": "image",
+              "label": "Photo"
+            },
+            {
+              "example": "",
+              "id": "narration",
+              "kind": "text",
+              "label": "Spoken line",
+              "max": 200,
+              "required": false,
+              "spoken": true
+            },
+            {
+              "example": "A regular",
+              "id": "detail",
+              "kind": "text",
+              "label": "Who",
+              "max": 40,
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    "fps": 30,
+    "resolution": {
+      "height": 1920,
+      "width": 1080
+    },
+    "scenes": [
+      {
+        "audio": null,
+        "duration_ms": 4500,
+        "highlights": [],
+        "id": "intro",
+        "image": null,
+        "layers": [
+          {
+            "anchor": "center",
+            "font_size": 0.07,
+            "id": "headline",
+            "kind": "text",
+            "text": "What our regulars say",
+            "width": 0.84,
+            "x": 0.5,
+            "y": 0.45
+          }
+        ],
+        "motion": "static",
+        "text": null
+      },
+      {
+        "id": "c1",
+        "layers": [],
+        "master": "customer",
+        "values": {
+          "detail": "Comes in before work",
+          "name": "Ana R.",
+          "narration": "",
+          "photo": "assets/customer-1.jpg",
+          "quote": "The oat latte is worth the walk.",
+          "rating": 5
+        }
+      },
+      {
+        "id": "c2",
+        "layers": [
+          {
+            "fill": "#b4471c",
+            "height": 0.05,
+            "id": "sticker",
+            "kind": "shape",
+            "width": 0.1,
+            "x": 0.8,
+            "y": 0.1
+          },
+          {
+            "font_size": 0.02,
+            "id": "brand",
+            "kind": "text",
+            "text": "stale copy",
+            "width": 1,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "master": "customer",
+        "overrides": {
+          "duration_ms": 7000,
+          "layers": {
+            "quote": {
+              "font_size": 0.04
+            },
+            "rating": null
+          },
+          "narration": {
+            "text": "[[narration]]",
+            "voice": "af_heart"
+          }
+        },
+        "values": {
+          "detail": "",
+          "name": "Tom K.",
+          "narration": "Tom keeps coming back.",
+          "quote": "They remember my order.",
+          "rating": "4.8"
+        }
+      },
+      {
+        "audio": null,
+        "duration_ms": 5000,
+        "highlights": [],
+        "id": "outro",
+        "image": null,
+        "layers": [],
+        "motion": "static",
+        "text": "Come by"
+      }
+    ],
+    "subtitles": []
+  }
+}

@@ -98,7 +98,37 @@ export type AssetInfo = {
   understandingError?: string | null;
   transcriptState?: TranscriptState;
   transcriptError?: string | null;
+  /** A stock file: its credit ("Photo by … on Pexels"), from the project's credits.json. */
+  credit?: string | null;
 };
+
+// ---- Free stock pictures and clips (desktop stock.rs, vimmer_media::stock) ----
+
+export type StockProvider = "pexels" | "pixabay";
+export type StockKind = "image" | "video";
+export type StockOrientation = "landscape" | "portrait" | "square";
+export type StockQuery = { provider: StockProvider; kind: StockKind; text: string; orientation?: StockOrientation | null; page: number };
+/** A picture or clip found: `thumb` is shown in the results only; `download` is fetched when it is used. */
+export type StockItem = {
+  provider: StockProvider;
+  kind: StockKind;
+  id: string;
+  width: number;
+  height: number;
+  durationS?: number | null;
+  thumb: string;
+  download: string;
+  downloadWidth: number;
+  downloadHeight: number;
+  ext: string;
+  author: string;
+  authorUrl: string;
+  pageUrl: string;
+  alt: string;
+};
+export type StockPage = { items: StockItem[]; total: number; more: boolean };
+/** Which libraries have a key (PEXELS_API_KEY, PIXABAY_API_KEY). */
+export type StockStatus = { pexels: boolean; pixabay: boolean };
 
 // ---- P3: what the AI knows about a file (docs/P3-接口约定.md) ----
 
@@ -256,7 +286,7 @@ export type MediaProgress = {
 export type TemplateSlot = {
   id: string;
   label: string;
-  kind: "text" | "number" | "color" | "image";
+  kind: "text" | "number" | "color" | "image" | "video";
   example: string | number;
   hint?: string;
   /** Text: most characters. Number: largest value. */
@@ -266,6 +296,20 @@ export type TemplateSlot = {
   required?: boolean;
   /** The text is spoken (narration). */
   spoken?: boolean;
+};
+
+/** An optional, repeated part of a video template (`vimmer_storyboard::template_groups::Group`):
+ *  "3 to 5 points". Its count goes to the shell under its id. */
+export type TemplateGroup = {
+  id: string;
+  /** The form's heading ("Points"). */
+  label: string;
+  /** What one item is called ("point"); absent: the label. */
+  item?: string;
+  /** The least number of items (absent: 1). The most is `items.length`. */
+  min?: number;
+  /** Each item's slot ids, in order. */
+  items: string[][];
 };
 
 /** A video template: a whole timeline with named places to fill. */
@@ -282,6 +326,10 @@ export type TemplateInfo = {
   goodFor?: string[];
   /** How many scenes the video has. */
   scenes?: number;
+  /** Its optional, repeated parts (absent or empty: none). */
+  groups?: TemplateGroup[];
+  /** Scenes with every group at its least (absent: `scenes`). */
+  minScenes?: number;
   /** `thumb.jpg` of the template (a path for `fileUrl`), or null. */
   thumb: string | null;
   /** `preview.mp4`: a short, silent, sped-up look at the sample video, or null. */
@@ -334,10 +382,13 @@ export type SceneFit = {
 
 export type SceneLibrary = { templates: SceneTemplateInfo[]; format: SceneFormat; fit: SceneFit };
 
-/** A filled scene, for the editor to insert. */
-export type FilledScene = { scene: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
+/**
+ * A filled scene, for the editor to insert. Asked for as a master (`asMaster`): `master` is the
+ * scene master (`{id, name, slots, scene}`) and `scene` its first instance (`{id, master, values}`).
+ */
+export type FilledScene = { scene: Record<string, unknown>; master?: Record<string, unknown>; look: "dark" | "light"; accent: string | null; copied: string[] };
 
-export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null };
+export type SceneFillArgs = { dir: string; templateId: string; values: TemplateValues; timelineJson: string; after: number | null; asMaster?: boolean };
 
 // ---- Versions of a project's timeline (desktop `history.rs`) ----------------------------------
 

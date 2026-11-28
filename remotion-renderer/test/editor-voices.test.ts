@@ -69,3 +69,18 @@ test("换成 Kokoro is one undo step and keeps the spoken line", () => {
   assert.equal(s.history.length, 1);
   assert.deepEqual(undo(s)!.timeline, t);
 });
+
+test("Azure voices are told apart, never taken for old say voices, and billed as Azure counts", async () => {
+  const v = await import("../editor/src/voices.ts");
+  for (const id of ["ja-JP-NanamiNeural", "zh-CN-XiaoxiaoNeural", "en-US-JennyMultilingualNeural"]) assert.ok(v.looksLikeAzureVoice(id), id);
+  for (const id of ["af_heart", "Kyoko", "ja-JP", "ja-JP-Nanami", "JA-JP-NanamiNeural"]) assert.ok(!v.looksLikeAzureVoice(id), id);
+  assert.equal(v.isSayVoice("ja-JP-NanamiNeural"), false);
+  assert.equal(v.isSayVoice("Kyoko"), true);
+  assert.equal(v.billableChars("家賃は九万円"), 11);
+  assert.deepEqual([...new Set(v.AZURE_VOICES.map((x) => x.lang))], ["ja", "zh", "en"]);
+  const g = await import("../editor/src/paidText.ts");
+  const q = g.paidQuestion({ scenes: ["a", "b"], chars: 1200, usd: 0.018, voices: ["ja-JP-NanamiNeural"], missingKey: false });
+  assert.match(q, /^2 scenes use a paid Azure voice \(ja-JP-NanamiNeural\) and are not made yet: 1,200 characters, about \$0\.02/);
+  assert.match(g.paidQuestion({ scenes: ["a"], chars: 11, usd: 0.000165, voices: ["x"], missingKey: false }), /less than \$0\.01/);
+  assert.match(g.missingKeyMessage({ scenes: ["a"], chars: 1, usd: 0, voices: [], missingKey: true }), /AZURE_SPEECH_KEY/);
+});

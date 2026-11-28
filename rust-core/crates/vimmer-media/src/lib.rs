@@ -4,6 +4,7 @@
 pub mod align;
 pub mod audio;
 pub mod avatar;
+pub mod azure_tts;
 pub mod beats;
 pub mod breakdown;
 mod cdp;
@@ -16,6 +17,7 @@ pub mod media_manifest;
 pub mod process;
 pub mod project_media;
 pub mod speech;
+pub mod stock;
 pub mod svg;
 pub mod transcribe;
 pub mod understanding;

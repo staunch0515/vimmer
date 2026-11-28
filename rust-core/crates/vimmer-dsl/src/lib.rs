@@ -7,6 +7,7 @@ pub mod avatar;
 pub mod beatsync;
 pub mod brand;
 pub mod clip_plan;
+pub mod components;
 pub mod layer;
 pub mod library;
 pub mod look;
@@ -33,6 +34,7 @@ pub use beatsync::{
     beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,
     CutSnap, SnapReport, LOW_BEAT_CONFIDENCE, MIN_SCENE_MS,
 };
+pub use components::expand;
 pub use clip_plan::{
     clip_occurrences, frames_to_ms, ms_to_frames, plan_clip_timing, ClipOccurrence, ClipTiming,
 };

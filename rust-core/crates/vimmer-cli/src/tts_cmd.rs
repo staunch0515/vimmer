@@ -98,7 +98,7 @@ async fn run(cli: TtsCli) -> Result<serde_json::Value, String> {
         .flatten();
     crate::resolve_ids(&mut timeline, &folder.into_iter().map(|(d, _)| d).collect::<Vec<_>>())?;
     // A render narrates the expanded timeline; template params errors are the render's to report.
-    let _ = vimmer_dsl::expand_templates(&mut timeline);
+    let _ = vimmer_dsl::expand(&mut timeline);
 
     let tts = match cli.tts.as_deref() {
         Some(name) => Some(

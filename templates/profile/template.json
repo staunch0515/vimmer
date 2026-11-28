@@ -1,0 +1,253 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "profile",
+  "name": "Profile",
+  "description": "A 32-second portrait of a real person: a portrait with name and years, three moments of their life or work each with a photo, a year and a few factual lines, and a quote in their own words. Editorial look on cream; narration and reflective music. The sample is Grace Hopper, with public-domain photos.",
+  "orientation": "landscape",
+  "duration_s": 32,
+  "summary": "A real person's portrait, three moments with photos, and a quote.",
+  "good_for": [
+    "People and founders",
+    "History",
+    "Tributes"
+  ],
+  "poster_ms": 2600,
+  "guidance": "Write a factual profile of the person in the description. Every name, year, place and number must come from the description; never invent or guess them, and never write a quote the description does not give as the person's own words (leave the quote empty instead). The three moments go in time order, each one specific. Captions say what the picture shows and where it is from. Narration is respectful and plain, in the third person.",
+  "slots": [
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 36,
+      "example": "Grace Hopper",
+      "hint": "The person's name."
+    },
+    {
+      "id": "role",
+      "label": "Who they are",
+      "kind": "text",
+      "max": 60,
+      "example": "Computer scientist · US Navy rear admiral",
+      "hint": "What they are known for, in a few words."
+    },
+    {
+      "id": "years",
+      "label": "Years",
+      "kind": "text",
+      "max": 20,
+      "example": "1906 – 1992",
+      "hint": "Born and died, or since when, or empty.",
+      "required": false
+    },
+    {
+      "id": "intro",
+      "label": "Introduction",
+      "kind": "text",
+      "max": 110,
+      "example": "A pioneer of programming who believed computers should speak our language.",
+      "hint": "One sentence on why they matter."
+    },
+    {
+      "id": "portrait",
+      "label": "Portrait",
+      "kind": "image",
+      "example": "assets/portrait.jpg",
+      "hint": "A portrait; upright pictures work best. Use a photo you may use and that shows this person."
+    },
+    {
+      "id": "year_1",
+      "label": "Moment 1: when",
+      "kind": "text",
+      "max": 12,
+      "example": "1947",
+      "hint": "A year, or a short period."
+    },
+    {
+      "id": "photo_1",
+      "label": "Moment 1: picture",
+      "kind": "image",
+      "example": "assets/milestone-1.jpg",
+      "hint": "A photo of this moment."
+    },
+    {
+      "id": "headline_1",
+      "label": "Moment 1: headline",
+      "kind": "text",
+      "max": 50,
+      "example": "The first actual bug",
+      "hint": "What happened, in a few words."
+    },
+    {
+      "id": "detail_1",
+      "label": "Moment 1: detail",
+      "kind": "text",
+      "max": 140,
+      "example": "Operators of the Harvard Mark II found a moth trapped in a relay and taped it into the logbook.",
+      "hint": "One or two factual sentences."
+    },
+    {
+      "id": "photo_caption_1",
+      "label": "Moment 1: picture caption",
+      "kind": "text",
+      "max": 80,
+      "example": "Mark II logbook, 9 September 1947 (US Navy)",
+      "hint": "What the picture shows and where it is from.",
+      "required": false
+    },
+    {
+      "id": "year_2",
+      "label": "Moment 2: when",
+      "kind": "text",
+      "max": 12,
+      "example": "Lectures",
+      "hint": "A year, or a short period."
+    },
+    {
+      "id": "photo_2",
+      "label": "Moment 2: picture",
+      "kind": "image",
+      "example": "assets/milestone-2.jpg",
+      "hint": "A photo of this moment."
+    },
+    {
+      "id": "headline_2",
+      "label": "Moment 2: headline",
+      "kind": "text",
+      "max": 50,
+      "example": "A nanosecond you can hold",
+      "hint": "What happened, in a few words."
+    },
+    {
+      "id": "detail_2",
+      "label": "Moment 2: detail",
+      "kind": "text",
+      "max": 140,
+      "example": "In her talks she handed out wires about 30 cm long: as far as light travels in a billionth of a second.",
+      "hint": "One or two factual sentences."
+    },
+    {
+      "id": "photo_caption_2",
+      "label": "Moment 2: picture caption",
+      "kind": "text",
+      "max": 80,
+      "example": "Her \"nanoseconds\" (National Museum of American History)",
+      "hint": "What the picture shows and where it is from.",
+      "required": false
+    },
+    {
+      "id": "year_3",
+      "label": "Moment 3: when",
+      "kind": "text",
+      "max": 12,
+      "example": "1983",
+      "hint": "A year, or a short period."
+    },
+    {
+      "id": "photo_3",
+      "label": "Moment 3: picture",
+      "kind": "image",
+      "example": "assets/milestone-3.jpg",
+      "hint": "A photo of this moment."
+    },
+    {
+      "id": "headline_3",
+      "label": "Moment 3: headline",
+      "kind": "text",
+      "max": 50,
+      "example": "Commodore at 77",
+      "hint": "What happened, in a few words."
+    },
+    {
+      "id": "detail_3",
+      "label": "Moment 3: detail",
+      "kind": "text",
+      "max": 140,
+      "example": "She was promoted to commodore at the White House, and kept serving the Navy until 1986.",
+      "hint": "One or two factual sentences."
+    },
+    {
+      "id": "photo_caption_3",
+      "label": "Moment 3: picture caption",
+      "kind": "text",
+      "max": 80,
+      "example": "With President Reagan and Navy Secretary Lehman, December 1983",
+      "hint": "What the picture shows and where it is from.",
+      "required": false
+    },
+    {
+      "id": "quote",
+      "label": "Quote",
+      "kind": "text",
+      "max": 160,
+      "example": "It's easier to ask forgiveness than it is to get permission.",
+      "hint": "Words the person really said or wrote."
+    },
+    {
+      "id": "quote_source",
+      "label": "Quote source",
+      "kind": "text",
+      "max": 80,
+      "example": "Grace Hopper, Chips Ahoy magazine, July 1986",
+      "hint": "Who said it, and where it was published."
+    },
+    {
+      "id": "closing_photo",
+      "label": "Closing picture",
+      "kind": "image",
+      "example": "assets/closing.jpg",
+      "hint": "Shown dimmed behind the quote."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#a8322a",
+      "hint": "Years, lines and the quote mark. Dark enough to read on cream."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: introduction",
+      "kind": "text",
+      "max": 160,
+      "example": "Grace Hopper, computer pioneer and US Navy rear admiral, believed computers should speak our language.",
+      "hint": "Spoken over the portrait.",
+      "spoken": true
+    },
+    {
+      "id": "narration_1",
+      "label": "Voice: moment 1",
+      "kind": "text",
+      "max": 160,
+      "example": "In 1947, operators of the Mark II found a moth in a relay, and logged the first actual bug.",
+      "hint": "Spoken over moment 1.",
+      "spoken": true
+    },
+    {
+      "id": "narration_2",
+      "label": "Voice: moment 2",
+      "kind": "text",
+      "max": 160,
+      "example": "To show how short a nanosecond is, she handed out wires as long as light travels in one.",
+      "hint": "Spoken over moment 2.",
+      "spoken": true
+    },
+    {
+      "id": "narration_3",
+      "label": "Voice: moment 3",
+      "kind": "text",
+      "max": 160,
+      "example": "In 1983, at seventy-seven, she was promoted to commodore at the White House.",
+      "hint": "Spoken over moment 3.",
+      "spoken": true
+    },
+    {
+      "id": "narration_quote",
+      "label": "Voice: quote",
+      "kind": "text",
+      "max": 160,
+      "example": "In her words: it's easier to ask forgiveness than it is to get permission.",
+      "hint": "Spoken over the quote; say whose words they are.",
+      "spoken": true
+    }
+  ]
+}

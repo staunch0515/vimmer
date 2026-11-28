@@ -1,0 +1,76 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "date-card",
+  "name": "Save the date",
+  "summary": "A calendar page that pops in with the day, and the time typed under it.",
+  "description": "Gives a date the weight it needs: a white calendar page with the month on an accent strip pops in and sways, the day number springs in, then the weekday and the time typed out beneath.",
+  "category": "Titles",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "kicker",
+      "label": "Line above",
+      "kind": "text",
+      "max": 24,
+      "example": "Save the date",
+      "hint": "A short call above the date.",
+      "required": false
+    },
+    {
+      "id": "month",
+      "label": "Month",
+      "kind": "text",
+      "max": 12,
+      "example": "May",
+      "hint": "The month, as on a calendar."
+    },
+    {
+      "id": "day",
+      "label": "Day",
+      "kind": "text",
+      "max": 4,
+      "example": "14",
+      "hint": "The day of the month."
+    },
+    {
+      "id": "weekday",
+      "label": "Weekday",
+      "kind": "text",
+      "max": 14,
+      "example": "Thursday",
+      "hint": "The day of the week.",
+      "required": false
+    },
+    {
+      "id": "time",
+      "label": "Time",
+      "kind": "text",
+      "max": 24,
+      "example": "7:00 – 9:00 pm",
+      "hint": "When it starts (and ends).",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#ffd23f",
+      "hint": "The calendar's strip and the line above. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

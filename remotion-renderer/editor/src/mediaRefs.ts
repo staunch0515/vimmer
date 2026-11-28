@@ -43,10 +43,7 @@ export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, se
   const visit = (o: unknown, key: string, site: MediaSite) => {
     if (isObj(o) && typeof o[key] === "string") f(o[key] as string, site, (v) => (o[key] = v));
   };
-  const scenes = Array.isArray(t.scenes) ? t.scenes : [];
-  scenes.forEach((scene, i) => {
-    if (!isObj(scene)) return;
-    const user = typeof scene.id === "string" ? scene.id : `scene ${i + 1}`;
+  const visitScene = (scene: Record<string, unknown>, user: string) => {
     visit(scene, "image", { user, field: "image" });
     visit(scene.audio, "source", { user, field: "audio source" });
     visit(scene.video, "src", { user, field: "video src" });
@@ -57,6 +54,35 @@ export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, se
     }
     (Array.isArray(scene.sfx) ? scene.sfx : []).forEach((fx, k) => visit(fx, "src", { user, field: `sound effect ${k + 1} src` }));
     visit(scene.avatar, "photo", { user, field: "avatar photo" });
+  };
+  // The picture and clip slots of each scene master (vimmer-dsl media_ref.rs `file_slots`).
+  const components = isObj(t.components) ? t.components : null;
+  const masters = components && Array.isArray(components.scenes) ? components.scenes.filter(isObj) : [];
+  // A master based on another has the slots of the masters it is based on too.
+  const lineOf = (m: Record<string, unknown>): Record<string, unknown>[] => {
+    const out: Record<string, unknown>[] = [];
+    for (let at: Record<string, unknown> | undefined = m; at && !out.includes(at); ) {
+      out.push(at);
+      const base: unknown = isObj(at.scene) ? at.scene.master : undefined;
+      at = typeof base === "string" ? masters.find((x) => x.id === base) : undefined;
+    }
+    return out;
+  };
+  const fileSlots = masters.flatMap((m) =>
+    [...new Set(lineOf(m).flatMap((d) => (Array.isArray(d.slots) ? d.slots.filter(isObj) : []).filter((x) => x.kind === "image" || x.kind === "video").map((x) => String(x.id))))].map((slot) => ({
+      master: String(m.id),
+      slot,
+    })),
+  );
+  const scenes = Array.isArray(t.scenes) ? t.scenes : [];
+  scenes.forEach((scene, i) => {
+    if (!isObj(scene)) return;
+    const user = typeof scene.id === "string" ? scene.id : `scene ${i + 1}`;
+    visitScene(scene, user);
+    // An instance's picture and clip values.
+    if (typeof scene.master === "string" && isObj(scene.values)) {
+      for (const fs of fileSlots) if (fs.master === scene.master) visit(scene.values, fs.slot, { user, field: `value ${fs.slot}` });
+    }
   });
   visit(t.music, "source", { user: "Music", field: "music source" });
   for (const clip of Array.isArray(t.voiceover) ? t.voiceover : []) visit(clip, "source", { user: "Voice-over", field: `voice-over clip ${isObj(clip) ? String(clip.id ?? "") : ""} source` });
@@ -66,6 +92,26 @@ export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, se
     if (isObj(fonts)) for (const role of ["heading", "body"]) visit(fonts[role], "src", { user: "Brand", field: `brand ${role} font src` });
     visit(t.brand.logo, "src", { user: "Brand", field: "brand logo src" });
     visit(t.brand.avatar, "photo", { user: "Brand", field: "brand avatar photo" });
+  }
+  // The components: every shared layer, every master's scene and its picture and clip examples.
+  if (components) {
+    for (const layer of Array.isArray(components.layers) ? components.layers.filter(isObj) : []) {
+      if (layer.kind === "image" || layer.kind === "icon" || layer.kind === "video") {
+        visit(layer, "src", { user: `Shared layer “${String(layer.id ?? "")}”`, field: `layer ${String(layer.id ?? "")} src` });
+      }
+    }
+    for (const m of masters) {
+      const user = `Scene master “${String(m.id ?? "")}”`;
+      if (isObj(m.scene)) {
+        visitScene(m.scene, user);
+        // Based on another master: the pictures and clips it gives that master's slots.
+        const base = m.scene.master;
+        if (typeof base === "string" && isObj(m.scene.values)) for (const fs of fileSlots) if (fs.master === base) visit(m.scene.values, fs.slot, { user, field: `value ${fs.slot}` });
+      }
+      for (const slot of Array.isArray(m.slots) ? m.slots.filter(isObj) : []) {
+        if (slot.kind === "image" || slot.kind === "video") visit(slot, "example", { user, field: `slot ${String(slot.id ?? "")} example` });
+      }
+    }
   }
 };
 

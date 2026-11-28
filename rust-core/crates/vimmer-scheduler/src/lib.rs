@@ -30,7 +30,8 @@ pub use measure::{
     MeasureStats, Measured, ProbeMemo, LENGTH_INDEX_FILE,
 };
 pub use narrate::{
-    preview_error, preview_narration, NarrationPreview, PreviewClip, TtsConfig, PREVIEW_SLOTS,
+    azure_file_name, paid_narration, preview_error, preview_narration, AzureKey, NarrationPreview,
+    PaidNarration, PreviewClip, TtsConfig, PREVIEW_SLOTS,
 };
 pub use options::{process_env, EffectiveOptions, RenderOptions, Source};
 pub use plan::{plan_chunks, Chunk, DEFAULT_CHUNK_MS};

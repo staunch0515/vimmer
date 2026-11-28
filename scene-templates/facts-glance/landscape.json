@@ -1,0 +1,213 @@
+{
+  "id": "facts-glance",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "slide_up",
+    "duration_ms": 500
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "bar",
+      "kind": "shape",
+      "x": 0.06,
+      "y": 0.14,
+      "width": 0.008,
+      "height": 0.1,
+      "fill": "{{accent_color}}",
+      "enter": {
+        "kind": "slide_down",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.14,
+      "width": 0.7,
+      "text": "{{title}}",
+      "font_size": 0.06,
+      "color": "{{look.ink}}",
+      "font": "heading",
+      "weight": 800,
+      "align": "left",
+      "start_ms": 100,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "line-1",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.08,
+      "y": 0.33499999999999996,
+      "width": 0.84,
+      "height": 0,
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.0015,
+      "start_ms": 500,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "label-1",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.36,
+      "width": 0.24,
+      "text": "{{label_1}}",
+      "font_size": 0.03,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 500,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "value-1",
+      "kind": "text",
+      "x": 0.33,
+      "y": 0.355,
+      "width": 0.59,
+      "text": "{{value_1}}",
+      "font_size": 0.042,
+      "color": "{{look.ink}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 600,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500,
+        "ease": "ease_out"
+      }
+    },
+    {
+      "id": "line-2",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.08,
+      "y": 0.505,
+      "width": 0.84,
+      "height": 0,
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.0015,
+      "start_ms": 950,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "label-2",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.53,
+      "width": 0.24,
+      "text": "{{label_2}}",
+      "font_size": 0.03,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 950,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "value-2",
+      "kind": "text",
+      "x": 0.33,
+      "y": 0.525,
+      "width": 0.59,
+      "text": "{{value_2}}",
+      "font_size": 0.042,
+      "color": "{{look.ink}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 1050,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500,
+        "ease": "ease_out"
+      }
+    },
+    {
+      "id": "line-3",
+      "kind": "shape",
+      "shape": "line",
+      "x": 0.08,
+      "y": 0.6749999999999999,
+      "width": 0.84,
+      "height": 0,
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.0015,
+      "start_ms": 1400,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "label-3",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.7,
+      "width": 0.24,
+      "text": "{{label_3}}",
+      "font_size": 0.03,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 1400,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "value-3",
+      "kind": "text",
+      "x": 0.33,
+      "y": 0.695,
+      "width": 0.59,
+      "text": "{{value_3}}",
+      "font_size": 0.042,
+      "color": "{{look.ink}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 1500,
+      "enter": {
+        "kind": "slide_left",
+        "duration_ms": 500,
+        "ease": "ease_out"
+      }
+    }
+  ]
+}

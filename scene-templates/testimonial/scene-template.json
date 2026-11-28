@@ -1,0 +1,74 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "testimonial",
+  "name": "Customer review",
+  "summary": "A customer's words, name and rating, with their photo in a circle.",
+  "description": "One review: the customer's photo pops in as a circle in an accent ring, their words come word by word after a large quotation mark, then their name, a line about them and their rating counting up beside a star. Use only real reviews, with the customer's consent.",
+  "category": "People",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3500,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Photo",
+      "kind": "image",
+      "example": "assets/scene-library/testimonial/photo.jpg",
+      "hint": "Shown in a circle. A photo the customer agreed to, or one that does not show a face."
+    },
+    {
+      "id": "quote",
+      "label": "What they said",
+      "kind": "text",
+      "max": 120,
+      "example": "The oat latte is worth the walk across town. Every single morning.",
+      "hint": "Their real words."
+    },
+    {
+      "id": "name",
+      "label": "Name",
+      "kind": "text",
+      "max": 30,
+      "example": "Ana R.",
+      "hint": "As they agreed to be named."
+    },
+    {
+      "id": "detail",
+      "label": "Who they are",
+      "kind": "text",
+      "max": 40,
+      "example": "Comes in before work",
+      "hint": "A few words about them.",
+      "required": false
+    },
+    {
+      "id": "rating",
+      "label": "Rating",
+      "kind": "number",
+      "max": 5,
+      "example": 5,
+      "hint": "Their rating out of 5.",
+      "min": 0
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#b4471c",
+      "hint": "The ring, the rating and the star. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

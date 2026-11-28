@@ -98,10 +98,16 @@ fn choose_key(env_has_key: bool, shell: Option<String>, to_anthropic: bool) -> O
 /// `$ANTHROPIC_API_KEY` as a login shell that has read `~/.zshrc` sees it. Only stdout is read;
 /// nothing is logged.
 fn read_key_from_shell() -> Option<String> {
-    if !Path::new("/bin/zsh").is_file() {
+    shell_var(ENV_API_KEY)
+}
+
+/// `$name` (letters, digits and `_` only) as a login shell that has read `~/.zshrc` sees it, for
+/// keys the app was not started with. Only stdout is read; nothing is logged.
+pub fn shell_var(name: &str) -> Option<String> {
+    if !Path::new("/bin/zsh").is_file() || name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
-    let script = format!(r#"source ~/.zshrc >/dev/null 2>&1; printf %s "${ENV_API_KEY}""#);
+    let script = format!(r#"source ~/.zshrc >/dev/null 2>&1; printf %s "${name}""#);
     let out = Command::new("/bin/zsh")
         .args(["-lc", &script])
         .stdin(Stdio::null())

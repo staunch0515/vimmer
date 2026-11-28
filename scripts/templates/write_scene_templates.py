@@ -131,9 +131,9 @@ LARGE = Path(__file__).resolve().parent / "scene-library"
 LIBRARY = []
 
 
-def template(id_, name, category, look, summary, description, slots, scenes, files=None, poster_ms=None):
+def template(id_, name, category, look, summary, description, slots, scenes, files=None, poster_ms=None, credits=None):
     LIBRARY.append(dict(id=id_, name=name, category=category, look=look, summary=summary, description=description,
-                        slots=slots, scenes=scenes, files=files or {}, poster_ms=poster_ms))
+                        slots=slots, scenes=scenes, files=files or {}, poster_ms=poster_ms, credits=credits))
 
 
 def own(id_, name):
@@ -750,6 +750,69 @@ def photo_split():
              {L: build(L), P: build(P)}, {own(i, "photo.jpg"): PHOTOS / "photo-2.jpg"}, poster_ms=3500)
 
 
+CLIPS = REPO / "templates" / "footage-montage" / "assets" / "clips"
+
+
+def full_clip():
+    """full-photo with a video clip: muted, looped to the scene's length, a boxed caption."""
+    i = "full-clip"
+    ms = 5000
+
+    def build(fmt):
+        box = {"color": "#0c0b0acc", "padding": 0.5, "radius": 0.25}
+        if fmt == L:
+            cap = text("caption", 0.06, 0.74, 0.62, "{{caption}}", 0.05, "#ffffff", weight=600, align="left", line_height=1.2, background=box,
+                       start_ms=500, enter=enter("slide_up", 600, "ease_out"))
+            rule_ = line("rule", 0.06, 0.69, 0.05, sw=0.005, start_ms=300, enter=enter("slide_right", 500))
+        else:
+            cap = text("caption", 0.07, 0.72, 0.86, "{{caption}}", 0.036, "#ffffff", weight=600, align="left", line_height=1.25, background=box,
+                       start_ms=500, enter=enter("slide_up", 600, "ease_out"))
+            rule_ = line("rule", 0.07, 0.69, 0.1, sw=0.004, start_ms=300, enter=enter("slide_right", 500))
+        s = scene(i, ms, [cap, rule_], keyframes=[kf(0, "ease_in_out", scale=1.0), kf(ms, scale=1.06)], transition={"kind": "fade", "duration_ms": 500})
+        # The clip fills the frame, muted and looped if it is shorter than the scene.
+        s["video"] = {"src": "{{clip}}", "volume": 0, "fit": "cover", "fit_time": "loop"}
+        return s
+
+    template(i, "Full-screen clip", "Pictures", "dark", "A video clip filling the screen, with a boxed caption.",
+             "One of your clips fills the screen with a slow push in; a short accent rule and a caption in a dark box rise in at the bottom. The clip plays muted and loops if it is shorter than the scene (turn its sound up, or let the scene follow its length, in the scene inspector). Crossfades in.",
+             [slot("clip", "Clip", "video", own(i, "clip.mp4"), "A video of the project; cropped to fill the screen, its start is used."),
+              slot("caption", "Caption", "text", "First light on the ridge", "What the clip shows, in one short line.", max=70, required=False),
+              accent("#f4a261"), voice()],
+             {L: build(L), P: build(P)}, {own(i, "clip.mp4"): CLIPS / "clip-1.mp4"}, poster_ms=2500)
+
+
+def clip_text():
+    """photo-split with a video clip: the clip on one half, a headline and a sentence on the other."""
+    i = "clip-text"
+    ms = 6000
+
+    def build(fmt):
+        if fmt == L:
+            vid = {"id": "clip", "kind": "video", "src": "{{clip}}", "x": 0, "y": 0, "width": 0.5, "height": 1, "z": -5, "fit": "cover",
+                   "fit_time": "loop", "volume": 0, "enter": enter("slide_right", 700, "ease_out")}
+            t = [text("kicker", 0.56, 0.28, 0.38, "{{kicker}}", 0.03, ACC_T, weight=700, align="left", start_ms=400, enter=enter("fade", 500)),
+                 head("title", 0.56, 0.34, 0.38, "{{title}}", 0.068, weight=800, align="left", line_height=1.1, reveal="words", start_ms=600),
+                 line("rule", 0.56, 0.6, 0.08, start_ms=1200, enter=enter("slide_right", 500)),
+                 text("body", 0.56, 0.63, 0.38, "{{body}}", 0.034, SOFT, weight=500, align="left", line_height=1.4, start_ms=1400, enter=enter("slide_up", 500))]
+        else:
+            vid = {"id": "clip", "kind": "video", "src": "{{clip}}", "x": 0, "y": 0, "width": 1, "height": 0.48, "z": -5, "fit": "cover",
+                   "fit_time": "loop", "volume": 0, "enter": enter("slide_down", 700, "ease_out")}
+            t = [text("kicker", 0.08, 0.53, 0.84, "{{kicker}}", 0.026, ACC_T, weight=700, align="left", start_ms=400, enter=enter("fade", 500)),
+                 head("title", 0.08, 0.565, 0.84, "{{title}}", 0.054, weight=800, align="left", line_height=1.1, reveal="words", start_ms=600),
+                 line("rule", 0.08, 0.735, 0.16, start_ms=1200, enter=enter("slide_right", 500)),
+                 text("body", 0.08, 0.755, 0.84, "{{body}}", 0.03, SOFT, weight=500, align="left", line_height=1.4, start_ms=1400, enter=enter("slide_up", 500))]
+        return scene(i, ms, [rect("bg", 0, 0, 1, 1, fill=BG, z=-10), vid] + t, transition={"kind": "fade", "duration_ms": 600})
+
+    template(i, "Clip and text", "Pictures", "light", "A video clip on one half, a headline and a sentence on the other.",
+             "One of your clips plays on the left half (16:9) or the top half (9:16), muted and looped; beside it a small accent line, a headline revealed word by word, a rule and a sentence.",
+             [slot("clip", "Clip", "video", own(i, "clip.mp4"), "A video of the project; cropped to fill its half, muted."),
+              slot("kicker", "Line above", "text", "Day two", "A place, a time or a topic.", max=30, required=False),
+              slot("title", "Headline", "text", "A lake so still it looked like glass", "The point of the clip.", max=44),
+              slot("body", "Detail", "text", "We walked for an hour and did not meet a soul.", "One or two short sentences.", max=100, required=False),
+              accent("#d9381e"), voice()],
+             {L: build(L), P: build(P)}, {own(i, "clip.mp4"): CLIPS / "clip-2.mp4"}, poster_ms=3500)
+
+
 # ====================================================================== People
 
 def lower_third():
@@ -912,10 +975,355 @@ def photo_strip():
 
 # ====================================================================== write
 
+# ====================================================================== From the later video templates
+# Scenes of event-invite, before-after, profile, field-report and testimonials, generalized. The
+# real photographs come from those templates (public domain or CC0, see their CREDITS.md).
+
+TPL = REPO / "templates"
+NOAA = ("The sample picture is in the public domain: \"Scooping up marine debris (8009118373).jpg\" by the NOAA Marine Debris "
+        "Program, 15 September 2012, International Coastal Cleanup, Honolulu "
+        "(https://commons.wikimedia.org/wiki/File:Scooping_up_marine_debris_(8009118373).jpg).")
+HOPPER = ("The sample picture is in the public domain: \"Commodore Grace M. Hopper, USN (covered) head and shoulders crop.jpg\", "
+          "by James S. Davis, US Navy, 20 January 1984 "
+          "(https://commons.wikimedia.org/wiki/File:Commodore_Grace_M._Hopper,_USN_(covered)_head_and_shoulders_crop.jpg).")
+BUG = ("The sample picture is in the public domain: \"First Computer Bug, 1947.jpg\", courtesy of the Naval Surface Warfare "
+       "Center, Dahlgren, VA, 9 September 1947 (https://commons.wikimedia.org/wiki/File:First_Computer_Bug,_1947.jpg).")
+CUP = ("The sample picture is CC0 (no face is shown): \"Close-up of Woman Holding Coffee Cup at Cafe (28217840617).jpg\" by "
+       "Chevanon Photography (https://commons.wikimedia.org/wiki/File:Close-up_of_Woman_Holding_Coffee_Cup_at_Cafe_(28217840617).jpg). "
+       "The name and the words in the sample are invented.")
+WHITE, GREY_TAG = "#ffffff", "#3a3a3ae6"
+
+
+def event_cover():
+    i = "event-cover"
+    ms = 5000
+
+    def build(fmt):
+        if fmt == L:
+            g = dict(tx=0.07, ty=0.16, tw=0.25, ts=0.03, hx=0.07, hy=0.3, hw=0.62, hs=0.085, by=0.78, bh=0.16, ws=0.05, wy=0.755, hs2=0.034, hy2=0.81)
+        else:
+            g = dict(tx=0.08, ty=0.1, tw=0.84, ts=0.028, hx=0.08, hy=0.34, hw=0.84, hs=0.066, by=0.76, bh=0.13, ws=0.04, wy=0.737, hs2=0.03, hy2=0.787)
+        layers = [
+            image("photo", "{{photo}}", 0, 0, 1, 1, z=-10, keyframes=[kf(0, "ease_in_out", scale=1.04), kf(ms, scale=1.14, y=-1)]),
+            rect("shade", 0, 0, 1, 1, fill="#0b0716", opacity=0.42, z=-1),
+            text("tag", g["tx"], g["ty"], g["tw"], "{{tag}}", g["ts"], ON_ACC, weight=800, align="left",
+                 background={"color": ACC, "padding": 0.5, "radius": 0.2}, enter=enter("slide_right", 500, "back_out")),
+            head("title", g["hx"], g["hy"], g["hw"], "{{title}}", g["hs"], WHITE, weight=900, align="left", line_height=1.05, reveal="words", start_ms=400),
+            rect("band", 0.5, g["by"], 1.0, g["bh"], anchor="center", fill=ACC, start_ms=1300, enter=enter("slide_left", 600, "back_out")),
+            head("when", 0.5, g["wy"], 0.84, "{{when}}", g["ws"], ON_ACC, anchor="center", height=g["ws"] * 1.4, weight=900,
+                 start_ms=1500, enter=enter("slide_left", 600, "back_out")),
+            text("hours", 0.5, g["hy2"], 0.84, "{{hours}}", g["hs2"], ON_ACC, anchor="center", height=g["hs2"] * 1.5, weight=700,
+                 start_ms=1650, enter=enter("slide_left", 600, "back_out")),
+        ]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 500}, sfx=[{"src": WHOOSH, "on": {"layer": "band", "event": "enter"}, "volume": 0.5}])
+
+    template(i, "Event cover", "Titles", "dark", "An event's name over a picture, with the date on an accent band.",
+             "Opens an invitation: a picture fills the screen and pushes in, a tag and the event's name come in over it, and an accent band slides across the lower part with the day and the time.",
+             [slot("photo", "Picture", "image", own(i, "cover.jpg"), "The venue, the stage or the people; cropped to fill the screen."),
+              slot("tag", "Kind of event", "text", "Free evening talk", "Talk, workshop, live stream, opening.", max=24, required=False),
+              slot("title", "Event name", "text", "Made by hand: stories from the workshop", "The event's name.", max=48),
+              slot("when", "Day", "text", "Thursday 14 May", "The day, as people say it.", max=30),
+              slot("hours", "Time", "text", "7:00 – 9:00 pm", "When it starts (and ends).", max=24, required=False),
+              accent("#ffd23f", "The tag and the band. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "cover.jpg"): LARGE / "event-cover-large.jpg"}, poster_ms=2600)
+
+
+def date_card():
+    i = "date-card"
+    ms = 5000
+    CARD, CARD_INK, CARD_SOFT = "#ffffff", "#141118", "#55505a"
+
+    def build(fmt):
+        if fmt == L:
+            g = dict(ky=0.14, ks=0.04, cy=0.47, cw=0.3, ch=0.56, th=0.11, ms_=0.05, ds=0.22, dh=0.3, ws=0.042, wy=0.66, ty=0.86, ts=0.05)
+        else:
+            g = dict(ky=0.15, ks=0.04, cy=0.45, cw=0.64, ch=0.34, th=0.072, ms_=0.036, ds=0.14, dh=0.19, ws=0.032, wy=0.575, ty=0.72, ts=0.05)
+        top = g["cy"] - g["ch"] / 2 + g["th"] / 2
+        sway = [kf(900, "ease_in_out", rotation=-2), kf(3000, "ease_in_out", rotation=1.5), kf(ms, rotation=-1)]
+        layers = background(ms, glow_at=(0.85, 0.15), size=(0.5, 0.5) if fmt == L else (0.6, 0.35), opacity=0.16) + [
+            head("kicker", 0.5, g["ky"], 0.84, "{{kicker}}", g["ks"], ACC_T, anchor="center", height=g["ks"] * 1.5, weight=900, enter=enter("slide_down", 500)),
+            rect("card", 0.5, g["cy"], g["cw"], g["ch"], anchor="center", fill=CARD, stroke=EDGE, stroke_width=0.0015, corner_radius=0.02,
+                 start_ms=200, enter=enter("pop", 700, "back_out"), keyframes=sway),
+            rect("card-top", 0.5, top, g["cw"], g["th"], anchor="center", fill=ACC, corner_radius=0.02, start_ms=200, enter=enter("pop", 700, "back_out"), keyframes=sway),
+            text("month", 0.5, top, g["cw"] - 0.04, "{{month}}", g["ms_"], ON_ACC, anchor="center", height=g["th"], weight=800, start_ms=500,
+                 enter=enter("fade", 400), keyframes=sway),
+            head("day", 0.5, g["cy"] + 0.01, g["cw"] - 0.04, "{{day}}", g["ds"], CARD_INK, anchor="center", height=g["dh"], weight=900, start_ms=700,
+                 enter=enter("pop", 600, "elastic_out"), keyframes=sway),
+            text("weekday", 0.5, g["wy"], g["cw"] - 0.04, "{{weekday}}", g["ws"], CARD_SOFT, anchor="center", height=g["ws"] * 1.5, weight=700,
+                 start_ms=1000, enter=enter("fade", 400), keyframes=sway),
+            head("time", 0.5, g["ty"], 0.84, "{{time}}", g["ts"], INK, anchor="center", height=g["ts"] * 1.6, weight=900, start_ms=1400,
+                 reveal="typewriter", typing_cps=24),
+        ]
+        return scene(i, ms, layers, transition={"kind": "slide_up", "duration_ms": 500}, sfx=[{"src": POP, "on": {"layer": "day", "event": "enter"}, "volume": 0.6}])
+
+    template(i, "Save the date", "Titles", "dark", "A calendar page that pops in with the day, and the time typed under it.",
+             "Gives a date the weight it needs: a white calendar page with the month on an accent strip pops in and sways, the day number springs in, then the weekday and the time typed out beneath.",
+             [slot("kicker", "Line above", "text", "Save the date", "A short call above the date.", max=24, required=False),
+              slot("month", "Month", "text", "May", "The month, as on a calendar.", max=12),
+              slot("day", "Day", "text", "14", "The day of the month.", max=4),
+              slot("weekday", "Weekday", "text", "Thursday", "The day of the week.", max=14, required=False),
+              slot("time", "Time", "text", "7:00 – 9:00 pm", "When it starts (and ends).", max=24, required=False),
+              accent("#ffd23f", "The calendar's strip and the line above. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, poster_ms=3000)
+
+
+def photo_quote():
+    i = "photo-quote"
+    ms = 7000
+
+    def build(fmt):
+        if fmt == L:
+            g = dict(my=0.2, ms_=0.16, qy=0.47, qw=0.76, qs=0.058, qh=0.34, ry=0.68, sy=0.74, ss=0.03)
+        else:
+            g = dict(my=0.22, ms_=0.12, qy=0.45, qw=0.84, qs=0.044, qh=0.3, ry=0.64, sy=0.69, ss=0.026)
+        layers = [
+            image("photo", "{{photo}}", 0, 0, 1, 1, z=-10, keyframes=[kf(0, "ease_in_out", scale=1.04), kf(ms, scale=1.12)]),
+            rect("shade", 0, 0, 1, 1, fill="#000000", opacity=0.62, z=-1),
+            head("mark", 0.5, g["my"], 0.3, "\u201c", g["ms_"], WHITE, anchor="center", height=g["ms_"] * 1.5, weight=800, enter=enter("pop", 600, "back_out")),
+            text("quote", 0.5, g["qy"], g["qw"], "{{quote}}", g["qs"], WHITE, anchor="center", height=g["qh"], weight=700, line_height=1.2, reveal="words", start_ms=400),
+            line("rule", 0.5 - 0.04, g["ry"], 0.08, sw=0.005, start_ms=2000, enter=enter("pop", 500)),
+            text("source", 0.5, g["sy"], g["qw"], "{{source}}", g["ss"], "#d6d3d1", anchor="center", height=g["ss"] * 2.8, weight=500, line_height=1.3,
+                 start_ms=2200, enter=enter("fade", 700)),
+        ]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 900})
+
+    template(i, "Quote over a photo", "Text", "dark", "Someone's own words over their dimmed picture, with the source.",
+             "Lets a person speak: their picture fills the screen, dimmed, while a large quotation mark pops in, their words come word by word and the source fades in under an accent rule. Use only words the person really said.",
+             [slot("photo", "Picture", "image", own(i, "portrait.jpg"), "The person, or where they said it; shown dimmed."),
+              slot("quote", "Quote", "text", "It's easier to ask forgiveness than it is to get permission.", "Their real words, without quotation marks.", max=160),
+              slot("source", "Source", "text", "Grace Hopper, Chips Ahoy magazine, July 1986", "Who said it and where it was published.", max=80, required=False),
+              accent("#f59e0b", "The rule under the quote. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "portrait.jpg"): LARGE / "hopper-portrait-large.jpg"}, poster_ms=4000, credits=HOPPER)
+
+
+def facts_glance():
+    i = "facts-glance"
+    ms = 6000
+    facts = [("Date", "15 September 2012"), ("Place", "Honolulu, Hawaiʻi"), ("Part of", "2012 International Coastal Cleanup")]
+
+    def build(fmt):
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10)]
+        if fmt == L:
+            layers += [rect("bar", 0.06, 0.14, 0.008, 0.1, fill=ACC, enter=enter("slide_down", 400)),
+                       head("title", 0.08, 0.14, 0.7, "{{title}}", 0.06, weight=800, align="left", start_ms=100, enter=enter("fade", 500))]
+            for j in range(1, 4):
+                y, start = 0.36 + (j - 1) * 0.17, 500 + (j - 1) * 450
+                layers += [line(f"line-{j}", 0.08, y - 0.025, 0.84, EDGE, 0.0015, start_ms=start, enter=enter("slide_right", 500)),
+                           text(f"label-{j}", 0.08, y, 0.24, "{{label_%d}}" % j, 0.03, ACC_T, weight=700, align="left", start_ms=start, enter=enter("fade", 400)),
+                           text(f"value-{j}", 0.33, y - 0.005, 0.59, "{{value_%d}}" % j, 0.042, weight=700, align="left", start_ms=start + 100,
+                                enter=enter("slide_left", 500, "ease_out"))]
+        else:
+            layers += [rect("bar", 0.08, 0.12, 0.012, 0.05, fill=ACC, enter=enter("slide_down", 400)),
+                       head("title", 0.11, 0.12, 0.81, "{{title}}", 0.05, weight=800, align="left", start_ms=100, enter=enter("fade", 500))]
+            for j in range(1, 4):
+                y, start = 0.3 + (j - 1) * 0.17, 500 + (j - 1) * 450
+                layers += [line(f"line-{j}", 0.08, y - 0.02, 0.84, EDGE, 0.001, start_ms=start, enter=enter("slide_right", 500)),
+                           text(f"label-{j}", 0.08, y, 0.84, "{{label_%d}}" % j, 0.026, ACC_T, weight=700, align="left", start_ms=start, enter=enter("fade", 400)),
+                           text(f"value-{j}", 0.08, y + 0.035, 0.84, "{{value_%d}}" % j, 0.036, weight=700, align="left", line_height=1.2, start_ms=start + 100,
+                                enter=enter("slide_left", 500, "ease_out"))]
+        return scene(i, ms, layers, transition={"kind": "slide_up", "duration_ms": 500})
+
+    slots = [slot("title", "Heading", "text", "At a glance", "The heading over the three facts.", max=30)]
+    for j, (lab, val) in enumerate(facts, 1):
+        slots += [slot(f"label_{j}", f"Fact {j}", "text", lab, "A short label.", max=16),
+                  slot(f"value_{j}", f"Fact {j} value", "text", val, "The fact; only what can be checked.", max=48)]
+    template(i, "Facts at a glance", "Lists and steps", "dark", "Three short facts as label and value rows.",
+             "Sums up the what, where and when: a heading behind an accent bar, then three rows slide in one after another, a label in the accent and the fact beside it (16:9) or under it (9:16).",
+             slots + [accent("#c92a2a"), voice()], {L: build(L), P: build(P)}, poster_ms=3500)
+
+
+def before_after_photos():
+    i = "before-after-photos"
+    ms = 6000
+
+    def build(fmt):
+        push = [kf(0, "ease_in_out", scale=1.0), kf(ms, scale=1.05)]
+        def chip(id_, x, y, label, color, ink, start, size):
+            return text(id_, x, y, 0.14 if fmt == L else 0.3, label, size, ink, weight=800, align="left", background={"color": color, "padding": 0.45, "radius": 0.5},
+                        start_ms=start, enter=enter("pop", 500, "back_out"))
+        if fmt == L:
+            sq = SQ_L
+            pics = [image("before", "{{before}}", 0, 0, 0.5, 1, z=-2, enter=enter("slide_right", 700, "ease_out"), keyframes=push),
+                    image("after", "{{after}}", 0.5, 0, 0.5, 1, z=-2, enter=enter("slide_left", 700, "ease_out"), keyframes=push),
+                    line("divider", 0.5, 0, 0, WHITE, 0.006, start_ms=600, enter=enter("fade", 400))]
+            pics[-1]["height"] = 1
+            chips = [chip("before-tag", 0.055, 0.07, "{{before_label}}", GREY_TAG, WHITE, 900, 0.03), chip("after-tag", 0.555, 0.07, "{{after_label}}", ACC, ON_ACC, 1100, 0.03)]
+            hw, rot = 0.06, 0
+        else:
+            sq = SQ_P
+            pics = [image("before", "{{before}}", 0, 0, 1, 0.5, z=-2, enter=enter("slide_down", 700, "ease_out"), keyframes=push),
+                    image("after", "{{after}}", 0, 0.5, 1, 0.5, z=-2, enter=enter("slide_up", 700, "ease_out"), keyframes=push),
+                    line("divider", 0, 0.5, 1, WHITE, 0.004, start_ms=600, enter=enter("fade", 400))]
+            chips = [chip("before-tag", 0.07, 0.05, "{{before_label}}", GREY_TAG, WHITE, 900, 0.024), chip("after-tag", 0.07, 0.55, "{{after_label}}", ACC, ON_ACC, 1100, 0.024)]
+            hw, rot = 0.12, 90
+        handle = [ellipse("handle", 0.5, 0.5, hw, hw * sq, fill=WHITE, start_ms=800, enter=enter("pop", 500, "elastic_out"),
+                          keyframes=[kf(1400, "ease_in_out", scale=1.0), kf(2100, "ease_in_out", scale=1.08), kf(2800, "ease_in_out", scale=1.0), kf(3500, scale=1.08), kf(4200, scale=1.0)]),
+                  icon("arrow", ARROW, 0.5, 0.5, hw / 2, hw / 2 * sq, "#1c1c1c", rotation=rot, start_ms=900, enter=enter("pop", 500))]
+        return scene(i, ms, [rect("bg", 0, 0, 1, 1, fill="#1c1c1c", z=-10)] + pics + handle + chips,
+                     transition={"kind": "wipe_left", "duration_ms": 700}, sfx=[{"src": POP, "on": {"layer": "handle", "event": "enter"}, "volume": 0.5}])
+
+    template(i, "Before & after photos", "Pictures", "dark", "Two pictures side by side (16:9) or stacked (9:16), with a divider and tags.",
+             "Shows a change at a glance: the before picture and the after picture slide in from either side (16:9) or from the top and bottom (9:16), a white divider with a round handle appears between them, and a grey and an accent tag name them.",
+             [slot("before", "Before picture", "image", own(i, "before.jpg"), "How it was; best taken from the same spot as the after picture."),
+              slot("after", "After picture", "image", own(i, "after.jpg"), "How it is now."),
+              slot("before_label", "Before tag", "text", "BEFORE", "In the video's language.", max=12),
+              slot("after_label", "After tag", "text", "AFTER", "In the video's language.", max=12),
+              accent("#1f7a6e", "The after tag. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)},
+             {own(i, "before.jpg"): TPL / "before-after" / "assets" / "before.jpg", own(i, "after.jpg"): TPL / "before-after" / "assets" / "after.jpg"},
+             poster_ms=2500)
+
+
+def news_photo():
+    i = "news-photo"
+    ms = 6000
+    box = {"color": "#0d0f12e6", "padding": 0.5, "radius": 0.1}
+
+    def build(fmt):
+        if fmt == L:
+            g = dict(tx=0.05, ty=0.72, tgw=0.22, ts=0.026, cx=0.05, cy=0.785, cw=0.72, cs=0.042, rx=0.55, ry=0.06, rw=0.4, rs=0.024)
+        else:
+            g = dict(tx=0.07, ty=0.665, tgw=0.6, ts=0.024, cx=0.07, cy=0.73, cw=0.86, cs=0.034, rx=0.33, ry=0.05, rw=0.6, rs=0.02)
+        layers = [
+            image("photo", "{{photo}}", 0, 0, 1, 1, z=-10, keyframes=[kf(0, "ease_in_out", scale=1.1, x=-2), kf(ms, scale=1.1, x=2)]),
+            text("tag", g["tx"], g["ty"], g["tgw"], "{{tag}}", g["ts"], ON_ACC, weight=800, align="left", background={"color": ACC, "padding": 0.45, "radius": 0.1},
+                 start_ms=300, enter=enter("slide_right", 500)),
+            text("caption", g["cx"], g["cy"], g["cw"], "{{caption}}", g["cs"], WHITE, weight=700, align="left", line_height=1.2, background=box,
+                 start_ms=500, enter=enter("slide_up", 600, "ease_out")),
+            text("credit", g["rx"], g["ry"], g["rw"], "{{credit}}", g["rs"], WHITE, weight=600, align="right", background={"color": "#00000099", "padding": 0.4, "radius": 0.2},
+                 start_ms=900, enter=enter("fade", 500)),
+        ]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 600})
+
+    template(i, "News photo", "Pictures", "dark", "A photo with a news-style caption bar, a tag and the photographer's credit.",
+             "Reports what a picture shows: the photo fills the screen and drifts, an accent tag (a place, a date) and a caption bar rise in at the bottom, and the photographer's credit fades in at the top.",
+             [slot("photo", "Picture", "image", own(i, "photo.jpg"), "Cropped to fill the screen."),
+              slot("tag", "Tag", "text", "15 September 2012", "A place, a date or a topic.", max=24, required=False),
+              slot("caption", "Caption", "text", "A volunteer reaches between moored boats to scoop debris from the water", "Only what is in the picture.", max=90),
+              slot("credit", "Credit", "text", "Photo: NOAA Marine Debris Program", "Who took the picture.", max=50, required=False),
+              accent("#c92a2a", "The tag. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "photo.jpg"): LARGE / "field-cover-large.jpg"}, poster_ms=3000, credits=NOAA)
+
+
+def milestone():
+    i = "milestone"
+    ms = 6500
+
+    def build(fmt):
+        drift = [kf(200, "ease_in_out", scale=1.0), kf(ms, scale=1.05)]
+        if fmt == L:
+            px, py, pw, ph = 0.72, 0.45, 0.4, 0.62
+            cap = text("caption", 0.52, 0.8, 0.4, "{{photo_caption}}", 0.024, SOFT, weight=500, align="left", line_height=1.3, start_ms=900, enter=enter("fade", 600))
+            t = [head("year", 0.07, 0.16, 0.4, "{{year}}", 0.13, ACC_B, weight=800, align="left", start_ms=100, enter=enter("slide_up", 700, "back_out")),
+                 head("headline", 0.07, 0.4, 0.4, "{{headline}}", 0.05, weight=800, align="left", line_height=1.12, reveal="words", start_ms=600),
+                 line("rule", 0.07, 0.6, 0.08, sw=0.005, start_ms=1100, enter=enter("slide_right", 500)),
+                 text("detail", 0.07, 0.63, 0.4, "{{detail}}", 0.032, SOFT, weight=500, align="left", line_height=1.4, start_ms=1300, enter=enter("fade", 700))]
+        else:
+            px, py, pw, ph = 0.5, 0.25, 0.84, 0.3
+            cap = text("caption", 0.08, 0.415, 0.84, "{{photo_caption}}", 0.02, SOFT, weight=500, align="left", line_height=1.3, start_ms=900, enter=enter("fade", 600))
+            t = [head("year", 0.08, 0.46, 0.84, "{{year}}", 0.09, ACC_B, weight=800, align="left", start_ms=100, enter=enter("slide_up", 700, "back_out")),
+                 head("headline", 0.08, 0.57, 0.84, "{{headline}}", 0.046, weight=800, align="left", line_height=1.12, reveal="words", start_ms=600),
+                 line("rule", 0.08, 0.7, 0.14, sw=0.004, start_ms=1100, enter=enter("slide_right", 500)),
+                 text("detail", 0.08, 0.72, 0.84, "{{detail}}", 0.03, SOFT, weight=500, align="left", line_height=1.4, start_ms=1300, enter=enter("fade", 700))]
+        pad_h = 0.025 if fmt == L else 0.014
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10),
+                  rect("frame", px, py, pw + 0.014, ph + pad_h, anchor="center", fill=WHITE, stroke=EDGE, stroke_width=0.0015, z=-2, start_ms=200, enter=enter("fade", 700)),
+                  image("photo", "{{photo}}", px, py, pw, ph, anchor="center", z=-1, start_ms=200, enter=enter("fade", 700), keyframes=drift),
+                  cap] + t
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 700})
+
+    template(i, "Milestone", "Pictures", "light", "A year in large numerals, what happened, and a framed photo of it.",
+             "One moment in a life or a story: the year rises in large accent numerals, a headline comes word by word, a sentence fades in under a rule, and a framed photo of the moment with its caption sits beside (16:9) or above (9:16). Stack a few for a timeline.",
+             [slot("year", "When", "text", "1947", "A year, or a short period.", max=12),
+              slot("headline", "Headline", "text", "The first actual bug", "What happened, in a few words.", max=50),
+              slot("detail", "Detail", "text", "Operators of the Harvard Mark II found a moth trapped in a relay and taped it into the logbook.", "One or two factual sentences.", max=140),
+              slot("photo", "Picture", "image", own(i, "photo.jpg"), "A photo of the moment; shown framed."),
+              slot("photo_caption", "Picture caption", "text", "Mark II logbook, 9 September 1947 (US Navy)", "What the picture shows and where it is from.", max=80, required=False),
+              accent("#a8322a", "The year and the rule. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "photo.jpg"): TPL / "profile" / "assets" / "milestone-1.jpg"}, poster_ms=3500, credits=BUG)
+
+
+def portrait_intro():
+    i = "portrait-intro"
+    ms = 6000
+
+    def build(fmt):
+        if fmt == L:
+            px, py, pw, ph, pad = 0.25, 0.5, 0.3, 0.8, 0.025
+            t = [text("role", 0.47, 0.25, 0.46, "{{role}}", 0.032, SOFT, weight=600, align="left", start_ms=400, enter=enter("fade", 600)),
+                 head("name", 0.47, 0.31, 0.46, "{{name}}", 0.095, weight=800, align="left", line_height=1.05, reveal="words", start_ms=600),
+                 text("years", 0.47, 0.55, 0.46, "{{years}}", 0.045, ACC_T, weight=700, align="left", start_ms=1300, enter=enter("slide_up", 500)),
+                 line("rule", 0.47, 0.635, 0.1, sw=0.005, start_ms=1500, enter=enter("slide_right", 500)),
+                 text("intro", 0.47, 0.67, 0.46, "{{intro}}", 0.036, SOFT, weight=500, align="left", line_height=1.4, start_ms=1800, enter=enter("fade", 700))]
+        else:
+            px, py, pw, ph, pad = 0.5, 0.27, 0.56, 0.4, 0.014
+            t = [text("role", 0.08, 0.5, 0.84, "{{role}}", 0.024, SOFT, weight=600, align="left", line_height=1.25, start_ms=400, enter=enter("fade", 600)),
+                 head("name", 0.08, 0.565, 0.84, "{{name}}", 0.062, weight=800, align="left", line_height=1.05, reveal="words", start_ms=600),
+                 text("years", 0.08, 0.68, 0.84, "{{years}}", 0.032, ACC_T, weight=700, align="left", start_ms=1300, enter=enter("slide_up", 500)),
+                 line("rule", 0.08, 0.725, 0.16, sw=0.004, start_ms=1500, enter=enter("slide_right", 500)),
+                 text("intro", 0.08, 0.745, 0.84, "{{intro}}", 0.03, SOFT, weight=500, align="left", line_height=1.4, start_ms=1800, enter=enter("fade", 700))]
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10),
+                  rect("frame", px, py, pw + 0.014, ph + pad, anchor="center", fill=WHITE, stroke=EDGE, stroke_width=0.0015, z=-2, enter=enter("fade", 700)),
+                  image("portrait", "{{photo}}", px, py, pw, ph, anchor="center", z=-1, enter=enter("fade", 700),
+                        keyframes=[kf(0, "ease_in_out", scale=1.0, x=0), kf(ms, scale=1.05, x=0.3)])] + t
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 600})
+
+    template(i, "Portrait introduction", "People", "light", "A framed portrait with the person's name, years and one line about them.",
+             "Introduces a real person, editorial style: their portrait fades in as a framed print, their role and name come in beside it (16:9) or under it (9:16), then their years in the accent and one line on why they matter.",
+             [slot("photo", "Portrait", "image", own(i, "portrait.jpg"), "Upright works best; use a photo of this person you may use."),
+              slot("name", "Name", "text", "Grace Hopper", "The person's name.", max=36),
+              slot("role", "Who they are", "text", "Computer scientist · US Navy rear admiral", "What they are known for.", max=60, required=False),
+              slot("years", "Years", "text", "1906 – 1992", "Born and died, or since when.", max=20, required=False),
+              slot("intro", "Introduction", "text", "A pioneer of programming who believed computers should speak our language.", "One sentence on why they matter.", max=110, required=False),
+              accent("#a8322a", "The years and the rule. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "portrait.jpg"): TPL / "profile" / "assets" / "portrait.jpg"}, poster_ms=2800, credits=HOPPER)
+
+
+def testimonial():
+    i = "testimonial"
+    ms = 6000
+
+    def build(fmt):
+        if fmt == L:
+            cx, cy, d, sq = 0.24, 0.5, 0.24, SQ_L
+            g = dict(mx=0.44, my=0.16, mss=0.14, qx=0.44, qy=0.3, qw=0.5, qs=0.05, ry=0.66, ny=0.69, ns=0.04, dy=0.75, ds=0.03, cx2=0.7, cw=0.18, rs=0.07, sx=0.92, sy=0.715, sw=0.035)
+        else:
+            cx, cy, d, sq = 0.5, 0.2, 0.42, SQ_P
+            g = dict(mx=0.08, my=0.33, mss=0.12, qx=0.08, qy=0.4, qw=0.84, qs=0.046, ry=0.7, ny=0.72, ns=0.036, dy=0.765, ds=0.028, cx2=0.6, cw=0.24, rs=0.05, sx=0.88, sy=0.73, sw=0.06)
+        h = d * sq
+        layers = [
+            rect("bg", 0, 0, 1, 1, fill=BG, z=-10),
+            ellipse("ring", cx, cy, d + 0.04, (d + 0.04) * sq, stroke=ACC, stroke_width=0.004, start_ms=200, enter=enter("pop", 600, "back_out"),
+                    keyframes=[kf(200, "ease_in_out", rotation=0, scale=1.0), kf(ms, rotation=20, scale=1.03)]),
+            image("photo", "{{photo}}", cx, cy, d, h, anchor="center", corner_radius=h / 2, enter=enter("pop", 600, "back_out"),
+                  keyframes=[kf(0, "ease_in_out", scale=1.0), kf(ms, scale=1.04)]),
+            head("mark", g["mx"], g["my"], 0.2, "\u201c", g["mss"], ACC_B, weight=900, align="left", start_ms=300, enter=enter("pop", 500)),
+            text("quote", g["qx"], g["qy"], g["qw"], "{{quote}}", g["qs"], weight=700, align="left", line_height=1.3, reveal="words", start_ms=500),
+            line("rule", g["qx"], g["ry"], 0.08 if fmt == L else 0.12, sw=0.005, start_ms=1500, enter=enter("slide_right", 500)),
+            text("name", g["qx"], g["ny"], 0.3 if fmt == L else 0.5, "{{name}}", g["ns"], weight=800, align="left", start_ms=1600, enter=enter("slide_up", 500)),
+            text("detail", g["qx"], g["dy"], 0.3 if fmt == L else 0.5, "{{detail}}", g["ds"], SOFT, weight=500, align="left", start_ms=1750, enter=enter("slide_up", 500)),
+            {"id": "rating", "kind": "counter", "x": g["cx2"], "y": g["ny"] - 0.005, "width": g["cw"], "from": 0, "to": "{{rating}}", "decimals": 1,
+             "duration_ms": 1000, "ease": "ease_out", "font_size": g["rs"], "weight": 900, "align": "right", "color": ACC_B, "font": "heading", "start_ms": 1800},
+            icon("star", STAR, g["sx"], g["sy"], g["sw"], g["sw"] * sq, ACC_B, start_ms=2600, enter=enter("pop", 500, "elastic_out")),
+        ]
+        return scene(i, ms, layers, transition={"kind": "slide_left", "duration_ms": 500}, sfx=[{"src": DING, "on": {"layer": "star", "event": "enter"}, "volume": 0.4}])
+
+    template(i, "Customer review", "People", "light", "A customer's words, name and rating, with their photo in a circle.",
+             "One review: the customer's photo pops in as a circle in an accent ring, their words come word by word after a large quotation mark, then their name, a line about them and their rating counting up beside a star. Use only real reviews, with the customer's consent.",
+             [slot("photo", "Photo", "image", own(i, "photo.jpg"), "Shown in a circle. A photo the customer agreed to, or one that does not show a face."),
+              slot("quote", "What they said", "text", "The oat latte is worth the walk across town. Every single morning.", "Their real words.", max=120),
+              slot("name", "Name", "text", "Ana R.", "As they agreed to be named.", max=30),
+              slot("detail", "Who they are", "text", "Comes in before work", "A few words about them.", max=40, required=False),
+              slot("rating", "Rating", "number", 5, "Their rating out of 5.", min=0, max=5),
+              accent("#b4471c", "The ring, the rating and the star. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, {own(i, "photo.jpg"): TPL / "testimonials" / "assets" / "customer-1.jpg"}, poster_ms=3500, credits=CUP)
+
+
 def write():
     for fn in [opening_title, photo_title, count_title, chapter, statement, quote, comparison, lambda: feature("left"), lambda: feature("right"),
-               feature_stack, numbered_point, three_steps, checklist, key_number, bar_chart, stat_pair, full_photo, framed_print, photo_split,
-               lower_third, speaker_card, call_to_action, wrap_up, photo_strip]:
+               feature_stack, numbered_point, three_steps, checklist, key_number, bar_chart, stat_pair, full_photo, framed_print, photo_split, full_clip, clip_text,
+               lower_third, speaker_card, call_to_action, wrap_up, photo_strip,
+               event_cover, date_card, photo_quote, facts_glance, before_after_photos, news_photo, milestone, portrait_intro, testimonial]:
         fn()
     ROOT.mkdir(exist_ok=True)
     known = {t["id"] for t in LIBRARY}
@@ -950,6 +1358,11 @@ def write():
             for f in assets.rglob("*"):
                 if f.is_file() and f not in wanted and not f.name.startswith("._"):
                     f.unlink()
+        # Where a real photograph comes from (beside the template, not copied into projects).
+        if t["credits"]:
+            (d / "CREDITS.md").write_text(f"# Picture credits: scene-templates/{t['id']}\n\n" + t["credits"].strip() + "\n")
+        elif (d / "CREDITS.md").exists():
+            (d / "CREDITS.md").unlink()
     write_fake_catalog()
     print(f"wrote {len(LIBRARY)} scene templates to {ROOT}")
 

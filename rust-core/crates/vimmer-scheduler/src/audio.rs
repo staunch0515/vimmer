@@ -376,6 +376,9 @@ mod tests {
 
     fn scene(id: &str, ms: u64, audio: Option<(&str, u64)>) -> Scene {
         Scene {
+            master: None,
+            overrides: None,
+            values: None,
             sfx: vec![],
             template: None,
             id: id.into(),
@@ -406,6 +409,7 @@ mod tests {
 
     fn timeline(scenes: Vec<Scene>) -> VideoTimeline {
         VideoTimeline {
+            components: None,
             brand: None,
             fps: 30,
             resolution: Resolution {

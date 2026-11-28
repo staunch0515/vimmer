@@ -88,7 +88,11 @@ pub struct SceneLibrary {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilledScene {
+    /// The scene; inserted as a master, its first instance (`{id, master, values}`).
     pub scene: Value,
+    /// Inserted as a master: the master (`{id, name, slots, scene}`) for `components.scenes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master: Option<Value>,
     pub look: LookName,
     pub accent: Option<String>,
     /// The template's files copied into the project now (relative paths).
@@ -121,13 +125,22 @@ pub fn find(root: &Path, id: &str) -> Result<SceneTemplate, String> {
 }
 
 /// Template `id` filled with `values` for the timeline of project `dir`, after scene `after`; its
-/// files copied into the project. Nothing is copied when a value does not fit.
-pub fn fill(studio: &Studio, root: &Path, dir: &str, id: &str, values: &Map<String, Value>, timeline_json: &str, after: Option<usize>) -> Result<FilledScene, String> {
+/// files copied into the project. Nothing is copied when a value does not fit. `as_master`: the
+/// scene becomes a scene master of the video (its slots left to fill) and its first instance.
+#[allow(clippy::too_many_arguments)]
+pub fn fill(studio: &Studio, root: &Path, dir: &str, id: &str, values: &Map<String, Value>, timeline_json: &str, after: Option<usize>, as_master: bool) -> Result<FilledScene, String> {
     let project = studio.project(dir)?;
     let t = find(root, id)?;
-    let filled = t.fill_into(&parse(timeline_json)?, after, values).map_err(|e| e.to_string())?;
+    let timeline = parse(timeline_json)?;
+    let made = if as_master {
+        let m = t.fill_master(&timeline, after, values).map_err(|e| e.to_string())?;
+        FilledScene { scene: m.scene, master: Some(m.master), look: m.look, accent: m.accent, copied: Vec::new() }
+    } else {
+        let f = t.fill_into(&timeline, after, values).map_err(|e| e.to_string())?;
+        FilledScene { scene: f.scene, master: None, look: f.look, accent: f.accent, copied: Vec::new() }
+    };
     let copied = t.copy_assets(&project).map_err(|e| format!("Could not copy the scene's files: {e}"))?;
-    Ok(FilledScene { scene: filled.scene, look: filled.look, accent: filled.accent, copied })
+    Ok(FilledScene { copied, ..made })
 }
 
 #[tauri::command]
@@ -145,10 +158,12 @@ pub async fn fill_scene_template(
     values: Map<String, Value>,
     timeline_json: String,
     after: Option<usize>,
+    as_master: Option<bool>,
 ) -> Result<FilledScene, String> {
     let studio = studio(&app)?;
     let project = dir.clone();
-    let made = blocking(move || fill(&studio, &library_dir(), &dir, &template_id, &values, &timeline_json, after)).await?;
+    let as_master = as_master.unwrap_or(false);
+    let made = blocking(move || fill(&studio, &library_dir(), &dir, &template_id, &values, &timeline_json, after, as_master)).await?;
     if !made.copied.is_empty() {
         crate::media::refresh_in_background(&app, project);
     }
@@ -197,7 +212,7 @@ mod tests {
         let fixture = crate::studio::tests::Fixture::new("scene-library");
         let made = crate::templates::create(&fixture.studio, &crate::templates::templates_dir(), "tips-list", "", &Map::new(), None).unwrap();
         let tl = timeline(1080, 1920);
-        let quote = fill(&fixture.studio, &library_dir(), &made.dir, "quote", &Map::new(), &tl, Some(0)).unwrap();
+        let quote = fill(&fixture.studio, &library_dir(), &made.dir, "quote", &Map::new(), &tl, Some(0), false).unwrap();
         assert_eq!(quote.scene["id"], "quote-2", "`quote` is taken");
         assert_eq!(quote.look, LookName::Light, "after a light scene");
         assert_eq!(quote.accent.as_deref(), Some("#d9381e"), "the video's accent");
@@ -205,17 +220,25 @@ mod tests {
         assert!(quote.copied.is_empty());
         // A picture scene copies its placeholder once, into its own place.
         let values = json!({"caption": "The harbour at dawn", "narration": "We got there just in time."});
-        let photo = fill(&fixture.studio, &library_dir(), &made.dir, "full-photo", values.as_object().unwrap(), &tl, None).unwrap();
+        let photo = fill(&fixture.studio, &library_dir(), &made.dir, "full-photo", values.as_object().unwrap(), &tl, None, false).unwrap();
         assert_eq!(photo.copied, ["assets/scene-library/full-photo/photo.jpg"]);
         assert!(PathBuf::from(&made.dir).join("assets/scene-library/full-photo/photo.jpg").is_file());
         assert_eq!(photo.scene["narration"]["text"], "We got there just in time.");
-        let again = fill(&fixture.studio, &library_dir(), &made.dir, "full-photo", &Map::new(), &tl, None).unwrap();
+        let again = fill(&fixture.studio, &library_dir(), &made.dir, "full-photo", &Map::new(), &tl, None, false).unwrap();
         assert!(again.copied.is_empty(), "never over a file");
         // A 16:9-only scene is refused in 9:16; a value that does not fit names its field; bad ids.
-        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "feature-left", &Map::new(), &tl, None).unwrap_err().contains("no portrait version"));
+        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "feature-left", &Map::new(), &tl, None, false).unwrap_err().contains("no portrait version"));
         let long = json!({"quote": "x".repeat(300)});
-        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "quote", long.as_object().unwrap(), &tl, None).unwrap_err().starts_with("Quote: is 300 characters"));
-        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "../quote", &Map::new(), &tl, None).unwrap_err().contains("is not a scene template"));
-        assert!(fill(&fixture.studio, &library_dir(), "/tmp/not-a-project", "quote", &Map::new(), &tl, None).is_err());
+        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "quote", long.as_object().unwrap(), &tl, None, false).unwrap_err().starts_with("Quote: is 300 characters"));
+        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "../quote", &Map::new(), &tl, None, false).unwrap_err().contains("is not a scene template"));
+        assert!(fill(&fixture.studio, &library_dir(), "/tmp/not-a-project", "quote", &Map::new(), &tl, None, false).is_err());
+        // As a master: the master with the template's slots (less the accent), the instance with the values.
+        let m = fill(&fixture.studio, &library_dir(), &made.dir, "full-photo", values.as_object().unwrap(), &tl, None, true).unwrap();
+        let master = m.master.unwrap();
+        assert_eq!((master["id"].as_str(), m.scene["master"].as_str(), m.scene["id"].as_str()), (Some("full-photo"), Some("full-photo"), Some("full-photo")));
+        assert_eq!(m.scene["values"]["caption"], "The harbour at dawn");
+        assert!(master["slots"].as_array().unwrap().iter().all(|s| s["id"] != "accent_color"));
+        assert!(serde_json::to_string(&master["scene"]).unwrap().contains("[[caption]]"));
+        assert!(fill(&fixture.studio, &library_dir(), &made.dir, "quote", long.as_object().unwrap(), &tl, None, true).unwrap_err().starts_with("Quote: is 300 characters"));
     }
 }

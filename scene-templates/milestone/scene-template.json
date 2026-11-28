@@ -1,0 +1,73 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "milestone",
+  "name": "Milestone",
+  "summary": "A year in large numerals, what happened, and a framed photo of it.",
+  "description": "One moment in a life or a story: the year rises in large accent numerals, a headline comes word by word, a sentence fades in under a rule, and a framed photo of the moment with its caption sits beside (16:9) or above (9:16). Stack a few for a timeline.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3500,
+  "slots": [
+    {
+      "id": "year",
+      "label": "When",
+      "kind": "text",
+      "max": 12,
+      "example": "1947",
+      "hint": "A year, or a short period."
+    },
+    {
+      "id": "headline",
+      "label": "Headline",
+      "kind": "text",
+      "max": 50,
+      "example": "The first actual bug",
+      "hint": "What happened, in a few words."
+    },
+    {
+      "id": "detail",
+      "label": "Detail",
+      "kind": "text",
+      "max": 140,
+      "example": "Operators of the Harvard Mark II found a moth trapped in a relay and taped it into the logbook.",
+      "hint": "One or two factual sentences."
+    },
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/milestone/photo.jpg",
+      "hint": "A photo of the moment; shown framed."
+    },
+    {
+      "id": "photo_caption",
+      "label": "Picture caption",
+      "kind": "text",
+      "max": 80,
+      "example": "Mark II logbook, 9 September 1947 (US Navy)",
+      "hint": "What the picture shows and where it is from.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#a8322a",
+      "hint": "The year and the rule. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

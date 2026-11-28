@@ -300,11 +300,11 @@ pub fn restore_paths(findings: &mut [Finding], renamed: &[(String, String)]) {
     }
 }
 
-/// The timeline as it will render: template scenes expanded into layers. Unchanged when a
+/// The timeline as it will render: components derived and template scenes expanded into layers. Unchanged when a
 /// template's params are wrong (the check then reports that).
 pub fn expanded(timeline: &VideoTimeline) -> VideoTimeline {
     let mut t = timeline.clone();
-    match vimmer_dsl::expand_templates(&mut t) {
+    match vimmer_dsl::expand(&mut t) {
         Ok(()) => t,
         Err(_) => timeline.clone(),
     }
@@ -323,7 +323,7 @@ pub fn check_timeline(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Find
 fn check_resolved(timeline: &VideoTimeline, opts: &CheckOptions) -> Vec<Finding> {
     let templates: Vec<_> = timeline.scenes.iter().map(|s| s.template.clone()).collect();
     let mut expanded = timeline.clone();
-    if vimmer_dsl::expand_templates(&mut expanded).is_err() {
+    if vimmer_dsl::expand(&mut expanded).is_err() {
         // The template errors come from validation; nothing else can be checked meaningfully.
         let mut findings = timing::validation(timeline);
         findings.extend(brand::check(timeline, opts.public_dir.as_deref()));

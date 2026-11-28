@@ -221,11 +221,11 @@ export const pickRenderOutput = async (defaultName: string): Promise<string | nu
 };
 
 /** Starts a render of a timeline file. `seen` (the time on screen) is added when it is of this timeline. */
-export const startRender = (timelineJson: string, output: string, options: RenderOptions, avatarOff = false): Promise<void> => {
+export const startRender = (timelineJson: string, output: string, options: RenderOptions, avatarOff = false, allowPaidVoices = false): Promise<void> => {
   lastOutput = output;
   resetChunks();
   const seen = takeSeen(timelineJson, null);
-  return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, avatarOff), ...(seen ? { seen } : {}) } });
+  return invoke("start_render", { args: { timelineJson, output, options: toPanelArgs(options, avatarOff, allowPaidVoices), ...(seen ? { seen } : {}) } });
 };
 
 /** `seen` for a project render (studio/projectRender.ts). */

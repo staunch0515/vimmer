@@ -1,8 +1,10 @@
 import type { Dispatch } from "react";
-import { useEffect, useState } from "react";
-import type { BarChartLayer, ChartBar, CounterLayer, Easing, Keyframe, ProgressRingLayer, Layer, LayerAnimation, LayerAnimationKind, LowerThirdLayer, Scene, Brand } from "../../../src/types/timeline";
-import { splitLayers } from "../../../src/motion/layers";
-import { ANIMATION_KINDS, LAYER_KINDS } from "../layers";
+import { useEffect, useRef, useState } from "react";
+import type { BarChartLayer, ChartBar, CounterLayer, Easing, Keyframe, ProgressRingLayer, Layer, LayerAnimation, LayerAnimationKind, LowerThirdLayer, Scene, Brand, VideoTimeline } from "../../../src/types/timeline";
+import { copyProblem } from "../layerCopy";
+import { LayerOrigin, originTag } from "./ComponentControls";
+import { ANIMATION_KINDS, LAYER_KINDS, MAX_LAYERS } from "../layers";
+import { LIST_TOOLS_FROM, kindLabel, kindsIn, layerPreview, layerRows, layerTime } from "../layerList";
 import { sampleKeyframes } from "../../../src/motion/keyframes";
 import { MAX_LAYER_KEYFRAMES, fieldError, layerSpan, timeError, type PoseField } from "../layerKeyframes";
 import { EASINGS } from "../model";
@@ -13,6 +15,8 @@ import { canChooseMedia, chooseAndImport } from "../media";
 import { TextStyleFields } from "./TextStyleFields";
 
 type Props = {
+  // The whole video: where each layer comes from (shared, the master) and copying into other scenes.
+  timeline?: VideoTimeline;
   scene: Scene;
   sceneIndex: number;
   selectedIndex: number;
@@ -26,16 +30,36 @@ type Props = {
   onSeekMs?: (ms: number) => void;
   // For the text style's "follows the brand" hints.
   brand?: Brand | null;
+  // Opens the scene's own text for editing (the Scene tab's 文字 section).
+  onEditSceneText?: () => void;
 };
 
 const label = (s: string) => s.replace(/_/g, " ");
 
-/** The scene's layers: list in stacking order (top first), add, select, reorder, delete, edit. */
-export const LayerPanel = ({ scene, sceneIndex, selectedIndex, dispatch, selectedKeyframe, playheadMs, sceneStartMs, onSeekMs, brand }: Props) => {
+/**
+ * The scene's layers (the scene inspector's Layers tab): an add menu, the list in stacking order
+ * (top first, the scene text between the layers above and below it) with a search and a kind
+ * filter once it is long, and the selected layer's editor under it. Rows say what each layer
+ * shows and when (layerList.ts).
+ */
+export const LayerPanel = ({ timeline, scene, sceneIndex, selectedIndex, dispatch, selectedKeyframe, playheadMs, sceneStartMs, onSeekMs, brand, onEditSceneText }: Props) => {
   const layers = scene.layers ?? [];
-  const { below, above } = splitLayers(layers);
   const layer: Layer | undefined = layers[selectedIndex];
   const select = (index: number) => dispatch({ type: "select", selection: { kind: "layer", sceneIndex, index } });
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<Layer["kind"] | "">("");
+  const tools = layers.length >= LIST_TOOLS_FROM;
+  // A filter that hides everything after the layers changed (another scene) is dropped.
+  const present = kindsIn(layers, LAYER_KINDS);
+  useEffect(() => {
+    if (kind && !present.includes(kind)) setKind("");
+  }, [kind, present]);
+  const rows = layerRows(layers, tools ? query : "", tools ? kind : "", scene.text);
+  const listRef = useRef<HTMLUListElement>(null);
+  // The selected layer's row stays in view (it may have been picked on the canvas or the timeline).
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(".layer-row.active")?.scrollIntoView({ block: "nearest" });
+  }, [selectedIndex, sceneIndex]);
   // A video layer starts with the file the user picks (nothing is added when the dialog is
   // cancelled); without a file dialog (browser editor) it starts with the sample clip.
   const [choosing, setChoosing] = useState(false);
@@ -53,35 +77,101 @@ export const LayerPanel = ({ scene, sceneIndex, selectedIndex, dispatch, selecte
       setChoosing(false);
     }
   };
-  const row = (l: Layer) => {
-    const i = layers.indexOf(l);
-    return (
-      <li key={`${l.id}-${i}`}>
-        <button className={i === selectedIndex ? "cue active" : "cue"} onClick={() => select(i)} data-layer-row={l.id}>
-          <span className="mono dim layer-kind">{l.kind}</span>
-          <span className="cue-text">{l.id}</span>
-          <span className="mono dim">z {l.z ?? 0}</span>
-        </button>
-      </li>
-    );
-  };
+  const full = layers.length >= MAX_LAYERS;
   return (
-    <>
-      <div className="section-title">Layers <span className="count">{layers.length}</span></div>
-      <div className="button-row">
-        {LAYER_KINDS.map((kind) => (
-          <button key={kind} className="btn small" disabled={kind === "video" && choosing} onClick={() => void add(kind)}>
-            + {label(kind)}
-          </button>
-        ))}
+    <div className="layer-panel" data-layer-panel>
+      <div className="layer-tools">
+        <select
+          className="layer-add"
+          value=""
+          disabled={choosing || full}
+          title={full ? `A scene holds at most ${MAX_LAYERS} layers` : "Add a layer above the others"}
+          onChange={(e) => e.target.value && void add(e.target.value as Layer["kind"])}
+          data-layer-add
+        >
+          <option value="">{choosing ? "Choosing a video…" : "+ Add layer…"}</option>
+          {LAYER_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {kindLabel(k)}
+            </option>
+          ))}
+        </select>
+        {tools && (
+          <>
+            <input
+              type="search"
+              className="layer-search"
+              placeholder="Find a layer"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              aria-label="Find a layer by name, kind or content"
+              data-layer-search
+            />
+            <select className="layer-kind-filter" value={kind} onChange={(e) => setKind(e.target.value as Layer["kind"] | "")} aria-label="Show one kind of layer" data-layer-filter>
+              <option value="">All kinds</option>
+              {present.map((k) => (
+                <option key={k} value={k}>
+                  {kindLabel(k)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
       {addError && <span className="field-error">{addError}</span>}
-      {layers.length > 0 && (
-        <ul className="cue-list" aria-label="Layers, top first">
-          {[...above].reverse().map(row)}
-          <li className="layer-divider dim">scene text</li>
-          {[...below].reverse().map(row)}
+      {layers.length === 0 && <p className="dim layer-empty">No layers yet. Text, shapes, pictures, counters and charts drawn over the scene go here.</p>}
+      {layers.length > 0 && rows.length === 0 && <p className="dim layer-empty">No layer matches.</p>}
+      {rows.length > 0 && (
+        <ul ref={listRef} className={`layer-list${layer ? " with-editor" : ""}`} aria-label="Layers, top first">
+          {rows.map((r) => {
+            if (r.kind === "sceneText")
+              return (
+                <li key="scene-text">
+                  <button
+                    className="layer-row scene-text-row"
+                    onClick={onEditSceneText}
+                    disabled={!onEditSceneText}
+                    title="The scene's own text (the Text section of the Scene tab) is drawn here: layers above this row cover it, layers below are behind it. Click to edit it."
+                    data-scene-text-row
+                  >
+                    <span className="layer-badge k-scene-text">Scene text</span>
+                    <span className="layer-name">
+                      <span className="layer-id">{r.text}</span>
+                      <span className="layer-preview dim">Layers above cover it · layers below are behind it</span>
+                    </span>
+                    <span className="layer-when mono dim">Edit ›</span>
+                  </button>
+                </li>
+              );
+            const l = layers[r.index];
+            const preview = layerPreview(l);
+            const tag = timeline ? originTag(timeline, sceneIndex, r.index) : null;
+            return (
+              <li key={`${l.id}-${r.index}`}>
+                <button className={r.index === selectedIndex ? "layer-row active" : "layer-row"} onClick={() => select(r.index)} data-layer-row={l.id} title={`${l.id} · z ${l.z ?? 0}`}>
+                  <span className={`layer-badge k-${l.kind}`}>{kindLabel(l.kind)}</span>
+                  <span className="layer-name">
+                    <span className="layer-id">{l.id}</span>
+                    {preview && <span className="layer-preview dim">{preview}</span>}
+                  </span>
+                  <span className="layer-when mono dim">
+                    {tag && (
+                      <span className={`comp-tag ${tag.cls}`} title={tag.title} data-layer-origin={tag.cls}>
+                        {tag.label}
+                      </span>
+                    )}
+                    {layerTime(l, scene.duration_ms)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {layer && timeline && <LayerOrigin key={`origin-${sceneIndex}-${selectedIndex}`} timeline={timeline} sceneIndex={sceneIndex} index={selectedIndex} layer={layer} dispatch={dispatch} />}
+      {layer && timeline && timeline.scenes.length > 1 && originTag(timeline, sceneIndex, selectedIndex) === null && (
+        <CopyToScenes key={`copy-${sceneIndex}-${selectedIndex}`} timeline={timeline} sceneIndex={sceneIndex} index={selectedIndex} layer={layer} dispatch={dispatch} />
       )}
       {layer && (
         <LayerEditor key={`${sceneIndex}-${selectedIndex}`} layer={layer} scene={scene} sceneIndex={sceneIndex} index={selectedIndex} dispatch={dispatch} brand={brand}>
@@ -98,7 +188,66 @@ export const LayerPanel = ({ scene, sceneIndex, selectedIndex, dispatch, selecte
           />
         </LayerEditor>
       )}
-    </>
+    </div>
+  );
+};
+
+/**
+ * "Copy to other scenes…": the selected layer copied, under the same name, into the scenes ticked
+ * (one undo step; layerCopy.ts copyLayerTo). A scene that already has a layer of that name, or is
+ * full, says why it cannot take it. The copies are independent; "Make shared…" keeps one layer.
+ */
+const CopyToScenes = ({ timeline, sceneIndex, index, layer, dispatch }: { timeline: VideoTimeline; sceneIndex: number; index: number; layer: Layer; dispatch: Dispatch<Action> }) => {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [done, setDone] = useState<string | null>(null);
+  const rows = timeline.scenes.map((s, si) => ({ si, id: s.id, why: si === sceneIndex ? null : copyProblem(timeline, sceneIndex, index, si) })).filter((r) => r.si !== sceneIndex);
+  const free = rows.filter((r) => !r.why).map((r) => r.si);
+  if (!open) {
+    return (
+      <div className="layer-copy-row">
+        <button className="btn small" onClick={() => (setOpen(true), setDone(null))} disabled={free.length === 0} title={free.length ? `Copy “${layer.id}” into other scenes` : `Every other scene already has a layer named “${layer.id}” or is full`} data-layer-copy-open>
+          Copy to other scenes…
+        </button>
+        {done && <span className="dim" data-layer-copy-done>{done}</span>}
+      </div>
+    );
+  }
+  const toggle = (si: number, on: boolean) => setPicked((p) => (on ? [...p, si] : p.filter((x) => x !== si)));
+  const copy = () => {
+    if (picked.length === 0) return;
+    dispatch({ type: "copyLayerTo", sceneIndex, index, targets: picked });
+    const names = picked.map((si) => timeline.scenes[si].id);
+    setDone(`Copied into ${names.join(", ")}.`);
+    setPicked([]);
+    setOpen(false);
+  };
+  return (
+    <div className="layer-copy" data-layer-copy>
+      <div className="layer-copy-head">
+        <span>Copy “{layer.id}” into:</span>
+        <button className="btn ghost small" onClick={() => setPicked(picked.length === free.length ? [] : free)} disabled={free.length === 0}>
+          {picked.length === free.length && free.length > 0 ? "None" : "All"}
+        </button>
+      </div>
+      <div className="layer-copy-list">
+        {rows.map((r) => (
+          <label key={r.si} className={`check${r.why ? " dim" : ""}`} title={r.why ?? undefined}>
+            <input type="checkbox" disabled={!!r.why} checked={picked.includes(r.si)} onChange={(e) => toggle(r.si, e.target.checked)} data-layer-copy-scene={r.id} />
+            {r.id}
+            {r.why && <span className="dim"> · {r.why}</span>}
+          </label>
+        ))}
+      </div>
+      <div className="layer-copy-foot">
+        <button className="btn ghost small" onClick={() => (setOpen(false), setPicked([]))}>
+          Cancel
+        </button>
+        <button className="btn primary small" disabled={picked.length === 0} onClick={copy} data-layer-copy-go>
+          {picked.length ? `Copy into ${picked.length} scene${picked.length === 1 ? "" : "s"}` : "Copy"}
+        </button>
+      </div>
+    </div>
   );
 };
 
@@ -336,6 +485,13 @@ const KindFields = ({ layer, patch, brand }: { layer: Layer; patch: (p: Record<s
               <select value={layer.fit ?? "cover"} onChange={(e) => patch({ fit: e.target.value })}>
                 <option value="cover">cover (crop)</option>
                 <option value="contain">contain</option>
+              </select>
+            </Field>
+            <Field label="Pan">
+              <select value={layer.pan ?? ""} onChange={(e) => patch({ pan: e.target.value || undefined })} title="Fill the box and move across what is cropped off">
+                <option value="">none</option>
+                <option value="forward">across →</option>
+                <option value="back">across ←</option>
               </select>
             </Field>
             <NumField

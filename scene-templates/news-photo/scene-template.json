@@ -1,0 +1,66 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "news-photo",
+  "name": "News photo",
+  "summary": "A photo with a news-style caption bar, a tag and the photographer's credit.",
+  "description": "Reports what a picture shows: the photo fills the screen and drifts, an accent tag (a place, a date) and a caption bar rise in at the bottom, and the photographer's credit fades in at the top.",
+  "category": "Pictures",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "dark",
+  "poster_ms": 3000,
+  "slots": [
+    {
+      "id": "photo",
+      "label": "Picture",
+      "kind": "image",
+      "example": "assets/scene-library/news-photo/photo.jpg",
+      "hint": "Cropped to fill the screen."
+    },
+    {
+      "id": "tag",
+      "label": "Tag",
+      "kind": "text",
+      "max": 24,
+      "example": "15 September 2012",
+      "hint": "A place, a date or a topic.",
+      "required": false
+    },
+    {
+      "id": "caption",
+      "label": "Caption",
+      "kind": "text",
+      "max": 90,
+      "example": "A volunteer reaches between moored boats to scoop debris from the water",
+      "hint": "Only what is in the picture."
+    },
+    {
+      "id": "credit",
+      "label": "Credit",
+      "kind": "text",
+      "max": 50,
+      "example": "Photo: NOAA Marine Debris Program",
+      "hint": "Who took the picture.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#c92a2a",
+      "hint": "The tag. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

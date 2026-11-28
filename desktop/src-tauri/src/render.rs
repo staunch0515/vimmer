@@ -80,6 +80,9 @@ pub struct PanelOptions {
     /// The narrator avatar: `show` (default: ready clips, missing ones left out), `require` (stop
     /// when a clip is missing, 「必须带数字人」) or `off` (「不带数字人渲染」).
     pub avatar: Option<String>,
+    /// The user agreed to the cost of the paid (Azure) clips this makes.
+    #[serde(default)]
+    pub allow_paid_voices: Option<bool>,
 }
 
 /// Defaults the panel shows before the user picks anything.
@@ -158,6 +161,7 @@ pub fn render_options_with(
     opts.kokoro_models = path("VIMMER_KOKORO_MODELS");
     opts.whisper_cli = path("VIMMER_WHISPER_CLI");
     opts.whisper_model = path("VIMMER_WHISPER_MODEL");
+    opts.allow_paid_voices = panel.allow_paid_voices.unwrap_or(false);
     Ok(opts)
 }
 
@@ -173,7 +177,12 @@ pub fn scheduler_config(
     output: PathBuf,
     remotion_dir: PathBuf,
 ) -> Result<SchedulerConfig, String> {
-    Ok(render_options(panel, env)?.config(settings, env, work_dir, output, remotion_dir))
+    let mut cfg = render_options(panel, env)?.config(settings, env, work_dir, output, remotion_dir);
+    // Azure's key, when the environment above did not give it (the app started from Finder).
+    if cfg.tts.azure.is_none() {
+        cfg.tts.azure = crate::paid_voices::azure_key();
+    }
+    Ok(cfg)
 }
 
 /// The panel's avatar choice; missing: `show`, as the CLI without `--avatar`.

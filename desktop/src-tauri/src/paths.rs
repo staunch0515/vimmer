@@ -70,6 +70,10 @@ mod tests {
         let mut paths = 0;
         for entry in std::fs::read_dir(fixtures).unwrap() {
             let path = entry.unwrap().path();
+            // Folders (fixtures/components) and macOS `._*` files are not timelines.
+            if path.extension().is_none_or(|e| e != "json") || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("._")) {
+                continue;
+            }
             let raw = std::fs::read_to_string(&path).unwrap();
             // Brand files are not timelines.
             let Ok(mut typed) = serde_json::from_str::<vimmer_dsl::VideoTimeline>(&raw) else { continue };

@@ -8,9 +8,9 @@ import type { ProjectSummary } from "./types";
 
 /** Starts a render into the project's `renders/` folder (a date-time file name). */
 /** `seen` (the time on screen, when it is of this timeline) lets the render compare (render.ts). */
-export const startProjectRender = (projectDir: string, timelineJson: string, options: RenderOptions, avatarOff = false): Promise<void> => {
+export const startProjectRender = (projectDir: string, timelineJson: string, options: RenderOptions, avatarOff = false, allowPaidVoices = false): Promise<void> => {
   const seen = seenForProjectStart(projectDir, timelineJson);
-  return invoke("start_render", { args: { timelineJson, projectDir, options: toPanelArgs(options, avatarOff), ...(seen ? { seen } : {}) } });
+  return invoke("start_render", { args: { timelineJson, projectDir, options: toPanelArgs(options, avatarOff, allowPaidVoices), ...(seen ? { seen } : {}) } });
 };
 
 export const checkProjectBeforeRender = (projectDir: string, timelineJson: string): Promise<CheckReport> =>

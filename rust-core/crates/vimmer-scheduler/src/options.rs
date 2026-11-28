@@ -72,6 +72,8 @@ pub struct RenderOptions {
     /// A whisper code or `auto`. `None`: `settings.subtitles.language`, else guessed from each
     /// scene's text.
     pub whisper_language: Option<String>,
+    /// Paid narration (Azure voices) may be made: the user agreed to its cost.
+    pub allow_paid_voices: bool,
 }
 
 impl Default for RenderOptions {
@@ -88,6 +90,7 @@ impl Default for RenderOptions {
             word_subtitles: None,
             auto_subtitles: None,
             whisper_language: None,
+            allow_paid_voices: false,
         }
     }
 }
@@ -233,6 +236,8 @@ impl RenderOptions {
         cfg.tts.voices = e.voices;
         cfg.tts.kokoro_python = self.kokoro_python;
         cfg.tts.kokoro_models = self.kokoro_models;
+        cfg.tts.azure = crate::narrate::AzureKey::from_env(env);
+        cfg.tts.allow_paid = self.allow_paid_voices;
         cfg
     }
 }
@@ -281,8 +286,10 @@ mod tests {
             tts: Some(TtsEngine::Kokoro),
             kokoro_python: Some("py".into()),
             kokoro_models: Some("models".into()),
+            allow_paid_voices: true,
         };
         let cfg = opts.config(None, &no_env, w, o, r.clone());
+        assert!(cfg.tts.allow_paid && cfg.tts.azure.is_none(), "no key in the environment");
         assert_eq!(cfg.chunk_ms, 7_000);
         assert_eq!(cfg.preprocess_concurrency, 3);
         assert_eq!(cfg.render_concurrency, 5);

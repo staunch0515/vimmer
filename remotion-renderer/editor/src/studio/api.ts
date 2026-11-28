@@ -40,6 +40,10 @@ import type {
   TemplateValues,
   UnderstandingEstimate,
   UnderstandingProgress,
+  StockItem,
+  StockPage,
+  StockQuery,
+  StockStatus,
 } from "./types";
 
 export interface StudioApi {
@@ -50,8 +54,10 @@ export interface StudioApi {
   createProject(name: string, lang: Lang | null, orientation: Orientation): Promise<ProjectSummary>;
   /** The video templates that ship with the app. */
   listTemplates(): Promise<TemplateInfo[]>;
-  /** A new project from a template: slots left out or blank take the template's example. */
-  createFromTemplate(templateId: string, name: string, values: TemplateValues): Promise<ProjectSummary>;
+  /** A new project from a template: slots left out or blank take the template's example; a
+   *  group's id gives how many of its items are used. `files`: slot id to a picture or clip on
+   *  this computer, imported into the project for that slot. */
+  createFromTemplate(templateId: string, name: string, values: TemplateValues, files?: Record<string, string>): Promise<ProjectSummary>;
   /** The cost of asking a model to fill the template. Free: no API call is made. */
   templateFillEstimate(args: TemplateFillArgs): Promise<TemplateFillEstimate>;
   /** Asks a model for the template's texts (paid). Call only after the user confirmed the estimate. */
@@ -82,6 +88,14 @@ export interface StudioApi {
   /** The project's media, with who uses each file in `timelineJson` (the editor's document). */
   listAssets(dir: string, timelineJson: string): Promise<AssetInfo[]>;
   importAssets(dir: string, sources: string[]): Promise<ImportedAsset[]>;
+  /** Which stock libraries have a key. */
+  stockStatus(): Promise<StockStatus>;
+  /** A page of stock results (cached for a day by the shell). */
+  stockSearch(query: StockQuery): Promise<StockPage>;
+  /** Downloads a stock item into the project (as an import) and keeps its credit. */
+  stockImport(dir: string, item: StockItem): Promise<ImportedAsset>;
+  /** Opens a Pexels or Pixabay page (a credit) in the user's browser. */
+  stockOpen(url: string): Promise<void>;
   /** Moves one unused file to the Trash. */
   trashAsset(dir: string, path: string, timelineJson: string): Promise<void>;
   /** Moves every unused file to the Trash; resolves to their paths. */
@@ -149,7 +163,7 @@ export const tauriApi: StudioApi = {
   listProjects: () => invoke("list_projects"),
   createProject: (name, lang, orientation) => invoke("create_project", { name, lang, orientation }),
   listTemplates: () => invoke("list_templates"),
-  createFromTemplate: (templateId, name, values) => invoke("create_from_template", { templateId, name, values }),
+  createFromTemplate: (templateId, name, values, files) => invoke("create_from_template", { templateId, name, values, files: files ?? {} }),
   templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
   templateFill: (args) => invoke("template_fill", { ...args }),
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
@@ -167,6 +181,10 @@ export const tauriApi: StudioApi = {
 
   listAssets: (dir, timelineJson) => invoke("list_assets", { dir, timelineJson }),
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
+  stockStatus: () => invoke("stock_status"),
+  stockSearch: (query) => invoke("stock_search", { query }),
+  stockImport: (dir, item) => invoke("stock_import", { dir, item }),
+  stockOpen: (url) => invoke("stock_open", { url }),
   trashAsset: (dir, path, timelineJson) => invoke("trash_asset", { dir, path, timelineJson }),
   trashUnusedAssets: (dir, timelineJson) => invoke("trash_unused_assets", { dir, timelineJson }),
   renameAsset: (dir, id, name) => invoke("rename_asset", { dir, id, name }),

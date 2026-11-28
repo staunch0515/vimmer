@@ -9,14 +9,30 @@
 // was typed for a template is kept while the dialog is open. A model can write the texts from a
 // description: it only fills these fields (it cannot change the video's structure), the cost is
 // shown first and nothing is sent before the user confirms it; what it writes lands in the form.
+// Optional, repeated parts ("3 to 5 points") are a section each: the count the video will have,
+// each item's fields, Remove and Add within the template's range. Picture and clip fields start as
+// the template's placeholders; a file on this computer can be chosen for them (imported when the
+// project is made), or swapped afterwards in Assets (Replace file…).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { Modal } from "./Modal";
-import { SlotField, TemplatePicture } from "./TemplateParts";
+import { MediaSlotField, SlotField, TemplatePicture } from "./TemplateParts";
 import {
   type Draft,
   type FormatFilter,
+  addItem,
+  canChooseFile,
+  countOf,
   draftOf,
+  exampleOf,
+  formFiles,
+  formValues,
+  groupMin,
+  groupOf,
+  groupSummary,
+  removeItem,
+  slotInUse,
+  withModelValues,
   factsOf,
   fillSummary,
   filterByFormat,
@@ -27,10 +43,9 @@ import {
   showFormatFilter,
   slotProblem,
   summaryOf,
-  typedValues,
   withDraft,
 } from "./templateForm";
-import type { Lang, TemplateFillEstimate, TemplateInfo, TemplateValues } from "./types";
+import type { Lang, TemplateFillEstimate, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues } from "./types";
 
 const MODELS: [string, string][] = [
   ["claude-sonnet-5-5", "Sonnet 5.5"],
@@ -43,8 +58,9 @@ const usd = (n: number): string => (n < 0.01 ? "under $0.01" : `about $${n.toFix
 
 type Props = {
   onClose: () => void;
-  /** Makes the project and opens it. Throws with the shell's message when a value does not fit. */
-  onCreate: (templateId: string, name: string, values: TemplateValues) => Promise<void>;
+  /** Makes the project and opens it. Throws with the shell's message when a value does not fit.
+   *  `files`: slot id to a picture or clip chosen on this computer. */
+  onCreate: (templateId: string, name: string, values: TemplateValues, files: Record<string, string>) => Promise<void>;
 };
 
 export const TemplateDialog = ({ onClose, onCreate }: Props) => {
@@ -229,7 +245,7 @@ const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose 
               )}
               <div className="st-tdetail-row">
                 <span className="field-label">You fill in</span>
-                <span>{fillSummary(current.slots)}</span>
+                <span>{fillSummary(current.slots, current.groups)}</span>
               </div>
             </div>
           </aside>
@@ -280,15 +296,37 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
   // A changed request needs a new estimate before anything is sent.
   useEffect(() => setEstimate(null), [description, language, model]);
 
-  const shown = useMemo(() => chosen.slots.filter((s) => s.kind !== "image"), [chosen]);
-  const images = chosen.slots.filter((s) => s.kind === "image");
-  const problems = shown.filter((s) => slotProblem(s, typed[s.id]));
+  const groups = chosen.groups ?? [];
+  const problems = chosen.slots.filter((s) => slotInUse(groups, draft, s.id) && slotProblem(s, typed[s.id]));
+  const media = chosen.slots.filter((s) => (s.kind === "image" || s.kind === "video") && slotInUse(groups, draft, s.id));
+  // The form in the template's order; a group is one section where its first slot is.
+  const parts = useMemo(() => {
+    const out: ({ slot: TemplateSlot } | { group: TemplateGroup })[] = [];
+    for (const slot of chosen.slots) {
+      const at = groupOf(chosen.groups, slot.id);
+      if (!at) out.push({ slot });
+      else if (!out.some((p) => "group" in p && p.group.id === at.group.id)) out.push({ group: at.group });
+    }
+    return out;
+  }, [chosen]);
+  const field = (slot: TemplateSlot) =>
+    slot.kind === "image" || slot.kind === "video" ? (
+      <MediaSlotField
+        key={slot.id}
+        slot={slot}
+        file={draft.files?.[slot.id] ?? null}
+        canChoose={canChooseFile(chosen.slots, slot)}
+        onChoose={(path) => onDraft({ files: { ...draft.files, [slot.id]: path ?? "" } })}
+      />
+    ) : (
+      <SlotField key={slot.id} slot={slot} value={typed[slot.id] ?? ""} placeholder={exampleOf(slot, groups, draft)} onChange={(v) => onDraft({ typed: { [slot.id]: v } })} />
+    );
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      await onCreate(chosen.id, name, typedValues(chosen.slots, typed));
+      await onCreate(chosen.id, name, formValues(chosen, draft), formFiles(chosen, draft));
     } catch (e) {
       setError(errorText(e));
     }
@@ -309,9 +347,11 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
     setAi({ state: "writing", note: null, rejected: [], problem: null });
     try {
       const got = await api.templateFill(fillArgs());
-      // What the model wrote goes into the form (over what was there), to be read and changed.
-      onDraft({ typed: Object.fromEntries(Object.entries(got.values).map(([k, v]) => [k, String(v)])) });
-      setAi({ state: "idle", note: `Filled ${Object.keys(got.values).length} fields for $${got.usd.toFixed(3)}. Read them before you create the project.${got.note ? ` ${got.note}` : ""}`, rejected: got.rejected, problem: null });
+      // What the model wrote goes into the form (over what was there), to be read and changed;
+      // a group gets the number of items it wrote.
+      onDraft(withModelValues(chosen, draft, got.values));
+      const filledCount = Object.keys(got.values).filter((k) => !groups.some((g) => g.id === k)).length;
+      setAi({ state: "idle", note: `Filled ${filledCount} fields for $${got.usd.toFixed(3)}. Read them before you create the project.${got.note ? ` ${got.note}` : ""}`, rejected: got.rejected, problem: null });
       setEstimate(null);
     } catch (e) {
       setAi({ state: "idle", note: null, rejected: [], problem: errorText(e) });
@@ -395,13 +435,27 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
         </fieldset>
 
         <div className="st-template-fields">
-          {shown.map((slot) => (
-            <SlotField key={slot.id} slot={slot} value={typed[slot.id] ?? ""} onChange={(v) => onDraft({ typed: { [slot.id]: v } })} />
-          ))}
+          {parts.map((p) =>
+            "slot" in p ? (
+              field(p.slot)
+            ) : (
+              <GroupSection
+                key={p.group.id}
+                group={p.group}
+                count={countOf(p.group, draft)}
+                field={(id) => {
+                  const slot = chosen.slots.find((s) => s.id === id);
+                  return slot ? field(slot) : null;
+                }}
+                onAdd={() => onDraft(addItem(p.group, draft))}
+                onRemove={(k) => onDraft(removeItem(p.group, draft, k))}
+              />
+            ),
+          )}
         </div>
-        {images.length > 0 && (
+        {media.length > 0 && (
           <p className="dim" data-template-images>
-            {images.map((s) => s.label).join(", ")}: the project starts with the template's placeholder{images.length === 1 ? "" : "s"}. Swap in your own in the editor (Assets → the file → Replace file…); every scene that uses it follows.
+            {media.some((s) => s.kind === "video") ? "Pictures and clips" : "Pictures"} start as the template's placeholders (a clip's placeholder is a short sample with its own sound, so the video plays as it will with yours). Choose your own files here, or swap them later in the editor (Assets → the file → Replace file…); every scene that uses a file follows, and a clip's scene keeps the template's rules (its sound, and whether the scene follows the clip's length).
           </p>
         )}
         {error && <div className="st-inline bad" role="alert">{error}</div>}
@@ -419,5 +473,57 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
         </div>
       </form>
     </Modal>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------
+// An optional, repeated part ("3 to 5 points"): the count the video will have, each item's fields
+// with Remove, and Add, within the template's range.
+
+type GroupProps = {
+  group: TemplateGroup;
+  count: number;
+  field: (slotId: string) => React.ReactNode;
+  onAdd: () => void;
+  onRemove: (item: number) => void;
+};
+
+const GroupSection = ({ group, count, field, onAdd, onRemove }: GroupProps) => {
+  const name = group.item ?? group.label;
+  const min = groupMin(group);
+  const max = group.items.length;
+  return (
+    <fieldset className="st-template-group wide" data-template-group={group.id}>
+      <legend>
+        {group.label} <span className="dim" data-template-group-count>· {groupSummary(group, count)}</span>
+      </legend>
+      {group.items.slice(0, count).map((item, k) => (
+        <div key={k} className="st-template-item" data-template-item={k + 1}>
+          <div className="st-template-item-head">
+            <span className="field-label">
+              {name.charAt(0).toUpperCase() + name.slice(1)} {k + 1}
+            </span>
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={count <= min}
+              title={count <= min ? `This template needs at least ${min}` : `Leave out ${name} ${k + 1}; the ones after it move up`}
+              onClick={() => onRemove(k + 1)}
+              data-template-remove={k + 1}
+            >
+              Remove
+            </button>
+          </div>
+          <div className="st-template-item-fields">{item.map((id) => field(id))}</div>
+        </div>
+      ))}
+      {count < max ? (
+        <button type="button" className="btn small" onClick={onAdd} data-template-add={group.id}>
+          + Add {name} ({count + 1} of {max})
+        </button>
+      ) : (
+        <span className="dim">{max} is the most this template has.</span>
+      )}
+    </fieldset>
   );
 };

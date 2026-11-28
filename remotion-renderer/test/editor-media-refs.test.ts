@@ -191,3 +191,12 @@ test("a replaced file is asked for again by the media store", async () => {
   store.forget("/pub/never-seen.mp4");
   assert.equal(calls.length, 2);
 });
+
+test("a master based on another: pictures for inherited slots, and those it gives its base, are references (as in Rust)", () => {
+  const f = JSON.parse(readFileSync(new URL("../../fixtures/components/nested.json", import.meta.url), "utf8"));
+  const t = f.input;
+  t.scenes[4].values.photo = "assets/c4.jpg";
+  t.components.scenes[3].scene.values = { photo: "assets/dark.jpg" };
+  const all = refs.mediaRefs(t);
+  assert.ok(all.includes("assets/c4.jpg") && all.includes("assets/dark.jpg"), all.join(", "));
+});

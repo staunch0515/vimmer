@@ -1,0 +1,220 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "event-invite",
+  "name": "Event invite",
+  "description": "A 27-second vertical invitation: the event over a full-screen cover with a slanted band, a calendar page for the date, the speaker with a name bar, the place with three highlights, and a pulsing sign-up button. Poster colors, bold type; narration and energetic music.",
+  "orientation": "portrait",
+  "duration_s": 27,
+  "summary": "Date, speaker, place and highlights, with a sign-up button.",
+  "good_for": [
+    "Talks and workshops",
+    "Live streams",
+    "Openings"
+  ],
+  "poster_ms": 2600,
+  "guidance": "Write an invitation from the facts in the description. Dates, times, places, names and links must come from the description exactly; never invent them. If one is missing, leave that field empty so the user fills it. Month, day and weekday are short, as on a calendar, in the video's language. Highlights are three concrete reasons to come, a few words each. Narration is warm and direct, says the date in words, and invites rather than sells.",
+  "slots": [
+    {
+      "id": "event_type",
+      "label": "Kind of event",
+      "kind": "text",
+      "max": 24,
+      "example": "Free evening talk",
+      "hint": "A short tag: talk, workshop, live stream, opening."
+    },
+    {
+      "id": "title",
+      "label": "Event name",
+      "kind": "text",
+      "max": 48,
+      "example": "Made by hand: stories from the workshop",
+      "hint": "The event's name or what it is about."
+    },
+    {
+      "id": "cover_image",
+      "label": "Cover picture",
+      "kind": "image",
+      "example": "assets/cover.jpg",
+      "hint": "Shown full screen behind the title and the invitation; a tall picture works best."
+    },
+    {
+      "id": "date_kicker",
+      "label": "Line above the date",
+      "kind": "text",
+      "max": 24,
+      "example": "Save the date",
+      "hint": "A short call above the date, in the video's language."
+    },
+    {
+      "id": "month",
+      "label": "Month",
+      "kind": "text",
+      "max": 12,
+      "example": "May",
+      "hint": "The month, as on a calendar."
+    },
+    {
+      "id": "day",
+      "label": "Day",
+      "kind": "text",
+      "max": 4,
+      "example": "14",
+      "hint": "The day of the month."
+    },
+    {
+      "id": "weekday",
+      "label": "Weekday",
+      "kind": "text",
+      "max": 14,
+      "example": "Thursday",
+      "hint": "The day of the week."
+    },
+    {
+      "id": "time",
+      "label": "Time",
+      "kind": "text",
+      "max": 24,
+      "example": "7:00 – 9:00 pm",
+      "hint": "When it starts (and ends)."
+    },
+    {
+      "id": "speaker_kicker",
+      "label": "Line above the speaker",
+      "kind": "text",
+      "max": 20,
+      "example": "Your host",
+      "hint": "Host, speaker, guest, with..."
+    },
+    {
+      "id": "speaker_photo",
+      "label": "Speaker photo",
+      "kind": "image",
+      "example": "assets/speaker.jpg",
+      "hint": "A square photo of the speaker or host; a face in the middle works best."
+    },
+    {
+      "id": "speaker_name",
+      "label": "Speaker name",
+      "kind": "text",
+      "max": 32,
+      "example": "Maya Chen",
+      "hint": "As it should appear on screen."
+    },
+    {
+      "id": "speaker_role",
+      "label": "Speaker role",
+      "kind": "text",
+      "max": 44,
+      "example": "Furniture maker and teacher",
+      "hint": "What they do, in a few words."
+    },
+    {
+      "id": "speaker_line",
+      "label": "About the speaker",
+      "kind": "text",
+      "max": 90,
+      "example": "Twenty years of chairs, tables and mistakes worth learning from.",
+      "hint": "One sentence about them or what they will share."
+    },
+    {
+      "id": "place",
+      "label": "Place",
+      "kind": "text",
+      "max": 48,
+      "example": "The Old Mill, 12 River Street",
+      "hint": "Where it happens: a venue and address, or online."
+    },
+    {
+      "id": "highlight_1",
+      "label": "Highlight 1",
+      "kind": "text",
+      "max": 44,
+      "example": "Three short talks from local makers",
+      "hint": "A reason to come, in a few words."
+    },
+    {
+      "id": "highlight_2",
+      "label": "Highlight 2",
+      "kind": "text",
+      "max": 44,
+      "example": "A live demo you can try yourself",
+      "hint": "A reason to come, in a few words."
+    },
+    {
+      "id": "highlight_3",
+      "label": "Highlight 3",
+      "kind": "text",
+      "max": 44,
+      "example": "Drinks and time to meet after",
+      "hint": "A reason to come, in a few words."
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 22,
+      "example": "Save your seat",
+      "hint": "What to do next, as a button label."
+    },
+    {
+      "id": "link",
+      "label": "Where to sign up",
+      "kind": "text",
+      "max": 36,
+      "example": "oldmill.example/makers",
+      "hint": "A web address or how to sign up."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#ffd23f",
+      "hint": "Bands, the date page and the button. A bright color: dark text sits on it."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 140,
+      "example": "Join us for an evening of stories from people who build with their hands.",
+      "hint": "Spoken over the title.",
+      "spoken": true
+    },
+    {
+      "id": "narration_date",
+      "label": "Voice: date",
+      "kind": "text",
+      "max": 120,
+      "example": "Thursday, the fourteenth of May, from seven to nine.",
+      "hint": "Spoken over the date: say it in words.",
+      "spoken": true
+    },
+    {
+      "id": "narration_speaker",
+      "label": "Voice: speaker",
+      "kind": "text",
+      "max": 140,
+      "example": "Our host is Maya Chen, furniture maker and teacher.",
+      "hint": "Spoken over the speaker.",
+      "spoken": true
+    },
+    {
+      "id": "narration_place",
+      "label": "Voice: place",
+      "kind": "text",
+      "max": 150,
+      "example": "We meet at the Old Mill, with talks, a live demo and drinks after.",
+      "hint": "Spoken over the place and highlights.",
+      "spoken": true
+    },
+    {
+      "id": "narration_cta",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Seats are free but limited, so save yours today.",
+      "hint": "Spoken over the invitation.",
+      "spoken": true
+    }
+  ]
+}

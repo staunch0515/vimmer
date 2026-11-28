@@ -1,0 +1,190 @@
+{
+  "schema": "vimmer-template/1",
+  "id": "before-after",
+  "name": "Before & after",
+  "description": "A 33-second before-and-after: a title with both pictures as prints, the before picture full screen, a wipe to the after picture, both side by side with a divider, three things that changed, and a call to action. Light and clean, grey and accent tags; narration and warm music.",
+  "orientation": "landscape",
+  "duration_s": 33,
+  "summary": "Two pictures, a wipe between them, side by side and what changed.",
+  "good_for": [
+    "Makeovers",
+    "Redesigns",
+    "Services"
+  ],
+  "poster_ms": 17200,
+  "guidance": "Write a before-and-after story from the description. You cannot see the pictures: describe the before and after only as the description does. The before caption names the problem, the after caption the result, both concrete and short. The three changes are what was done, in the order that matters most. The labels are the words for before and after in the video's language. Narration is plain and specific; no claims the description does not support.",
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 44,
+      "example": "A tired living room, made new",
+      "hint": "What changed, in a few words."
+    },
+    {
+      "id": "subtitle",
+      "label": "Line above the title",
+      "kind": "text",
+      "max": 40,
+      "example": "Three-week makeover",
+      "hint": "A short tag above the title: the project, the time it took.",
+      "required": false
+    },
+    {
+      "id": "before_image",
+      "label": "Before picture",
+      "kind": "image",
+      "example": "assets/before.jpg",
+      "hint": "How it was. Take it from the same spot as the after picture; landscape works best."
+    },
+    {
+      "id": "after_image",
+      "label": "After picture",
+      "kind": "image",
+      "example": "assets/after.jpg",
+      "hint": "How it is now, from the same spot."
+    },
+    {
+      "id": "before_label",
+      "label": "Before label",
+      "kind": "text",
+      "max": 12,
+      "example": "BEFORE",
+      "hint": "The tag on the old picture, in the video's language."
+    },
+    {
+      "id": "after_label",
+      "label": "After label",
+      "kind": "text",
+      "max": 12,
+      "example": "AFTER",
+      "hint": "The tag on the new picture."
+    },
+    {
+      "id": "before_text",
+      "label": "Before caption",
+      "kind": "text",
+      "max": 70,
+      "example": "Dark walls, one bare bulb, and boxes nobody unpacked",
+      "hint": "What was wrong, as one short line."
+    },
+    {
+      "id": "after_text",
+      "label": "After caption",
+      "kind": "text",
+      "max": 70,
+      "example": "Daylight, warm wood and a sofa you want to sit on",
+      "hint": "What it is like now, as one short line."
+    },
+    {
+      "id": "changes_title",
+      "label": "Changes heading",
+      "kind": "text",
+      "max": 32,
+      "example": "What we changed",
+      "hint": "The heading over the three changes."
+    },
+    {
+      "id": "change_1",
+      "label": "Change 1",
+      "kind": "text",
+      "max": 60,
+      "example": "Opened up the window and painted the walls white",
+      "hint": "One change, as a short line."
+    },
+    {
+      "id": "change_2",
+      "label": "Change 2",
+      "kind": "text",
+      "max": 60,
+      "example": "Swapped the bare bulb for warm, layered light",
+      "hint": "One change, as a short line."
+    },
+    {
+      "id": "change_3",
+      "label": "Change 3",
+      "kind": "text",
+      "max": 60,
+      "example": "Chose furniture that fits the room",
+      "hint": "One change, as a short line."
+    },
+    {
+      "id": "closing",
+      "label": "Closing line",
+      "kind": "text",
+      "max": 48,
+      "example": "Your space could be next",
+      "hint": "The last words on screen."
+    },
+    {
+      "id": "cta",
+      "label": "Call to action",
+      "kind": "text",
+      "max": 20,
+      "example": "Book a visit",
+      "hint": "What to do next, as a button label."
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#1f7a6e",
+      "hint": "The after tag, the numbers and the button. Dark enough for white text on it."
+    },
+    {
+      "id": "narration_intro",
+      "label": "Voice: opening",
+      "kind": "text",
+      "max": 140,
+      "example": "Here is what three weeks can do to a tired living room.",
+      "hint": "Spoken over the title.",
+      "spoken": true
+    },
+    {
+      "id": "narration_before",
+      "label": "Voice: before",
+      "kind": "text",
+      "max": 140,
+      "example": "Before: dark walls, a bare bulb, and boxes nobody unpacked.",
+      "hint": "Spoken over the before picture.",
+      "spoken": true
+    },
+    {
+      "id": "narration_after",
+      "label": "Voice: after",
+      "kind": "text",
+      "max": 140,
+      "example": "After: light, warm wood, and a sofa you want to sit on.",
+      "hint": "Spoken over the after picture.",
+      "spoken": true
+    },
+    {
+      "id": "narration_compare",
+      "label": "Voice: side by side",
+      "kind": "text",
+      "max": 140,
+      "example": "Side by side, it is hard to believe it is the same room.",
+      "hint": "Spoken over the two pictures side by side.",
+      "spoken": true
+    },
+    {
+      "id": "narration_changes",
+      "label": "Voice: changes",
+      "kind": "text",
+      "max": 160,
+      "example": "We opened up the window, warmed the light, and chose furniture that fits.",
+      "hint": "Spoken over the three changes.",
+      "spoken": true
+    },
+    {
+      "id": "narration_closing",
+      "label": "Voice: closing",
+      "kind": "text",
+      "max": 120,
+      "example": "Thinking about your own space? Let's talk.",
+      "hint": "Spoken over the closing line.",
+      "spoken": true
+    }
+  ]
+}

@@ -1,0 +1,554 @@
+{
+  "fps": 30,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "subtitles": [],
+  "music": {
+    "pick": {
+      "mood": "reflective"
+    },
+    "volume": 0.28,
+    "fade_in_ms": 1000,
+    "fade_out_ms": 2500
+  },
+  "components": {
+    "layers": [
+      {
+        "fill": "#f3efe7",
+        "height": 1,
+        "id": "bg",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0,
+        "z": -12,
+        "show_in": {
+          "except": [
+            "quote"
+          ]
+        }
+      }
+    ],
+    "scenes": [
+      {
+        "id": "milestone",
+        "name": "Milestone",
+        "slots": [
+          {
+            "id": "narration",
+            "label": "Spoken line",
+            "kind": "text",
+            "example": "",
+            "max": 160,
+            "spoken": true,
+            "required": false
+          },
+          {
+            "id": "photo",
+            "label": "Photo",
+            "kind": "image",
+            "example": "{{photo_1}}",
+            "hint": "A photo of this moment."
+          },
+          {
+            "id": "photo_caption",
+            "label": "Photo caption",
+            "kind": "text",
+            "example": "{{photo_caption_1}}",
+            "max": 80,
+            "hint": "What the picture shows and where it is from.",
+            "required": false
+          },
+          {
+            "id": "year",
+            "label": "Year",
+            "kind": "text",
+            "example": "{{year_1}}",
+            "max": 12,
+            "hint": "A year, or a short period."
+          },
+          {
+            "id": "headline",
+            "label": "Headline",
+            "kind": "text",
+            "example": "{{headline_1}}",
+            "max": 50,
+            "hint": "What happened, in a few words."
+          },
+          {
+            "id": "detail",
+            "label": "Detail",
+            "kind": "text",
+            "example": "{{detail_1}}",
+            "max": 140,
+            "hint": "One or two factual sentences."
+          }
+        ],
+        "scene": {
+          "duration_ms": 6500,
+          "text": null,
+          "highlights": [],
+          "image": null,
+          "motion": "static",
+          "audio": null,
+          "narration": {
+            "voice": null,
+            "text": "[[narration]]"
+          },
+          "transition_in": {
+            "kind": "fade",
+            "duration_ms": 700
+          },
+          "layers": [
+            {
+              "id": "photo-frame",
+              "kind": "shape",
+              "x": 0.72,
+              "y": 0.45,
+              "width": 0.41400000000000003,
+              "height": 0.645,
+              "anchor": "center",
+              "fill": "#ffffff",
+              "z": -2,
+              "start_ms": 200,
+              "enter": {
+                "kind": "fade",
+                "duration_ms": 700
+              }
+            },
+            {
+              "id": "photo",
+              "kind": "image",
+              "src": "[[photo]]",
+              "fit": "cover",
+              "x": 0.72,
+              "y": 0.45,
+              "width": 0.4,
+              "height": 0.62,
+              "anchor": "center",
+              "z": -1,
+              "start_ms": 200,
+              "enter": {
+                "kind": "fade",
+                "duration_ms": 700
+              },
+              "keyframes": [
+                {
+                  "at_ms": 200,
+                  "scale": 1.0,
+                  "x": 0,
+                  "ease": "ease_in_out"
+                },
+                {
+                  "at_ms": 6500,
+                  "scale": 1.05,
+                  "x": -0.4
+                }
+              ]
+            },
+            {
+              "id": "photo-caption",
+              "kind": "text",
+              "x": 0.52,
+              "y": 0.8,
+              "width": 0.4,
+              "text": "[[photo_caption]]",
+              "font_size": 0.024,
+              "weight": 500,
+              "align": "left",
+              "color": "#57534e",
+              "line_height": 1.3,
+              "start_ms": 900,
+              "enter": {
+                "kind": "fade",
+                "duration_ms": 600
+              }
+            },
+            {
+              "id": "year",
+              "kind": "text",
+              "x": 0.07,
+              "y": 0.16,
+              "width": 0.4,
+              "text": "[[year]]",
+              "font_size": 0.13,
+              "weight": 800,
+              "align": "left",
+              "color": "{{accent_color}}",
+              "start_ms": 100,
+              "enter": {
+                "kind": "slide_up",
+                "duration_ms": 700,
+                "ease": "back_out"
+              }
+            },
+            {
+              "id": "headline",
+              "kind": "text",
+              "x": 0.07,
+              "y": 0.4,
+              "width": 0.4,
+              "text": "[[headline]]",
+              "font_size": 0.05,
+              "weight": 800,
+              "align": "left",
+              "color": "#1a1a1a",
+              "line_height": 1.12,
+              "reveal": "words",
+              "start_ms": 600
+            },
+            {
+              "id": "rule",
+              "kind": "shape",
+              "shape": "line",
+              "x": 0.07,
+              "y": 0.6,
+              "width": 0.08,
+              "height": 0,
+              "stroke": "{{accent_color}}",
+              "stroke_width": 0.005,
+              "start_ms": 1100,
+              "enter": {
+                "kind": "slide_right",
+                "duration_ms": 500
+              }
+            },
+            {
+              "id": "detail",
+              "kind": "text",
+              "x": 0.07,
+              "y": 0.63,
+              "width": 0.4,
+              "text": "[[detail]]",
+              "font_size": 0.032,
+              "weight": 500,
+              "align": "left",
+              "color": "#57534e",
+              "line_height": 1.4,
+              "start_ms": 1300,
+              "enter": {
+                "kind": "fade",
+                "duration_ms": 700
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "duration_ms": 6000,
+      "text": null,
+      "highlights": [],
+      "image": null,
+      "motion": "static",
+      "audio": null,
+      "narration": {
+        "voice": null,
+        "text": "{{narration_intro}}"
+      },
+      "layers": [
+        {
+          "id": "portrait-frame",
+          "kind": "shape",
+          "x": 0.25,
+          "y": 0.5,
+          "width": 0.314,
+          "height": 0.8250000000000001,
+          "anchor": "center",
+          "fill": "#ffffff",
+          "z": -2,
+          "start_ms": 0,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 700
+          }
+        },
+        {
+          "id": "portrait",
+          "kind": "image",
+          "src": "{{portrait}}",
+          "fit": "cover",
+          "x": 0.25,
+          "y": 0.5,
+          "width": 0.3,
+          "height": 0.8,
+          "anchor": "center",
+          "z": -1,
+          "start_ms": 0,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 700
+          },
+          "keyframes": [
+            {
+              "at_ms": 0,
+              "scale": 1.0,
+              "x": 0,
+              "ease": "ease_in_out"
+            },
+            {
+              "at_ms": 6000,
+              "scale": 1.05,
+              "x": 0.3
+            }
+          ]
+        },
+        {
+          "id": "role",
+          "kind": "text",
+          "x": 0.47,
+          "y": 0.25,
+          "width": 0.46,
+          "text": "{{role}}",
+          "font_size": 0.032,
+          "weight": 600,
+          "align": "left",
+          "color": "#57534e",
+          "start_ms": 400,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 600
+          }
+        },
+        {
+          "id": "name",
+          "kind": "text",
+          "x": 0.47,
+          "y": 0.31,
+          "width": 0.46,
+          "text": "{{name}}",
+          "font_size": 0.095,
+          "weight": 800,
+          "align": "left",
+          "color": "#1a1a1a",
+          "line_height": 1.05,
+          "reveal": "words",
+          "start_ms": 600
+        },
+        {
+          "id": "years",
+          "kind": "text",
+          "x": 0.47,
+          "y": 0.55,
+          "width": 0.46,
+          "text": "{{years}}",
+          "font_size": 0.045,
+          "weight": 700,
+          "align": "left",
+          "color": "{{accent_color}}",
+          "start_ms": 1300,
+          "enter": {
+            "kind": "slide_up",
+            "duration_ms": 500
+          }
+        },
+        {
+          "id": "rule",
+          "kind": "shape",
+          "shape": "line",
+          "x": 0.47,
+          "y": 0.635,
+          "width": 0.1,
+          "height": 0,
+          "stroke": "{{accent_color}}",
+          "stroke_width": 0.005,
+          "start_ms": 1500,
+          "enter": {
+            "kind": "slide_right",
+            "duration_ms": 500
+          }
+        },
+        {
+          "id": "intro",
+          "kind": "text",
+          "x": 0.47,
+          "y": 0.67,
+          "width": 0.46,
+          "text": "{{intro}}",
+          "font_size": 0.036,
+          "weight": 500,
+          "align": "left",
+          "color": "#57534e",
+          "line_height": 1.4,
+          "start_ms": 1800,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 700
+          }
+        }
+      ]
+    },
+    {
+      "id": "milestone-1",
+      "master": "milestone",
+      "values": {
+        "narration": "{{narration_1}}",
+        "photo": "{{photo_1}}",
+        "photo_caption": "{{photo_caption_1}}",
+        "year": "{{year_1}}",
+        "headline": "{{headline_1}}",
+        "detail": "{{detail_1}}"
+      }
+    },
+    {
+      "id": "milestone-2",
+      "master": "milestone",
+      "values": {
+        "narration": "{{narration_2}}",
+        "photo": "{{photo_2}}",
+        "photo_caption": "{{photo_caption_2}}",
+        "year": "{{year_2}}",
+        "headline": "{{headline_2}}",
+        "detail": "{{detail_2}}"
+      },
+      "overrides": {
+        "layers": {
+          "photo-frame": {
+            "x": 0.28
+          },
+          "photo": {
+            "keyframes": [
+              {
+                "at_ms": 200,
+                "scale": 1.0,
+                "x": 0,
+                "ease": "ease_in_out"
+              },
+              {
+                "at_ms": 6500,
+                "scale": 1.05,
+                "x": 0.4
+              }
+            ],
+            "x": 0.28
+          },
+          "photo-caption": {
+            "x": 0.08000000000000002
+          },
+          "year": {
+            "x": 0.53
+          },
+          "headline": {
+            "x": 0.53
+          },
+          "rule": {
+            "x": 0.53
+          },
+          "detail": {
+            "x": 0.53
+          }
+        }
+      }
+    },
+    {
+      "id": "milestone-3",
+      "master": "milestone",
+      "values": {
+        "narration": "{{narration_3}}",
+        "photo": "{{photo_3}}",
+        "photo_caption": "{{photo_caption_3}}",
+        "year": "{{year_3}}",
+        "headline": "{{headline_3}}",
+        "detail": "{{detail_3}}"
+      }
+    },
+    {
+      "id": "quote",
+      "duration_ms": 7000,
+      "text": null,
+      "highlights": [],
+      "image": "{{closing_photo}}",
+      "motion": "static",
+      "audio": null,
+      "narration": {
+        "voice": null,
+        "text": "{{narration_quote}}"
+      },
+      "transition_in": {
+        "kind": "fade",
+        "duration_ms": 900
+      },
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.04,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 7000,
+          "scale": 1.12
+        }
+      ],
+      "layers": [
+        {
+          "id": "shade",
+          "kind": "shape",
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "height": 1,
+          "fill": "#000000",
+          "opacity": 0.62,
+          "z": -1
+        },
+        {
+          "id": "mark",
+          "kind": "text",
+          "x": 0.5,
+          "y": 0.2,
+          "width": 0.2,
+          "text": "“",
+          "font_size": 0.16,
+          "anchor": "center",
+          "height": 0.24,
+          "weight": 800,
+          "color": "#ffffff",
+          "enter": {
+            "kind": "pop",
+            "duration_ms": 600,
+            "ease": "back_out"
+          }
+        },
+        {
+          "id": "quote",
+          "kind": "text",
+          "x": 0.5,
+          "y": 0.47,
+          "width": 0.76,
+          "text": "{{quote}}",
+          "font_size": 0.06,
+          "anchor": "center",
+          "height": 0.34,
+          "weight": 700,
+          "color": "#ffffff",
+          "line_height": 1.2,
+          "reveal": "words",
+          "start_ms": 400
+        },
+        {
+          "id": "source",
+          "kind": "text",
+          "x": 0.5,
+          "y": 0.74,
+          "width": 0.76,
+          "text": "{{quote_source}}",
+          "font_size": 0.03,
+          "anchor": "center",
+          "height": 0.06,
+          "weight": 500,
+          "color": "#d6d3d1",
+          "start_ms": 2200,
+          "enter": {
+            "kind": "fade",
+            "duration_ms": 700
+          }
+        }
+      ]
+    }
+  ]
+}

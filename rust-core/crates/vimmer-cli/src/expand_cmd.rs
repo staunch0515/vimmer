@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use serde_json::json;
-use vimmer_dsl::{expand_templates, Brand, VideoTimeline};
+use vimmer_dsl::{expand, Brand, VideoTimeline};
 
 /// Expand template scenes into ordinary layers and print the timeline as JSON.
 ///
@@ -70,7 +70,7 @@ pub fn main(mut args: Vec<OsString>) -> ExitCode {
             Err(e) => return fail(e),
         }
     }
-    match expand_templates(&mut timeline) {
+    match expand(&mut timeline) {
         Ok(()) => {
             println!("{}", json!({ "ok": true, "timeline": timeline }));
             ExitCode::SUCCESS

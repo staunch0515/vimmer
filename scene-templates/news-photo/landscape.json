@@ -1,0 +1,111 @@
+{
+  "id": "news-photo",
+  "duration_ms": 6000,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 600
+  },
+  "layers": [
+    {
+      "id": "photo",
+      "kind": "image",
+      "src": "{{photo}}",
+      "fit": "cover",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "z": -10,
+      "keyframes": [
+        {
+          "at_ms": 0,
+          "scale": 1.1,
+          "x": -2,
+          "ease": "ease_in_out"
+        },
+        {
+          "at_ms": 6000,
+          "scale": 1.1,
+          "x": 2
+        }
+      ]
+    },
+    {
+      "id": "tag",
+      "kind": "text",
+      "x": 0.05,
+      "y": 0.72,
+      "width": 0.22,
+      "text": "{{tag}}",
+      "font_size": 0.026,
+      "color": "{{look.on_accent}}",
+      "weight": 800,
+      "align": "left",
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 0.1
+      },
+      "start_ms": 300,
+      "enter": {
+        "kind": "slide_right",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "caption",
+      "kind": "text",
+      "x": 0.05,
+      "y": 0.785,
+      "width": 0.72,
+      "text": "{{caption}}",
+      "font_size": 0.042,
+      "color": "#ffffff",
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.2,
+      "background": {
+        "color": "#0d0f12e6",
+        "padding": 0.5,
+        "radius": 0.1
+      },
+      "start_ms": 500,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 600,
+        "ease": "ease_out"
+      }
+    },
+    {
+      "id": "credit",
+      "kind": "text",
+      "x": 0.55,
+      "y": 0.06,
+      "width": 0.4,
+      "text": "{{credit}}",
+      "font_size": 0.024,
+      "color": "#ffffff",
+      "weight": 600,
+      "align": "right",
+      "background": {
+        "color": "#00000099",
+        "padding": 0.4,
+        "radius": 0.2
+      },
+      "start_ms": 900,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 500
+      }
+    }
+  ]
+}

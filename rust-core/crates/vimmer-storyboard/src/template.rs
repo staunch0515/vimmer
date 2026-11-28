@@ -23,6 +23,9 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 use vimmer_dsl::VideoTimeline;
 
+pub use crate::template_groups::Group;
+use crate::template_groups as groups;
+
 pub const SCHEMA: &str = "vimmer-template/1";
 /// Text slots without a `max` hold at most this many characters.
 pub const DEFAULT_TEXT_MAX: usize = 200;
@@ -49,7 +52,14 @@ pub enum SlotKind {
     Color,
     /// A file of the project (a path relative to it).
     Image,
+    /// A video file of the project (`.mp4`, `.mov`, `.m4v`, `.webm`): a scene's clip or a `video`
+    /// layer's. The template fixes the clip's fields (sound, fit, length policy); the file brings
+    /// its picture, sound and length.
+    Video,
 }
+
+/// The files a video slot takes.
+pub const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "mov", "m4v", "webm"];
 
 /// One place to fill.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -143,6 +153,13 @@ impl Slot {
                 Value::String(s) if is_safe_path(s.trim()) => Ok(Value::String(s.trim().to_string())),
                 _ => Err(bad("must be a file of the project".into())),
             },
+            SlotKind::Video => match v {
+                // A path with a video extension, or a file of the project by id (`asset:<id>`).
+                Value::String(s) if is_safe_path(s.trim()) && (is_video_path(s.trim()) || s.trim().starts_with("asset:")) => {
+                    Ok(Value::String(s.trim().to_string()))
+                }
+                _ => Err(bad(format!("must be a video file of the project ({})", VIDEO_EXTENSIONS.join(", ")))),
+            },
         }
     }
 
@@ -175,6 +192,9 @@ pub struct TemplateMeta {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     pub slots: Vec<Slot>,
+    /// Optional and repeated parts ([`crate::template_groups`]). Absent: every scene is always there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
 }
 
 /// A template read from its folder.
@@ -279,6 +299,10 @@ pub fn is_color(s: &str) -> bool {
     matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+fn is_video_path(s: &str) -> bool {
+    s.rsplit_once('.').is_some_and(|(_, ext)| VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
 /// A project-relative path that stays inside the project.
 fn is_safe_path(s: &str) -> bool {
     !s.is_empty()
@@ -308,9 +332,15 @@ impl Template {
         Some(self.dir.join(PREVIEW_FILE)).filter(|p| p.is_file())
     }
 
-    /// How many scenes the template's video has.
+    /// How many scenes the template's video has (every group at its most).
     pub fn scene_count(&self) -> usize {
         self.timeline["scenes"].as_array().map_or(0, Vec::len)
+    }
+
+    /// How many scenes it has with every group at its least.
+    pub fn min_scene_count(&self) -> usize {
+        let least = self.meta.groups.iter().map(|g| (g.id.clone(), g.min)).collect();
+        groups::prune_timeline(&self.timeline, &least)["scenes"].as_array().map_or(0, Vec::len)
     }
 
     /// When the poster frame is taken, in ms from the start of the sample video.
@@ -345,20 +375,48 @@ impl Template {
         if let Some(tag) = m.good_for.iter().find(|t| t.trim().is_empty() || t.chars().count() > MAX_TAG) {
             return Err(self.invalid(format!("the `good_for` tag `{tag}` must be 1 to {MAX_TAG} characters")));
         }
-        check_slots(&m.slots, &self.timeline, "timeline", &[]).map_err(|why| self.invalid(why))?;
-        // The examples alone make a valid timeline (and each fits its slot).
-        self.fill(&Map::new()).map(|_| ()).map_err(|e| self.invalid(format!("its examples do not fill it: {e}")))
+        let tokens = groups::count_tokens(&m.groups);
+        let reserved: Vec<&str> = tokens.iter().map(String::as_str).collect();
+        check_slots(&m.slots, &self.timeline, "timeline", &reserved).map_err(|why| self.invalid(why))?;
+        groups::check_groups(&m.groups, &m.slots, &self.timeline).map_err(|why| self.invalid(why))?;
+        // The examples alone make a valid timeline (and each fits its slot), at every count.
+        self.fill(&Map::new()).map_err(|e| self.invalid(format!("its examples do not fill it: {e}")))?;
+        let emptied: Map<String, Value> =
+            m.slots.iter().filter(|s| !s.required && s.kind == SlotKind::Text).map(|s| (s.id.clone(), Value::String(String::new()))).collect();
+        self.fill(&emptied).map_err(|e| self.invalid(format!("it does not fill with its optional texts left empty: {e}")))?;
+        for counts in groups::counts_to_check(&m.groups) {
+            self.fill(&groups::count_keys(&counts)).map_err(|e| {
+                let at: Vec<String> = counts.iter().map(|(g, n)| format!("{n} {g}")).collect();
+                self.invalid(format!("its examples do not fill it with {}: {e}", at.join(", ")))
+            })?;
+        }
+        Ok(())
     }
 
     /// The template's timeline with every slot filled: `values` by slot id, the example where a
     /// value is missing or blank. Unknown keys in `values` are an error (a typo would otherwise
     /// silently leave the example). The result is a valid timeline.
+    ///
+    /// With groups, a group's id in `values` gives how many of its items are used, and a blank
+    /// item is left out rather than filled with its example ([`groups::split_values`]).
     pub fn fill(&self, values: &Map<String, Value>) -> Result<Value, TemplateError> {
-        let resolved = resolve_values(&self.meta.slots, values).map_err(|e| match e {
+        let (values, counts) = groups::split_values(&self.meta.groups, values)?;
+        let mut resolved = resolve_counted(&self.meta.slots, &values, &counts).map_err(|e| match e {
             Unknown::Key(k) => self.invalid(format!("`{k}` is not one of its slots")),
             Unknown::Value(e) => e,
         })?;
-        let filled = substitute(&self.timeline, &resolved);
+        resolved.extend(groups::count_values(&counts));
+        let mut filled = substitute(&groups::prune_timeline(&self.timeline, &counts), &resolved);
+        // An optional text left empty takes its text layer with it (an empty caption would still
+        // draw its box), and an empty spoken line the narration, as in the scene library.
+        for scene in filled["scenes"].as_array_mut().into_iter().flatten() {
+            if let Some(layers) = scene.get_mut("layers").and_then(Value::as_array_mut) {
+                layers.retain(|l| !(l["kind"] == "text" && l["text"].as_str().is_some_and(|t| t.trim().is_empty())));
+            }
+            if scene["narration"]["text"].as_str().is_some_and(|t| t.trim().is_empty()) {
+                scene.as_object_mut().map(|o| o.remove("narration"));
+            }
+        }
         let parsed: VideoTimeline =
             serde_json::from_value(filled.clone()).map_err(|e| TemplateError::Timeline(e.to_string()))?;
         vimmer_dsl::validate(&parsed).map_err(|errors| {
@@ -466,12 +524,26 @@ pub enum Unknown {
 /// missing or blank. A key of `values` that is not a slot is an error (a typo would otherwise
 /// silently leave the example).
 pub fn resolve_values(slots: &[Slot], values: &Map<String, Value>) -> Result<Map<String, Value>, Unknown> {
+    resolve_counted(slots, values, &groups::Counts::new())
+}
+
+/// [`resolve_values`] with the groups' counts put into examples that name them (`{{count.point}}`).
+pub fn resolve_counted(slots: &[Slot], values: &Map<String, Value>, counts: &groups::Counts) -> Result<Map<String, Value>, Unknown> {
     if let Some(unknown) = values.keys().find(|k| !slots.iter().any(|s| &s.id == *k)) {
         return Err(Unknown::Key(unknown.clone()));
     }
+    let numbers = groups::count_values(counts);
     let mut resolved = Map::new();
     for slot in slots {
-        resolved.insert(slot.id.clone(), slot.value(values.get(&slot.id)).map_err(Unknown::Value)?);
+        let value = match &slot.example {
+            Value::String(e) if e.contains("{{") => {
+                let mut counted = slot.clone();
+                counted.example = substitute(&slot.example, &numbers);
+                counted.value(values.get(&slot.id))
+            }
+            _ => slot.value(values.get(&slot.id)),
+        };
+        resolved.insert(slot.id.clone(), value.map_err(Unknown::Value)?);
     }
     Ok(resolved)
 }
@@ -535,6 +607,32 @@ pub struct AiSlot {
     pub example: Value,
 }
 
+/// A group as a model is shown it: how many items to write, and each item's slots (only the
+/// ones a model fills).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AiGroup {
+    pub id: String,
+    pub label: String,
+    pub min: usize,
+    pub max: usize,
+    pub items: Vec<Vec<String>>,
+}
+
+/// The template's groups as a model is shown them (empty when it has none).
+pub fn ai_groups(meta: &TemplateMeta) -> Vec<AiGroup> {
+    let fills = |id: &String| meta.slots.iter().any(|s| &s.id == id && matches!(s.kind, SlotKind::Text | SlotKind::Number));
+    meta.groups
+        .iter()
+        .map(|g| AiGroup {
+            id: g.id.clone(),
+            label: g.label.clone(),
+            min: g.min,
+            max: g.max(),
+            items: g.items.iter().map(|i| i.iter().filter(|id| fills(id)).cloned().collect()).collect(),
+        })
+        .collect()
+}
+
 /// The slots a model fills, in the template's order.
 pub fn ai_slots(meta: &TemplateMeta) -> Vec<AiSlot> {
     meta.slots
@@ -565,8 +663,40 @@ pub struct Accepted {
 
 /// Takes a model's reply (`{"slot_id": value, ...}`) slot by slot: a value is kept only when its
 /// slot is one a model may fill and the value fits it. Nothing else in the reply is read, so a
-/// model cannot add scenes, change the structure or set a file or a color.
+/// model cannot add scenes, change the structure or set a file or a color. An item of a group is
+/// taken whole: when one of its values is turned down or a required one is missing, the others
+/// are turned down with it (no half-written point). A group's count is not taken from the reply:
+/// the items given decide it when the values fill the template.
 pub fn accept_reply(template: &Template, reply: &Value) -> Accepted {
+    let mut out = accept_slots(template, reply);
+    let Some(map) = reply.as_object() else { return out };
+    let given = |id: &str| !groups::is_blank(map.get(id));
+    for g in &template.meta.groups {
+        for (k, item) in g.items.iter().enumerate() {
+            let slots: Vec<&Slot> = item.iter().filter_map(|id| template.slot(id)).filter(|s| matches!(s.kind, SlotKind::Text | SlotKind::Number)).collect();
+            if !slots.iter().any(|s| given(&s.id)) {
+                continue;
+            }
+            let missing: Vec<&&Slot> = slots.iter().filter(|s| s.required && !given(&s.id)).collect();
+            let refused = slots.iter().any(|s| given(&s.id) && !out.values.contains_key(&s.id));
+            if missing.is_empty() && !refused {
+                continue;
+            }
+            let whole = format!("{} {} is taken whole", g.item_name(), k + 1);
+            for s in &missing {
+                out.rejected.push(format!("{}: missing, and {whole}", s.label));
+            }
+            for s in &slots {
+                if out.values.remove(&s.id).is_some() {
+                    out.rejected.push(format!("{}: left out, because {whole}", s.label));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn accept_slots(template: &Template, reply: &Value) -> Accepted {
     let mut out = Accepted::default();
     let Some(map) = reply.as_object() else {
         out.rejected.push("the reply is not an object of slot values".into());
@@ -632,7 +762,7 @@ mod tests {
         let (found, skipped) = list(&shipped());
         assert_eq!(skipped, Vec::<String>::new());
         let ids: Vec<&str> = found.iter().map(|t| t.meta.id.as_str()).collect();
-        assert_eq!(ids, ["photo-story", "product-intro", "tips-list"], "by name");
+        assert_eq!(ids, ["before-after", "by-the-numbers", "event-invite", "field-report", "footage-montage", "photo-story", "product-intro", "product-showcase", "profile", "property-listing", "talking-head", "testimonials", "tips-list"], "by name");
         assert!(found.iter().any(|t| t.meta.orientation == "portrait"), "both formats ship");
         for t in &found {
             // The gallery's card and look: a line, tags, a picture and a preview made from the sample.
@@ -640,14 +770,25 @@ mod tests {
             assert!(t.thumb().is_some() && t.preview().is_some(), "{}: run `vimmer template previews {}`", t.meta.id, t.meta.id);
             assert!(t.poster_ms() < u64::from(t.meta.duration_s) * 1000, "{}: the poster is inside the video", t.meta.id);
             assert!(t.scene_count() >= 3, "{}", t.meta.id);
-            // Narration is marked, and there is an accent color to make it one's own.
-            assert!(t.meta.slots.iter().any(|s| s.spoken) && t.meta.slots.iter().any(|s| s.kind == SlotKind::Color), "{}", t.meta.id);
+            // Narration is marked (or the user's clips speak), and there is an accent color to make it one's own.
+            let clips = t.meta.slots.iter().any(|s| s.kind == SlotKind::Video);
+            assert!((clips || t.meta.slots.iter().any(|s| s.spoken)) && t.meta.slots.iter().any(|s| s.kind == SlotKind::Color), "{}", t.meta.id);
+            // Templates whose samples are real photographs say where each one comes from.
+            let credits = t.dir.join("CREDITS.md");
+            if ["profile", "field-report", "testimonials"].contains(&t.meta.id.as_str()) {
+                assert!(credits.is_file(), "{}: CREDITS.md names the photos' sources", t.meta.id);
+            }
+            if let Ok(text) = fs::read_to_string(&credits) {
+                for f in t.asset_files().iter().filter(|f| f.ends_with(".jpg")) {
+                    assert!(text.contains(&format!("`{f}`")), "{}: CREDITS.md does not name {f}", t.meta.id);
+                }
+            }
             // The gallery files are not part of a project made from it.
             assert!(t.asset_files().iter().all(|f| f.starts_with("assets/")), "{}", t.meta.id);
             let filled = t.fill(&Map::new()).unwrap_or_else(|e| panic!("{}: {e}", t.meta.id));
             assert!(!filled.to_string().contains("{{"), "{}: a placeholder is left", t.meta.id);
             // Every file the examples name is one the template brings or the shared library has.
-            for slot in t.meta.slots.iter().filter(|s| s.kind == SlotKind::Image) {
+            for slot in t.meta.slots.iter().filter(|s| matches!(s.kind, SlotKind::Image | SlotKind::Video)) {
                 let path = slot.example.as_str().unwrap();
                 assert!(t.dir.join(path).is_file(), "{}: {path} is missing", t.meta.id);
             }
@@ -690,6 +831,31 @@ mod tests {
         assert_eq!(err(json!({"tint": "red"})), "Tint: must be a color like #6366f1");
         assert_eq!(err(json!({"title": "{{count}}"})), "Title: must not contain `{{`");
         assert_eq!(err(json!({"nope": 1})), "template `tiny`: `nope` is not one of its slots");
+    }
+
+    #[test]
+    fn a_video_slot_takes_a_clip_of_the_project_and_only_the_user_sets_it() {
+        let timeline = json!({"fps": 30, "resolution": {"width": 1080, "height": 1920}, "subtitles": [],
+            "scenes": [{"id": "talk", "duration_ms": 2000, "duration_mode": "clip", "text": null, "highlights": [], "image": null, "motion": "static", "audio": null,
+                "video": {"src": "{{clip}}", "volume": 1, "fit": "cover"},
+                "layers": [{"id": "pip", "kind": "video", "src": "{{broll}}", "x": 0.6, "y": 0.1, "width": 0.3, "height": 0.2, "fit_time": "loop"}]}]});
+        let t = tiny(timeline, json!([
+            {"id": "clip", "label": "Your recording", "kind": "video", "example": "assets/clips/talk.mp4"},
+            {"id": "broll", "label": "Cutaway", "kind": "video", "example": "assets/clips/cut.MOV"},
+        ]));
+        t.check().unwrap();
+        let filled = t.fill(json!({"clip": "imports/me.mov"}).as_object().unwrap()).unwrap();
+        assert_eq!(filled["scenes"][0]["video"], json!({"src": "imports/me.mov", "volume": 1, "fit": "cover"}), "the template's clip fields stay");
+        assert_eq!(filled["scenes"][0]["layers"][0]["src"], "assets/clips/cut.MOV", "a blank slot takes its placeholder");
+        let err = |v: Value| t.fill(v.as_object().unwrap()).unwrap_err().to_string();
+        assert_eq!(err(json!({"clip": "me.jpg"})), "Your recording: must be a video file of the project (mp4, mov, m4v, webm)");
+        assert_eq!(err(json!({"clip": "/Users/me/talk.mp4"})), "Your recording: must be a video file of the project (mp4, mov, m4v, webm)");
+        assert_eq!(err(json!({"clip": "../talk.mp4"})), "Your recording: must be a video file of the project (mp4, mov, m4v, webm)");
+        assert!(t.fill(json!({"clip": "asset:m-12"}).as_object().unwrap()).is_ok(), "a project file by id");
+        // A model never sees or sets it.
+        assert!(ai_slots(&t.meta).is_empty());
+        assert_eq!(accept_reply(&t, &json!({"clip": "x.mp4"})).rejected, ["Your recording: only you can set this"]);
+        assert_eq!(serde_json::to_value(SlotKind::Video).unwrap(), "video");
     }
 
     #[test]
