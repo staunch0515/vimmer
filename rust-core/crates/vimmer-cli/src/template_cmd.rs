@@ -35,7 +35,7 @@ use serde_json::{json, Map, Value};
 use vimmer_media::Limits;
 use vimmer_storyboard::generate::{api_key_present, LlmHelper};
 use vimmer_storyboard::template_ai::{self, FillOptions};
-use vimmer_storyboard::{template, template_batch, Language};
+use vimmer_storyboard::{template, template_batch, template_translate, Language};
 
 /// Video templates: whole timelines with named places to fill.
 #[derive(Debug, Parser)]
@@ -99,6 +99,39 @@ enum Command {
         #[arg(long)]
         only: Vec<String>,
         /// Arguments for the render, after `--` (for example `-- --tts say`).
+        #[arg(last = true)]
+        render_args: Vec<String>,
+    },
+    /// The same videos in other languages: each row's texts translated by Claude; pictures,
+    /// numbers, colours and parts kept (`vimmer_storyboard::template_translate`).
+    Translate {
+        /// The template's id (its folder name), or a path to its folder.
+        template: String,
+        /// The table in the standard language (as for `batch`).
+        #[arg(long)]
+        rows: PathBuf,
+        /// The languages to translate into (`--to ja,en`).
+        #[arg(long, value_enum, value_delimiter = ',', required = true)]
+        to: Vec<Lang>,
+        /// The folder for the videos (as for `batch`).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Render each video too.
+        #[arg(long)]
+        render: bool,
+        /// Claude model ID.
+        #[arg(long, default_value = template_ai::DEFAULT_MODEL, value_parser = clap::builder::PossibleValuesParser::new(template_ai::MODELS))]
+        model: String,
+        /// Print what Claude would cost; send nothing.
+        #[arg(long)]
+        estimate: bool,
+        /// Do not ask before paying for Claude.
+        #[arg(long)]
+        yes: bool,
+        /// Python interpreter with the anthropic SDK.
+        #[arg(long)]
+        llm_python: Option<PathBuf>,
+        /// Arguments for the render, after `--`.
         #[arg(last = true)]
         render_args: Vec<String>,
     },
@@ -446,6 +479,121 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
                 Ok(())
             } else {
                 Err(format!("not made: {}", failed.join(", ")).into())
+            }
+        }
+        Command::Translate { template: name, rows, to, out, render, model, estimate, yes, llm_python, render_args } => {
+            let dir = if Path::new(&name).join("template.json").is_file() { PathBuf::from(&name) } else { root.join(&name) };
+            let t = template::load(&dir)?;
+            let table = template_batch::read_rows(&rows)?;
+            let langs: Vec<Language> = to
+                .iter()
+                .map(|l| match l {
+                    Lang::Zh => Language::Zh,
+                    Lang::En => Language::En,
+                    Lang::Ja => Language::Ja,
+                })
+                .collect();
+            // Every call: (row, language, its parts, options). The cost first.
+            let mut jobs = Vec::new();
+            let (mut usd, mut calls) = (0.0, 0);
+            for row in &table {
+                let part = template_translate::to_translate(&t, &row.cells);
+                let parts = vimmer_storyboard::product_video::parts(&part, vimmer_storyboard::product_video::SLOTS_PER_CALL);
+                for &lang in &langs {
+                    let mut opts = FillOptions::new(template_translate::description(lang), lang);
+                    opts.model = model.clone();
+                    opts.material = Some(template_translate::material(&t, &row.cells));
+                    opts.timeout = std::time::Duration::from_secs(300);
+                    if let Some(why) = template_ai::problem(&part, &opts) {
+                        return Err(format!("row {}: {why}", row.line).into());
+                    }
+                    for p in &parts {
+                        usd += template_ai::estimate(p, &opts)?.usd;
+                        calls += 1;
+                    }
+                    jobs.push((row, lang, part.clone(), parts.clone(), opts));
+                }
+            }
+            let cost = format!("about ${usd:.3} with {model} in {calls} calls ({} row(s) × {} language(s))", table.len(), langs.len());
+            if estimate {
+                println!("{cost}; nothing was sent");
+                return Ok(());
+            }
+            if !yes {
+                use std::io::{IsTerminal, Write};
+                if !std::io::stdin().is_terminal() {
+                    return Err(format!("Claude translates the videos: {cost}. Add --yes to go ahead").into());
+                }
+                print!("Claude translates the videos: {cost}. Go ahead? [y/N] ");
+                std::io::stdout().flush()?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    return Err("nothing was sent".into());
+                }
+            }
+            let helper = LlmHelper::locate(llm_python.as_deref())?;
+            let work_dir = std::env::temp_dir().join(format!("vimmer-translate-{}", std::process::id()));
+            let none = std::collections::BTreeSet::new();
+            let mut by_lang: Vec<(Language, Vec<Value>)> = langs.iter().map(|&l| (l, Vec::new())).collect();
+            for (row, lang, part, parts, mut opts) in jobs {
+                let source_name = row.cells.get("_name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("{}-{}", t.meta.id, row.line));
+                let name = format!("{source_name}-{}", template_translate::language_code(lang));
+                eprintln!("{name}: translating {} text(s)", part.meta.slots.len());
+                let mut written = match crate::product_cmd::fill_parts(&helper, &part, &parts, &mut opts, &work_dir, &|_| Vec::new(), &none, false) {
+                    Ok(w) => w,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&work_dir);
+                        return Err(e);
+                    }
+                };
+                // Once more for the texts that came back untranslated.
+                let mut missing = part.clone();
+                missing.meta.slots.retain(|s| written.get(&s.id).and_then(Value::as_str).is_none_or(|v| v.trim().is_empty()));
+                if !missing.meta.slots.is_empty() {
+                    eprintln!("{name}: asking again for {} text(s)", missing.meta.slots.len());
+                    match crate::product_cmd::fill_parts(&helper, &missing, std::slice::from_ref(&missing), &mut opts, &work_dir, &|_| Vec::new(), &none, false) {
+                        Ok(w) => written.extend(w),
+                        Err(e) => eprintln!("{name}: {e}"),
+                    }
+                }
+                let r = template_translate::row(&t, &written, &row.cells, &name);
+                for p in &r.problems {
+                    println!("{name}: {p}");
+                }
+                by_lang.iter_mut().find(|(l, _)| *l == lang).expect("listed").1.push(Value::Object(r.values));
+            }
+            let _ = std::fs::remove_dir_all(&work_dir);
+            // Beside the source table, so its relative file paths still hold.
+            let stem = rows.file_stem().and_then(|s| s.to_str()).unwrap_or("rows").to_string();
+            let parent = rows.parent().map(Path::to_path_buf).unwrap_or_default();
+            let mut files = Vec::new();
+            for (lang, made) in by_lang {
+                let file = parent.join(format!("{stem}.{}.json", template_translate::language_code(lang)));
+                std::fs::write(&file, serde_json::to_string_pretty(&made)? + "\n")?;
+                println!("wrote {}", file.display());
+                files.push(file);
+            }
+            // Each language's videos; one that fails does not stop the others.
+            let mut failed = Vec::new();
+            for file in files {
+                let mut args = vec!["--templates".to_string(), root.display().to_string(), "batch".into(), dir.display().to_string(), "--rows".into(), file.display().to_string(), "-o".into(), out.display().to_string()];
+                if render {
+                    args.push("--render".into());
+                }
+                if !render_args.is_empty() {
+                    args.push("--".into());
+                    args.extend(render_args.iter().cloned());
+                }
+                if let Err(e) = run_args(&args) {
+                    eprintln!("{}: {e}", file.display());
+                    failed.push(file.display().to_string());
+                }
+            }
+            if failed.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("not made from: {} (edit and run `vimmer template batch` on it)", failed.join(", ")).into())
             }
         }
         Command::Previews { ids, from, keep, render_args } => {

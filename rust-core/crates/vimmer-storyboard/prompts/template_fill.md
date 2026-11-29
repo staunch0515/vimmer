@@ -37,6 +37,12 @@ before anything is rendered.
   page's text (`[P07]`); the words around a picture say what it shows. Give the id of the
   picture that shows what that scene says, as written (`P07`), or `""` when none fits. Use a
   picture once where you can.
+- Sometimes the pictures themselves, each shown after its id. Then choose by what you see: the
+  product or its use for the opening and the closing, a chart for the claim it charts, a
+  picture whose subject matches the scene's words. Do not choose an empty background or
+  texture, a banner that is mostly text, or an advertisement for something else (a gift
+  service, a campaign, another product), unless the scene is about exactly that. A number
+  shown over a chart must be the number that chart shows.
 
 ## What you return
 
@@ -47,6 +53,8 @@ a string for a text slot or a number for a number slot), and `note`.
 
 - Stay within each limit. A text slot's limit is a number of characters, counting every
   letter, digit, space and punctuation mark; a Chinese or Japanese character counts as one.
+  A limit given as "wide" counts width instead: a Chinese or Japanese character is one, a
+  letter, digit, space or other narrow character is half.
   Count before you answer and shorten until it fits: a value over its limit is thrown away.
   Aim a little under the limit rather than exactly at it. A number slot's value must lie in
   its range.

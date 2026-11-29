@@ -1783,6 +1783,18 @@ is also rendered to `<dir>/<name>.mp4` (arguments after `--` go to the render).
   changing the table: a video whose timeline and files did not change is neither written nor
   rendered again, so only the changed listings are re-rendered.
 
+**The same videos in other languages.** `vimmer template translate <id> --rows table.json --to
+ja,en -o <dir> [--render]` (`vimmer_storyboard::template_translate`): one language is the
+standard; every other language is its rows with the texts translated by Claude, the pictures,
+numbers, colours and parts (an item left out stays out) kept, so the videos look the same and
+only the words and the voice change (a narration's voice follows its language). The source
+row's texts are the material; the template is shown with exactly those text slots, in parts of
+at most 50, each call told what the earlier ones wrote; a text that comes back untranslated is
+asked for once more, then reported. The rows go beside the table as `<table>.<lang>.json` (so
+its file paths still hold) and each is made with `batch` (one that fails does not stop the
+others); videos are named `<name>-<lang>`. The cost is shown and asked for first (about $0.12
+per language for Product showcase); `--estimate`, `--yes`, `--model`.
+
 `fixtures/batch/listings.csv` makes three listings with Property listing (one with the facts of
 a real UR listing, two samples; the template's placeholder pictures).
 
@@ -1801,11 +1813,17 @@ and writes `<dir>/product.json` (schema `vimmer-product/1`) with the media under
   (`P01`…), its address, alt text and size; and up to `--max-clips` clips;
 - the page's text once more with a `[P07]` line where each picture stands (`page.text_marked`):
   the words around a picture say what it shows, which its alt text rarely does.
-It fetches with the system's `curl`, one request at a time with a pause between them; on 429
-or 503 it waits (20, 60, 120 s) and tries again. Some shops still block it after many pictures
-(KINUJO answered 403); try later. Run again into the same folder: pictures already there are
-not fetched again. When the shop refuses its product data to curl but not to a browser, save
-`<shop>/products/<handle>.js` from the browser and give it with `--shop-data <file>`. The words
+It fetches with the system's `curl`, one request at a time with a pause between them. When the
+shop refuses curl (HTTP 403 or 429; KINUJO did after some forty pictures, then for its pages
+too), it switches to a headless Chrome for the rest (`--via auto`, the default): a small Node
+script (`vimmer-cli/scripts/browser_fetch.mjs`, embedded) starts Chrome with a new empty
+profile, opens the shop as a visitor would and fetches each file from inside the page, with
+the browser's own headers. `--via browser` uses Chrome from the start, `--via curl` never. Chrome
+is looked for in `VIMMER_CHROME`, `/Applications`, `~/Applications`, `~/Desktop` and through
+Spotlight; Node 22 or later (`VIMMER_NODE`). On 503 (and on 429 without Chrome) curl waits (20, 60,
+120 s) and tries again.
+Run again into the same folder: pictures already there are not fetched again.
+`--shop-data <file>` takes the shop's `<shop>/products/<handle>.js` saved by hand instead. The words
 and pictures are the shop's: use it for your own shop or with its permission.
 
 **A product video in one command.** `vimmer product video <url> -o <dir>` (or `vimmer product
@@ -1817,17 +1835,28 @@ showcase from it, and renders `<dir>/videos/<name>.mp4` (`vimmer_storyboard::pro
   path or picture address is sent. It writes every text and number slot, and each picture
   slot as a picture id (the template is shown to it with its picture slots as 4-character
   text slots), using only facts from the material; claims keep their ※ footnotes.
+- Claude also sees the pictures: a copy of each, 320 px on its longest side, after its id
+  (`product_video::thumbnail_plan`, at most 80), sent with the material and cached, so the
+  calls after the first read them from the cache. Without them it chose by the words around
+  a picture alone and took a silk texture for the opening, a gift-wrapping banner for the
+  concept and a moisture chart behind a colour-fading number (KINUJO mini iron). They add
+  about $0.04; `--no-thumbnails` leaves them out.
 - It is written in parts of at most 50 slots (`product_video::parts`, a group never split),
   one call each with the same material; later parts are told which pictures are taken. One
   reply for all 185 slots of Product showcase lost its connection before it ended.
-- The cost is printed and asked for first (about $0.20 with Sonnet in 5 calls for the KINUJO
-  dryer page);
+- The cost is printed and asked for first (about $0.23 with Sonnet in 5 calls for the KINUJO
+  mini iron page, pictures included);
   `--estimate` prints it and sends nothing, `--yes` does not ask. `--language zh|ja|en`
   (default: the page's), `--model`, `--template`.
 - The reply is checked like any template fill (one retry for values that do not fit), then
   made a row: each id becomes its file; an item with words but no picture is left out whole,
   and a part Claude left empty is left out of the video (not filled with the sample); a
   required picture it did not choose is the shop's first photo. Each such fix is printed.
+- `--also ja,en`: then the same video in those languages (`vimmer template translate`), from
+  this one: one import, one set of pictures, the words translated.
+- Each call is told what the earlier ones wrote (so a heading and its items fit, nothing
+  repeats): the second set of cards once repeated the first set's modes under the heading
+  "3种风嘴" because the heading was written in another call.
 - The row is written to `<dir>/rows.json` and rendered with `vimmer template batch`
   (`--no-render` stops before; arguments after `--` go to the render). Edit `rows.json` and
   run `vimmer template batch product-showcase --rows <dir>/rows.json -o <dir>/videos --render`

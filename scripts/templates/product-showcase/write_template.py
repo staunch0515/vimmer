@@ -329,13 +329,13 @@ def slots():
         ]
     for which in ("a", "b"):
         s += [
-            slot(f"cards_{which}_title", f"Cards {which.upper()} heading", "text", "三种模式" if which == "a" else "三种风嘴", "What the cards are (modes, attachments, steps).", max=24),
+            slot(f"cards_{which}_title", f"Cards {which.upper()} heading", "text", "三种模式" if which == "a" else "三种风嘴", "What the cards are (modes, attachments, steps)." + (" A different set from Cards A." if which == "b" else ""), max=24),
             slot(f"cards_{which}_image", f"Cards {which.upper()} picture", "image", "assets/photo-5.jpg", "Shown whole beside the cards."),
         ]
         for k in range(1, CARDS + 1):
             s += [
-                slot(f"card_{which}_{k}_title", f"Card {which.upper()}{k}", "text", f"项目 {k}", "A card's heading.", max=18),
-                slot(f"card_{which}_{k}_body", f"Card {which.upper()}{k} words", "text", "一句话说明。", "One sentence.", max=60),
+                slot(f"card_{which}_{k}_title", f"Card {which.upper()}{k}", "text", f"项目 {k}", f"A card's heading: one of the things cards_{which}_title names (one card each).", max=18),
+                slot(f"card_{which}_{k}_body", f"Card {which.upper()}{k} words", "text", "一句话说明。", f"One sentence about this card of cards_{which}_title.", max=60),
             ]
         s += [note_slot(f"cards_{which}_note", f"Cards {which.upper()} footnote"), spoken(f"narration_cards_{which}", f"Spoken cards {which.upper()}")]
     s.append(slot("functions_title", "Functions heading", "text", "FUNCTIONS", "The heading over the function grid.", max=24))
@@ -413,6 +413,7 @@ def main():
         "summary": "A full product video from its page: features, functions, reviews, specs.",
         "good_for": ["Product pages", "Online shops", "Product launches"],
         "poster_ms": 2600,
+        "limits": "full-width",
         "guidance": "Write a product video in the language of the page, using only what the page and the shop's data say: never invent numbers, awards, reviews or features. A claim keeps the footnote the page gives it (※本公司调查 …) in the matching note field. Reviews are quoted as the page quotes them, with the name and role it gives. Narration is spoken, one or two short sentences per part, adding to what is on screen rather than reading it out.",
         "slots": slots(),
         "groups": groups,

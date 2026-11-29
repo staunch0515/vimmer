@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 
 use crate::model::Language;
 use crate::template::{SlotKind, Template};
-use crate::template_ai::MAX_MATERIAL_CHARS;
+use crate::template_ai::{PictureFile, MAX_MATERIAL_CHARS, MAX_PICTURES};
 use crate::template_batch::file_name;
 
 /// The pictures of an import, by id (`P01`…), with their files, in the import's order.
@@ -35,6 +35,39 @@ pub fn pictures(doc: &Value) -> Vec<(String, String)> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The longest side of the copies shown to the model: enough to tell a product photo from a
+/// texture or a text banner, about 140 tokens for a square one.
+pub const THUMBNAIL_SIDE: u32 = 320;
+
+/// The size of a picture's copy for the model: [`THUMBNAIL_SIDE`] on its longest side, never
+/// larger than the picture.
+pub fn thumbnail_size(width: u32, height: u32) -> (u32, u32) {
+    let long = width.max(height).max(1);
+    if long <= THUMBNAIL_SIDE {
+        return (width, height);
+    }
+    let scale = |x: u32| ((u64::from(x) * u64::from(THUMBNAIL_SIDE) + u64::from(long) / 2) / u64::from(long)).max(1) as u32;
+    (scale(width), scale(height))
+}
+
+/// The copies to show the model (the first [`MAX_PICTURES`] pictures), to be written into
+/// `dir` as `<id>.jpg` at [`thumbnail_size`]; their sources are `pictures`.
+pub fn thumbnail_plan(doc: &Value, dir: &std::path::Path) -> Vec<PictureFile> {
+    doc["pictures"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, p)| p["file"].is_string())
+        .take(MAX_PICTURES)
+        .map(|(k, p)| {
+            let id = p["id"].as_str().map_or_else(|| picture_id(k), str::to_string);
+            let (w, h) = thumbnail_size(p["width"].as_u64().unwrap_or(0) as u32, p["height"].as_u64().unwrap_or(0) as u32);
+            PictureFile { file: dir.join(format!("{id}.jpg")), id, width: w, height: h }
+        })
+        .collect()
 }
 
 /// The id of the `k`-th picture (from 0): `P01`.
@@ -232,6 +265,22 @@ pub fn still_empty(seen: &Template, written: &Map<String, Value>) -> Option<Temp
     Some(part)
 }
 
+/// What earlier calls wrote, for the next call: `id (label): value` lines in the template's
+/// order (picture slots as their ids), empty values left out; at most `max_chars`.
+pub fn written_lines(seen: &Template, written: &Map<String, Value>, max_chars: usize) -> String {
+    let mut out = String::new();
+    for s in &seen.meta.slots {
+        let Some(v) = written.get(&s.id).filter(|v| !blank(Some(v))) else { continue };
+        let v = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        let line = format!("{} ({}): {}\n", s.id, s.label, v.replace('\n', " "));
+        if out.chars().count() + line.chars().count() > max_chars {
+            break;
+        }
+        out.push_str(&line);
+    }
+    out
+}
+
 /// One row for `vimmer template batch`, and what did not fit (one line each).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -373,6 +422,9 @@ mod tests {
         assert_eq!(language_of(&"大風量で速く乾かし、髪にツヤを与えます。".repeat(3)), Language::Ja);
         assert_eq!(language_of("A fast dryer for shiny hair"), Language::En);
         assert_eq!(video_name(&doc()), "silk-dryer");
+        assert_eq!((thumbnail_size(1600, 900), thumbnail_size(800, 1200), thumbnail_size(200, 100)), ((320, 180), (213, 320), (200, 100)));
+        let plan = thumbnail_plan(&doc(), Path::new("/t"));
+        assert_eq!(plan.iter().map(|p| (p.id.as_str(), p.file.to_str().unwrap(), p.width, p.height)).collect::<Vec<_>>(), [("P01", "/t/P01.jpg", 320, 320), ("P02", "/t/P02.jpg", 320, 180)]);
     }
 
     #[test]
@@ -397,6 +449,9 @@ mod tests {
         assert!(still_empty(&seen, &written).is_none());
         written.insert("specs_title".into(), json!(""));
         written.insert("review_1_quote".into(), json!(""));
+        let lines = written_lines(&seen, &written, 10_000);
+        assert!(lines.contains("cards_b_title (Cards B heading): x\n") && !lines.contains("specs_title"), "{lines}");
+        assert!(written_lines(&seen, &written, 40).chars().count() <= 40);
         let again = still_empty(&seen, &written).unwrap();
         assert_eq!(crate::template::ai_slots(&again.meta).into_iter().map(|s| s.id).collect::<Vec<_>>(), ["specs_title"], "a group's slot is not asked again");
     }

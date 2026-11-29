@@ -83,6 +83,31 @@ pub struct Slot {
     /// The text is spoken (narration), not shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken: bool,
+    /// Its `max` counts full-width characters ([`TemplateMeta::limits`] is `full-width`); set
+    /// by [`load`].
+    #[serde(skip)]
+    pub full_width: bool,
+}
+
+/// `limits` of a template whose text limits count full-width characters.
+pub const FULL_WIDTH: &str = "full-width";
+
+/// A text's length as a limit counts it: characters, or with `full_width` the width in
+/// full-width characters (a Chinese, Japanese or Korean character or a full-width sign is one;
+/// a letter, digit, space or other narrow character is half), so a limit written for Chinese
+/// holds about twice as many English letters, as the screen does.
+pub fn text_length(s: &str, full_width: bool) -> f64 {
+    if !full_width {
+        return s.chars().count() as f64;
+    }
+    s.chars().map(|c| if is_wide(c) { 1.0 } else { 0.5 }).sum()
+}
+
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF
+        | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60
+        | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
 }
 
 fn yes() -> bool {
@@ -120,9 +145,13 @@ impl Slot {
                     _ => return Err(bad("must be text".into())),
                 };
                 let max = slot.max.map_or(DEFAULT_TEXT_MAX, |m| m as usize);
-                let n = s.chars().count();
-                if n > max {
-                    return Err(bad(format!("is {n} characters; at most {max} fit")));
+                let n = text_length(&s, slot.full_width);
+                if n > max as f64 {
+                    return Err(bad(if slot.full_width {
+                        format!("is {n} wide (a letter or space counts half); at most {max} fit")
+                    } else {
+                        format!("is {n} characters; at most {max} fit")
+                    }));
                 }
                 if s.contains("{{") {
                     return Err(bad("must not contain `{{`".into()));
@@ -191,6 +220,11 @@ pub struct TemplateMeta {
     /// What a model is told about writing for this template.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
+    /// `full-width`: text limits count full-width characters, a narrow one counting half
+    /// ([`text_length`]), for a template whose limits were written for Chinese or Japanese and
+    /// that is also filled in English. Empty: characters.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub limits: String,
     pub slots: Vec<Slot>,
     /// Optional and repeated parts ([`crate::template_groups`]). Absent: every scene is always there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -230,10 +264,14 @@ fn read(path: &Path) -> Result<String, TemplateError> {
 /// Reads the template in `dir` and checks it ([`Template::check`]).
 pub fn load(dir: &Path) -> Result<Template, TemplateError> {
     let meta_path = dir.join("template.json");
-    let meta: TemplateMeta = serde_json::from_str(&read(&meta_path)?).map_err(|e| TemplateError::Parse {
+    let mut meta: TemplateMeta = serde_json::from_str(&read(&meta_path)?).map_err(|e| TemplateError::Parse {
         path: meta_path.display().to_string(),
         why: e.to_string(),
     })?;
+    let full_width = meta.limits == FULL_WIDTH;
+    for s in &mut meta.slots {
+        s.full_width = full_width;
+    }
     let tl_path = dir.join("timeline.json");
     let timeline: Value = serde_json::from_str(&read(&tl_path)?).map_err(|e| TemplateError::Parse {
         path: tl_path.display().to_string(),
@@ -359,6 +397,9 @@ impl Template {
         let m = &self.meta;
         if m.schema != SCHEMA {
             return Err(self.invalid(format!("schema is `{}`, expected `{SCHEMA}`", m.schema)));
+        }
+        if !m.limits.is_empty() && m.limits != FULL_WIDTH {
+            return Err(self.invalid(format!("limits is `{}`; `{FULL_WIDTH}` or nothing", m.limits)));
         }
         if m.id.is_empty() || !m.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(self.invalid("its id must be letters, digits, `-` and `_`"));
@@ -603,6 +644,9 @@ pub struct AiSlot {
     pub min: Option<f64>,
     pub required: bool,
     pub spoken: bool,
+    /// Text: `max` counts full-width characters, a narrow one half ([`text_length`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full_width: bool,
     /// The template's own example, to show the form and length (not to copy).
     pub example: Value,
 }
@@ -647,6 +691,7 @@ pub fn ai_slots(meta: &TemplateMeta) -> Vec<AiSlot> {
             min: s.min,
             required: s.required,
             spoken: s.spoken,
+            full_width: s.full_width && s.kind == SlotKind::Text,
             example: s.example.clone(),
         })
         .collect()
@@ -794,6 +839,22 @@ mod tests {
             }
             assert!(!ai_slots(&t.meta).is_empty());
         }
+    }
+
+    #[test]
+    fn full_width_limits_count_a_letter_as_half() {
+        assert_eq!(text_length("丝柔 Dryer。", true), 1.0 + 1.0 + 0.5 * 6.0 + 1.0);
+        assert_eq!(text_length("丝柔 Dryer。", false), 9.0);
+        let all: Vec<Slot> = serde_json::from_value(slots()).unwrap();
+        let mut slot = all.into_iter().find(|s| s.id == "title").unwrap();
+        slot.full_width = true;
+        let ok = |v: &str| slot.value(Some(&json!(v))).map(|_| ()).map_err(|e| e.to_string());
+        assert_eq!(ok("twenty letters fit!!"), Ok(()));
+        assert!(ok("twenty-one letters!!!").unwrap_err().contains("is 10.5 wide (a letter or space counts half); at most 10 fit"));
+        assert!(ok("十一个汉字太长了吧真的").is_err());
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates/product-showcase");
+        let t = load(&path).unwrap();
+        assert!(t.meta.slots.iter().all(|s| s.full_width) && ai_slots(&t.meta).iter().any(|s| s.full_width));
     }
 
     #[test]
