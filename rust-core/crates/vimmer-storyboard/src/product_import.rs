@@ -42,6 +42,9 @@ pub struct PageFacts {
 pub struct PageImage {
     pub url: String,
     pub alt: String,
+    /// Where its tag starts in the page's HTML (for [`marked_text`]).
+    #[serde(default)]
+    pub at: usize,
 }
 
 /// An attribute's value in a tag's text (`name="…"` or `name='…'`), HTML entities decoded.
@@ -181,7 +184,7 @@ pub fn page_facts(url: &str, html: &str) -> PageFacts {
                             f.videos.push(abs);
                         }
                     } else if name == "img" && seen_pictures.insert(picture_key(&abs)) {
-                        f.images.push(PageImage { url: abs, alt: attr(tag, "alt").unwrap_or_default() });
+                        f.images.push(PageImage { url: abs, alt: attr(tag, "alt").unwrap_or_default(), at: start });
                     }
                 }
             }
@@ -238,6 +241,13 @@ fn collect_products(v: &Value, out: &mut Vec<Value>) {
 /// The page's visible words, a line per block (scripts, styles and tags left out; blank lines
 /// and repeated lines dropped).
 pub fn visible_text(html: &str) -> String {
+    marked_text(html, &[])
+}
+
+/// [`visible_text`] with a mark on its own line where each picture stands: `marks` are the
+/// pictures' tag positions ([`PageImage::at`]) and their ids, written `[P07]`. The words around
+/// a mark say what the picture shows, which its alt text rarely does.
+pub fn marked_text(html: &str, marks: &[(usize, String)]) -> String {
     let lower = html.to_ascii_lowercase();
     let mut out = String::new();
     let mut i = 0;
@@ -253,6 +263,9 @@ pub fn visible_text(html: &str) -> String {
             }
             if block.contains(&name.as_str()) && name != "span" {
                 out.push('\n');
+            }
+            for (_, id) in marks.iter().filter(|(at, _)| *at == i) {
+                out.push_str(&format!("\n[{id}]\n"));
             }
             i = end + 1;
             continue;
@@ -356,7 +369,7 @@ pub fn shopify_product(v: &Value, url: &str, currency: Option<&str>) -> Product 
             .flatten()
             .filter_map(|x| x.as_str())
             .filter_map(|s| absolute(url, s))
-            .map(|u| PageImage { url: u, alt: String::new() })
+            .map(|u| PageImage { url: u, alt: String::new(), at: 0 })
             .collect(),
         description: visible_text(v["description"].as_str().unwrap_or("")),
         url: url.to_string(),
@@ -384,7 +397,7 @@ pub fn ld_product(v: &Value, url: &str) -> Product {
         currency: offer["priceCurrency"].as_str().map(String::from),
         variants: Vec::new(),
         options: Vec::new(),
-        images: images.into_iter().filter_map(|i| absolute(url, &i)).map(|u| PageImage { url: u, alt: String::new() }).collect(),
+        images: images.into_iter().filter_map(|i| absolute(url, &i)).map(|u| PageImage { url: u, alt: String::new(), at: 0 }).collect(),
         description: v["description"].as_str().unwrap_or("").to_string(),
         url: url.to_string(),
     }
@@ -445,6 +458,10 @@ mod tests {
         assert_eq!(f.product_links, ["https://kinujo.jp/zh/products/kinujo-iron-case", "https://kinujo.jp/zh/products/kinujo-silk-premium-dryer"]);
         assert!(f.text.contains("大风量速干&美艳") && !f.text.contains("color:red") && !f.text.contains("window.Shopify"));
         assert_eq!(footnotes(&f.text), ["※本公司调查。"]);
+        let marked = marked_text(PAGE, &[(f.images[0].at, "P01".into()), (f.images[1].at, "P02".into())]);
+        let lines: Vec<&str> = marked.lines().collect();
+        let at = lines.iter().position(|l| *l == "[P01]").expect("marked");
+        assert_eq!(&lines[at - 1..=at + 1], ["※本公司调查。", "[P01]", "[P02]"], "each picture where it stands: {marked}");
         assert_eq!(main_product_link("https://kinujo.jp/zh/pages/products_dryer_premium", &f.title, &f.product_links).unwrap(), "https://kinujo.jp/zh/products/kinujo-silk-premium-dryer");
         let p = ld_product(&f.ld_products[0], "https://kinujo.jp/x");
         assert_eq!((p.name.as_str(), p.price, p.currency.as_deref(), p.images[0].url.as_str()), ("Dryer", Some(49500.0), Some("JPY"), "https://kinujo.jp/img/a.jpg"));

@@ -123,6 +123,54 @@ const run = async (push: (s: Step) => void, setProject: (p: ProjectSummary, time
     return `${report.findings.length} finding(s), none about a missing file`;
   });
 
+  // ?folder=/abs/dir: a project folder outside the root (as `vimmer template batch` writes one),
+  // opened where it is with "Open folder…"; every file its timeline names must load from there.
+  const folder = params.get("folder");
+  if (folder) {
+    let opened: Awaited<ReturnType<typeof api.openProjectFolder>> | null = null;
+    await step("open a folder outside the projects root", async () => {
+      opened = await api.openProjectFolder(folder);
+      expect(opened.project.dir.replace(/\/+$/, "").endsWith(folder.replace(/\/+$/, "").split("/").pop()!), opened.project.dir);
+      expect(!opened.project.dir.startsWith(need("root")), "it was copied into the root");
+      expect((await api.listProjects()).some((p) => p.dir === opened!.project.dir), "not in the project list");
+      return `${opened.project.name} (${opened.project.origin}, ${(opened.project.durationMs / 1000).toFixed(1)} s)`;
+    });
+    await step("its files load from the folder in the webview", async () => {
+      expect(!!opened, "not opened");
+      const o = opened!;
+      const paths = new Set<string>();
+      JSON.stringify(JSON.parse(o.timelineJson), (_k, v) => {
+        if (typeof v === "string" && /^assets\/.+\.(png|jpe?g|webp|mp4|mov|webm|wav|mp3|m4a)$/i.test(v)) paths.add(v);
+        return v;
+      });
+      expect(paths.size > 0, "the timeline names no file");
+      const assets = await api.listAssets(o.project.dir, o.timelineJson);
+      let bytes = 0;
+      for (const path of paths) {
+        expect(assets.some((a) => a.path === path), `${path} is not a file of the project`);
+        bytes += Number((await loads(`${o.project.dir}/${path}`)).split(" ")[0]);
+      }
+      return `${paths.size} files, ${bytes} bytes`;
+    });
+    await step("its pre-render check finds every file", async () => {
+      const o = opened!;
+      const report = await checkProjectBeforeRender(o.project.dir, o.timelineJson);
+      const missing = report.findings.filter((f) => f.code.startsWith("assets.missing"));
+      expect(missing.length === 0, JSON.stringify(missing));
+      return `${report.findings.length} finding(s), none about a missing file`;
+    });
+    await step("a folder that is not a project says so", async () => {
+      try {
+        await api.openProjectFolder(need("root"));
+      } catch (e) {
+        const text = e instanceof Error ? e.message : String(e);
+        expect(text.includes("is not a Vimmer project"), text);
+        return text;
+      }
+      throw new Error("the projects root opened as a project");
+    });
+  }
+
   if (params.get("render") === "1") {
     await step("render into the project", async () => {
       const finished = await new Promise<ProjectRenderFinished>((resolve, reject) => {
@@ -176,6 +224,30 @@ const run = async (push: (s: Step) => void, setProject: (p: ProjectSummary, time
     );
     expect(refused, "saving into /tmp was accepted");
     return "refused";
+  });
+
+  await step("recipes are listed and refuse a bad address and an unconfirmed start (free)", async () => {
+    const recipes = await api.listRecipes();
+    const product = recipes.find((r) => r.id === "product-page");
+    expect(!!product && product.problems.length === 0, `the product page recipe: ${JSON.stringify(product)}`);
+    const bad = await api.recipeRead("product-page", "shop.example.com/x").then(
+      () => "accepted",
+      (e) => String(e),
+    );
+    expect(bad.includes("https://"), `a page without https:// was accepted: ${bad}`);
+    const unconfirmed = await invoke("recipe_make_start", {
+      args: { read: "never-read", items: null, language: "zh", also: ["en"], model: "claude-sonnet-5-5", pictures: true, confirmed: false },
+    }).then(
+      () => "accepted",
+      (e) => String(e),
+    );
+    expect(unconfirmed.includes("confirmed"), `an unconfirmed start was accepted: ${unconfirmed}`);
+    const unread = await api.recipeEstimate({ read: "never-read", items: null, language: "zh", also: [], model: "claude-sonnet-5-5", pictures: true }).then(
+      () => "estimated",
+      (e) => String(e),
+    );
+    expect(unread.includes("no longer here"), `an estimate of a read that does not exist: ${unread}`);
+    return `${recipes.length} recipe(s); refused before anything is sent`;
   });
 
   if (params.get("generate") === "1") {

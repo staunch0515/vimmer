@@ -9,7 +9,10 @@
 //!
 //! **What is sent** (and nothing else): the template's name, description and guidance, its text
 //! and number slots ([`template::ai_slots`]: id, label, kind, hint, limits, required, spoken,
-//! example), the language, and the description. No file, no path, no timeline, no project name.
+//! example), the language, the description, and the material when the caller gives one (a
+//! product page's text, its pictures named by id), and small copies of those pictures when the
+//! caller gives them ([`PictureFile`], sent as images after their ids). No path, no timeline, no
+//! project name.
 //!
 //! Nothing here writes a timeline: the result is the values, for the caller to show, edit and
 //! pass to [`Template::fill`].
@@ -32,11 +35,30 @@ pub const MODELS: [&str; 3] = crate::cut::MODELS;
 pub const DEFAULT_EFFORT: &str = "low";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_DESCRIPTION_CHARS: usize = 4_000;
+/// The material (a product page's text and pictures) may be longer than a description.
+pub const MAX_MATERIAL_CHARS: usize = 40_000;
+/// Pictures shown with the material, at most (`fill_template.py` checks the same).
+pub const MAX_PICTURES: usize = 80;
+
+/// A picture shown to the model after its id: a small JPEG the caller made (the helper reads
+/// the file and sends it as an image; the path is not sent).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PictureFile {
+    pub id: String,
+    pub file: PathBuf,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What a picture costs in input tokens (about width × height / 750), with its id.
+pub fn picture_tokens(p: &PictureFile) -> u64 {
+    (u64::from(p.width) * u64::from(p.height)).div_ceil(750) + 6
+}
 /// Values turned down are sent back this many times.
 pub const MAX_RETRIES: u32 = 1;
 
 /// Fixed input of every request (the instructions), for the estimate.
-pub const PROMPT_TOKENS: u64 = 1_100;
+pub const PROMPT_TOKENS: u64 = 1_500;
 /// Per slot: its entry in the reply schema (input), and its key and punctuation in the reply.
 pub const SCHEMA_TOKENS_PER_SLOT: u64 = 25;
 pub const OUTPUT_TOKENS_PER_SLOT: u64 = 12;
@@ -56,6 +78,14 @@ pub struct FillOptions {
     pub timeout: Duration,
     /// When set, each raw API reply is saved here as `fill-reply-<attempt>.json`.
     pub record_dir: Option<PathBuf>,
+    /// The source to write from, besides the description: a product page's text and pictures
+    /// (`product_video::material`). Sent as data; every fact comes from it.
+    pub material: Option<String>,
+    /// Pictures shown with the material, each after its id (at most [`MAX_PICTURES`]).
+    pub pictures: Vec<PictureFile>,
+    /// What earlier calls for the same video wrote (`slot: value` lines), when a template is
+    /// written in parts: this call's values fit them.
+    pub written: Option<String>,
 }
 
 impl FillOptions {
@@ -68,6 +98,9 @@ impl FillOptions {
             max_tokens: None,
             timeout: DEFAULT_TIMEOUT,
             record_dir: None,
+            material: None,
+            pictures: Vec::new(),
+            written: None,
         }
     }
 }
@@ -89,6 +122,12 @@ pub fn problem(template: &Template, opts: &FillOptions) -> Option<String> {
     if description.chars().count() > MAX_DESCRIPTION_CHARS {
         return Some(format!("the description is longer than {MAX_DESCRIPTION_CHARS} characters"));
     }
+    if opts.material.as_ref().is_some_and(|m| m.chars().count() > MAX_MATERIAL_CHARS) {
+        return Some(format!("the material is longer than {MAX_MATERIAL_CHARS} characters"));
+    }
+    if opts.pictures.len() > MAX_PICTURES {
+        return Some(format!("more than {MAX_PICTURES} pictures"));
+    }
     if !MODELS.contains(&opts.model.as_str()) {
         return Some(format!("unknown model {} (one of {})", opts.model, MODELS.join(", ")));
     }
@@ -100,7 +139,7 @@ pub fn problem(template: &Template, opts: &FillOptions) -> Option<String> {
 
 /// One slot as the request carries it. A number slot without an upper limit has `max: null`.
 fn slot_json(s: &AiSlot) -> Value {
-    json!({
+    let mut v = json!({
         "id": s.id,
         "label": s.label,
         "kind": s.kind,
@@ -110,7 +149,11 @@ fn slot_json(s: &AiSlot) -> Value {
         "required": s.required,
         "spoken": s.spoken,
         "example": s.example,
-    })
+    });
+    if s.full_width {
+        v["full_width"] = json!(true);
+    }
+    v
 }
 
 /// The helper's request (everything that is sent; see the module docs).
@@ -132,6 +175,15 @@ pub fn request(template: &Template, opts: &FillOptions, history: &[(String, Stri
     let groups = template::ai_groups(m);
     if !groups.is_empty() {
         req["groups"] = serde_json::to_value(groups).expect("serializes");
+    }
+    if let Some(material) = opts.material.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        req["material"] = json!(material);
+    }
+    if let Some(w) = opts.written.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
+        req["written"] = json!(w);
+    }
+    if !opts.pictures.is_empty() {
+        req["pictures"] = opts.pictures.iter().map(|p| json!({"id": p.id, "file": p.file})).collect();
     }
     req
 }
@@ -163,11 +215,11 @@ pub fn estimate(template: &Template, opts: &FillOptions) -> Result<FillEstimate,
         .map(|s| rough_tokens(&s.id) + rough_tokens(&s.label) + rough_tokens(&s.hint) + rough_tokens(&s.example.to_string()) + 20)
         .sum();
     let n = slots.len() as u64;
-    let input = PROMPT_TOKENS + SCHEMA_TOKENS_PER_SLOT * n + about + listed + rough_tokens(opts.description.trim()) + 60;
+    let input = PROMPT_TOKENS + SCHEMA_TOKENS_PER_SLOT * n + about + listed + rough_tokens(opts.description.trim()) + opts.material.as_deref().map_or(0, rough_tokens) + opts.pictures.iter().map(picture_tokens).sum::<u64>() + opts.written.as_deref().map_or(0, rough_tokens) + 60;
     // The values: every text slot written to its limit (about 4 characters a token in English,
     // 2 in Chinese and Japanese, whose lines are also shorter than the limits allow).
     let per_token = if opts.language == Language::En { 4 } else { 2 };
-    let text: u64 = slots.iter().filter(|s| s.kind == SlotKind::Text).map(|s| (s.max as u64).div_ceil(per_token)).sum();
+    let text: u64 = slots.iter().filter(|s| s.kind == SlotKind::Text).map(|s| (s.max as u64 * if s.full_width && per_token == 4 { 2 } else { 1 }).div_ceil(per_token)).sum();
     let numbers = slots.iter().filter(|s| s.kind == SlotKind::Number).count() as u64 * 4;
     let output = OUTPUT_TOKENS_BASE + OUTPUT_TOKENS_PER_SLOT * n + text + numbers;
     // As `cut::estimate`: no cache hit, the instructions written to the cache.

@@ -1,0 +1,174 @@
+{
+  "schema": "vimmer-recipe/1",
+  "id": "amazon-product",
+  "name": "Amazon product video",
+  "description": "A landscape product video from an Amazon product page (amazon.co.jp, amazon.com and the other Amazon shops), using only what the page says: its title, price, rating, feature bullets, details and pictures. Never invent numbers, awards or reviews. Narration is spoken, one or two short sentences per part.",
+  "button": "From an Amazon product page",
+  "input": {
+    "kind": "url",
+    "prompt": "Paste the Amazon product page's address",
+    "placeholder": "https://www.amazon.co.jp/dp/…",
+    "url_patterns": [
+      "https://www.amazon.*/*",
+      "https://amazon.*/*"
+    ]
+  },
+  "read": {
+    "fetch": {
+      "via": "browser",
+      "wait_css": "#productTitle",
+      "pictures": {
+        "min_side": 500,
+        "max": 20,
+        "only_in_css": "#altImages",
+        "skip_url": [
+          "play-button",
+          "overlay"
+        ]
+      }
+    },
+    "fields": [
+      {
+        "id": "name",
+        "label": "Product title",
+        "from": [
+          {
+            "css": "#productTitle"
+          },
+          {
+            "meta": "og:title"
+          }
+        ],
+        "required": true
+      },
+      {
+        "id": "brand",
+        "label": "Brand",
+        "from": [
+          {
+            "table": [
+              "ブランド",
+              "品牌",
+              "Brand"
+            ]
+          },
+          {
+            "css": "#bylineInfo"
+          }
+        ]
+      },
+      {
+        "id": "price",
+        "label": "Price",
+        "from": [
+          {
+            "css": "#corePrice_feature_div .a-offscreen"
+          },
+          {
+            "css": "#corePriceDisplay_desktop_feature_div .a-offscreen"
+          },
+          {
+            "css": ".a-price .a-offscreen"
+          }
+        ],
+        "type": "money"
+      },
+      {
+        "id": "rating",
+        "label": "Rating",
+        "from": {
+          "css": "#acrPopover .a-icon-alt"
+        }
+      },
+      {
+        "id": "reviews",
+        "label": "Number of ratings",
+        "from": {
+          "css": "#acrCustomerReviewText"
+        },
+        "type": "number"
+      },
+      {
+        "id": "features",
+        "label": "Feature bullets",
+        "from": [
+          {
+            "css_all": "#feature-bullets li span.a-list-item"
+          },
+          {
+            "css_all": "#productFactsDesktopExpander ul li span.a-list-item"
+          }
+        ],
+        "type": "list"
+      },
+      {
+        "id": "facts",
+        "label": "Product facts",
+        "from": {
+          "css_all": ".product-facts-detail"
+        },
+        "type": "list"
+      }
+    ]
+  },
+  "template": {
+    "id": "product-showcase"
+  },
+  "fill": {
+    "direct": {
+      "price": "{{price}}",
+      "brand": "{{brand|max:24}}"
+    },
+    "claude": {
+      "slots": "rest",
+      "see_pictures": true,
+      "material": [
+        "fields",
+        "page_text",
+        "pictures"
+      ],
+      "guidance": "This is an Amazon product page: the shop's words are the title, the feature bullets and the details table. Ignore other products, ads, delivery and payment notes on the page. Write the product name short (the title is long). The price is the shop's price at the time the page was read.",
+      "picture_rules": "The pictures are the product's own photos from the page's gallery; the first is usually the main one on white."
+    },
+    "checks": [
+      {
+        "slot": "price",
+        "equals": "{{price}}"
+      }
+    ]
+  },
+  "languages": {
+    "standard": "source",
+    "offer": [
+      "zh",
+      "ja",
+      "en"
+    ]
+  },
+  "video": {
+    "name": "{{name|max:40}}"
+  },
+  "samples": [
+    {
+      "input": "samples/sample-boots.html",
+      "url": "https://www.amazon.co.jp/dp/B000SAMPLE",
+      "expect": {
+        "fields": {
+          "name": "サンプル ブーツ メンズ 防水 レザー 6インチ",
+          "price": 19800,
+          "brand": "サンプル",
+          "reviews": 1234,
+          "features": [
+            "防水レザーで雨の日も快適。",
+            "クッション性の高いインソール。",
+            "滑りにくいラバーソール。"
+          ]
+        },
+        "slots": {
+          "price": 19800,
+          "brand": "サンプル"
+        }
+      }
+    }
+  ]
+}

@@ -36,9 +36,9 @@ export const Toolbar = (p: Props) => {
       {p.onHome && <button className="btn ghost" onClick={p.onHome} title="All projects">Projects</button>}
       {/* 偏好设置: the desktop app only (where there is a Projects button). */}
       {p.onHome && <PreferencesButton />}
-      {/* Desktop app: a video is a project; New and Open go to the projects screen. */}
+      {/* Desktop app: a video is a project; New goes to the projects screen, Open asks for a project folder. */}
       <button className="btn ghost" onClick={p.onNew} title={p.onHome ? "New project (⌘N)" : "New (⌘N)"}>New</button>
-      <button className="btn ghost" onClick={p.onOpen} title={p.onHome ? "Open a project (⌘O)" : "Open (⌘O)"}>Open</button>
+      <button className="btn ghost" onClick={p.onOpen} title={p.onHome ? "Open a project folder, also one outside the projects folder (⌘O)" : "Open (⌘O)"} data-open>Open</button>
       <button className="btn ghost" onClick={p.onSave} title={p.onHome ? "Save the project (⌘S)" : "Save (⌘S)"}>Save</button>
       {p.onHome ? (
         <button className="btn ghost" onClick={p.onSaveAs} title="Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)" data-export>Export…</button>

@@ -575,11 +575,20 @@ export const App = () => {
     setError(null);
   };
 
-  /** Opens a plain timeline file. Resolves to whether one was opened. */
+  /** Opens a project folder (desktop app) or a plain timeline file (browser). Resolves to whether one was opened. */
   const doOpen = async (): Promise<boolean> => {
     if (inTauri()) {
-      setScreen("home");
-      return false;
+      // Any folder with a timeline.json, also one outside the projects root (such as one
+      // `vimmer template batch` wrote): it opens where it is. One that is not a project says so.
+      try {
+        const folder = await tauriApi.pickProjectFolder();
+        if (!folder) return false;
+        await openProject(await tauriApi.openProjectFolder(folder));
+        return true;
+      } catch (e) {
+        setError(`Could not open the folder: ${errorText(e)}`);
+        return false;
+      }
     }
     if (!(await discardOk())) return false;
     try {

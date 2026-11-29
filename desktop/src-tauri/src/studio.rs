@@ -198,6 +198,9 @@ pub struct Settings {
     pub root: Option<String>,
     /// Project folders, most recently opened first.
     pub recent: Vec<String>,
+    /// Project folders outside the root that the user opened with "Open folder" (for example a
+    /// folder `vimmer template batch` wrote). They are projects like the ones in the root.
+    pub linked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -389,15 +392,88 @@ impl Studio {
     }
 
     /// The folder of a project the webview names. It must be a project directly inside the
-    /// projects root, so a command can never be pointed at another folder.
+    /// projects root, or one the user opened from elsewhere ([`Self::open_folder`]), so a command
+    /// can never be pointed at another folder.
     pub fn project(&self, dir: &str) -> Result<PathBuf, String> {
         let not_a_project = || format!("{dir} is not a project in {}", self.root().display());
-        let root = self.root().canonicalize().map_err(|_| not_a_project())?;
         let path = Path::new(dir).canonicalize().map_err(|_| not_a_project())?;
-        if path.parent() != Some(root.as_path()) || !path.join(PROJECT_FILE).is_file() {
+        if !path.join(PROJECT_FILE).is_file() {
             return Err(not_a_project());
         }
-        Ok(path)
+        let in_root = self.root().canonicalize().is_ok_and(|root| path.parent() == Some(root.as_path()));
+        if in_root || self.linked().contains(&path) {
+            Ok(path)
+        } else {
+            Err(not_a_project())
+        }
+    }
+
+    /// The project folders outside the root that were opened with "Open folder" and still exist.
+    pub fn linked(&self) -> Vec<PathBuf> {
+        self.settings().linked.iter().filter_map(|d| Path::new(d).canonicalize().ok()).collect()
+    }
+
+    /// Opens a project folder the user picked, wherever it is. A folder in the root is opened as
+    /// it is. Any other folder with a `timeline.json` (as `vimmer template fill` / `batch` and
+    /// `vimmer product video` write them) becomes a project where it is: a `project.json` is
+    /// written next to the timeline when it has none, and the folder is remembered, so its files
+    /// (paths relative to the folder) load, and saving, assets and renders work as in the root.
+    pub fn open_folder(&self, folder: &str) -> Result<OpenedProject, String> {
+        let given = Path::new(folder);
+        let dir = given.canonicalize().map_err(|_| format!("The folder {folder} does not exist."))?;
+        if !dir.is_dir() {
+            return Err(format!("{folder} is not a folder."));
+        }
+        let shown = dir.display().to_string();
+        let timeline = dir.join(TIMELINE_FILE);
+        if !timeline.is_file() {
+            return Err(format!(
+                "“{shown}” is not a Vimmer project: it has no {TIMELINE_FILE}. Pick the folder that holds the video's {TIMELINE_FILE} (for a template batch, one of the folders in videos/)."
+            ));
+        }
+        let raw = fs::read_to_string(&timeline).map_err(|e| format!("Could not read {}: {e}", timeline.display()))?;
+        if let Err(e) = serde_json::from_str::<vimmer_dsl::VideoTimeline>(&raw) {
+            return Err(format!("“{shown}” is not a Vimmer project: its {TIMELINE_FILE} is not a Vimmer timeline ({e})."));
+        }
+        let meta_file = dir.join(PROJECT_FILE);
+        if meta_file.exists() {
+            read_meta(&dir)?;
+        } else {
+            let (duration_ms, orientation) = timeline_facts(&raw).unwrap_or((0, "landscape"));
+            let created_ms = fs::metadata(&timeline)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_else(now_ms);
+            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("Untitled").to_string();
+            let meta = ProjectMeta {
+                schema: SCHEMA.into(),
+                id: new_id(),
+                name,
+                created_ms,
+                updated_ms: created_ms,
+                lang: None,
+                orientation: orientation.into(),
+                duration_ms,
+                origin: "opened".into(),
+                imported_from: None,
+                renders: Vec::new(),
+                thumb_source: None,
+            };
+            write_meta(&dir, &meta)?;
+        }
+        let in_root = self.root().canonicalize().is_ok_and(|root| dir.parent() == Some(root.as_path()));
+        if !in_root && !self.linked().contains(&dir) {
+            let mut settings = self.settings();
+            settings.linked.retain(|d| Path::new(d).canonicalize().is_ok_and(|p| p != dir));
+            settings.linked.insert(0, shown.clone());
+            self.save_settings(&settings)?;
+        }
+        if !dir.join(THUMB_FILE).is_file() {
+            let _ = self.touch_thumbnail(&dir);
+        }
+        self.open(&shown)
     }
 
     /// Every project in the root, most recently changed first.
@@ -410,6 +486,7 @@ impl Studio {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.is_dir())
+            .chain(self.linked())
             .filter_map(|dir| read_meta(&dir).ok().map(|m| summary(&dir, &m)))
             .collect();
         out.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms).then_with(|| a.name.cmp(&b.name)));
@@ -503,20 +580,24 @@ impl Studio {
     fn forget(&self, dir: &Path, replacement: Option<&Path>) {
         let mut settings = self.settings();
         let entry = dir.display().to_string();
-        match replacement {
-            Some(new) => {
-                for d in &mut settings.recent {
-                    if *d == entry {
-                        *d = new.display().to_string();
+        for list in [&mut settings.recent, &mut settings.linked] {
+            match replacement {
+                Some(new) => {
+                    for d in list.iter_mut() {
+                        if *d == entry {
+                            *d = new.display().to_string();
+                        }
                     }
                 }
+                None => list.retain(|d| *d != entry),
             }
-            None => settings.recent.retain(|d| *d != entry),
         }
         // A renamed project may land on a path that is already listed (a stale entry of a project
         // that had this name before): keep each folder once.
         let mut seen = std::collections::HashSet::new();
         settings.recent.retain(|d| seen.insert(d.clone()));
+        let mut seen = std::collections::HashSet::new();
+        settings.linked.retain(|d| seen.insert(d.clone()));
         let _ = self.save_settings(&settings);
     }
 
@@ -585,12 +666,15 @@ impl Studio {
     }
 
     /// A copy of the project (timeline, assets, source) without its renders.
+    /// The copy goes into the projects root, also for a project opened from another folder.
     pub fn duplicate(&self, dir: &str) -> Result<ProjectSummary, String> {
         let dir = self.project(dir)?;
         let mut meta = read_meta(&dir)?;
-        let root = dir.parent().ok_or("The project has no parent folder.")?;
+        let root = self.root();
+        fs::create_dir_all(&root).map_err(|e| format!("Could not create {}: {e}", root.display()))?;
+        let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
         let name = format!("{} copy", meta.name);
-        let target = unique_dir(root, &sanitize_name(&name));
+        let target = unique_dir(&root, &sanitize_name(&name));
         copy_dir(&dir, &target, &[RENDERS_DIR, crate::history::HISTORY_DIR]).map_err(|e| format!("Could not copy {}: {e}", dir.display()))?;
         fs::create_dir_all(target.join(RENDERS_DIR)).map_err(|e| e.to_string())?;
         let now = now_ms();
@@ -823,10 +907,14 @@ pub fn studio(app: &AppHandle) -> Result<Studio, String> {
     })
 }
 
-/// Lets the webview load thumbnails, assets and renders of the projects root.
+/// Lets the webview load thumbnails, assets and renders of the projects root and of the project
+/// folders opened from elsewhere.
 pub fn allow_root(app: &AppHandle) {
     if let Ok(studio) = studio(app) {
         let _ = app.asset_protocol_scope().allow_directory(studio.root(), true);
+        for dir in studio.linked() {
+            let _ = app.asset_protocol_scope().allow_directory(dir, true);
+        }
     }
 }
 
@@ -879,6 +967,16 @@ pub async fn create_project(
 pub async fn open_project(app: AppHandle, dir: String) -> Result<OpenedProject, String> {
     let studio = studio(&app)?;
     blocking(move || studio.open(&dir)).await
+}
+
+/// "Open folder": opens a project folder anywhere (see [`Studio::open_folder`]).
+#[tauri::command]
+pub async fn open_project_folder(app: AppHandle, path: String) -> Result<OpenedProject, String> {
+    let studio = studio(&app)?;
+    let opened = blocking(move || studio.open_folder(&path)).await?;
+    // Its files (thumbnail, assets, renders) load from the folder itself.
+    let _ = app.asset_protocol_scope().allow_directory(&opened.project.dir, true);
+    Ok(opened)
 }
 
 #[tauri::command]
@@ -939,7 +1037,7 @@ pub async fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
     blocking(move || {
         let root = studio.root().canonicalize().map_err(|e| e.to_string())?;
         let target = Path::new(&path).canonicalize().map_err(|_| format!("{path} does not exist"))?;
-        if !target.starts_with(&root) {
+        if !target.starts_with(&root) && !studio.linked().iter().any(|d| target.starts_with(d)) {
             return Err(format!("{path} is not inside {}", root.display()));
         }
         Command::new("open").arg("-R").arg(&target).status().map_err(|e| e.to_string())?;
@@ -1334,5 +1432,89 @@ pub(crate) mod tests {
         fs::write(&json, VO_TIMELINE).unwrap();
         let got = fx.studio.import_timeline(&json.display().to_string()).unwrap();
         assert!(got.missing.contains(&"assets/recordings/voiceover-1.wav".to_string()), "{got:?}");
+    }
+
+    /// A folder as `vimmer template batch` writes it: `timeline.json` and its pictures, no project.json.
+    fn cli_folder(base: &Path, name: &str) -> PathBuf {
+        let dir = base.join("kinujo-auto/videos").join(name);
+        fs::create_dir_all(dir.join("assets/rows")).unwrap();
+        fs::write(dir.join("assets/rows/page-01.png"), b"png").unwrap();
+        let timeline = r#"{"fps":30,"resolution":{"width":1080,"height":1920},"scenes":[{"id":"s1","duration_ms":3000,"text":"Hi","image":"assets/rows/page-01.png","motion":"static","audio":null}],"subtitles":[]}"#;
+        fs::write(dir.join(TIMELINE_FILE), timeline).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_folder_outside_the_root_opens_in_place_and_stays_a_project() {
+        let fx = Fixture::new("open-folder");
+        let dir = cli_folder(&fx.root, "silk-dryer");
+        let opened = fx.studio.open_folder(&dir.display().to_string()).unwrap();
+        assert_eq!(opened.project.dir, dir.display().to_string());
+        assert_eq!(opened.project.name, "silk-dryer");
+        assert_eq!(opened.project.origin, "opened");
+        assert_eq!(opened.project.orientation, "portrait");
+        assert_eq!(opened.project.duration_ms, 3000);
+        assert!(opened.timeline_json.contains("assets/rows/page-01.png"));
+        // Nothing was copied: the folder itself is the project now.
+        assert!(dir.join(PROJECT_FILE).is_file());
+        assert!(!fx.studio.root().join("silk-dryer").exists());
+        assert_eq!(fx.studio.settings().linked, [dir.display().to_string()]);
+
+        // Every command that names a project reaches it, as one in the root.
+        assert_eq!(fx.studio.project(&opened.project.dir).unwrap(), dir);
+        assert!(fx.studio.list().iter().any(|p| p.dir == opened.project.dir));
+        assert_eq!(fx.studio.settings_view().recent[0].dir, opened.project.dir);
+        let assets = fx.studio.assets(&opened.project.dir, &opened.timeline_json).unwrap();
+        assert!(assets.iter().any(|a| a.path == "assets/rows/page-01.png"), "{assets:?}");
+        fx.studio.save(&opened.project.dir, &opened.timeline_json).unwrap();
+        assert_eq!(fx.studio.open(&opened.project.dir).unwrap().project.name, "silk-dryer");
+
+        // Opening it again keeps its project.json (and the one entry).
+        let id = read_meta(&dir).unwrap().id;
+        fx.studio.open_folder(&format!("{}/", dir.display())).unwrap();
+        assert_eq!(read_meta(&dir).unwrap().id, id);
+        assert_eq!(fx.studio.settings().linked.len(), 1);
+
+        // A copy goes into the root; a rename follows the folder; the Trash forgets it.
+        let copy = fx.studio.duplicate(&opened.project.dir).unwrap();
+        assert_eq!(Path::new(&copy.dir).parent(), Some(fx.studio.root().canonicalize().unwrap().as_path()));
+        let renamed = fx.studio.rename(&opened.project.dir, "Silk dryer").unwrap();
+        assert_eq!(Path::new(&renamed.dir), dir.with_file_name("Silk dryer"));
+        assert_eq!(fx.studio.settings().linked, [renamed.dir.clone()]);
+        assert!(fx.studio.project(&renamed.dir).is_ok());
+        fx.studio.trash_project(&renamed.dir).unwrap();
+        assert!(fx.studio.settings().linked.is_empty());
+    }
+
+    #[test]
+    fn a_folder_without_a_timeline_is_not_a_project() {
+        let fx = Fixture::new("open-folder-bad");
+        let plain = fx.root.join("Pictures");
+        fs::create_dir_all(&plain).unwrap();
+        let err = fx.studio.open_folder(&plain.display().to_string()).unwrap_err();
+        assert!(err.contains("is not a Vimmer project") && err.contains("timeline.json"), "{err}");
+        assert!(!plain.join(PROJECT_FILE).exists(), "nothing is written into a folder that is not a project");
+
+        fs::write(plain.join(TIMELINE_FILE), r#"{"name":"some other app"}"#).unwrap();
+        let err = fx.studio.open_folder(&plain.display().to_string()).unwrap_err();
+        assert!(err.contains("not a Vimmer timeline"), "{err}");
+        assert!(!plain.join(PROJECT_FILE).exists());
+
+        let err = fx.studio.open_folder(&fx.root.join("nowhere").display().to_string()).unwrap_err();
+        assert!(err.contains("does not exist"), "{err}");
+        assert!(fx.studio.settings().linked.is_empty());
+        // Still out of reach for every other command.
+        assert!(fx.studio.project(&plain.display().to_string()).is_err());
+    }
+
+    #[test]
+    fn opening_a_folder_of_the_root_is_opening_that_project() {
+        let fx = Fixture::new("open-folder-root");
+        let made = fx.studio.create("Demo", None, "landscape").unwrap();
+        let opened = fx.studio.open_folder(&made.dir).unwrap();
+        assert_eq!(opened.project.dir, made.dir);
+        assert_eq!(opened.project.origin, "blank");
+        assert!(fx.studio.settings().linked.is_empty());
+        assert_eq!(fx.studio.list().len(), 1);
     }
 }

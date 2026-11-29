@@ -331,7 +331,19 @@ def call_api(client, params):
     except anthropic.APITimeoutError:
         raise Failure("timeout", "the API request timed out")
     except anthropic.APIConnectionError as e:
-        raise Failure("connection", f"could not reach the API: {e}")
+        # "Connection error." alone does not say what failed: name the causes (a refused
+        # connection, a proxy, a connection cut while sending a large request…).
+        causes, c = [], e.__cause__ or e.__context__
+        while c is not None and len(causes) < 4:
+            causes.append(f"{type(c).__name__}: {c}".strip().rstrip(":"))
+            c = c.__cause__ or c.__context__
+        proxy = [k for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy") if os.environ.get(k)]
+        detail = f" ({'; '.join(causes)})" if causes else ""
+        host = str(getattr(getattr(client, "base_url", None), "host", "") or "")
+        if host:
+            detail += f"; connecting to {host}" + (" (set by ANTHROPIC_BASE_URL)" if os.environ.get("ANTHROPIC_BASE_URL") else "")
+        via = f"; a proxy is set ({', '.join(proxy)})" if proxy else ""
+        raise Failure("connection", f"could not reach the API: {e}{detail}{via}")
 
 
 def generate(req, prompt_file, schema_file, client_factory=make_client, record=None):

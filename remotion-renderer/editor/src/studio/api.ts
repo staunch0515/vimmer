@@ -14,6 +14,12 @@ import type {
   GenerateArgs,
   GenerateFinished,
   GenerateProgress,
+  RecipeEstimate,
+  RecipeFinished,
+  RecipeInfo,
+  RecipeMakeArgs,
+  RecipeProgress,
+  RecipeReadDone,
   ImportedAsset,
   ImportedProject,
   ExportedTimeline,
@@ -67,6 +73,10 @@ export interface StudioApi {
   /** A scene template filled and fitted for the timeline of project `dir`, with a free id; its files are copied into the project. */
   fillSceneTemplate(args: SceneFillArgs): Promise<FilledScene>;
   openProject(dir: string): Promise<OpenedProject>;
+  /** Opens a project folder anywhere, where it is: one of the projects root, or any folder with a
+   *  `timeline.json` (as `vimmer template fill` / `batch` write them), which then stays in the list.
+   *  Throws with a message saying why when the folder is not a Vimmer project. */
+  openProjectFolder(path: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
   saveProject(dir: string, timelineJson: string, kind?: SaveKind): Promise<SavedProject>;
   /** The project's saved versions, newest first (every save leaves one; see history.rs). */
@@ -139,6 +149,21 @@ export interface StudioApi {
   cancelGenerate(): Promise<boolean>;
   onGenerate(onProgress: (p: GenerateProgress) => void, onFinished: (f: GenerateFinished) => void): Promise<() => void>;
 
+  // Make from… (recipes)
+  listRecipes(): Promise<RecipeInfo[]>;
+  /** Checks a recipe folder and adds it to the app's recipes. */
+  importRecipe(path: string): Promise<RecipeInfo>;
+  /** Reads the address or file (free). The result arrives through `onRecipe`. */
+  recipeRead(recipe: string, input: string): Promise<{ job: string }>;
+  /** What Claude costs for the chosen items and languages. Free. */
+  recipeEstimate(args: RecipeMakeArgs): Promise<RecipeEstimate>;
+  /** Makes the videos. Call only after the user confirmed the estimate. */
+  recipeMake(args: RecipeMakeArgs): Promise<{ job: string }>;
+  recipeCancel(): Promise<boolean>;
+  onRecipe(handlers: { progress: (p: RecipeProgress) => void; read: (r: RecipeReadDone) => void; finished: (f: RecipeFinished) => void }): Promise<() => void>;
+  /** A data file for a recipe (null: cancelled). */
+  pickDataFile(extensions: string[]): Promise<string | null>;
+
   // The shell: files, dialogs, drops
   /** A URL the webview can load for a file on disk (thumbnail, asset, render). */
   fileUrl(path: string, version?: number): string;
@@ -147,10 +172,15 @@ export interface StudioApi {
   pickVideoFile(): Promise<string | null>;
   pickTextFile(): Promise<{ name: string; text: string } | null>;
   pickFolder(): Promise<string | null>;
+  /** Asks for a project folder to open (null: cancelled). */
+  pickProjectFolder(): Promise<string | null>;
   confirm(message: string, okLabel: string): Promise<boolean>;
   /** Files dragged from Finder onto the window. Resolves to a function that stops listening. */
   onFilesDropped(handler: (paths: string[]) => void): Promise<() => void>;
 }
+
+/** The title of the "Open folder…" picker (the browser harness answers it with a project folder). */
+export const PROJECT_FOLDER_TITLE = "Open a project folder";
 
 const pickOne = async (name: string, extensions: string[]): Promise<string | null> => {
   const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }] });
@@ -169,6 +199,7 @@ export const tauriApi: StudioApi = {
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
   fillSceneTemplate: (args) => invoke("fill_scene_template", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
+  openProjectFolder: (path) => invoke("open_project_folder", { path }),
   saveProject: (dir, timelineJson, kind) => invoke("save_project", { dir, timelineJson, kind: kind ?? "manual" }),
   projectHistory: (dir) => invoke("project_history", { dir }),
   readVersion: (dir, id) => invoke("read_version", { dir, id }),
@@ -217,6 +248,23 @@ export const tauriApi: StudioApi = {
     return () => off.forEach((u) => u());
   },
 
+  listRecipes: () => invoke("list_recipes"),
+  importRecipe: (path) => invoke("import_recipe", { path }),
+  recipeRead: (recipe, input) => invoke("recipe_read_start", { recipe, input }),
+  recipeEstimate: (args) => invoke("recipe_estimate", { args: { ...args, confirmed: false } }),
+  // `confirmed` is set here and nowhere else: this is the call behind the confirm button.
+  recipeMake: (args) => invoke("recipe_make_start", { args: { ...args, confirmed: true } }),
+  recipeCancel: () => invoke("recipe_cancel"),
+  onRecipe: async ({ progress, read, finished }) => {
+    const off: UnlistenFn[] = await Promise.all([
+      listen<RecipeProgress>("recipe-progress", (e) => progress(e.payload)),
+      listen<RecipeReadDone>("recipe-read", (e) => read(e.payload)),
+      listen<RecipeFinished>("recipe-finished", (e) => finished(e.payload)),
+    ]);
+    return () => off.forEach((u) => u());
+  },
+  pickDataFile: (extensions) => pickOne("Data", extensions.length ? extensions : ["csv", "xlsx", "json"]),
+
   fileUrl: (path, version) => convertFileSrc(path) + (version ? `?v=${version}` : ""),
   pickTimelineFile: () => pickOne("Timeline JSON", ["json"]),
   pickMediaFiles: async () => {
@@ -232,6 +280,10 @@ export const tauriApi: StudioApi = {
   },
   pickFolder: async () => {
     const picked = await open({ multiple: false, directory: true });
+    return typeof picked === "string" ? picked : null;
+  },
+  pickProjectFolder: async () => {
+    const picked = await open({ multiple: false, directory: true, title: PROJECT_FOLDER_TITLE });
     return typeof picked === "string" ? picked : null;
   },
   confirm: (message, okLabel) => ask(message, { title: "Vimmer Studio", kind: "warning", okLabel, cancelLabel: "Cancel" }),

@@ -19,6 +19,7 @@ mod paths;
 mod prefs;
 mod project;
 mod project_assets;
+mod recipes;
 mod recording;
 mod render;
 mod renders;
@@ -41,6 +42,7 @@ fn main() {
         .manage(generate::GenerateState::default())
         .manage(avatar::AvatarState::default())
         .manage(cut_media::CutState::default())
+        .manage(recipes::RecipeState::default())
         .manage(template_ai::FillState::default())
         .setup(|app| {
             // 偏好设置 first: everything below may read a tool path.
@@ -86,6 +88,12 @@ fn main() {
             cut_media::cut_from_media_estimate,
             cut_media::cut_from_media_start,
             cut_media::cut_from_media_cancel,
+            recipes::list_recipes,
+            recipes::import_recipe,
+            recipes::recipe_read_start,
+            recipes::recipe_estimate,
+            recipes::recipe_make_start,
+            recipes::recipe_cancel,
             template_ai::template_fill_estimate,
             template_ai::template_fill,
             template_ai::template_fill_cancel,
@@ -106,6 +114,7 @@ fn main() {
             paid_voices::paid_narration_estimate,
             templates::create_from_template,
             studio::open_project,
+            studio::open_project_folder,
             studio::save_project,
             studio::rename_project,
             studio::duplicate_project,

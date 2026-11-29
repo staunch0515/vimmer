@@ -1,0 +1,99 @@
+{
+  "schema": "vimmer-recipe/1",
+  "id": "rental-sample",
+  "name": "賃貸物件ビデオ（サンプル）",
+  "description": "A vertical video for one rental flat from its listing page: the building, the rent, the floor plan, the equipment and the way there.",
+  "button": "物件ページから作成",
+  "input": {
+    "kind": "url",
+    "prompt": "物件ページのアドレスを貼り付けてください",
+    "placeholder": "https://chintai.example.jp/room/…",
+    "url_patterns": ["https://chintai.example.jp/room/*"],
+    "list": {
+      "list_patterns": ["https://chintai.example.jp/list/*"],
+      "item_links": { "pattern": "https://chintai.example.jp/room/*" },
+      "max": 20
+    }
+  },
+  "read": {
+    "fetch": {
+      "via": "auto",
+      "pictures": { "min_side": 300, "max": 30, "skip_alt": ["logo", "キャンペーン"], "only_in_css": "#main" }
+    },
+    "fields": [
+      { "id": "name", "label": "物件名", "from": [{ "css": "h1.room_name" }, { "meta": "og:title" }], "required": true },
+      { "id": "rent", "label": "家賃", "from": [{ "table": ["家賃", "賃料"] }, { "pattern": "家賃\\s*([\\d,]+)円" }], "type": "money", "required": true },
+      { "id": "fee", "label": "共益費", "from": { "table": ["共益費", "管理費"] }, "type": "money" },
+      { "id": "layout", "label": "間取り", "from": { "table": ["間取り"] } },
+      { "id": "size", "label": "床面積", "from": { "table": ["床面積", "専有面積"] }, "type": "area" },
+      { "id": "floor", "label": "階数", "from": { "table": ["階数", "所在階"] } },
+      { "id": "available", "label": "入居可能日", "from": { "table": ["入居可能日"] }, "type": "date" },
+      { "id": "address", "label": "住所", "from": [{ "jsonld": "address.streetAddress" }, { "table": ["所在地", "住所"] }] },
+      { "id": "equipment", "label": "設備", "from": { "css_all": "ul.equipment li" }, "type": "list" },
+      { "id": "access", "label": "交通", "from": { "pattern": "交通：([^\\n]+?駅\\s*徒歩\\d+分)" }, "type": "list" },
+      { "id": "walk", "label": "駅徒歩", "from": { "pattern": "徒歩(\\d+)分" }, "type": "number" },
+      { "id": "nearby", "label": "周辺環境", "from": { "claude": "the parks, shops and schools near the building, if the page says" } }
+    ]
+  },
+  "template": { "id": "property-listing" },
+  "fill": {
+    "direct": {
+      "name": "{{name|max:16}}",
+      "area": "{{address|max:24}}",
+      "label_rent": "家賃",
+      "rent": "{{rent}}",
+      "rent_suffix": "円",
+      "fee": "共益費 {{fee|money}}円",
+      "fact_label_1": "間取り", "fact_1": "{{layout}}",
+      "fact_label_2": "面積", "fact_2": "{{size|number:1}}㎡",
+      "fact_label_3": "階数", "fact_3": "{{floor|max:14}}",
+      "fact_label_4": "入居", "fact_4": "{{available|date:M月D日から}}",
+      "label_plan": "間取り",
+      "label_features": "設備",
+      "feature_*": "{{equipment[*]|max:14}}",
+      "label_access": "交通",
+      "address": "{{address|max:30}}",
+      "access_*": "{{access[*]|max:34}}",
+      "label_points": "ポイント",
+      "cta": "内見のご予約はこちら",
+      "shop": "賃貸サンプル",
+      "phone": "0120-000-000",
+      "accent_color": "#0a7c4a"
+    },
+    "pictures": {
+      "photo_1": { "alt": ["外観"], "else": "first" },
+      "floor_plan": { "alt": ["間取"], "url": ["madori"] },
+      "photo_*": { "rest": true, "max": 8 }
+    },
+    "claude": {
+      "slots": "rest",
+      "see_pictures": true,
+      "material": ["fields", "page_text", "pictures"],
+      "guidance": "Japanese. Use only the facts in the material; never change the rent, sizes or floors. Highlights are short phrases (体言止め).",
+      "picture_rules": "",
+      "model": "claude-sonnet-5-5"
+    },
+    "groups": {
+      "feature": { "count": "{{equipment|count}}" },
+      "access": { "count": "{{access|count}}" },
+      "plan": { "count": 1, "if": "floor_plan" }
+    },
+    "checks": [
+      { "slot": "rent", "equals": "{{rent}}" },
+      { "slot": "*", "not_contains": ["TODO"] }
+    ]
+  },
+  "languages": { "standard": "ja", "offer": ["zh", "en"], "keep": ["name", "address", "phone", "shop"] },
+  "video": { "name": "{{name}}" },
+  "samples": [
+    {
+      "input": "samples/room-305.html",
+      "url": "https://chintai.example.jp/room/305.html",
+      "expect": {
+        "fields": { "rent": 85000, "fee": 3500, "layout": "2DK", "size": 45.2, "available": "2026-12-01", "walk": 8 },
+        "slots": { "rent": 85000, "fact_1": "2DK", "fact_2": "45.2㎡", "fee": "共益費 3,500円", "feature_2": "浴室乾燥機" },
+        "pictures": { "photo_1": "gaikan", "floor_plan": "madori" }
+      }
+    }
+  ]
+}

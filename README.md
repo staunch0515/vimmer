@@ -1783,6 +1783,18 @@ is also rendered to `<dir>/<name>.mp4` (arguments after `--` go to the render).
   changing the table: a video whose timeline and files did not change is neither written nor
   rendered again, so only the changed listings are re-rendered.
 
+**The same videos in other languages.** `vimmer template translate <id> --rows table.json --to
+ja,en -o <dir> [--render]` (`vimmer_storyboard::template_translate`): one language is the
+standard; every other language is its rows with the texts translated by Claude, the pictures,
+numbers, colours and parts (an item left out stays out) kept, so the videos look the same and
+only the words and the voice change (a narration's voice follows its language). The source
+row's texts are the material; the template is shown with exactly those text slots, in parts of
+at most 50, each call told what the earlier ones wrote; a text that comes back untranslated is
+asked for once more, then reported. The rows go beside the table as `<table>.<lang>.json` (so
+its file paths still hold) and each is made with `batch` (one that fails does not stop the
+others); videos are named `<name>-<lang>`. The cost is shown and asked for first (about $0.12
+per language for Product showcase); `--estimate`, `--yes`, `--model`.
+
 `fixtures/batch/listings.csv` makes three listings with Property listing (one with the facts of
 a real UR listing, two samples; the template's placeholder pictures).
 
@@ -1797,12 +1809,105 @@ and writes `<dir>/product.json` (schema `vimmer-product/1`) with the media under
 - the page: title, description, its visible text, and its footnotes (lines starting with `※`),
   which go with the claims they back;
 - every picture on the page (`img`, `srcset`, `og:image`), the largest of each, as JPEG (PNG
-  when it has transparency), pictures under `--min-side` and repeats left out, each with its
-  address, alt text and size; and up to `--max-clips` clips.
-It fetches with the system's `curl`, one request at a time with a pause between them; on 429
-or 503 it waits (20, 60, 120 s) and tries again. Some shops still block it after many pictures
-(KINUJO answered 403); open the page in a browser and try later. The words and pictures are the
-shop's: use it for your own shop or with its permission.
+  when it has transparency), pictures under `--min-side` and repeats left out, each with an id
+  (`P01`…), its address, alt text and size; and up to `--max-clips` clips;
+- the page's text once more with a `[P07]` line where each picture stands (`page.text_marked`):
+  the words around a picture say what it shows, which its alt text rarely does.
+It fetches with the system's `curl`, one request at a time with a pause between them. When the
+shop refuses curl (HTTP 403 or 429; KINUJO did after some forty pictures, then for its pages
+too), it switches to a headless Chrome for the rest (`--via auto`, the default): a small Node
+script (`vimmer-cli/scripts/browser_fetch.mjs`, embedded) starts Chrome with a new empty
+profile, opens the shop as a visitor would and fetches each file from inside the page, with
+the browser's own headers. `--via browser` uses Chrome from the start, `--via curl` never. Chrome
+is looked for in `VIMMER_CHROME`, `/Applications`, `~/Applications`, `~/Desktop` and through
+Spotlight; Node 18 or later (`VIMMER_NODE`). A page that is a robot check
+(Amazon's "continue shopping", a captcha, a browser check) is read again through Chrome; one
+that stays a robot check stops the import before anything is paid for. On 503 (and on 429 without Chrome) curl waits (20, 60,
+120 s) and tries again.
+Run again into the same folder: pictures already there are not fetched again.
+`--shop-data <file>` takes the shop's `<shop>/products/<handle>.js` saved by hand instead. The words
+and pictures are the shop's: use it for your own shop or with its permission.
+
+**A product video in one command.** `vimmer product video <url> -o <dir>` (or `vimmer product
+video <dir>` on a folder already imported) imports the page, has Claude write Product
+showcase from it, and renders `<dir>/videos/<name>.mp4` (`vimmer_storyboard::product_video`):
+- Claude gets the material: the shop's data (name, brand, price and its range, options,
+  variants, description), the pictures by id with their size and shape, and the page's text
+  with the marks; at most 40,000 characters, the page's text cut at the end. No file name,
+  path or picture address is sent. It writes every text and number slot, and each picture
+  slot as a picture id (the template is shown to it with its picture slots as 4-character
+  text slots), using only facts from the material; claims keep their ※ footnotes.
+- Claude also sees the pictures: a copy of each, 320 px on its longest side, after its id
+  (`product_video::thumbnail_plan`, at most 80), sent with the material and cached, so the
+  calls after the first read them from the cache. Without them it chose by the words around
+  a picture alone and took a silk texture for the opening, a gift-wrapping banner for the
+  concept and a moisture chart behind a colour-fading number (KINUJO mini iron). They add
+  about $0.04; `--no-thumbnails` leaves them out.
+- It is written in parts of at most 50 slots (`product_video::parts`, a group never split),
+  one call each with the same material; later parts are told which pictures are taken. One
+  reply for all 185 slots of Product showcase lost its connection before it ended.
+- The cost is printed and asked for first (about $0.23 with Sonnet in 5 calls for the KINUJO
+  mini iron page, pictures included);
+  `--estimate` prints it and sends nothing, `--yes` does not ask. `--language zh|ja|en`
+  (default: the page's), `--model`, `--template`.
+- The reply is checked like any template fill (one retry for values that do not fit), then
+  made a row: each id becomes its file; an item with words but no picture is left out whole,
+  and a part Claude left empty is left out of the video (not filled with the sample); a
+  required picture it did not choose is the shop's first photo. Each such fix is printed.
+- `--also ja,en`: then the same video in those languages (`vimmer template translate`), from
+  this one: one import, one set of pictures, the words translated.
+- Each call is told what the earlier ones wrote (so a heading and its items fit, nothing
+  repeats): the second set of cards once repeated the first set's modes under the heading
+  "3种风嘴" because the heading was written in another call.
+- The row is written to `<dir>/rows.json` and rendered with `vimmer template batch`
+  (`--no-render` stops before; arguments after `--` go to the render). Edit `rows.json` and
+  run `vimmer template batch product-showcase --rows <dir>/rows.json -o <dir>/videos --render`
+  to change the video without asking Claude again.
+
+**Recipes: from any page or data to videos.** A recipe (`vimmer-recipe/1`; format:
+[docs/recipe-格式说明.md](docs/recipe-格式说明.md)) says how one kind of source becomes a video:
+what to read (a web page, a list page of items, a CSV/Excel table, JSON), which facts to take out
+by rule (table labels, CSS, JSON-LD, meta, patterns, the shop's product data, columns), which
+template to fill, which slots the facts fill directly (`{{rent|money}}円`, lists spread over
+`feature_*`), which pictures go where by rule, and what Claude writes or chooses. Facts never go
+through Claude. An AI writes a recipe from a few samples with
+[docs/recipe-生成提示词.md](docs/recipe-生成提示词.md).
+- `vimmer recipe check <dir>`: the form, the template, the rules, and each sample against what
+  it expects (`samples[].expect`). Sends nothing.
+- `vimmer recipe try <dir> [--sample N] [--row]`: one sample in full: fields, pictures, who fills
+  each slot, Claude's cost.
+- `vimmer recipe run <recipe> <address | file> -o <dir> [--also en,zh] [--rows 1,3]`: reads the
+  source (a list page: every item), shows the cost once and asks, writes `<dir>/rows.json`
+  (and `rows.<lang>.json`) and renders `<dir>/videos/`.
+- `vimmer recipe list`, `vimmer recipe import <dir>`: the recipes folder (`VIMMER_RECIPES`, else
+  `recipes/`).
+- Shipped: `recipes/product-page/` (any shop) and `recipes/amazon-product/` (Amazon: read
+  through Chrome; title, brand, price, rating, bullets and facts by rule; the gallery's pictures
+  at their largest). Examples (also the tests' fixtures):
+  `rust-core/crates/vimmer-storyboard/testdata/recipes/` — `rental-sample` (a listing page) and
+  `student-sample` (a class list, free: Claude writes only the narration).
+- Engine: `vimmer_storyboard::{recipe, recipe_read, recipe_fill, recipe_run}`.
+
+**As a service: `vimmer serve`.** Other systems (a school's student system, a shop's back
+office, an automation tool) call Vimmer over HTTP: `POST /v1/jobs` with a recipe and its source
+(an address, a file on the machine, or table rows in the request; photo columns may be web
+addresses), then `GET /v1/jobs/{id}` for progress and `GET /v1/jobs/{id}/files/…` for the
+videos; an optional `callback_url` is told when a job ends. A token on every request, one job
+at a time, jobs kept across restarts; Claude only within the request's `max_usd`
+(`estimate_only` prices a job without spending). See
+[docs/本地服务-接口说明.md](docs/本地服务-接口说明.md).
+
+**In the app: Make from….** The home screen's "Make from…" lists the recipes (shipped, and those
+added with "Import a recipe…", kept in the app's data folder; one with problems is shown but
+cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
+1. Choose a recipe; paste the address or choose the file. It is read (free; a page's pictures
+   go into the app's data folder, `recipe-sources/`, and reading it again reuses them).
+2. Choose the items (a list page or a table has several), the standard language, the other
+   languages, the model and whether Claude sees the pictures. The cost follows; a recipe
+   without Claude and without translations is free and asks nothing.
+3. Each item's video, then its translations, each a project in the projects root ("Silk
+   Dryer (English)"), pictures copied in, ready to edit and render. An item or a language that
+   fails is reported and the others go on. Cancel stops between steps (and during a call).
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the

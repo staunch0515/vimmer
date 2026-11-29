@@ -5,7 +5,8 @@ import type { EndpointReport } from "../endpoint";
 
 export type Lang = "zh" | "ja" | "en";
 export type Orientation = "landscape" | "portrait";
-export type Origin = "blank" | "generated" | "imported";
+/** `opened`: a folder outside the projects root opened with "Open folder…" (for example one `vimmer template batch` wrote). */
+export type Origin = "blank" | "generated" | "imported" | "opened";
 
 export type ProjectSummary = {
   /** Absolute path of the project folder; the project's identity in every call. */
@@ -226,6 +227,67 @@ export type GenerateFinished = {
   warnings: string[];
   errorKind: string | null;
   error: string | null;
+};
+
+// Make from… (desktop/src-tauri/src/recipes.rs): a recipe (docs/recipe-格式说明.md) reads an
+// address or a file (free), shows the cost, then makes each item's video (Claude writes its
+// part) and its translations; each becomes a project.
+export type RecipeInfo = {
+  id: string;
+  name: string;
+  description: string;
+  button: string;
+  kind: "url" | "table" | "json";
+  prompt: string;
+  placeholder: string;
+  formats: string[];
+  pickRows: boolean;
+  /** `zh`, `ja`, `en`, or `source` (the source's language). */
+  standard: string;
+  offer: Lang[];
+  /** Claude writes part of the video (it then costs money). */
+  claude: boolean;
+  seePictures: boolean;
+  model: string;
+  imported: boolean;
+  /** What the recipe check finds; a recipe with problems cannot be used. */
+  problems: string[];
+};
+
+export type RecipeItem = { index: number; name: string; source: string; fields: number; pictures: number; missing: string[] };
+
+export type RecipeRead = { id: string; recipe: string; items: RecipeItem[]; language: Lang };
+
+export type RecipeReadDone = { job: string; ok: boolean; read?: RecipeRead; error?: string; cancelled: boolean };
+
+export type RecipeMakeArgs = {
+  read: string;
+  /** Which items (null: all). */
+  items: number[] | null;
+  language: Lang;
+  also: Lang[];
+  model: GenerateModel | null;
+  /** Show Claude the pictures (null: the recipe's choice). */
+  pictures: boolean | null;
+};
+
+export type RecipeCost = { usd: number; calls: number; inputTokens: number; outputTokens: number };
+
+export type RecipeEstimate = { videos: number; standard: RecipeCost; translations: RecipeCost; total: RecipeCost; model: string };
+
+export type RecipeProgress = { job: string; stage: "read" | "write" | "translate" | "project"; item?: number; language?: Lang | null; message: string };
+
+export type RecipeFinished = {
+  job: string;
+  ok: boolean;
+  projects: { dir: string; name: string; language: Lang; item: number }[];
+  problems: string[];
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  error: string | null;
+  errorKind: string | null;
+  cancelled: boolean;
 };
 
 // Derived media (docs/P1-接口约定.md section 4): the import pipeline's preview proxy, preview

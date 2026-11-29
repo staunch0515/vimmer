@@ -12,6 +12,7 @@
     "Product launches"
   ],
   "poster_ms": 2600,
+  "limits": "full-width",
   "guidance": "Write a product video in the language of the page, using only what the page and the shop's data say: never invent numbers, awards, reviews or features. A claim keeps the footnote the page gives it (※本公司调查 …) in the matching note field. Reviews are quoted as the page quotes them, with the name and role it gives. Narration is spoken, one or two short sentences per part, adding to what is on screen rather than reading it out.",
   "slots": [
     {
@@ -593,7 +594,7 @@
       "label": "Card A1",
       "kind": "text",
       "example": "项目 1",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_a_title names (one card each).",
       "max": 18
     },
     {
@@ -601,7 +602,7 @@
       "label": "Card A1 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_a_title.",
       "max": 60
     },
     {
@@ -609,7 +610,7 @@
       "label": "Card A2",
       "kind": "text",
       "example": "项目 2",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_a_title names (one card each).",
       "max": 18
     },
     {
@@ -617,7 +618,7 @@
       "label": "Card A2 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_a_title.",
       "max": 60
     },
     {
@@ -625,7 +626,7 @@
       "label": "Card A3",
       "kind": "text",
       "example": "项目 3",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_a_title names (one card each).",
       "max": 18
     },
     {
@@ -633,7 +634,7 @@
       "label": "Card A3 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_a_title.",
       "max": 60
     },
     {
@@ -641,7 +642,7 @@
       "label": "Card A4",
       "kind": "text",
       "example": "项目 4",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_a_title names (one card each).",
       "max": 18
     },
     {
@@ -649,7 +650,7 @@
       "label": "Card A4 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_a_title.",
       "max": 60
     },
     {
@@ -676,7 +677,7 @@
       "label": "Cards B heading",
       "kind": "text",
       "example": "三种风嘴",
-      "hint": "What the cards are (modes, attachments, steps).",
+      "hint": "What the cards are (modes, attachments, steps). A different set from Cards A.",
       "max": 24
     },
     {
@@ -691,7 +692,7 @@
       "label": "Card B1",
       "kind": "text",
       "example": "项目 1",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_b_title names (one card each).",
       "max": 18
     },
     {
@@ -699,7 +700,7 @@
       "label": "Card B1 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_b_title.",
       "max": 60
     },
     {
@@ -707,7 +708,7 @@
       "label": "Card B2",
       "kind": "text",
       "example": "项目 2",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_b_title names (one card each).",
       "max": 18
     },
     {
@@ -715,7 +716,7 @@
       "label": "Card B2 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_b_title.",
       "max": 60
     },
     {
@@ -723,7 +724,7 @@
       "label": "Card B3",
       "kind": "text",
       "example": "项目 3",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_b_title names (one card each).",
       "max": 18
     },
     {
@@ -731,7 +732,7 @@
       "label": "Card B3 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_b_title.",
       "max": 60
     },
     {
@@ -739,7 +740,7 @@
       "label": "Card B4",
       "kind": "text",
       "example": "项目 4",
-      "hint": "A card's heading.",
+      "hint": "A card's heading: one of the things cards_b_title names (one card each).",
       "max": 18
     },
     {
@@ -747,7 +748,7 @@
       "label": "Card B4 words",
       "kind": "text",
       "example": "一句话说明。",
-      "hint": "One sentence.",
+      "hint": "One sentence about this card of cards_b_title.",
       "max": 60
     },
     {
