@@ -5,8 +5,8 @@
 // see-through neutral is a card, text on the accent, pictures keep theirs), what each place
 // becomes on the contrasting look, and a saved scene the fake library lists and fills. The shell
 // is the authority; this follows it.
-import { fakeMine, PALETTES, readable } from "./fakeScenes.ts";
-import { contrastRatio, rgba, seen } from "./saveScene.ts";
+import { fakeMine, PALETTES, readable } from "./fakeScenes";
+import { contrastRatio, rgba, seen } from "./saveScene";
 import type { ColorProposal, ColorRole, ColorSite, ProposedField, SavedScene, SceneSaveChoices, SceneSaveProposal } from "./types";
 
 type Json = any;

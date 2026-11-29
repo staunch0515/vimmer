@@ -168,13 +168,15 @@ type PickerProps = {
 };
 
 const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUseExtra, onBlank, onClose, onLibrary }: PickerProps) => {
-  const [category, setCategory] = useState("All");
+  const [chosenCategory, setCategory] = useState("All");
   const grid = useRef<HTMLDivElement>(null);
   const format = library?.format ?? "landscape";
   const offered = useMemo(() => (library ? scenesFor(library.templates, format) : []), [library, format]);
   const mine = extras.filter((x) => x.category === PROJECT_CATEGORY);
   const builtin = extras.filter((x) => x.category !== PROJECT_CATEGORY);
   const categories = [...(mine.length ? [PROJECT_CATEGORY] : []), ...categoriesOf(offered), ...(builtin.length ? [BUILTIN_CATEGORY] : [])];
+  // A category that is gone (its last scene of yours deleted) shows them all.
+  const category = chosenCategory === "All" || categories.includes(chosenCategory) ? chosenCategory : "All";
   const shown = category === PROJECT_CATEGORY || category === BUILTIN_CATEGORY ? [] : inCategory(offered, category);
   const shownMine = category === "All" || category === PROJECT_CATEGORY ? mine : [];
   const shownBuiltin = category === "All" || category === BUILTIN_CATEGORY ? builtin : [];
