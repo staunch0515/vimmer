@@ -1,0 +1,128 @@
+{
+ "fps": 30,
+ "resolution": {
+  "width": 1920,
+  "height": 1080
+ },
+ "subtitles": [],
+ "scenes": [
+  {
+   "id": "intro",
+   "duration_ms": 3000,
+   "text": null,
+   "highlights": [],
+   "image": null,
+   "motion": "static",
+   "audio": null,
+   "layers": [
+    {
+     "id": "bg",
+     "kind": "shape",
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 1,
+     "fill": "#13293d",
+     "z": -10
+    },
+    {
+     "id": "t",
+     "kind": "text",
+     "x": 0.1,
+     "y": 0.4,
+     "width": 0.8,
+     "text": "Our year",
+     "font_size": 0.07,
+     "color": "#fafafa",
+     "font": "heading"
+    }
+   ]
+  },
+  {
+   "id": "stats",
+   "duration_ms": 4500,
+   "text": null,
+   "highlights": [],
+   "image": null,
+   "motion": "static",
+   "audio": null,
+   "layers": [
+    {
+     "id": "bg",
+     "kind": "shape",
+     "x": 0,
+     "y": 0,
+     "width": 1,
+     "height": 1,
+     "fill": "#13293d",
+     "z": -10
+    },
+    {
+     "id": "card",
+     "kind": "shape",
+     "x": 0.08,
+     "y": 0.18,
+     "width": 0.84,
+     "height": 0.64,
+     "fill": "#1b3a57",
+     "corner_radius": 0.03,
+     "z": -5
+    },
+    {
+     "id": "pill",
+     "kind": "shape",
+     "x": 0.12,
+     "y": 0.25,
+     "width": 0.16,
+     "height": 0.07,
+     "fill": "#3e92cc",
+     "corner_radius": 0.035
+    },
+    {
+     "id": "pill-text",
+     "kind": "text",
+     "x": 0.12,
+     "y": 0.265,
+     "width": 0.16,
+     "text": "2025",
+     "font_size": 0.035,
+     "weight": 700,
+     "color": "#ffffff",
+     "align": "center"
+    },
+    {
+     "id": "title",
+     "kind": "text",
+     "x": 0.12,
+     "y": 0.38,
+     "width": 0.5,
+     "text": "Visitors this year",
+     "font_size": 0.06,
+     "color": "#e8f1f2",
+     "font": "heading"
+    },
+    {
+     "id": "big",
+     "kind": "counter",
+     "x": 0.62,
+     "y": 0.34,
+     "width": 0.26,
+     "to": 48200,
+     "font_size": 0.12,
+     "color": "#f4a259",
+     "align": "right"
+    },
+    {
+     "id": "note",
+     "kind": "text",
+     "x": 0.12,
+     "y": 0.62,
+     "width": 0.7,
+     "text": "Up from 31,000 last year",
+     "font_size": 0.032,
+     "color": "#8aa1b1"
+    }
+   ]
+  }
+ ]
+}

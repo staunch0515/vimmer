@@ -35,6 +35,10 @@ pub struct SceneVariant {
     /// `thumb-<format>.jpg` / `preview-<format>.mp4` (absolute paths; served by the asset protocol).
     pub thumb: Option<String>,
     pub preview: Option<String>,
+    /// A scene of the user's without a picture: the scene filled with its examples in its own
+    /// look, which the picker draws as its picture (files relative to `dir`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub still: Option<Value>,
 }
 
 /// A scene template as the picker shows it.
@@ -51,6 +55,12 @@ pub struct SceneTemplateView {
     pub slots: Vec<Slot>,
     /// Its versions by format (`landscape`, `portrait`); only these formats are offered.
     pub formats: std::collections::BTreeMap<Format, SceneVariant>,
+    /// One of the user's own scenes (`My scenes`): it can be renamed and deleted.
+    pub mine: bool,
+    /// It keeps its own colours (does not follow the video).
+    pub fixed_colors: bool,
+    /// Its folder (absolute), where its files are.
+    pub dir: String,
 }
 
 pub fn view(t: &SceneTemplate) -> SceneTemplateView {
@@ -68,9 +78,12 @@ pub fn view(t: &SceneTemplate) -> SceneTemplateView {
             .iter()
             .map(|f| {
                 let p = |o: Option<PathBuf>| o.map(|p| p.display().to_string());
-                (*f, SceneVariant { duration_ms: t.duration_ms(*f), thumb: p(t.thumb(*f)), preview: p(t.preview(*f)) })
+                (*f, SceneVariant { duration_ms: t.duration_ms(*f), thumb: p(t.thumb(*f)), preview: p(t.preview(*f)), still: None })
             })
             .collect(),
+        mine: false,
+        fixed_colors: t.meta.fixed_colors,
+        dir: t.dir.display().to_string(),
     }
 }
 
@@ -82,6 +95,10 @@ pub struct SceneLibrary {
     pub templates: Vec<SceneTemplateView>,
     pub format: Format,
     pub fit: Fit,
+    /// Folders of `My scenes` that are not usable scenes, with the reason.
+    pub problems: Vec<vimmer_storyboard::template_save::Broken>,
+    /// Where the user's scenes are.
+    pub mine: Option<String>,
 }
 
 /// A filled scene, ready for the editor to insert.
@@ -107,17 +124,32 @@ fn parse(timeline_json: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-pub fn library(root: &Path, timeline_json: &str, after: Option<usize>) -> Result<SceneLibrary, String> {
+pub fn library(root: &Path, user: Option<&Path>, timeline_json: &str, after: Option<usize>) -> Result<SceneLibrary, String> {
     let timeline = parse(timeline_json)?;
+    let mut templates: Vec<SceneTemplateView> = scene_template::list(root).0.iter().map(view).collect();
+    let mut problems = Vec::new();
+    if let Some(user) = user {
+        let (mine, broken) = crate::my_scenes::list(user);
+        templates.extend(mine);
+        problems = broken;
+    }
     Ok(SceneLibrary {
-        templates: scene_template::list(root).0.iter().map(view).collect(),
+        templates,
         format: Format::of(&timeline),
         fit: scene_template::fit(&timeline, after),
+        problems,
+        mine: user.map(|u| u.display().to_string()),
     })
 }
 
-/// The scene template `id` of `root`. The id is a folder name, never a path.
-pub fn find(root: &Path, id: &str) -> Result<SceneTemplate, String> {
+/// The scene template `id`: a folder of `root`, or `my:<folder>` of the user's scenes `user`.
+/// The id is a folder name, never a path.
+pub fn find(root: &Path, user: Option<&Path>, id: &str) -> Result<SceneTemplate, String> {
+    if let Some(folder) = id.strip_prefix(crate::my_scenes::MINE) {
+        let user = user.ok_or("Your scenes are not available here.")?;
+        let folder = crate::my_scenes::folder_of(id).ok_or_else(|| format!("`{folder}` is not one of your scenes"))?;
+        return scene_template::load(&user.join(folder)).map_err(|e| e.to_string());
+    }
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
         return Err(format!("`{id}` is not a scene template"));
     }
@@ -130,7 +162,7 @@ pub fn find(root: &Path, id: &str) -> Result<SceneTemplate, String> {
 #[allow(clippy::too_many_arguments)]
 pub fn fill(studio: &Studio, root: &Path, dir: &str, id: &str, values: &Map<String, Value>, timeline_json: &str, after: Option<usize>, as_master: bool) -> Result<FilledScene, String> {
     let project = studio.project(dir)?;
-    let t = find(root, id)?;
+    let t = find(root, Some(&crate::my_scenes::root_of(studio)), id)?;
     let timeline = parse(timeline_json)?;
     let made = if as_master {
         let m = t.fill_master(&timeline, after, values).map_err(|e| e.to_string())?;
@@ -147,7 +179,11 @@ pub fn fill(studio: &Studio, root: &Path, dir: &str, id: &str, values: &Map<Stri
 pub async fn scene_library(app: AppHandle, timeline_json: String, after: Option<usize>) -> Result<SceneLibrary, String> {
     // The picker shows each template's picture and preview through the asset protocol.
     let _ = app.asset_protocol_scope().allow_directory(library_dir(), true);
-    blocking(move || library(&library_dir(), &timeline_json, after)).await
+    let user = studio(&app).ok().map(|s| crate::my_scenes::root_of(&s));
+    if let Some(u) = &user {
+        let _ = app.asset_protocol_scope().allow_directory(u, true);
+    }
+    blocking(move || library(&library_dir(), user.as_deref(), &timeline_json, after)).await
 }
 
 #[tauri::command]
@@ -186,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_library_lists_the_shipped_scenes_and_what_a_new_scene_takes_from_the_video() {
-        let lib = library(&library_dir(), &timeline(1080, 1920), Some(0)).unwrap();
+        let lib = library(&library_dir(), None, &timeline(1080, 1920), Some(0)).unwrap();
         assert!(lib.templates.len() >= 18, "{}", lib.templates.len());
         assert_eq!(lib.format, Format::Portrait);
         assert_eq!((lib.fit.bg.as_deref(), lib.fit.accent.as_deref()), (Some("#f4efe6"), Some("#d9381e")));
@@ -204,7 +240,7 @@ mod tests {
         }
         // Some are for one format only.
         assert!(lib.templates.iter().any(|t| !t.formats.contains_key(&Format::Portrait)));
-        assert!(library(&library_dir(), "{}", None).unwrap_err().contains("no scenes"));
+        assert!(library(&library_dir(), None, "{}", None).unwrap_err().contains("no scenes"));
     }
 
     #[test]

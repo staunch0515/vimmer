@@ -1,0 +1,423 @@
+{
+  "name": "Stats",
+  "summary": "From a project: Visitors this year",
+  "sceneId": "stats",
+  "format": "landscape",
+  "durationMs": 4500,
+  "scene": {
+    "duration_ms": 4500,
+    "highlights": [],
+    "id": "stats",
+    "image": null,
+    "layers": [
+      {
+        "fill": "#13293d",
+        "height": 1,
+        "id": "bg",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0,
+        "z": -10
+      },
+      {
+        "corner_radius": 0.03,
+        "fill": "#1b3a57",
+        "height": 0.64,
+        "id": "card",
+        "kind": "shape",
+        "width": 0.84,
+        "x": 0.08,
+        "y": 0.18,
+        "z": -5
+      },
+      {
+        "corner_radius": 0.035,
+        "fill": "#3e92cc",
+        "height": 0.07,
+        "id": "pill",
+        "kind": "shape",
+        "width": 0.16,
+        "x": 0.12,
+        "y": 0.25
+      },
+      {
+        "align": "center",
+        "color": "#ffffff",
+        "font_size": 0.035,
+        "id": "pill-text",
+        "kind": "text",
+        "text": "2025",
+        "weight": 700,
+        "width": 0.16,
+        "x": 0.12,
+        "y": 0.265
+      },
+      {
+        "color": "#e8f1f2",
+        "font": "heading",
+        "font_size": 0.06,
+        "id": "title",
+        "kind": "text",
+        "text": "Visitors this year",
+        "width": 0.5,
+        "x": 0.12,
+        "y": 0.38
+      },
+      {
+        "align": "right",
+        "color": "#f4a259",
+        "font_size": 0.12,
+        "id": "big",
+        "kind": "counter",
+        "to": 48200,
+        "width": 0.26,
+        "x": 0.62,
+        "y": 0.34
+      },
+      {
+        "color": "#8aa1b1",
+        "font_size": 0.032,
+        "id": "note",
+        "kind": "text",
+        "text": "Up from 31,000 last year",
+        "width": 0.7,
+        "x": 0.12,
+        "y": 0.62
+      }
+    ],
+    "motion": "static",
+    "narration": {
+      "text": "",
+      "voice": null
+    },
+    "text": null
+  },
+  "fields": [
+    {
+      "id": "stats_pill_text",
+      "label": "Pill text",
+      "kind": "text",
+      "example": "2025",
+      "max": 15.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/3/text"
+      ]
+    },
+    {
+      "id": "stats_title",
+      "label": "Title",
+      "kind": "text",
+      "example": "Visitors this year",
+      "max": 24.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/4/text"
+      ]
+    },
+    {
+      "id": "stats_big",
+      "label": "Big",
+      "kind": "number",
+      "example": 48200,
+      "max": 99999.0,
+      "min": 0.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/5/to"
+      ]
+    },
+    {
+      "id": "stats_note",
+      "label": "Note",
+      "kind": "text",
+      "example": "Up from 31,000 last year",
+      "max": 40.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/6/text"
+      ]
+    }
+  ],
+  "colors": [
+    {
+      "color": "#13293d",
+      "role": "background",
+      "sure": true,
+      "why": "The full-frame background",
+      "area": 1.0,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/0/fill",
+          "kind": "fill",
+          "layer": "bg",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#6b635b",
+            "accent": "#e8590c",
+            "on_accent": "#13293d",
+            "panel": "#ffffffb8",
+            "keep": "#13293d"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#1b3a57",
+      "role": "panel",
+      "sure": false,
+      "why": "A tinted card close to the background",
+      "area": 0.538,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/1/fill",
+          "kind": "fill",
+          "layer": "card",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#6b635b",
+            "accent": "#e8590c",
+            "on_accent": "#1b3a57",
+            "panel": "#ffffffb8",
+            "keep": "#1b3a57"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#3e92cc",
+      "role": "accent",
+      "sure": false,
+      "why": "The scene's main strong colour (it has others)",
+      "area": 0.011,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/2/fill",
+          "kind": "fill",
+          "layer": "pill",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#6b635b",
+            "accent": "#e8590c",
+            "on_accent": "#ffffff",
+            "panel": "#ffffffb8",
+            "keep": "#3e92cc"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#ffffff",
+      "role": "on_accent",
+      "sure": true,
+      "why": "Text on the accent",
+      "area": 0.002,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/3/color",
+          "kind": "text",
+          "layer": "pill-text",
+          "big": false,
+          "behind": "/layers/2/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#4f4943",
+            "accent": "#ba470a",
+            "on_accent": "#ffffff",
+            "panel": "#ffffffb8",
+            "keep": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#e8f1f2",
+      "role": "text",
+      "sure": true,
+      "why": "The scene's main text colour",
+      "area": 0.02,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/4/color",
+          "kind": "text",
+          "layer": "title",
+          "big": true,
+          "behind": "/layers/1/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#4f4943",
+            "accent": "#e8590c",
+            "on_accent": "#e8f1f2",
+            "panel": "#ffffffb8",
+            "keep": "#e8f1f2"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#f4a259",
+      "role": "keep",
+      "sure": false,
+      "why": "Text in a colour of its own",
+      "area": 0.009,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/5/color",
+          "kind": "text",
+          "layer": "big",
+          "big": true,
+          "behind": "/layers/1/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#4f4943",
+            "accent": "#e8590c",
+            "on_accent": "#ffffff",
+            "panel": "#ffffffb8",
+            "keep": "#f4a259"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#8aa1b1",
+      "role": "secondary",
+      "sure": true,
+      "why": "Quieter than the main text",
+      "area": 0.008,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/6/color",
+          "kind": "text",
+          "layer": "note",
+          "big": false,
+          "behind": "/layers/1/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#f4efe6",
+            "text": "#161412",
+            "secondary": "#4f4943",
+            "accent": "#ba470a",
+            "on_accent": "#ffffff",
+            "panel": "#ffffffb8",
+            "keep": "#8aa1b1"
+          }
+        }
+      ]
+    }
+  ],
+  "adapt": false,
+  "reasons": [
+    "Vimmer is not sure what #1b3a57 is for (a tinted card close to the background).",
+    "Vimmer is not sure what #f4a259 is for (text in a colour of its own).",
+    "On a light look, “48200” would be hard to read."
+  ],
+  "roundTrip": [],
+  "own": {
+    "look": "dark",
+    "bg": "#13293d",
+    "accent": "#3e92cc"
+  },
+  "contrast": {
+    "look": "light",
+    "bg": "#f4efe6",
+    "accent": "#e8590c",
+    "font": "Georgia"
+  },
+  "picture": false,
+  "notes": []
+}

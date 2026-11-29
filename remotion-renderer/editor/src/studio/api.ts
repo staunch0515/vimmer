@@ -35,6 +35,10 @@ import type {
   FilledScene,
   SceneFillArgs,
   SceneLibrary,
+  SceneSaveView,
+  SceneTemplateInfo,
+  SaveSceneArgs,
+  SavedScene,
   SaveKind,
   VersionInfo,
   MediaAsset,
@@ -92,6 +96,15 @@ export interface StudioApi {
   templateFillEstimate(args: TemplateFillArgs): Promise<TemplateFillEstimate>;
   /** Asks a model for the template's texts (paid). Call only after the user confirmed the estimate. */
   templateFill(args: TemplateFillArgs): Promise<TemplateFilled>;
+  /** Save to my library: what Vimmer proposes for one scene of the open video (local rules; nothing is sent). */
+  proposeSceneSave(dir: string, timelineJson: string, sceneId: string): Promise<SceneSaveView>;
+  /** Saves that scene, with the user's choices, into "My scenes". */
+  saveSceneToLibrary(args: SaveSceneArgs): Promise<SavedScene>;
+  renameMyScene(id: string, name: string): Promise<SceneTemplateInfo>;
+  /** Moves one of the user's scenes to the Trash. */
+  trashMyScene(id: string): Promise<void>;
+  /** Shows "My scenes" (or one scene's folder) in Finder. */
+  revealMyScenes(id?: string): Promise<void>;
   /** The scene library for a timeline: the scene templates, and what a scene inserted after scene `after` takes from the video. */
   sceneLibrary(timelineJson: string, after: number | null): Promise<SceneLibrary>;
   /** A scene template filled and fitted for the timeline of project `dir`, with a free id; its files are copied into the project. */
@@ -248,6 +261,11 @@ export const tauriApi: StudioApi = {
   templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
   templateFill: (args) => invoke("template_fill", { ...args }),
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
+  proposeSceneSave: (dir, timelineJson, sceneId) => invoke("propose_scene_save", { dir, timelineJson, sceneId }),
+  saveSceneToLibrary: (args) => invoke("save_scene_to_library", { args }),
+  renameMyScene: (id, name) => invoke("rename_my_scene", { id, name }),
+  trashMyScene: (id) => invoke("trash_my_scene", { id }),
+  revealMyScenes: (id) => invoke("reveal_my_scenes", { id: id ?? null }),
   fillSceneTemplate: (args) => invoke("fill_scene_template", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
   openProjectFolder: (path) => invoke("open_project_folder", { path }),

@@ -86,7 +86,7 @@ pub struct ProposalView {
 }
 
 /// The project's latest render when nothing changed since it was made.
-fn fresh_render(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn fresh_render(dir: &Path) -> Option<PathBuf> {
     let meta = read_meta(dir).ok()?;
     let last = meta.renders.iter().rev().find(|r| crate::renders::render_path(dir, r).is_file())?;
     (last.finished_ms >= meta.updated_ms && !last.imported).then(|| crate::renders::render_path(dir, last))

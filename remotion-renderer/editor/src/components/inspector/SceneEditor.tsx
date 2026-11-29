@@ -37,6 +37,8 @@ export type SceneEditorProps = {
   listen?: ListenProps;
   voice?: VoicePanelProps;
   avatar?: { av: AvatarController; findings: CheckFinding[]; onCheck?: () => void };
+  /** "Save to my library…" (desktop app, a project open): opens the review for scene `index`. Missing: no button. */
+  onSaveToLibrary?: (index: number) => void;
 };
 
 const SUB_TAB_KEY = "vimmer-scene-subtab";
@@ -74,7 +76,7 @@ const useSubTab = (selection: Selection): [SceneSubTab, (t: SceneSubTab) => void
 };
 
 export const SceneEditor = (props: SceneEditorProps) => {
-  const { timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip, timeMap } = props;
+  const { timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip, timeMap, onSaveToLibrary } = props;
   // Names of project files (named by id) in the summaries follow renames.
   useProjectFiles();
   const [sub, setSub] = useSubTab(selection);
@@ -143,6 +145,18 @@ export const SceneEditor = (props: SceneEditorProps) => {
       <>
       <SceneName timeline={timeline} index={index} selection={selection} dispatch={dispatch} />
       {scene.master ? <InstanceContent key={`inst-${key}`} timeline={timeline} index={index} dispatch={dispatch} /> : <MakeMaster key={`mm-${key}`} timeline={timeline} index={index} dispatch={dispatch} />}
+      {onSaveToLibrary && (
+        <div className="layer-copy-row">
+          <button
+            className="btn small"
+            title="Keep this scene in your own library: it shows under + Scene → My scenes in every video, to fill with new words and pictures"
+            onClick={() => onSaveToLibrary(index)}
+            data-scene-save-to-library
+          >
+            Save to my library…
+          </button>
+        </div>
+      )}
       <Section id="picture" summary={summary("picture")} forceOpen={selection.kind === "keyframe"}>
         <PictureSection
           key={key}

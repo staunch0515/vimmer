@@ -98,6 +98,7 @@ import "./studio/studio.css";
 import { ASSET_DRAG_TYPE, assetRefOf, type AssetDrag } from "./studio/AssetPanel";
 import { errorText, tauriApi } from "./studio/api";
 import { SaveTemplateDialog } from "./studio/SaveTemplateDialog";
+import { SaveSceneDialog } from "./studio/SaveSceneDialog";
 import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
@@ -560,6 +561,8 @@ export const App = () => {
   // New and Open go to the projects screen. A lone timeline file is only imported there, or
   // exported from a project. The browser build has no projects and keeps plain files.
   const [homeNew, setHomeNew] = useState(0);
+  // "Save to my library…": the scene (id) whose review is open, and the timeline it was asked with.
+  const [saveSceneFor, setSaveSceneFor] = useState<{ id: string; json: string; startMs: number | null; saved: boolean } | null>(null);
   // "Save as template…": the project (folder) whose review is open, once it is the one open here.
   const [saveTemplateFor, setSaveTemplateFor] = useState<string | null>(null);
   const saveAsTemplate = async () => {
@@ -1595,6 +1598,14 @@ export const App = () => {
           onSelect={select}
           onAddSubtitle={addSubtitleAtPlayhead}
           onSceneClip={(index, path) => void assignSceneClip(index, path)}
+          onSaveToLibrary={
+            inTauri() && project
+              ? (index) => {
+                  const scene = timeline.scenes[index];
+                  if (scene) setSaveSceneFor({ id: scene.id, json: text, startMs: timeMap.spans[index]?.startMs ?? null, saved: !dirtyRef.current });
+                }
+              : undefined
+          }
           beats={beats}
           beatStatus={beatStatus}
           onDetectBeats={onDetectBeats}
@@ -1715,6 +1726,18 @@ export const App = () => {
         assetRoot={assetRoot}
         durations={timeMap.spans.map((x) => x.endMs - x.startMs)}
         onClose={() => setSaveTemplateFor(null)}
+      />
+    )}
+    {saveSceneFor && project && screen === "editor" && (
+      <SaveSceneDialog
+        dir={project.dir}
+        timelineJson={saveSceneFor.json}
+        timeline={preview}
+        sceneId={saveSceneFor.id}
+        assetRoot={assetRoot}
+        startMs={saveSceneFor.startMs}
+        saved={saveSceneFor.saved}
+        onClose={() => setSaveSceneFor(null)}
       />
     )}
     {naming && <NameProjectDialog onDone={naming.resolve} />}

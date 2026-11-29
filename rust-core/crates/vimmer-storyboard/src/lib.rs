@@ -15,6 +15,7 @@ pub mod media_catalog;
 pub mod remake;
 pub mod remake_ai;
 mod model;
+pub mod scene_save;
 pub mod scene_template;
 pub mod template;
 pub mod template_groups;

@@ -1,0 +1,687 @@
+{
+  "name": "Point",
+  "summary": "From a project: Making better coffee at home",
+  "sceneId": "point-2",
+  "format": "portrait",
+  "durationMs": 6000,
+  "scene": {
+    "duration_ms": 6000,
+    "highlights": [],
+    "id": "point-2",
+    "image": null,
+    "layers": [
+      {
+        "anchor": "center",
+        "fill": "#d9381e",
+        "height": 0.31500000000000006,
+        "id": "blob",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "ease": "ease_in_out",
+            "scale": 0.9,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "at_ms": 3000,
+            "ease": "ease_in_out",
+            "scale": 1.06,
+            "x": 2,
+            "y": 1
+          },
+          {
+            "at_ms": 6000,
+            "scale": 0.98,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "kind": "shape",
+        "opacity": 0.14,
+        "shape": "ellipse",
+        "width": 0.56,
+        "x": 0.32,
+        "y": 0.22,
+        "z": -9
+      },
+      {
+        "fill": "#ebe4d6",
+        "height": 0.2,
+        "id": "band",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0.8,
+        "z": -9
+      },
+      {
+        "corner_radius": 0.0025,
+        "fill": "#161412",
+        "height": 0.005,
+        "id": "seg-1",
+        "kind": "shape",
+        "width": 0.152,
+        "x": 0.08,
+        "y": 0.045
+      },
+      {
+        "corner_radius": 0.0025,
+        "fill": "#d9381e",
+        "height": 0.005,
+        "id": "seg-2",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "ease": "back_out",
+            "scale": 0.4
+          },
+          {
+            "at_ms": 500,
+            "scale": 1.0
+          }
+        ],
+        "kind": "shape",
+        "width": 0.152,
+        "x": 0.252,
+        "y": 0.045
+      },
+      {
+        "corner_radius": 0.0025,
+        "fill": "#d8d0c3",
+        "height": 0.005,
+        "id": "seg-3",
+        "kind": "shape",
+        "width": 0.152,
+        "x": 0.424,
+        "y": 0.045
+      },
+      {
+        "corner_radius": 0.0025,
+        "fill": "#d8d0c3",
+        "height": 0.005,
+        "id": "seg-4",
+        "kind": "shape",
+        "width": 0.152,
+        "x": 0.596,
+        "y": 0.045
+      },
+      {
+        "corner_radius": 0.0025,
+        "fill": "#d8d0c3",
+        "height": 0.005,
+        "id": "seg-5",
+        "kind": "shape",
+        "width": 0.152,
+        "x": 0.768,
+        "y": 0.045
+      },
+      {
+        "align": "left",
+        "color": "#5b554e",
+        "font_size": 0.024,
+        "id": "topic",
+        "kind": "text",
+        "text": "Making better coffee at home",
+        "weight": 600,
+        "width": 0.84,
+        "x": 0.08,
+        "y": 0.065
+      },
+      {
+        "align": "left",
+        "color": "#d9381e",
+        "enter": {
+          "duration_ms": 600,
+          "ease": "elastic_out",
+          "kind": "pop"
+        },
+        "font_size": 0.22,
+        "id": "num",
+        "keyframes": [
+          {
+            "at_ms": 750,
+            "ease": "ease_in_out",
+            "rotation": 0
+          },
+          {
+            "at_ms": 3400,
+            "ease": "ease_in_out",
+            "rotation": -3
+          },
+          {
+            "at_ms": 6000,
+            "rotation": 0
+          }
+        ],
+        "kind": "text",
+        "start_ms": 150,
+        "text": "02",
+        "weight": 900,
+        "width": 0.6,
+        "x": 0.08,
+        "y": 0.24
+      },
+      {
+        "align": "left",
+        "color": "#161412",
+        "font_size": 0.064,
+        "id": "headline",
+        "kind": "text",
+        "line_height": 1.1,
+        "reveal": "words",
+        "start_ms": 500,
+        "text": "Weigh, don't scoop",
+        "weight": 800,
+        "width": 0.84,
+        "x": 0.08,
+        "y": 0.48
+      },
+      {
+        "enter": {
+          "duration_ms": 500,
+          "ease": "ease_out",
+          "kind": "slide_right"
+        },
+        "height": 0,
+        "id": "rule",
+        "kind": "shape",
+        "shape": "line",
+        "start_ms": 1100,
+        "stroke": "#d9381e",
+        "stroke_width": 0.006,
+        "width": 0.18,
+        "x": 0.08,
+        "y": 0.645
+      },
+      {
+        "align": "left",
+        "color": "#5b554e",
+        "font_size": 0.038,
+        "id": "body",
+        "kind": "text",
+        "line_height": 1.4,
+        "reveal": "typewriter",
+        "start_ms": 1300,
+        "text": "Use about one gram of coffee for every sixteen grams of water.",
+        "typing_cps": 40,
+        "weight": 500,
+        "width": 0.84,
+        "x": 0.08,
+        "y": 0.67
+      },
+      {
+        "fill": "#d9381e",
+        "height": 0.008,
+        "id": "timer",
+        "keyframes": [
+          {
+            "at_ms": 0,
+            "ease": "linear",
+            "x": -100
+          },
+          {
+            "at_ms": 6000,
+            "x": 0
+          }
+        ],
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0.992,
+        "z": 5
+      },
+      {
+        "fill": "#f4efe6",
+        "height": 1,
+        "id": "bg",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0,
+        "z": -12
+      }
+    ],
+    "motion": "static",
+    "narration": {
+      "text": "",
+      "voice": null
+    },
+    "sfx": [
+      {
+        "on": {
+          "event": "enter",
+          "layer": "num"
+        },
+        "src": "assets/sfx/click.wav",
+        "volume": 0.5
+      }
+    ],
+    "text": null,
+    "transition_in": {
+      "duration_ms": 450,
+      "kind": "slide_up"
+    }
+  },
+  "fields": [
+    {
+      "id": "point_2_topic",
+      "label": "Topic",
+      "kind": "text",
+      "example": "Making better coffee at home",
+      "max": 45.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/7/text"
+      ]
+    },
+    {
+      "id": "point_2_num",
+      "label": "Text",
+      "kind": "text",
+      "example": "02",
+      "max": 2.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": false,
+      "scenes": [],
+      "why": "A number label",
+      "places": [
+        "/layers/8/text"
+      ]
+    },
+    {
+      "id": "point_2_headline",
+      "label": "Headline",
+      "kind": "text",
+      "example": "Weigh, don't scoop",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/9/text"
+      ]
+    },
+    {
+      "id": "point_2_body",
+      "label": "Body",
+      "kind": "text",
+      "example": "Use about one gram of coffee for every sixteen grams of water.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/11/text"
+      ]
+    }
+  ],
+  "colors": [
+    {
+      "color": "#d9381e",
+      "role": "accent",
+      "sure": true,
+      "why": "Text in the accent colour",
+      "area": 0.13,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/0/fill",
+          "kind": "fill",
+          "layer": "blob",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#d9381e"
+          }
+        },
+        {
+          "place": "/layers/3/fill",
+          "kind": "fill",
+          "layer": "seg-2",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#d9381e"
+          }
+        },
+        {
+          "place": "/layers/8/color",
+          "kind": "text",
+          "layer": "num",
+          "big": true,
+          "behind": "/layers/13/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#d9381e"
+          }
+        },
+        {
+          "place": "/layers/10/stroke",
+          "kind": "stroke",
+          "layer": "rule",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff26",
+            "keep": "#d9381e"
+          }
+        },
+        {
+          "place": "/layers/12/fill",
+          "kind": "fill",
+          "layer": "timer",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#d9381e"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#ebe4d6",
+      "role": "panel",
+      "sure": true,
+      "why": "A card close to the background",
+      "area": 0.2,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/1/fill",
+          "kind": "fill",
+          "layer": "band",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ebe4d6",
+            "panel": "#ffffff0f",
+            "keep": "#ebe4d6"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#161412",
+      "role": "text",
+      "sure": true,
+      "why": "The scene's main text colour",
+      "area": 0.073,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/2/fill",
+          "kind": "fill",
+          "layer": "seg-1",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#161412",
+            "panel": "#ffffff0f",
+            "keep": "#161412"
+          }
+        },
+        {
+          "place": "/layers/9/color",
+          "kind": "text",
+          "layer": "headline",
+          "big": true,
+          "behind": "/layers/13/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#2563eb",
+            "on_accent": "#161412",
+            "panel": "#ffffff0f",
+            "keep": "#161412"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#d8d0c3",
+      "role": "panel",
+      "sure": true,
+      "why": "A card close to the background",
+      "area": 0.002,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/4/fill",
+          "kind": "fill",
+          "layer": "seg-3",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#d8d0c3",
+            "panel": "#ffffff0f",
+            "keep": "#d8d0c3"
+          }
+        },
+        {
+          "place": "/layers/5/fill",
+          "kind": "fill",
+          "layer": "seg-4",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#d8d0c3",
+            "panel": "#ffffff0f",
+            "keep": "#d8d0c3"
+          }
+        },
+        {
+          "place": "/layers/6/fill",
+          "kind": "fill",
+          "layer": "seg-5",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#d8d0c3",
+            "panel": "#ffffff0f",
+            "keep": "#d8d0c3"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#5b554e",
+      "role": "secondary",
+      "sure": true,
+      "why": "Quieter than the main text",
+      "area": 0.103,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/7/color",
+          "kind": "text",
+          "layer": "topic",
+          "big": false,
+          "behind": "/layers/13/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#5182ef",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#5b554e"
+          }
+        },
+        {
+          "place": "/layers/11/color",
+          "kind": "text",
+          "layer": "body",
+          "big": false,
+          "behind": "/layers/13/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#5182ef",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#5b554e"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#f4efe6",
+      "role": "background",
+      "sure": true,
+      "why": "The full-frame background",
+      "area": 1.0,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/13/fill",
+          "kind": "fill",
+          "layer": "bg",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#f4efe6",
+            "panel": "#ffffff0f",
+            "keep": "#f4efe6"
+          }
+        }
+      ]
+    }
+  ],
+  "adapt": true,
+  "reasons": [],
+  "roundTrip": [],
+  "own": {
+    "look": "light",
+    "bg": "#f4efe6",
+    "accent": "#d9381e"
+  },
+  "contrast": {
+    "look": "dark",
+    "bg": "#0b0b12",
+    "accent": "#2563eb",
+    "font": "Georgia"
+  },
+  "master": "Point",
+  "narration": "Second, weigh your coffee: about one gram for every sixteen of water.",
+  "picture": false,
+  "notes": [
+    "This scene is one of a scene master's scenes: the master's design is saved, with this scene's content as the example."
+  ]
+}

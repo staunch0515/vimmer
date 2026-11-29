@@ -454,3 +454,47 @@
   .st-savetpl { grid-template-columns: minmax(0, 1fr); }
   .st-savetpl-side { border-left: 0; border-top: 1px solid var(--border); }
 }
+
+/* Save to my library (SaveSceneDialog.tsx): the before/after picture first, then the colours and
+   the fields side by side. */
+.st-savescene { display: flex; flex-direction: column; gap: 14px; padding: 0 16px 16px; overflow-y: auto; min-height: 0; }
+/* The before/after picture is the check: it stays in view while the colours below are changed. */
+.st-savescene-preview {
+  position: sticky; top: 0; z-index: 2; background: var(--panel); padding: 14px 0 10px; border-bottom: 1px solid var(--border);
+  display: grid; grid-template-columns: minmax(0, 420px) auto minmax(0, 420px); justify-content: center; gap: 10px; align-items: center;
+}
+.st-savescene-preview.portrait { grid-template-columns: minmax(0, 150px) auto minmax(0, 150px); }
+.st-savescene-preview figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.st-savescene-preview figcaption { font-size: 12px; color: var(--text-2); display: flex; gap: 8px; align-items: center; }
+.st-savescene-pic { border-radius: 8px; overflow: hidden; border: 1px solid var(--border-strong); }
+.st-savescene-arrow { color: var(--text-3, #777); font-size: 18px; }
+.st-savescene-check { grid-column: 1 / -1; font-size: 12.5px; text-align: center; }
+.st-savescene-check .ok { color: var(--emerald); }
+.st-savescene-check .bad { color: var(--danger); }
+.st-savescene-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .st-savescene-cols { grid-template-columns: 1fr; } }
+.st-savescene-h { font-size: 13px; font-weight: 600; margin: 4px 0 8px; }
+.st-savescene-line, .st-savescene-small { font-size: 12px; margin: 6px 0; }
+.st-savescene-why { font-size: 12px; color: var(--text-2); background: var(--hover); border-radius: 6px; padding: 6px 10px; margin: 6px 0; }
+.st-savescene-why ul { margin: 4px 0 0; padding-left: 18px; }
+.st-savescene-roles { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.st-savescene-roles.off { opacity: 0.55; }
+.st-savescene-roles li { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 8px; align-items: center; }
+.st-savescene-roles .st-swatch { width: 22px; height: 22px; border-radius: 6px; }
+.st-savescene-hex { font-size: 12px; }
+.st-savescene-colorwhy { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-savescene-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.st-savescene-chips .st-chip { font-size: 11.5px; padding: 2px 8px; }
+.st-savescene-chips .st-chip:disabled { cursor: default; }
+.st-savescene-fields .field { margin-bottom: 8px; }
+.st-savescene-fieldlist { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-direction: column; gap: 6px; }
+.st-savescene-fieldlist li { display: flex; gap: 8px; align-items: flex-start; }
+.st-savescene-fieldlist li.off .st-savescene-label { opacity: 0.6; }
+.st-savescene-fieldbody { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.st-savescene-label { font: inherit; font-size: 12.5px; padding: 3px 6px; }
+.st-savescene-example { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* My scenes in "+ Scene". */
+.st-scene-mine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.st-scene-problems { font-size: 12px; }
+.st-scene-problems summary { cursor: pointer; }
+.st-scene-still { display: block; width: 100%; height: 100%; }

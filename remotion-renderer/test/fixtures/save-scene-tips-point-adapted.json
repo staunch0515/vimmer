@@ -1,0 +1,255 @@
+{
+ "duration_ms": 6000,
+ "highlights": [],
+ "id": "my-point",
+ "image": null,
+ "layers": [
+  {
+   "anchor": "center",
+   "fill": "#2563eb",
+   "height": 0.31500000000000006,
+   "id": "blob",
+   "keyframes": [
+    {
+     "at_ms": 0,
+     "ease": "ease_in_out",
+     "scale": 0.9,
+     "x": 0,
+     "y": 0
+    },
+    {
+     "at_ms": 3000,
+     "ease": "ease_in_out",
+     "scale": 1.06,
+     "x": 2,
+     "y": 1
+    },
+    {
+     "at_ms": 6000,
+     "scale": 0.98,
+     "x": 0,
+     "y": 0
+    }
+   ],
+   "kind": "shape",
+   "opacity": 0.14,
+   "shape": "ellipse",
+   "width": 0.56,
+   "x": 0.32,
+   "y": 0.22,
+   "z": -9
+  },
+  {
+   "fill": "#ffffff0f",
+   "height": 0.2,
+   "id": "band",
+   "kind": "shape",
+   "width": 1,
+   "x": 0,
+   "y": 0.8,
+   "z": -9
+  },
+  {
+   "corner_radius": 0.0025,
+   "fill": "#fafafa",
+   "height": 0.005,
+   "id": "seg-1",
+   "kind": "shape",
+   "width": 0.152,
+   "x": 0.08,
+   "y": 0.045
+  },
+  {
+   "corner_radius": 0.0025,
+   "fill": "#2563eb",
+   "height": 0.005,
+   "id": "seg-2",
+   "keyframes": [
+    {
+     "at_ms": 0,
+     "ease": "back_out",
+     "scale": 0.4
+    },
+    {
+     "at_ms": 500,
+     "scale": 1.0
+    }
+   ],
+   "kind": "shape",
+   "width": 0.152,
+   "x": 0.252,
+   "y": 0.045
+  },
+  {
+   "corner_radius": 0.0025,
+   "fill": "#2a2a35",
+   "height": 0.005,
+   "id": "seg-3",
+   "kind": "shape",
+   "width": 0.152,
+   "x": 0.424,
+   "y": 0.045
+  },
+  {
+   "corner_radius": 0.0025,
+   "fill": "#2a2a35",
+   "height": 0.005,
+   "id": "seg-4",
+   "kind": "shape",
+   "width": 0.152,
+   "x": 0.596,
+   "y": 0.045
+  },
+  {
+   "corner_radius": 0.0025,
+   "fill": "#2a2a35",
+   "height": 0.005,
+   "id": "seg-5",
+   "kind": "shape",
+   "width": 0.152,
+   "x": 0.768,
+   "y": 0.045
+  },
+  {
+   "align": "left",
+   "color": "#d4d4d8",
+   "font_size": 0.024,
+   "id": "topic",
+   "kind": "text",
+   "text": "Making better coffee at home",
+   "weight": 600,
+   "width": 0.84,
+   "x": 0.08,
+   "y": 0.065
+  },
+  {
+   "align": "left",
+   "color": "#2563eb",
+   "enter": {
+    "duration_ms": 600,
+    "ease": "elastic_out",
+    "kind": "pop"
+   },
+   "font_size": 0.22,
+   "id": "num",
+   "keyframes": [
+    {
+     "at_ms": 750,
+     "ease": "ease_in_out",
+     "rotation": 0
+    },
+    {
+     "at_ms": 3400,
+     "ease": "ease_in_out",
+     "rotation": -3
+    },
+    {
+     "at_ms": 6000,
+     "rotation": 0
+    }
+   ],
+   "kind": "text",
+   "start_ms": 150,
+   "text": "02",
+   "weight": 900,
+   "width": 0.6,
+   "x": 0.08,
+   "y": 0.24
+  },
+  {
+   "align": "left",
+   "color": "#fafafa",
+   "font_size": 0.064,
+   "id": "headline",
+   "kind": "text",
+   "line_height": 1.1,
+   "reveal": "words",
+   "start_ms": 500,
+   "text": "Weigh, don't scoop",
+   "weight": 800,
+   "width": 0.84,
+   "x": 0.08,
+   "y": 0.48
+  },
+  {
+   "enter": {
+    "duration_ms": 500,
+    "ease": "ease_out",
+    "kind": "slide_right"
+   },
+   "height": 0,
+   "id": "rule",
+   "kind": "shape",
+   "shape": "line",
+   "start_ms": 1100,
+   "stroke": "#2563eb",
+   "stroke_width": 0.006,
+   "width": 0.18,
+   "x": 0.08,
+   "y": 0.645
+  },
+  {
+   "align": "left",
+   "color": "#d4d4d8",
+   "font_size": 0.038,
+   "id": "body",
+   "kind": "text",
+   "line_height": 1.4,
+   "reveal": "typewriter",
+   "start_ms": 1300,
+   "text": "Use about one gram of coffee for every sixteen grams of water.",
+   "typing_cps": 40,
+   "weight": 500,
+   "width": 0.84,
+   "x": 0.08,
+   "y": 0.67
+  },
+  {
+   "fill": "#2563eb",
+   "height": 0.008,
+   "id": "timer",
+   "keyframes": [
+    {
+     "at_ms": 0,
+     "ease": "linear",
+     "x": -100
+    },
+    {
+     "at_ms": 6000,
+     "x": 0
+    }
+   ],
+   "kind": "shape",
+   "width": 1,
+   "x": 0,
+   "y": 0.992,
+   "z": 5
+  },
+  {
+   "fill": "#0b0b12",
+   "height": 1,
+   "id": "bg",
+   "kind": "shape",
+   "width": 1,
+   "x": 0,
+   "y": 0,
+   "z": -12
+  }
+ ],
+ "motion": "static",
+ "sfx": [
+  {
+   "on": {
+    "event": "enter",
+    "layer": "num"
+   },
+   "src": "assets/sfx/click.wav",
+   "volume": 0.5
+  }
+ ],
+ "text": null,
+ "transition_in": {
+  "duration_ms": 450,
+  "kind": "slide_up"
+ }
+}

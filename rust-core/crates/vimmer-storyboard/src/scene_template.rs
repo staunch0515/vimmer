@@ -214,6 +214,17 @@ pub struct SceneTemplateMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster_ms: Option<u64>,
     pub slots: Vec<Slot>,
+    /// A scene the user saved ([`crate::scene_save`]): its own colours by palette name (`bg`,
+    /// `ink`, `soft`, `faint`, `surface`, `edge`, `on_accent`, `accent_text`, `accent_big`).
+    /// In a video of the same look (dark or light) they are used where they still read, so the
+    /// scene looks as it was made; in a video of the other look the palette's own apply. Built-in
+    /// scenes have none, and fill as they always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_colors: Option<BTreeMap<String, String>>,
+    /// The scene keeps its colours as made: it names no look colour and does not adapt (the
+    /// picker says so).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_colors: bool,
 }
 
 /// A scene template read from its folder.
@@ -241,6 +252,10 @@ pub struct Fit {
     pub accent: Option<String>,
     /// `brand` or `video` (absent: the template's own example).
     pub accent_from: Option<String>,
+    /// Every colour the video's layers already use (`#rrggbb`): a saved scene whose own accent is
+    /// one of them keeps it when its accent is left blank ([`SceneTemplateMeta::own_colors`]).
+    #[serde(skip)]
+    pub used: Vec<String>,
 }
 
 impl Fit {
@@ -253,6 +268,7 @@ impl Fit {
             soft: None,
             accent: None,
             accent_from: None,
+            used: Vec::new(),
         }
     }
 
@@ -313,8 +329,164 @@ pub fn readable(color: [u8; 3], on: &[[u8; 3]], toward: [u8; 3], min: f64) -> St
     hex(toward)
 }
 
+/// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` as lowercase `#rrggbb` / `#rrggbbaa` (an opaque
+/// alpha dropped); anything else as it is.
+pub fn normalize_hex(hex: &str) -> String {
+    match parse_hex(hex) {
+        Some([r, g, b, 255]) => format!("#{r:02x}{g:02x}{b:02x}"),
+        Some([r, g, b, a]) => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+        None => hex.to_string(),
+    }
+}
+
+/// The opaque part of a colour (`#rrggbb`).
+pub fn opaque_hex(hex: &str) -> String {
+    match parse_hex(hex) {
+        Some([r, g, b, _]) => format!("#{r:02x}{g:02x}{b:02x}"),
+        None => hex.to_string(),
+    }
+}
+
+/// The palette a scene of look `own` gets with `fit` and `accent`: [`Fit::palette`], and for a
+/// scene the user saved (`own_colors`), its own colours where the video's look is its own and
+/// they still read (text 3:1 on the background, the label on the accent 3:1, the accent's text
+/// colours only while the accent is its own). Every colour comes out as `#rrggbb` (`surface` and
+/// `edge` keep their alpha), so a saved scene may add an alpha to any of them.
+pub fn fitted_palette(own: LookName, own_colors: Option<&BTreeMap<String, String>>, fit: &Fit, accent: &str) -> (LookName, Palette) {
+    let Some(mine) = own_colors else {
+        return fit.palette(own, accent);
+    };
+    // A video with nothing to match (only pictures): the scene's own background.
+    let fit = match (&fit.bg, mine.get("bg")) {
+        (None, Some(bg)) => Fit { bg: Some(bg.clone()), ink: None, soft: None, ..fit.clone() },
+        _ => fit.clone(),
+    };
+    let (look, mut p) = fit.palette(own, accent);
+    let bg = rgb(&p.bg).unwrap_or([0, 0, 0]);
+    // On the very background the scene was made on, its own colours stand as they were made.
+    let same_bg = mine.get("bg").is_some_and(|b| opaque_hex(b) == opaque_hex(&p.bg));
+    let reads = |c: &str, on: [u8; 3]| same_bg || rgb(c).is_some_and(|c| contrast_ratio(c, on) >= 3.0);
+    if look == own {
+        for (key, slot) in [("ink", &mut p.ink), ("soft", &mut p.soft)] {
+            if let Some(c) = mine.get(key).filter(|c| reads(c, bg)) {
+                *slot = c.clone();
+            }
+        }
+        // A saved scene's `faint` is a quiet shape colour, not text.
+        if let Some(c) = mine.get("faint").filter(|c| parse_hex(c).is_some()) {
+            p.faint = c.clone();
+        }
+        for (key, slot) in [("surface", &mut p.surface), ("edge", &mut p.edge)] {
+            if let Some(c) = mine.get(key).filter(|c| parse_hex(c).is_some()) {
+                *slot = c.clone();
+            }
+        }
+        if mine.get("accent").is_some_and(|a| opaque_hex(a) == opaque_hex(accent)) {
+            for (key, slot) in [("accent_text", &mut p.accent_text), ("accent_big", &mut p.accent_big)] {
+                if let Some(c) = mine.get(key).filter(|c| reads(c, bg)) {
+                    *slot = c.clone();
+                }
+            }
+        }
+    }
+    if let (Some(c), Some(a)) = (mine.get("on_accent"), rgb(accent)) {
+        if reads(c, a) {
+            p.on_accent = c.clone();
+        }
+    }
+    for c in [&mut p.bg, &mut p.ink, &mut p.soft, &mut p.faint, &mut p.on_accent, &mut p.accent_text, &mut p.accent_big] {
+        *c = opaque_hex(c);
+    }
+    for c in [&mut p.surface, &mut p.edge] {
+        *c = normalize_hex(c);
+    }
+    (look, p)
+}
+
+fn hsl_of(c: [u8; 3]) -> (f64, f64, f64) {
+    let [r, g, b] = c.map(|v| f64::from(v) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    if max == min {
+        return (0.0, 0.0, l);
+    }
+    let d = max - min;
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 } * 60.0;
+    (h, s, l)
+}
+
+fn rgb_of(h: f64, s: f64, l: f64) -> [u8; 3] {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h / 60.0).floor() as i64 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
+/// Another colour of a role: `base` (the role's colour in this video, seen over `bg`) moved in
+/// lightness as much as the scene's own colour `own` differs from the role's main own colour
+/// `main` (the other way round when `flip`: a lighter card on a dark scene is a darker one on a
+/// light video), so two colours that shared a role stay apart.
+pub fn variant_of(base: &str, bg: [u8; 3], own: &str, main: &str, flip: bool) -> String {
+    let b = parse_hex(base).map_or(bg, |c| vimmer_dsl::brand::over(c, bg));
+    let l = |c: &str| rgb(c).map_or(0.0, |c| hsl_of(c).2);
+    let d = (l(own) - l(main)) * if flip { -1.0 } else { 1.0 };
+    let (h, s, lb) = hsl_of(b);
+    let c = rgb_of(h, s, (lb + d).clamp(0.0, 1.0));
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+/// The other colours of a role a saved scene has (`own_colors` keys like `ink.2`, `surface.3`,
+/// `accent.2`): its own colour where the video's look is its own (for text, where it reads 3:1),
+/// else a variant of the role's colour here ([`variant_of`]); a text variant that would not read
+/// is the role's colour itself. `#rrggbb`.
+pub fn variant_colors(own: &BTreeMap<String, String>, own_look: LookName, look: LookName, p: &Palette, accent: &str) -> Vec<(String, String)> {
+    let bg = rgb(&p.bg).unwrap_or([0, 0, 0]);
+    let a = rgb(accent);
+    let mut out = Vec::new();
+    for (key, mine) in own.iter().filter(|(k, _)| k.contains('.')) {
+        let name = key.split('.').next().unwrap_or("");
+        let base = match name {
+            "accent" => opaque_hex(accent),
+            "ink" => p.ink.clone(),
+            "soft" => p.soft.clone(),
+            "faint" => p.faint.clone(),
+            "surface" => p.surface.clone(),
+            "edge" => p.edge.clone(),
+            "on_accent" => p.on_accent.clone(),
+            "accent_text" => p.accent_text.clone(),
+            "accent_big" => p.accent_big.clone(),
+            "bg" => p.bg.clone(),
+            _ => continue,
+        };
+        let Some(main) = own.get(name) else { continue };
+        let text = matches!(name, "ink" | "soft" | "on_accent" | "accent_text" | "accent_big");
+        let against = if name == "on_accent" { a.unwrap_or(bg) } else { bg };
+        let same_bg = own.get("bg").is_some_and(|b| opaque_hex(b) == opaque_hex(&p.bg));
+        let reads = |c: &str| !text || rgb(c).is_some_and(|c| contrast_ratio(c, against) >= 3.0);
+        let own_stands = |c: &str| same_bg || reads(c);
+        let same = if name == "accent" { own.get("accent").is_some_and(|x| opaque_hex(x) == opaque_hex(accent)) } else { look == own_look && (!name.starts_with("accent_") || own.get("accent").is_some_and(|x| opaque_hex(x) == opaque_hex(accent))) };
+        let value = if same && own_stands(mine) {
+            if matches!(name, "surface" | "edge") { normalize_hex(mine) } else { opaque_hex(mine) }
+        } else {
+            let v = variant_of(&base, bg, mine, main, name != "accent" && look != own_look);
+            if reads(&v) { v } else { opaque_hex(&base) }
+        };
+        out.push((key.clone(), value));
+    }
+    out
+}
+
 /// A full-frame, opaque background shape of a scene, if it draws one.
-fn drawn_background(scene: &Value) -> Option<String> {
+pub fn drawn_background(scene: &Value) -> Option<String> {
     let layers = scene["layers"].as_array()?;
     let full = |l: &Value| {
         let f = |k: &str, d: f64| l[k].as_f64().unwrap_or(d);
@@ -378,13 +550,17 @@ fn sat_light(c: [u8; 3]) -> (f64, f64) {
 }
 
 /// The accent a video already uses: its most frequent clearly colored fill, stroke or text color
-/// (layers at least half opaque, full-frame backgrounds left out); ties go to the first seen.
+/// (layers at least half opaque, full-frame backgrounds and shapes covering a quarter of the frame
+/// or more left out); ties go to the first seen.
 pub fn video_accent(timeline: &Value) -> Option<String> {
     let mut counts: Vec<(String, usize)> = Vec::new();
     for scene in timeline["scenes"].as_array().into_iter().flatten() {
         for l in scene["layers"].as_array().into_iter().flatten() {
+            // A card covering a quarter of the frame or more is a surface, not an accent.
+            let big = l["kind"] == "shape" && l["width"].as_f64().unwrap_or(0.0) * l["height"].as_f64().unwrap_or(0.0) >= 0.25;
             if l["opacity"].as_f64().unwrap_or(1.0) < 0.5
                 || drawn_background(&json!({"layers": [l]})).is_some()
+                || big
             {
                 continue;
             }
@@ -460,6 +636,17 @@ pub fn fit(timeline: &Value, after: Option<usize>) -> Fit {
     if fit.bg.is_none() && brand_bg.is_some() {
         fit.bg = brand_bg;
         fit.bg_from = Some("brand".into());
+    }
+    for scene in scenes {
+        for l in scene["layers"].as_array().into_iter().flatten() {
+            for key in ["fill", "stroke", "color"] {
+                if let Some(c) = l[key].as_str().filter(|c| parse_hex(c).is_some()).map(opaque_hex) {
+                    if !fit.used.contains(&c) {
+                        fit.used.push(c);
+                    }
+                }
+            }
+        }
     }
     fit.ink = brand("text");
     fit.soft = brand("muted_text");
@@ -725,18 +912,21 @@ impl SceneTemplate {
             }
             let mut strings = Vec::new();
             template::walk_strings(scene, &mut strings);
+            // A saved scene may name more colours of a role (`look.ink.2`) that it has its own colour for.
+            let variants: Vec<String> = m.own_colors.iter().flatten().filter(|(k, _)| k.contains('.')).map(|(k, _)| format!("look.{k}")).collect();
+            let known: Vec<&str> = LOOK_TOKENS.iter().copied().chain(variants.iter().map(String::as_str)).collect();
             if let Some(s) = strings.iter().find(|s| {
                 s.contains("{{look.")
                     && template::placeholders(s)
                         .iter()
-                        .any(|p| p.starts_with("look.") && !LOOK_TOKENS.contains(p))
+                        .any(|p| p.starts_with("look.") && !known.contains(p))
             }) {
                 return Err(self.invalid(format!(
                     "the {what} names an unknown look color in `{s}` (known: {})",
-                    LOOK_TOKENS.join(", ")
+                    known.join(", ")
                 )));
             }
-            template::check_slots(&m.slots, scene, &what, &LOOK_TOKENS)
+            template::check_slots(&m.slots, scene, &what, &known)
                 .map_err(|why| self.invalid(why))?;
             if serde_json::to_string(scene)
                 .unwrap_or_default()
@@ -834,8 +1024,11 @@ impl SceneTemplate {
             _ => false,
         };
         if self.slot(ACCENT_SLOT).is_some() && blank(values.get(ACCENT_SLOT)) {
-            if let Some(a) = &fit.accent {
-                values.insert(ACCENT_SLOT.into(), Value::String(a.clone()));
+            // A saved scene keeps its own accent in a video that already uses that colour (the
+            // video it came from, or one like it); a colour the video has is never wrong for it.
+            let own = self.meta.own_colors.as_ref().and_then(|o| o.get("accent")).map(|a| opaque_hex(a)).filter(|a| fit.used.contains(a));
+            if let Some(a) = own.or_else(|| fit.accent.clone()) {
+                values.insert(ACCENT_SLOT.into(), Value::String(a));
             }
         }
         let mut resolved =
@@ -843,14 +1036,26 @@ impl SceneTemplate {
                 Unknown::Key(k) => self.invalid(format!("`{k}` is not one of its slots")),
                 Unknown::Value(e) => e,
             })?;
+        // A saved scene may add an alpha to the accent (`{{accent_color}}33`): `#rrggbb`.
+        if self.meta.own_colors.is_some() {
+            if let Some(Value::String(a)) = resolved.get_mut(ACCENT_SLOT) {
+                *a = opaque_hex(a);
+            }
+        }
         let accent = resolved
             .get(ACCENT_SLOT)
             .and_then(Value::as_str)
             .map(str::to_string);
-        let (look, palette) = fit.palette(self.meta.look, accent.as_deref().unwrap_or(""));
+        let (look, palette) = fitted_palette(self.meta.look, self.meta.own_colors.as_ref(), fit, accent.as_deref().unwrap_or(""));
         let p = serde_json::to_value(&palette).expect("serializes");
         for (k, v) in p.as_object().expect("an object") {
             resolved.insert(format!("look.{k}"), v.clone());
+        }
+        // A saved scene's other colours of a role (`ink.2`): see [`variant_colors`].
+        if let Some(own) = &self.meta.own_colors {
+            for (k, v) in variant_colors(own, self.meta.look, look, &palette, accent.as_deref().unwrap_or("")) {
+                resolved.insert(format!("look.{k}"), Value::String(v));
+            }
         }
         Ok((scene, resolved, look, palette, accent))
     }

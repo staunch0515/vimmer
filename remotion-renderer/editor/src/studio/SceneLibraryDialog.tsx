@@ -11,7 +11,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { Modal } from "./Modal";
-import { BLANK, categoriesOf, formatOf, fitNote, imageChoices, inCategory, scenePlaceholder, sceneFillSummary, scenesFor, secondsLabel } from "./sceneLibrary";
+import { BLANK, categoriesOf, formatOf, imageChoices, inCategory, MY_SCENES, sceneFitNote, scenePlaceholder, sceneFillSummary, scenesFor, secondsLabel, stillTimeline } from "./sceneLibrary";
+import { SceneStill } from "./SceneStill";
+import type { VideoTimeline } from "../../../src/types/timeline";
 import { moveInGrid, slotProblem, typedValues } from "./templateForm";
 import { SlotField, TemplatePicture, type PictureSource } from "./TemplateParts";
 import type { AssetInfo, FilledScene, SceneFormat, SceneLibrary, SceneTemplateInfo } from "./types";
@@ -51,6 +53,19 @@ const picture = (t: SceneTemplateInfo, format: SceneFormat): PictureSource => ({
 });
 
 const formatName = (f: SceneFormat) => (f === "portrait" ? "9:16" : "16:9");
+
+/** A scene's picture: its file, or (one of the user's scenes without one) the scene drawn. */
+const ScenePic = ({ t, format, large }: { t: SceneTemplateInfo; format: SceneFormat; large?: boolean }) => {
+  const v = t.formats[format];
+  if (!v?.thumb && v?.still) {
+    return (
+      <span className={`st-scene-still ${format}`} data-scene-still-of={t.id}>
+        <SceneStill timeline={stillTimeline(v.still, format) as unknown as VideoTimeline} sceneId={String(v.still.id)} assetRoot={t.dir ?? null} />
+      </span>
+    );
+  }
+  return <TemplatePicture key={t.id} t={picture(t, format)} large={large} />;
+};
 
 export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank, onInsert, extras = [] }: Props) => {
   const api = useStudioApi();
@@ -117,7 +132,21 @@ export const SceneLibraryDialog = ({ dir, timelineJson, after, onClose, onBlank,
     x.use();
     onClose();
   };
-  return <Picker library={library} error={error} selected={selected} typed={typed} extras={extras} onSelect={setSelected} onUse={setChosen} onUseExtra={useExtra} onBlank={blank} onClose={onClose} />;
+  return (
+    <Picker
+      library={library}
+      error={error}
+      selected={selected}
+      typed={typed}
+      extras={extras}
+      onSelect={setSelected}
+      onUse={setChosen}
+      onUseExtra={useExtra}
+      onBlank={blank}
+      onClose={onClose}
+      onLibrary={setLibrary}
+    />
+  );
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -134,16 +163,20 @@ type PickerProps = {
   onUseExtra: (x: LibraryExtra) => void;
   onBlank: () => void;
   onClose: () => void;
+  /** The library after one of the user's scenes was renamed or deleted. */
+  onLibrary: (next: SceneLibrary) => void;
 };
 
-const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUseExtra, onBlank, onClose }: PickerProps) => {
-  const [category, setCategory] = useState("All");
+const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUseExtra, onBlank, onClose, onLibrary }: PickerProps) => {
+  const [chosenCategory, setCategory] = useState("All");
   const grid = useRef<HTMLDivElement>(null);
   const format = library?.format ?? "landscape";
   const offered = useMemo(() => (library ? scenesFor(library.templates, format) : []), [library, format]);
   const mine = extras.filter((x) => x.category === PROJECT_CATEGORY);
   const builtin = extras.filter((x) => x.category !== PROJECT_CATEGORY);
   const categories = [...(mine.length ? [PROJECT_CATEGORY] : []), ...categoriesOf(offered), ...(builtin.length ? [BUILTIN_CATEGORY] : [])];
+  // A category that is gone (its last scene of yours deleted) shows them all.
+  const category = chosenCategory === "All" || categories.includes(chosenCategory) ? chosenCategory : "All";
   const shown = category === PROJECT_CATEGORY || category === BUILTIN_CATEGORY ? [] : inCategory(offered, category);
   const shownMine = category === "All" || category === PROJECT_CATEGORY ? mine : [];
   const shownBuiltin = category === "All" || category === BUILTIN_CATEGORY ? builtin : [];
@@ -203,6 +236,20 @@ const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUs
             </div>
           )}
           {library === null && <p className="dim">Loading scenes…</p>}
+          {library?.problems && library.problems.length > 0 && (
+            <details className="st-inline st-scene-problems" data-scene-problems={library.problems.length}>
+              <summary>
+                {library.problems.length} {library.problems.length === 1 ? "folder" : "folders"} in My scenes could not be read
+              </summary>
+              <ul>
+                {library.problems.map((b) => (
+                  <li key={b.folder}>
+                    <b>{b.folder}</b>: {b.why}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {error && <div className="st-inline bad" role="alert">{error} You can still add a blank scene.</div>}
           <div className="st-tgrid st-scene-grid" ref={grid} role="listbox" aria-label="Scenes" onKeyDown={onKey}>
             {category === "All" && (
@@ -264,12 +311,17 @@ const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUs
                   data-scene-card={t.id}
                 >
                   <span className="st-tpic">
-                    <TemplatePicture t={picture(t, format)} />
+                    <ScenePic t={t} format={format} />
                     <span className="st-duration mono">{secondsLabel(t.formats[format]?.durationMs ?? 0)}</span>
                   </span>
                   <span className="st-tcard-body">
                     <span className="st-tcard-name">
                       {t.name}
+                      {t.fixedColors && (
+                        <span className="st-tag" title="Keeps its own colours: it does not follow your video's look" data-scene-fixed>
+                          Own colours
+                        </span>
+                      )}
                       {started(t.id) && <span className="st-tag ok">Started</span>}
                     </span>
                     <span className="st-tcard-line dim">{t.summary}</span>
@@ -317,19 +369,32 @@ const Picker = ({ library, error, selected, typed, extras, onSelect, onUse, onUs
           ) : current ? (
             <>
               <div className={`st-tdetail-media ${format}`}>
-                <TemplatePicture key={current.id} t={picture(current, format)} large />
+                <ScenePic key={current.id} t={current} format={format} large />
               </div>
               <div className="st-tdetail-text">
                 <h3 className="st-tdetail-name">{current.name}</h3>
                 <div className="st-tdetail-facts dim">
                   {[current.category, formatName(format), `about ${secondsLabel(current.formats[format]?.durationMs ?? 0)}`].join(" · ")}
                 </div>
+                {current.mine && Object.keys(current.formats).length === 1 && (
+                  <div className="dim st-tdetail-facts" data-scene-one-format>
+                    Saved from a {formatName(format)} video: offered in {formatName(format)} videos only.
+                  </div>
+                )}
                 <p className="st-tdetail-desc">{current.description}</p>
                 <div className="st-tdetail-row">
                   <span className="field-label">You fill in</span>
                   <span>{sceneFillSummary(current.slots)}</span>
                 </div>
-                {library && <p className="dim st-scene-fit">{fitNote(library.fit, current.look)}</p>}
+                {library && <p className="dim st-scene-fit">{sceneFitNote(current, library.fit)}</p>}
+                {current.mine && library && (
+                  <MineSceneActions
+                    key={current.id}
+                    t={current}
+                    onRenamed={(t) => onLibrary({ ...library, templates: library.templates.map((x) => (x.id === t.id ? t : x)) })}
+                    onDeleted={() => onLibrary({ ...library, templates: library.templates.filter((x) => x.id !== current.id) })}
+                  />
+                )}
               </div>
             </>
           ) : (
@@ -401,14 +466,14 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
       >
         <div className="st-tform-head">
           <span className={`st-tpic small ${format}`}>
-            <TemplatePicture t={picture(t, format)} />
+            <ScenePic t={t} format={format} />
           </span>
           <p className="dim">
             <span className="st-tform-facts">{[t.category, formatName(format), `about ${secondsLabel(t.formats[format]?.durationMs ?? 0)}`].join(" · ")}</span>
             {t.description} Leave a field empty to keep the sample shown in it; everything can be changed afterwards.
             <span className="st-scene-fit" data-scene-fit>
               {" "}
-              {fitNote(library.fit, t.look)}
+              {sceneFitNote(t, library.fit)}
             </span>
           </p>
         </div>
@@ -462,5 +527,73 @@ const SceneForm = ({ template: t, library, assets, typed, onType, onBack, onClos
         </div>
       </form>
     </Modal>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------
+// One of the user's scenes: rename, show in Finder, delete (after a confirmation).
+
+const MineSceneActions = ({ t, onRenamed, onDeleted }: { t: SceneTemplateInfo; onRenamed: (t: SceneTemplateInfo) => void; onDeleted: () => void }) => {
+  const api = useStudioApi();
+  const [mode, setMode] = useState<"idle" | "rename" | "delete">("idle");
+  const [name, setName] = useState(t.name);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (work: () => Promise<void>) => {
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <div className="st-tdetail-row" data-scene-mine-actions={t.id}>
+      <span className="field-label">{MY_SCENES}</span>
+      {mode === "rename" ? (
+        <form
+          className="st-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              onRenamed(await api.renameMyScene(t.id, name));
+              setMode("idle");
+            });
+          }}
+        >
+          <input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} aria-label="Scene name" data-scene-rename-input />
+          <button type="submit" className="btn small primary" disabled={!name.trim()} data-scene-rename-save>
+            Rename
+          </button>
+          <button type="button" className="btn small ghost" onClick={() => setMode("idle")}>
+            Cancel
+          </button>
+        </form>
+      ) : mode === "delete" ? (
+        <div className="st-inline warn" role="alert">
+          Delete “{t.name}”? Its folder moves to the Trash; videos that use it keep their scenes.
+          <div className="st-row">
+            <button type="button" className="btn small danger" onClick={() => void run(async () => (await api.trashMyScene(t.id), onDeleted()))} data-scene-delete-confirm>
+              Delete
+            </button>
+            <button type="button" className="btn small ghost" onClick={() => setMode("idle")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <span className="st-row">
+          <button type="button" className="btn small" onClick={() => setMode("rename")} data-scene-rename>
+            Rename…
+          </button>
+          <button type="button" className="btn small" onClick={() => void run(() => api.revealMyScenes(t.id))} data-scene-reveal>
+            Show in Finder
+          </button>
+          <button type="button" className="btn small ghost danger" onClick={() => setMode("delete")} data-scene-delete>
+            Delete…
+          </button>
+        </span>
+      )}
+      {error && <div className="st-inline bad">{error}</div>}
+    </div>
   );
 };

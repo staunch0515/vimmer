@@ -8,7 +8,11 @@ export const CATEGORIES = ["Titles", "Text", "Lists and steps", "Numbers and cha
 /** The slot whose blank value is the video's accent (`scene_template::ACCENT_SLOT`). */
 export const ACCENT_SLOT = "accent_color";
 
+/** The user's own scenes ("Save to my library"; vimmer-storyboard `scene_save::CATEGORY`): first. */
+export const MY_SCENES = "My scenes";
+
 const rank = (c: string): number => {
+  if (c === MY_SCENES) return -1;
   const i = CATEGORIES.indexOf(c);
   return i < 0 ? CATEGORIES.length : i;
 };
@@ -70,6 +74,17 @@ export const fitNote = (fit: SceneFit, own: "dark" | "light"): string => {
     fit.bg === null ? "its own look (nothing in the video to match)" : fit.bgFrom === "brand" ? "your brand background" : fit.bgFrom === "frame" ? "the video's background" : `the background of “${fit.bgFrom}”`;
   const accent = fit.accent ? ` and the accent ${fit.accent} ${fit.accentFrom === "brand" ? "from your brand" : "your video already uses"}` : "";
   return `Matches your video: a ${look} background like ${where}${accent}.`;
+};
+
+/** One line on how a scene will match the video: a scene that keeps its own colours says so. */
+export const sceneFitNote = (t: { look: "dark" | "light"; fixedColors?: boolean }, fit: SceneFit): string =>
+  t.fixedColors ? "Keeps its own colours: it does not take your video’s background or accent (fonts still follow the video)." : fitNote(fit, t.look);
+
+/** A one-scene video of a user scene's still (its picture when it has none). */
+export const stillTimeline = (still: Record<string, unknown>, format: SceneFormat) => {
+  const { transition_in: _t, ...scene } = still as Record<string, unknown> & { transition_in?: unknown };
+  void _t;
+  return { fps: 30, resolution: format === "portrait" ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }, subtitles: [], scenes: [scene] };
 };
 
 /** What an empty field shows: the example; for the accent, the color it will really get; for a spoken line, that it is optional. */

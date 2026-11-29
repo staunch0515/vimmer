@@ -32,6 +32,7 @@ mod scene_templates;
 mod stock;
 mod templates;
 mod my_templates;
+mod my_scenes;
 mod understanding;
 mod video_import;
 
@@ -122,6 +123,11 @@ fn main() {
             history::read_version,
             scene_templates::scene_library,
             scene_templates::fill_scene_template,
+            my_scenes::propose_scene_save,
+            my_scenes::save_scene_to_library,
+            my_scenes::rename_my_scene,
+            my_scenes::trash_my_scene,
+            my_scenes::reveal_my_scenes,
             stock::stock_status,
             stock::stock_search,
             stock::stock_import,

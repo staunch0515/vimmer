@@ -59,7 +59,8 @@ import productShowcaseMeta from "../../../../templates/product-showcase/template
 import productShowcaseTimeline from "../../../../templates/product-showcase/timeline.json";
 import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
 import { fileName } from "./templateForm";
-import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
+import { fakeFillScene, fakeMine, fakeSceneLibrary } from "./fakeScenes";
+import { fakeProposeScene, fakeSaveScene } from "./fakeSaveScene";
 import { createFakeVideoImport } from "./fakeImport";
 import { fakeBuild, fakePropose } from "./fakeSaveTemplate";
 
@@ -379,6 +380,8 @@ export type FakeOptions = {
   describeMs?: number;
   /** "My templates" has a folder that is not a usable template (the gallery names it). */
   brokenTemplate?: boolean;
+  /** "My scenes" has a folder that is not a scene (the picker reports it). */
+  brokenScene?: boolean;
   /** Import a video: milliseconds per stage of the pretend analysis. */
   importStageMs?: number;
 };
@@ -645,6 +648,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     noApiKey: options.noApiKey,
     makeProject: (name, orientation, _durationMs, timeline) => add(name, JSON.stringify(timeline, null, 2), { orientation, origin: "generated" }).summary,
   });
+  fakeMine.setProblems(options.brokenScene ? [{ folder: "from-a-friend", why: "It has no scene-template.json, so it is not a scene folder." }] : []);
   const api: StudioApi = {
     ...videoImport,
     settings: async () => ({
@@ -720,6 +724,19 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return add(name.trim() || fakeTemplate.name, fillTemplate(found.timeline, fakeTemplate.slots, values, fakeTemplate.groups), { lang: null, orientation: fakeTemplate.orientation }).summary;
     },
     sceneLibrary: async (timelineJson, after) => fakeSceneLibrary(timelineJson, after),
+    proposeSceneSave: async (dir, timelineJson, sceneId) => {
+      const p = find(dir);
+      await new Promise((r) => setTimeout(r, 150));
+      return { proposal: fakeProposeScene(timelineJson, sceneId, p.summary.name), folder: `${root}/My scenes`, render: null };
+    },
+    saveSceneToLibrary: async ({ dir, timelineJson, sceneId, choices }) => {
+      const p = find(dir);
+      await new Promise((r) => setTimeout(r, 300));
+      return fakeSaveScene(fakeProposeScene(timelineJson, sceneId, p.summary.name), choices);
+    },
+    renameMyScene: async (id, name) => fakeMine.rename(id, name),
+    trashMyScene: async (id) => fakeMine.remove(id),
+    revealMyScenes: async () => undefined,
     fillSceneTemplate: async ({ dir, templateId, values, timelineJson, after, asMaster }) => {
       const p = find(dir);
       const { files, ...made } = fakeFillScene(timelineJson, templateId, values, after, asMaster);
