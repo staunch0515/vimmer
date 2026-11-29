@@ -281,7 +281,24 @@ pub struct ReadView {
 }
 
 /// Reads `input` (an address, or a file) for recipe `l`. Sources from the web go under `store`.
-pub fn read(l: &Loaded, input: &str, store: &Path, tools: &Tools, log: &mut dyn FnMut(&str), cancelled: &dyn Fn() -> bool) -> Result<Vec<Source>, String> {
+/// A source that cannot make a video ([`recipe_read::unusable`]) is refused (one) or left out
+/// with a warning (several), before anything is paid for.
+pub fn read(l: &Loaded, input: &str, store: &Path, templates: &Path, tools: &Tools, log: &mut dyn FnMut(&str), cancelled: &dyn Fn() -> bool) -> Result<Vec<Source>, String> {
+    let t = l.template(templates)?;
+    let all = read_all(l, input, store, tools, log, cancelled)?;
+    let several = all.len() > 1;
+    let mut out = Vec::new();
+    for s in all {
+        match recipe_read::unusable(&s, &t) {
+            None => out.push(s),
+            Some(why) if !several => return Err(why),
+            Some(why) => log(&format!("warning: {} left out: {why}", s.url.clone().unwrap_or_else(|| format!("row {}", s.line.unwrap_or(0))))),
+        }
+    }
+    Ok(out)
+}
+
+fn read_all(l: &Loaded, input: &str, store: &Path, tools: &Tools, log: &mut dyn FnMut(&str), cancelled: &dyn Fn() -> bool) -> Result<Vec<Source>, String> {
     let r = &l.recipe;
     match r.input.kind {
         InputKind::Url => {
@@ -370,7 +387,7 @@ pub fn recipe_read_start(app: AppHandle, state: State<'_, RecipeState>, recipe: 
             let _ = progress_app.emit(PROGRESS_EVENT, json!({"job": progress_job, "stage": "read", "message": line}));
         };
         let stop = flag.clone();
-        let result = read(&l, &input, &store, &tools(), &mut log, &move || stop.load(Ordering::Relaxed));
+        let result = read(&l, &input, &store, &crate::templates::templates_dir(), &tools(), &mut log, &move || stop.load(Ordering::Relaxed));
         let payload = match result {
             Ok(sources) if sources.is_empty() => json!({"job": id, "ok": false, "error": "Nothing was found to make a video from.", "cancelled": false}),
             Ok(sources) => {
@@ -670,7 +687,7 @@ pub fn run_make(env: &Env, studio: &Studio, read: &ReadSources, templates: &Path
     }
     f.ok = !f.projects.is_empty();
     if !f.ok && f.error.is_none() {
-        f.error = Some("No video was made.".into());
+        f.error = Some(if f.problems.is_empty() { "No video was made.".to_string() } else { format!("No video was made: {}", f.problems.join("; ")) });
     }
     f
 }

@@ -114,7 +114,7 @@ pub fn main(args: Vec<std::ffi::OsString>) -> ExitCode {
     }
 }
 
-fn recipes_dir(flag: Option<&Path>) -> PathBuf {
+pub(crate) fn recipes_dir(flag: Option<&Path>) -> PathBuf {
     if let Some(dir) = flag {
         return dir.to_path_buf();
     }
@@ -318,6 +318,16 @@ fn run(cli: RecipeCli) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     }
                 }
             };
+            let several = sources.len() > 1;
+            let mut usable = Vec::new();
+            for s in sources {
+                match recipe_read::unusable(&s, &t) {
+                    None => usable.push(s),
+                    Some(why) if !several => return Err(why.into()),
+                    Some(why) => eprintln!("left out {}: {why}", s.url.clone().unwrap_or_else(|| format!("row {}", s.line.unwrap_or(0)))),
+                }
+            }
+            let sources = usable;
             if sources.is_empty() {
                 return Err("nothing to make".into());
             }

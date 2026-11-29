@@ -54,7 +54,7 @@ impl Fx {
 
     fn students(&self) -> ReadSources {
         let loaded = recipe::load(&samples().join("student-sample")).unwrap();
-        let sources = read(&loaded, &samples().join("student-sample/samples/class-3-2.csv").display().to_string(), &self.dir.join("store"), &Tools::default(), &mut |_| {}, &|| false).unwrap();
+        let sources = read(&loaded, &samples().join("student-sample/samples/class-3-2.csv").display().to_string(), &self.dir.join("store"), &templates_dir(), &Tools::default(), &mut |_| {}, &|| false).unwrap();
         ReadSources { loaded, sources }
     }
 }
@@ -165,8 +165,8 @@ fn a_stop_ends_the_job_without_a_project() {
 fn a_page_address_is_refused_for_a_table_recipe_and_a_file_for_a_page_recipe() {
     let fx = Fx::new("inputs", json!({}));
     let students = recipe::load(&samples().join("student-sample")).unwrap();
-    assert!(read(&students, "https://example.com/list.csv", &fx.dir, &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("takes a file"));
+    assert!(read(&students, "https://example.com/list.csv", &fx.dir, &templates_dir(), &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("takes a file"));
     let rental = recipe::load(&samples().join("rental-sample")).unwrap();
-    assert!(read(&rental, "/tmp/x.csv", &fx.dir, &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("https://"));
-    assert!(read(&rental, "https://elsewhere.example/1", &fx.dir, &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("chintai.example.jp"));
+    assert!(read(&rental, "/tmp/x.csv", &fx.dir, &templates_dir(), &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("https://"));
+    assert!(read(&rental, "https://elsewhere.example/1", &fx.dir, &templates_dir(), &Tools::default(), &mut |_| {}, &|| false).unwrap_err().contains("chintai.example.jp"));
 }

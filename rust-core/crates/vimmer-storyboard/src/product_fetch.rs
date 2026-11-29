@@ -310,7 +310,16 @@ impl Fetcher<'_> {
                 let _ = std::fs::remove_file(&body_file);
                 return Err(format!("could not fetch {url}: HTTP {code} {}", String::from_utf8_lossy(&out.stderr).trim()));
             }
-            return read_body(&body_file);
+            let body = read_body(&body_file)?;
+            // A robot check served as an ordinary page: from here on, through Chrome.
+            if to.is_none() && self.via == Via::Auto && self.chrome().is_some() {
+                if let Some(why) = looks_blocked(&String::from_utf8_lossy(&body)) {
+                    (self.log)(&format!("The shop showed a robot check ({why}); switching to Chrome"));
+                    self.via = Via::Browser;
+                    return self.fetch(url, to);
+                }
+            }
+            return Ok(body);
         }
         Err(format!("could not fetch {url}: the shop kept asking to slow down (HTTP 429); try again later"))
     }
@@ -322,6 +331,103 @@ impl Fetcher<'_> {
     fn file(&mut self, url: &str, to: &Path) -> Result<(), String> {
         self.fetch(url, Some(to)).map(|_| ())
     }
+}
+
+/// Why a page looks like a robot check or an access wall rather than the page asked for (a
+/// small page saying so); `None`: it looks like a page.
+pub fn looks_blocked(html: &str) -> Option<&'static str> {
+    let low = html.to_lowercase();
+    if low.contains("/errors/validatecaptcha") || low.contains("type the characters you see") || low.contains("api-services-support@amazon") {
+        return Some("a captcha");
+    }
+    // Only a small page: a real page may mention these words.
+    if html.len() > 60_000 {
+        return None;
+    }
+    const SIGNS: [(&str, &str); 12] = [
+        ("ショッピングを続ける", "Amazon's \"continue shopping\" page"),
+        ("continue shopping", "a \"continue shopping\" page"),
+        ("captcha", "a captcha"),
+        ("are you a human", "a human check"),
+        ("verify you are human", "a human check"),
+        ("are you a robot", "a robot check"),
+        ("ロボットではありません", "a robot check"),
+        ("人机验证", "a robot check"),
+        ("access denied", "access denied"),
+        ("just a moment...", "a browser check"),
+        ("checking your browser", "a browser check"),
+        ("enable javascript and cookies", "a browser check"),
+    ];
+    let text = crate::product_import::visible_text(html).to_lowercase();
+    SIGNS.iter().find(|(w, _)| text.contains(w) || low.contains(&format!("<title>{w}"))).map(|(_, why)| *why)
+}
+
+/// A picture's address at full size where the shop puts the size in it (Amazon's
+/// `…/images/I/41Whp._AC_US40_.jpg` is a 40 px copy; `._AC_SL1500_` asks for up to 1500 px).
+pub fn full_size(url: &str) -> String {
+    if url.contains("media-amazon.com/images/I/") || url.contains("images-amazon.com/images/I/") {
+        if let Ok(re) = regex::Regex::new(r"\._[^/]*?_\.(jpg|jpeg|png|webp|gif)$") {
+            return re.replace(url, "._AC_SL1500_.$1").into_owned();
+        }
+    }
+    url.to_string()
+}
+
+/// Pictures a page says have a larger version elsewhere (Amazon's gallery: each entry's
+/// `"thumb"` and `"large"` are small copies of its `"hiRes"`, a picture with another name), as
+/// full-size address → full-size address of the larger one.
+pub fn larger_versions(html: &str) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(entry) = regex::Regex::new(r#"\{"hiRes":"(https?://[^"]+)"([^{}]*)"#) else { return out };
+    let Ok(small) = regex::Regex::new(r#""(?:thumb|large)":"(https?://[^"]+)""#) else { return out };
+    for c in entry.captures_iter(html) {
+        let big = full_size(&c[1]);
+        for s in small.captures_iter(&c[2]) {
+            out.insert(full_size(&s[1]), big.clone());
+        }
+    }
+    out
+}
+
+/// A page's pictures at their largest: full-size addresses, small copies replaced by their
+/// larger versions ([`larger_versions`]), then the large ones named outside `<img src>`, no
+/// repeats.
+pub fn largest(html: &str, images: &mut Vec<product_import::PageImage>) {
+    let larger = larger_versions(html);
+    for i in images.iter_mut() {
+        let u = full_size(&i.url);
+        i.url = larger.get(&u).cloned().unwrap_or(u);
+    }
+    for u in extra_pictures(html) {
+        if !images.iter().any(|i| i.url == u) {
+            images.push(product_import::PageImage { url: u, alt: String::new(), at: 0 });
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    images.retain(|i| seen.insert(i.url.clone()));
+}
+
+/// Large pictures a page names outside `<img src>`: `data-old-hires`, the keys of
+/// `data-a-dynamic-image`, and `"hiRes":"…"` in its scripts (Amazon), at full size.
+pub fn extra_pictures(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |u: &str| {
+        let u = full_size(&u.replace("\\/", "/"));
+        if u.starts_with("http") && !out.contains(&u) {
+            out.push(u);
+        }
+    };
+    if let Ok(re) = regex::Regex::new(r#"data-old-hires="(https?://[^"]+)""#) {
+        for c in re.captures_iter(html) {
+            push(&c[1]);
+        }
+    }
+    if let Ok(re) = regex::Regex::new(r#""hiRes":"(https?://[^"]+)""#) {
+        for c in re.captures_iter(html) {
+            push(&c[1]);
+        }
+    }
+    out
 }
 
 /// The page as it was read, beside `product.json` (recipes take their fields from it).
@@ -341,15 +447,22 @@ pub fn pictures_inside(page_url: &str, html: &str, css: &str) -> Vec<String> {
     let doc = scraper::Html::parse_document(html);
     let Some(el) = doc.select(&sel).next() else { return Vec::new() };
     let mut out = Vec::new();
+    let larger = larger_versions(html);
+    let mut add = |u: String| {
+        let u = full_size(&u);
+        out.push(larger.get(&u).cloned().unwrap_or(u));
+    };
     for i in el.select(&img) {
         for attr in ["src", "data-src", "data-original", "data-lazy-src"] {
             if let Some(u) = i.value().attr(attr).and_then(|v| product_import::absolute(page_url, v)) {
-                out.push(u);
+                add(u);
             }
         }
         for attr in ["srcset", "data-srcset"] {
             if let Some(set) = i.value().attr(attr) {
-                out.extend(set.split(',').filter_map(|p| p.split_whitespace().next()).filter_map(|v| product_import::absolute(page_url, v)));
+                for u in set.split(',').filter_map(|p| p.split_whitespace().next()).filter_map(|v| product_import::absolute(page_url, v)) {
+                    add(u);
+                }
             }
         }
     }
@@ -450,7 +563,13 @@ fn import_with(url: &str, out: &Path, opts: &ImportOptions, f: &mut Fetcher) -> 
         None => f.text(&url)?,
     };
     std::fs::write(out.join(PAGE_FILE), &html).map_err(|e| e.to_string())?;
+    if let Some(why) = looks_blocked(&html) {
+        return Err(format!(
+            "The shop showed a robot check instead of the page ({why}). Nothing was used. Try again later, or read it through Chrome (it is used when installed)."
+        ));
+    }
     let mut facts = page_facts(&url, &html);
+    largest(&html, &mut facts.images);
     facts.images.retain(|i| keep_picture(opts, &i.url, &i.alt));
     if let Some(css) = &opts.only_in_css {
         let inside = pictures_inside(&url, &html, css);
@@ -565,7 +684,7 @@ fn import_with(url: &str, out: &Path, opts: &ImportOptions, f: &mut Fetcher) -> 
         }
         let id = picture_id(pictures.len());
         if *from == "page" {
-            if let Some(img) = facts.images.get(k - product.images.len()) {
+            if let Some(img) = facts.images.get(k - product.images.len()).filter(|i| i.at > 0) {
                 marks.push((img.at, id.clone()));
             }
         }
@@ -610,6 +729,30 @@ fn import_with(url: &str, out: &Path, opts: &ImportOptions, f: &mut Fetcher) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_robot_check_is_told_from_a_page() {
+        let amazon = "<html><body><p>下のボタンをクリックしてショッピングを続けてください</p><form action=\"/errors/validateCaptcha\"><button>ショッピングを続ける</button></form></body></html>";
+        assert_eq!(looks_blocked(amazon), Some("a captcha"));
+        assert_eq!(looks_blocked("<html><body><h1>Just a moment...</h1></body></html>"), Some("a browser check"));
+        assert_eq!(looks_blocked("<html><title>Silk Dryer</title><body><h1>Silk Dryer</h1><p>Fast drying.</p></body></html>"), None);
+        // A real page may mention these words: only a small page counts.
+        let big = format!("<html><body><p>continue shopping</p>{}</body></html>", "<p>words</p>".repeat(10_000));
+        assert_eq!(looks_blocked(&big), None);
+    }
+
+    #[test]
+    fn amazon_pictures_are_asked_for_at_full_size() {
+        assert_eq!(full_size("https://m.media-amazon.com/images/I/41WhpwVi59L._AC_US40_.jpg"), "https://m.media-amazon.com/images/I/41WhpwVi59L._AC_SL1500_.jpg");
+        assert_eq!(full_size("https://m.media-amazon.com/images/I/51+ubqaSNcL._AC_SL1000_.jpg"), "https://m.media-amazon.com/images/I/51+ubqaSNcL._AC_SL1500_.jpg");
+        assert_eq!(full_size("https://shop.example/a._AC_US40_.jpg"), "https://shop.example/a._AC_US40_.jpg", "only Amazon's");
+        let html = r#"<img data-old-hires="https://m.media-amazon.com/images/I/A1._AC_SL1000_.jpg"><script>{"hiRes":"https://m.media-amazon.com/images/I/A1._AC_SL1000_.jpg"},{"hiRes":"https://m.media-amazon.com/images/I/B2._AC_SL1000_.jpg"}</script>"#;
+        assert_eq!(extra_pictures(html), ["https://m.media-amazon.com/images/I/A1._AC_SL1500_.jpg", "https://m.media-amazon.com/images/I/B2._AC_SL1500_.jpg"]);
+        let gallery = r#"<script>[{"hiRes":"https://m.media-amazon.com/images/I/51big._AC_SL1000_.jpg","thumb":"https://m.media-amazon.com/images/I/41sm._AC_US40_.jpg","large":"https://m.media-amazon.com/images/I/41sm._AC_.jpg","main":{}}]</script>"#;
+        let mut images = vec![product_import::PageImage { url: "https://m.media-amazon.com/images/I/41sm._AC_US40_.jpg".into(), alt: String::new(), at: 9 }];
+        largest(gallery, &mut images);
+        assert_eq!(images.iter().map(|i| i.url.as_str()).collect::<Vec<_>>(), ["https://m.media-amazon.com/images/I/51big._AC_SL1500_.jpg"], "the thumbnail becomes its large version, once");
+    }
 
     #[test]
     fn the_currency_is_read_from_the_shops_script() {

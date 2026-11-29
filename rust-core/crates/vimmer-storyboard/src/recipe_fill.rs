@@ -327,6 +327,7 @@ fn claude_wanted(r: &Recipe, t: &Tpl) -> (bool, BTreeSet<String>) {
 /// Who fills each slot of `t` for source `s`, and Claude's part.
 pub fn assign(r: &Recipe, t: &Tpl, s: &Source) -> Assignment {
     let mut by: BTreeMap<String, By> = BTreeMap::new();
+    let (rest, listed) = claude_wanted(r, t);
     // 1. Direct.
     for (key, expr) in &r.fill.direct {
         let slots = expand_slots(t, key);
@@ -339,7 +340,9 @@ pub fn assign(r: &Recipe, t: &Tpl, s: &Source) -> Assignment {
                 Some(v) if v.as_str() != Some("") => {
                     by.insert(slot.clone(), By::Direct(v));
                 }
-                // A field with no value: the slot is empty (not given to Claude).
+                // A field with no value: Claude finds it when it writes that slot (or the rest),
+                // else the slot is empty.
+                _ if rest || listed.contains(slot) => {}
                 _ => {
                     by.insert(slot.clone(), By::Nothing);
                 }
@@ -392,7 +395,6 @@ pub fn assign(r: &Recipe, t: &Tpl, s: &Source) -> Assignment {
         }
     }
     // 3. Claude.
-    let (rest, listed) = claude_wanted(r, t);
     let asked = |slot: &Slot| -> bool {
         if by.contains_key(&slot.id) || !matches!(slot.kind, SlotKind::Text | SlotKind::Number | SlotKind::Image) {
             return false;

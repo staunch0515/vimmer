@@ -1820,7 +1820,9 @@ script (`vimmer-cli/scripts/browser_fetch.mjs`, embedded) starts Chrome with a n
 profile, opens the shop as a visitor would and fetches each file from inside the page, with
 the browser's own headers. `--via browser` uses Chrome from the start, `--via curl` never. Chrome
 is looked for in `VIMMER_CHROME`, `/Applications`, `~/Applications`, `~/Desktop` and through
-Spotlight; Node 22 or later (`VIMMER_NODE`). On 503 (and on 429 without Chrome) curl waits (20, 60,
+Spotlight; Node 18 or later (`VIMMER_NODE`). A page that is a robot check
+(Amazon's "continue shopping", a captcha, a browser check) is read again through Chrome; one
+that stays a robot check stops the import before anything is paid for. On 503 (and on 429 without Chrome) curl waits (20, 60,
 120 s) and tries again.
 Run again into the same folder: pictures already there are not fetched again.
 `--shop-data <file>` takes the shop's `<shop>/products/<handle>.js` saved by hand instead. The words
@@ -1879,10 +1881,21 @@ through Claude. An AI writes a recipe from a few samples with
   (and `rows.<lang>.json`) and renders `<dir>/videos/`.
 - `vimmer recipe list`, `vimmer recipe import <dir>`: the recipes folder (`VIMMER_RECIPES`, else
   `recipes/`).
-- Shipped: `recipes/product-page/`. Examples (also the tests' fixtures):
+- Shipped: `recipes/product-page/` (any shop) and `recipes/amazon-product/` (Amazon: read
+  through Chrome; title, brand, price, rating, bullets and facts by rule; the gallery's pictures
+  at their largest). Examples (also the tests' fixtures):
   `rust-core/crates/vimmer-storyboard/testdata/recipes/` — `rental-sample` (a listing page) and
   `student-sample` (a class list, free: Claude writes only the narration).
 - Engine: `vimmer_storyboard::{recipe, recipe_read, recipe_fill, recipe_run}`.
+
+**As a service: `vimmer serve`.** Other systems (a school's student system, a shop's back
+office, an automation tool) call Vimmer over HTTP: `POST /v1/jobs` with a recipe and its source
+(an address, a file on the machine, or table rows in the request; photo columns may be web
+addresses), then `GET /v1/jobs/{id}` for progress and `GET /v1/jobs/{id}/files/…` for the
+videos; an optional `callback_url` is told when a job ends. A token on every request, one job
+at a time, jobs kept across restarts; Claude only within the request's `max_usd`
+(`estimate_only` prices a job without spending). See
+[docs/本地服务-接口说明.md](docs/本地服务-接口说明.md).
 
 **In the app: Make from….** The home screen's "Make from…" lists the recipes (shipped, and those
 added with "Import a recipe…", kept in the app's data folder; one with problems is shown but

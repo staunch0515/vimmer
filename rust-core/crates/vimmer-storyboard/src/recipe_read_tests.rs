@@ -111,3 +111,16 @@ fn json_items_come_from_their_path() {
     assert_eq!(all[0].fields["tags"], json!(["x", "y"]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_source_without_its_required_facts_or_pictures_is_not_used() {
+    let l = testdata("rental-sample");
+    let t = l.template(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates")).unwrap();
+    let (_, s) = rental_page();
+    assert_eq!(unusable(&s, &t), None);
+    let mut bare = s.clone();
+    bare.pictures.clear();
+    assert_eq!(unusable(&bare, &t).as_deref(), Some("The source gave no pictures, and the video needs them."));
+    let empty = read_saved_page(&l, "<html><body><p>下のボタンをクリックしてショッピングを続けてください</p></body></html>", "https://chintai.example.jp/room/1.html");
+    assert_eq!(unusable(&empty, &t).as_deref(), Some("Not found in the source: 物件名, 家賃."));
+}

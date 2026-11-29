@@ -94,3 +94,16 @@ fn names_come_from_the_fields() {
     r.video.name = None;
     assert_eq!(video_name(&r, &all[1]), "student-sample-2");
 }
+
+#[test]
+fn a_fact_the_rules_miss_is_left_to_claude_when_it_writes_that_slot() {
+    let l = load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/recipes/rental-sample")).unwrap();
+    let t = l.template(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates")).unwrap();
+    let html = std::fs::read_to_string(l.dir.join("samples/room-305.html")).unwrap().replace("<tr><th>共益費</th><td>3,500円</td></tr>", "");
+    let s = read_saved_page(&l, &html, "https://chintai.example.jp/room/305.html");
+    assert!(!s.fields.contains_key("fee"));
+    assert_eq!(assign(&l.recipe, &t, &s).by["fee"], By::Claude, "Claude writes the rest, so it finds the fee");
+    let mut only = l.recipe.clone();
+    only.fill.claude.as_mut().unwrap().slots = json!(["catch"]);
+    assert_eq!(assign(&only, &t, &s).by["fee"], By::Nothing, "Claude writes only the catch line: the fee is left empty");
+}

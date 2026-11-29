@@ -1,6 +1,7 @@
 // Fetches files through a headless Chrome, for shops that refuse curl but serve browsers
 // (`vimmer product import` falls back to it on HTTP 403/429). Embedded in the vimmer binary and
-// run with Node (22 or later: it uses the built-in WebSocket).
+// run with Node (18 or later; Node 22's built-in WebSocket when there is one, else the small
+// client below).
 //
 //   node browser_fetch.mjs --chrome <path to Chrome>
 //
@@ -15,6 +16,8 @@
 // the end.
 
 import { spawn } from "node:child_process";
+import { request } from "node:http";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +56,56 @@ async function devtoolsPort() {
   throw new Error("Chrome did not start");
 }
 
+// A minimal WebSocket client (text frames, for Chrome's DevTools on 127.0.0.1) for a Node without
+// the built-in one. Same surface as used here: onopen, onerror, onmessage({data}), send(text).
+class MiniSocket {
+  constructor(url) {
+    const u = new URL(url);
+    const key = randomBytes(16).toString("base64");
+    const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": key } });
+    req.on("upgrade", (_res, socket) => {
+      this.socket = socket;
+      let buf = Buffer.alloc(0);
+      let parts = [];
+      socket.on("data", (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        for (;;) {
+          if (buf.length < 2) return;
+          const fin = (buf[0] & 0x80) !== 0, op = buf[0] & 0x0f;
+          let len = buf[1] & 0x7f, at = 2;
+          if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+          else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); at = 10; }
+          if (buf.length < at + len) return;
+          const payload = buf.subarray(at, at + len);
+          buf = buf.subarray(at + len);
+          if (op === 8) { socket.end(); return; }
+          if (op === 9) { this.frame(10, payload); continue; }
+          if (op === 1 || op === 2 || op === 0) {
+            parts.push(Buffer.from(payload));
+            if (fin) { const data = Buffer.concat(parts).toString("utf8"); parts = []; this.onmessage && this.onmessage({ data }); }
+          }
+        }
+      });
+      socket.on("error", (e) => this.onerror && this.onerror(e));
+      this.onopen && this.onopen();
+    });
+    req.on("error", (e) => this.onerror && this.onerror(e));
+    req.end();
+  }
+  frame(op, payload) {
+    const mask = randomBytes(4);
+    const n = payload.length;
+    const head = n < 126 ? Buffer.from([0x80 | op, 0x80 | n]) : n < 65536 ? Buffer.from([0x80 | op, 0x80 | 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 0x80 | 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; })()]);
+    const body = Buffer.alloc(n);
+    for (let i = 0; i < n; i++) body[i] = payload[i] ^ mask[i & 3];
+    this.socket.write(Buffer.concat([head, mask, body]));
+  }
+  send(text) {
+    this.frame(1, Buffer.from(text, "utf8"));
+  }
+}
+const Socket = typeof WebSocket === "function" ? WebSocket : MiniSocket;
+
 let ws, nextId = 1;
 const pending = new Map();
 const waiters = [];
@@ -72,7 +125,7 @@ function waitEvent(name, ms) {
 async function connect() {
   const port = await devtoolsPort();
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
-  ws = new WebSocket(target.webSocketDebuggerUrl);
+  ws = new Socket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);

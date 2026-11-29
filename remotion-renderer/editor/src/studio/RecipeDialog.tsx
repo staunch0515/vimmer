@@ -555,6 +555,13 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
             {result?.errorKind === "no_api_key" && <div className="dim">{NO_KEY_HELP}</div>}
             <div className="dim">{result && result.costUsd > 0 ? `The calls made before this cost ${formatUsd(result.costUsd)}.` : "No cost was reported."}</div>
           </div>
+          {result && result.problems.length > 0 && (
+            <ul className="st-warnings">
+              {result.problems.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          )}
           {result && result.projects.length > 0 && projectList(result.projects)}
           <div className="st-modal-foot">
             <span className="spacer" />

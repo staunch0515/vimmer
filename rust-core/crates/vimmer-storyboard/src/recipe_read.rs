@@ -81,6 +81,19 @@ impl Source {
     }
 }
 
+/// Why a source cannot make a video of template `t` (checked before anything is paid for):
+/// a required field not found, or no pictures when the template needs them.
+pub fn unusable(s: &Source, t: &crate::template::Template) -> Option<String> {
+    if !s.missing.is_empty() {
+        return Some(format!("Not found in the source: {}.", s.missing.join(", ")));
+    }
+    let needs_pictures = t.meta.slots.iter().any(|x| x.kind == crate::template::SlotKind::Image && x.required);
+    if needs_pictures && s.pictures.is_empty() {
+        return Some("The source gave no pictures, and the video needs them.".into());
+    }
+    None
+}
+
 /// A `*` pattern as a regular expression (anchored).
 pub fn wildcard(pattern: &str) -> String {
     format!("^{}$", pattern.split('*').map(regex::escape).collect::<Vec<_>>().join(".*"))
@@ -218,6 +231,7 @@ pub fn read_page(l: &Loaded, url: &str, out: &Path, tools: &Tools, log: &mut dyn
 pub fn read_saved_page(l: &Loaded, html: &str, url: &str) -> Source {
     let opts = import_options(&l.recipe);
     let mut facts = page_facts(url, html);
+    product_fetch::largest(html, &mut facts.images);
     facts.images.retain(|i| product_fetch::keep_picture(&opts, &i.url, &i.alt));
     if let Some(css) = &opts.only_in_css {
         let inside = product_fetch::pictures_inside(url, html, css);
@@ -230,7 +244,9 @@ pub fn read_saved_page(l: &Loaded, html: &str, url: &str) -> Source {
         .take(opts.max_pictures)
         .enumerate()
         .map(|(k, i)| {
-            marks.push((i.at, picture_id(k)));
+            if i.at > 0 {
+                marks.push((i.at, picture_id(k)));
+            }
             Picture { id: picture_id(k), file: None, url: i.url.clone(), alt: i.alt.clone(), width: 0, height: 0, from: "page".into() }
         })
         .collect();
@@ -330,16 +346,47 @@ pub fn read_data(l: &Loaded, file: &Path) -> Result<Vec<Source>, String> {
             let mut s = Source { dir: dir.clone(), line: Some(k + 1), ..Source::default() };
             let data = DataItem { row: row.as_ref(), item: item.as_ref() };
             take_fields(r, &mut s, None, Some(&data));
-            // Photo fields become pictures.
-            for f in r.read.fields.iter().filter(|f| f.kind == FieldType::File) {
-                if let Some(path) = s.fields.get(&f.id).and_then(Value::as_str) {
-                    let id = picture_id(s.pictures.len());
-                    s.pictures.push(Picture { id, file: Some(path.to_string()), url: String::new(), alt: f.label().to_string(), width: 0, height: 0, from: "field".into() });
-                }
-            }
+            add_file_pictures(r, &mut s);
             s
         })
         .collect())
+}
+
+/// Sources from rows given directly (column name → value, as a table's rows; or JSON items for
+/// a `json` recipe). Relative file paths are relative to `dir`.
+pub fn read_rows(l: &Loaded, rows: &[Value], dir: &Path) -> Result<Vec<Source>, String> {
+    let r = &l.recipe;
+    if r.input.kind == InputKind::Url {
+        return Err(format!("{} takes a page's address, not rows.", r.name));
+    }
+    let mut out = Vec::new();
+    for (k, v) in rows.iter().enumerate() {
+        let mut s = Source { dir: dir.to_path_buf(), line: Some(k + 1), ..Source::default() };
+        let row: Option<Map<String, Value>> = match (r.input.kind, v) {
+            (InputKind::Table, Value::Object(o)) => Some(o.iter().map(|(k, v)| (k.clone(), match v {
+                Value::String(_) => v.clone(),
+                Value::Null => Value::String(String::new()),
+                other => Value::String(other.to_string().trim_matches('"').to_string()),
+            })).collect()),
+            (InputKind::Table, _) => return Err(format!("row {}: give an object of column name → value", k + 1)),
+            _ => None,
+        };
+        let data = DataItem { row: row.as_ref(), item: if r.input.kind == InputKind::Json { Some(v) } else { None } };
+        take_fields(r, &mut s, None, Some(&data));
+        add_file_pictures(r, &mut s);
+        out.push(s);
+    }
+    Ok(out)
+}
+
+/// Photo fields (type file) as pictures.
+fn add_file_pictures(r: &Recipe, s: &mut Source) {
+    for f in r.read.fields.iter().filter(|f| f.kind == FieldType::File) {
+        if let Some(path) = s.fields.get(&f.id).and_then(Value::as_str) {
+            let id = picture_id(s.pictures.len());
+            s.pictures.push(Picture { id, file: Some(path.to_string()), url: String::new(), alt: f.label().to_string(), width: 0, height: 0, from: "field".into() });
+        }
+    }
 }
 
 /// A table row or a JSON item.
