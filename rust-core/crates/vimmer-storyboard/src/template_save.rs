@@ -911,22 +911,31 @@ pub fn propose(source: &Value, info: &ProjectInfo) -> Proposal {
                 format!("{} {k}", master_name(m))
             }
             None => {
+                // The id's name without its number (numbers are added below where names repeat).
                 let stem = id.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['-', '_']);
-                let num = &id[stem.len()..].trim_start_matches(['-', '_']);
                 let named = match stem.to_lowercase().as_str() {
                     "cta" => Some("Call to action".to_string()),
                     "bg" | "hero" | "body" | "copy" | "site" | "url" | "link" | "stat" => None,
                     _ => humanize(stem),
                 };
-                match named {
-                    Some(h) if !num.is_empty() => format!("{h} {}", num.trim_start_matches('0')),
-                    Some(h) => h,
-                    None => format!("Scene {}", i + 1),
-                }
+                named.unwrap_or_else(|| format!("Scene {}", i + 1))
             }
         };
         let duration_ms = s["duration_ms"].as_u64().unwrap_or_else(|| s["master"].as_str().and_then(|m| masters.get(m)).and_then(|f| f.master["scene"]["duration_ms"].as_u64()).unwrap_or(0));
         scene_props.push(SceneProposal { index: i, id, label, duration_ms, group: None, item: None, can_be_optional: false, optional: false });
+    }
+    // A name several ordinary scenes share is numbered: "Chapter 1", "Chapter 2".
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for s in scene_props.iter().filter(|s| scenes[s.index].get("master").is_none()) {
+        *seen.entry(s.label.clone()).or_insert(0) += 1;
+    }
+    let mut nth: BTreeMap<String, usize> = BTreeMap::new();
+    for s in scene_props.iter_mut().filter(|s| scenes[s.index].get("master").is_none()) {
+        if seen[&s.label] > 1 {
+            let k = nth.entry(s.label.clone()).or_insert(0);
+            *k += 1;
+            s.label = format!("{} {k}", s.label);
+        }
     }
 
     // Candidates, scene by scene, then the shared layers and the brand.
@@ -1010,7 +1019,9 @@ pub fn propose(source: &Value, info: &ProjectInfo) -> Proposal {
         let shapes: BTreeSet<Vec<(String, String, bool)>> = run.iter().map(|&k| per_scene[k].iter().map(|c| (c.pos.clone(), format!("{:?}", c.kind), c.spoken)).collect()).collect();
         if run.len() >= 2 && shapes.len() == 1 && shapes.iter().next().is_some_and(|s| !s.is_empty()) {
             let ids: Vec<&str> = run.iter().map(|&k| scenes[k]["id"].as_str().unwrap_or("")).collect();
-            let item = id_stem(&ids).unwrap_or_else(|| "part".into());
+            // "tip-1", "tip-2": tips. A layout's name ("feature left", from the scene library) or
+            // no common name: parts.
+            let item = id_stem(&ids).filter(|w| !w.contains(' ')).unwrap_or_else(|| "part".into());
             for &k in &run {
                 in_group[k] = true;
             }
@@ -1031,6 +1042,14 @@ pub fn propose(source: &Value, info: &ProjectInfo) -> Proposal {
         g.id = id;
     }
 
+    // The scenes of a layout group are called by its items: "Part 1", "Part 2".
+    for g in gs.iter().filter(|g| g.source == "layout") {
+        let mut c = g.item.chars();
+        let name: String = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+        for (k, &s) in g.scenes.iter().enumerate() {
+            scene_props[s].label = format!("{name} {}", k + 1);
+        }
+    }
     // Item positions: the same place in each item. Equal everywhere: a label (fixed) or one field
     // for all; numbering the items: fixed and renumbered in copies.
     let mut fields: Vec<Field> = Vec::new();

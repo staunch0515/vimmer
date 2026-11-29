@@ -1738,6 +1738,9 @@ for the count (one key per count from `min` to the most: positions such as "segm
 may use it, so the sample's "5 things" says "3 things"). The items used are always the first ones,
 so whatever a template draws by position stays in order; a scene left out takes its transition
 and sounds with it, and if it was the first scene the new first one loses its transition.
+`"sample": 3` (optional) says how many items the sample video uses and the form starts with when
+the template has room for more (a template saved from a project with three tips that may have up
+to six); without it the sample uses every item, as before.
 
 The rule for empty values in a group, which keeps both "nothing typed is the full sample" and "three
 points typed are three points": **the values may give a group's count under its id (`"point": 3`;
@@ -1935,6 +1938,66 @@ model's reply is a required string per slot (`""` leaves the slot to the user); 
 keeps only values that fit their slot and items of a group whole, a rejected value is asked for
 once more, and anything else in the reply is ignored. The request also lists each group's range
 and items, and the model is told to write from `min` to the most items, in order, each whole.
+
+#### Save as template (your own templates)
+
+A finished project can become a template of the user's own, so a good video is made again with
+other words and pictures, by hand or by Claude, without writing JSON:
+
+- **Where:** **Save as template…** in the editor's toolbar (after Export…), and in a project's
+  **⋯** menu on the projects screen (it opens the project first). What is on screen is saved first.
+- **Vimmer proposes, the user corrects.** `propose_template` (desktop `my_templates.rs`, library
+  `vimmer-storyboard/src/template_save.rs`; local rules, nothing is sent) reads the project and
+  proposes which things become fields and which stay fixed. The review shows the scenes in order,
+  each with a still of the scene (the real composition, drawn when it scrolls into view) and a row
+  per proposed field: a checkbox (a field, or kept as it is), its name, its limit and the
+  project's content as its example. A repeated part is one section ("Repeats 3 times: can be 2 to
+  6", with the range to change) whose rows stand for every item; a scene in the middle with its
+  own fields can be marked **Can be left out**. Beside it: the template's name, its one line for
+  the gallery, its description and its cover (a scene). **Save template** at once gives a good
+  template.
+- **The rules.** Content becomes fields: texts (text layers, scene text, lower thirds, chart and
+  ring labels), narration (one spoken field per scene: the narration sets each scene's length and a
+  model writes it scene by scene; a scene playing a recording keeps it), pictures, clips, numbers
+  that stand alone (counters, chart values, a ring that shows its number), the logo, and the brand
+  colour (the brand's primary, else the one or two saturated colours used in several scenes). Design
+  stays: shapes, background colours, sounds, music, the scene masters' layouts, positions, timing,
+  a heading in capitals ("THE PROBLEM"), symbols. One field per thing: the same text in several
+  places (the name in the intro and the outro, a narration that says exactly what is shown, the
+  topic that a scene master shows on every point) is one field, as is the same picture, clip or
+  colour; a narration that only mentions a screen text stays its own field. Labels come from the
+  scene ("Intro", a master's name with its number, "Part 2") and the layer's role (its id, else its
+  size). Limits: about half again the text's length (at least ten characters more), never more
+  than its box holds at its font size (text does not shrink in Vimmer); a master's own limit is
+  kept; `full-width` limits when the texts are mostly Chinese, Japanese or Korean. Repeated parts:
+  the instances of a scene master, and runs of scenes laid out alike, become a group from 2 to
+  about twice the count (at most three more, 12 at most); within it a short text that is the same
+  in every item ("PRO TIP") or only numbers them ("Step 2", "02") stays fixed and is renumbered
+  in added items; added items are copies of the project's items, their examples in turn. A text
+  elsewhere that says the count ("3 steps to better sleep") follows it (`{{count.<group>}}`).
+- **Where they live.** `My templates/` inside the projects folder chosen in the settings: with the
+  user's videos, in the same backups, and shared by copying one folder (a template folder copied
+  in by hand, or received, appears in the gallery; one that cannot be used is named with the reason
+  under the cards and the others still show). The app's own `templates/` is never written. A
+  template folder is the normal format (`Template::check` passes), with the files it needs copied
+  into its `assets/` (files named by id become paths; files outside the project are copied too).
+  Its picture and moving preview come from the project's latest render when nothing changed
+  since; otherwise the picture is the project's thumbnail and there is no moving preview ("Render
+  the project first").
+- **The gallery.** New from a template lists them under **My templates** after the built-in ones,
+  marked *Mine*, with **Rename…**, **Show in Finder** and **Delete…** (to the Trash, after a
+  confirmation; built-in ones have none of these). Using one is the same form, the same "Write it
+  for me" and the same project creation as a built-in template (ids `my:<folder>`).
+- **The round trip.** Filled with its examples a saved template gives the project's video again:
+  `template_save::same_video` compares the two videos as data (components expanded, files by their
+  bytes), and a test does it for every shipped template's sample, both as a template writes it and
+  as the editor saves it.
+- **Command line** (the same library code): `vimmer template save <project folder or timeline>
+  -o <folder> [--propose] [--choices choices.json] [--verify] [--previews | --from <render>]`.
+  `--propose` prints the proposal as JSON; `--choices` takes the review's corrections (`name`,
+  `summary`, `description`, `posterMs`, `fields.<id>.{keep,label,max}`,
+  `groups.<id>.{keep,min,max}`, `optional: [scene ids]`); `--verify` fills the new template with
+  its examples and checks it is the project's video.
 
 #### Scene library ("+ Scene")
 
