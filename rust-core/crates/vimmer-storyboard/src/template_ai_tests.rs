@@ -396,3 +396,40 @@ fn a_half_written_item_is_sent_back_whole_and_kept_when_corrected() {
     assert!(!got.values.contains_key("t2") && !got.values.contains_key("say2"), "{:?}", got.values);
     assert!(got.rejected.iter().any(|r| r.starts_with("Voice 2: is 40")), "{:?}", got.rejected);
 }
+
+#[test]
+fn a_template_saved_from_a_project_is_filled_like_any_other() {
+    use crate::template_save::{apply, build, propose, source_form, Choices, ProjectInfo};
+    // The tips list's sample, saved as a template of one's own: up to 8 points, the sample is 5.
+    let sample = crate::template::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates/tips-list")).unwrap().fill(&Map::new()).unwrap();
+    let src = source_form(&sample);
+    let p = apply(propose(&src, &ProjectInfo { name: "Coffee".into() }), &Choices::default());
+    let mine = build(&src, &p, "coffee", Path::new("/nowhere/coffee")).unwrap();
+    let fx = Fixture::new("saved");
+    fx.reply(
+        None,
+        json!({"intro_title": "Better tea at home", "voice_intro": "Three things for better tea.",
+            "point_1_headline": "Fresh leaves", "point_1_body": "Old leaves taste flat.", "point_1_narration": "First, buy fresh leaves.",
+            "point_2_headline": "Mind the heat", "point_2_body": "Green tea likes 80 °C.", "point_2_narration": "Second, mind the heat.",
+            "point_3_headline": "Time it", "point_3_body": "Three minutes, then out.", "point_3_narration": "And third, time it.",
+            "point_4_headline": "", "point_4_body": "", "point_4_narration": "", "point_5_headline": "", "point_5_body": "", "point_5_narration": "",
+            "point_6_headline": "", "point_6_body": "", "point_6_narration": "", "point_7_headline": "", "point_7_body": "", "point_7_narration": "",
+            "point_8_headline": "", "point_8_body": "", "point_8_narration": ""}),
+        "",
+    );
+    let got = fx.run(&mine, &opts()).unwrap();
+    // The request lists its slots and its group (2 to 8 points), as for a built-in template.
+    let req = fx.request(1);
+    assert_eq!(req["groups"][0]["min"], 2);
+    assert_eq!(req["groups"][0]["max"], 8);
+    assert_eq!(got.values["point"], json!(3));
+    let mut filled = mine.fill(&got.values).unwrap();
+    vimmer_dsl::components::materialize(&mut filled).unwrap();
+    let text = filled.to_string();
+    assert_eq!(filled["scenes"].as_array().unwrap().len(), 5);
+    assert!(text.contains("Better tea at home") && text.contains("Mind the heat") && text.contains("3 things to know about"));
+    // Nothing of the old video's words is left.
+    for old in ["Making better coffee", "Buy whole beans", "Weigh, don't scoop", "Five simple things"] {
+        assert!(!text.contains(old), "{old} is left");
+    }
+}

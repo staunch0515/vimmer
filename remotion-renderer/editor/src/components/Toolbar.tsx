@@ -14,6 +14,8 @@ type Props = {
   onOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  /** Save as template… (desktop app, a project open). Absent: no button. */
+  onSaveAsTemplate?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onResolution: (w: number, h: number) => void;
@@ -44,6 +46,11 @@ export const Toolbar = (p: Props) => {
         <button className="btn ghost" onClick={p.onSaveAs} title="Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)" data-export>Export…</button>
       ) : (
         <button className="btn ghost" onClick={p.onSaveAs} title="Save as (⇧⌘S)">Save as</button>
+      )}
+      {p.onSaveAsTemplate && (
+        <button className="btn ghost" onClick={p.onSaveAsTemplate} title="Turn this project into a template of your own: next time, fill in new words and pictures (or let Claude write them) and get a video like this one" data-save-as-template>
+          Save as template…
+        </button>
       )}
       <div className="divider" />
       <button className="btn ghost" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (⌘Z)">Undo</button>

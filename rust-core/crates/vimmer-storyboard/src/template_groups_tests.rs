@@ -261,3 +261,18 @@ fn the_shipped_lists_take_three_to_five_and_count_themselves() {
     assert_eq!((last[0]["x"].as_f64(), last[1]["x"].as_f64()), (Some(-16.666667), Some(0.0)), "the bar fills in six steps");
     assert_eq!(i.fill(&Map::new()).unwrap()["scenes"].as_array().unwrap().len(), 7, "nothing typed: the proof is there");
 }
+
+#[test]
+fn a_sample_count_is_what_nothing_typed_gives_and_must_be_in_range() {
+    let mut t = listed();
+    t.meta.groups[0].sample = Some(2);
+    t.check().unwrap();
+    assert_eq!(ids(&t.fill(&Map::new()).unwrap()), ["title", "p1", "p2", "end"], "the sample, not every item");
+    assert_eq!(ids(&t.fill(&vals(json!({"point": 3}))).unwrap()), ["title", "p1", "p2", "p3", "end"], "more items when asked");
+    assert_eq!(t.meta.groups[0].sample_count(), 2);
+    // Written only when set, so older templates stay as they were.
+    assert!(!serde_json::to_string(&listed().meta.groups[0]).unwrap().contains("sample"));
+    t.meta.groups[0].sample = Some(4);
+    let err = t.check().unwrap_err().to_string();
+    assert!(err.contains("`sample` is 4; it must be"), "{err}");
+}

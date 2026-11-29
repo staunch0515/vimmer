@@ -372,6 +372,8 @@ export type TemplateGroup = {
   min?: number;
   /** Each item's slot ids, in order. */
   items: string[][];
+  /** How many items the sample (and the form, at first) uses; absent: all of them. */
+  sample?: number;
 };
 
 /** A video template: a whole timeline with named places to fill. */
@@ -396,7 +398,110 @@ export type TemplateInfo = {
   thumb: string | null;
   /** `preview.mp4`: a short, silent, sped-up look at the sample video, or null. */
   preview?: string | null;
+  /** One of the user's own templates ("My templates"; id `my:<folder>`): can be renamed and deleted. */
+  mine?: boolean;
 };
+
+// ---- Save as template (desktop `my_templates.rs`, vimmer-storyboard `template_save`) ----------
+
+/** One proposed field of a template made from a project, or a thing that stays fixed (`keep: false`). */
+export type ProposedField = {
+  id: string;
+  label: string;
+  kind: TemplateSlot["kind"];
+  example: string | number;
+  max?: number;
+  min?: number;
+  spoken: boolean;
+  /** The text is also what the narration says. */
+  alsoSpoken: boolean;
+  required: boolean;
+  keep: boolean;
+  /** The scene it is first shown in (index); absent: the whole video (colours, shared layers). */
+  scene?: number;
+  scenes: number[];
+  group?: string;
+  item?: number;
+  /** Fields of a group's items at the same place are one choice. */
+  position?: string;
+  /** Why Vimmer proposes it so ("Same in every tip", "Shown in 2 scenes"). */
+  why?: string;
+  hint?: string;
+  /** The example with the group's count in place of its number. */
+  counted?: string;
+  places?: string[];
+};
+
+export type ProposedGroup = {
+  id: string;
+  label: string;
+  item: string;
+  /** The scenes (indexes) of each item. */
+  scenes: number[][];
+  /** The project's number of items. */
+  count: number;
+  min: number;
+  max: number;
+  /** `master`: instances of one scene master; `layout`: scenes laid out the same. */
+  source: "master" | "layout";
+  keep: boolean;
+};
+
+export type ProposedScene = {
+  index: number;
+  id: string;
+  label: string;
+  durationMs: number;
+  group?: string;
+  item?: number;
+  canBeOptional: boolean;
+  optional: boolean;
+};
+
+export type TemplateProposal = {
+  name: string;
+  description: string;
+  summary: string;
+  goodFor: string[];
+  guidance: string;
+  orientation: Orientation;
+  durationS: number;
+  limits: string;
+  posterMs: number;
+  scenes: ProposedScene[];
+  fields: ProposedField[];
+  groups: ProposedGroup[];
+  notes: string[];
+};
+
+/** What the review screen gets (`propose_template`). */
+export type ProposalView = {
+  proposal: TemplateProposal;
+  /** The project's latest render when nothing changed since: the template's picture and preview come from it. */
+  render: string | null;
+  thumb: string | null;
+  /** Where the template is saved ("…/My templates"). */
+  folder: string;
+};
+
+/** The user's corrections to a proposal (anything left out keeps it). */
+export type TemplateChoices = {
+  name?: string;
+  description?: string;
+  summary?: string;
+  goodFor?: string[];
+  guidance?: string;
+  posterMs?: number;
+  durationS?: number;
+  fields?: Record<string, { keep?: boolean; label?: string; max?: number }>;
+  groups?: Record<string, { keep?: boolean; min?: number; max?: number }>;
+  optional?: string[];
+};
+
+export type SavedTemplate = { template: TemplateInfo; fields: number; groups: number; notes: string[] };
+
+/** A folder of "My templates" that is not a usable template, and why. */
+export type BrokenTemplate = { folder: string; why: string };
 
 export type TemplateValues = Record<string, string | number>;
 

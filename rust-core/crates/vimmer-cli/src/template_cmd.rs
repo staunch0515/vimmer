@@ -22,6 +22,13 @@
 //!   (`preview.mp4`: twice as fast, silent, small) into its folder. Arguments after `--` go to
 //!   the render (`-- --tts say`); `--from <video>` takes an existing render of one template
 //!   instead. Needs ffmpeg and ffprobe.
+//! - `save <project> -o <folder>`: "Save as template": the project (its folder, or a timeline
+//!   file) becomes a template of its own in a new folder under `<folder>`
+//!   (`vimmer_storyboard::template_save`, the same code as the desktop app's). `--propose` prints
+//!   what Vimmer proposes (fields, groups, what stays fixed) as JSON and writes nothing;
+//!   `--choices file.json` corrects it (as the review screen does); `--verify` fills the new
+//!   template with its examples and checks the video is the project's again; `--previews` renders
+//!   that sample for the gallery picture and preview (`--from <video>`: take an existing render).
 //!
 //! The templates folder is `--templates DIR`, else `$VIMMER_TEMPLATES`, else `templates/` here
 //! or one folder up (the repository's).
@@ -136,6 +143,32 @@ enum Command {
         #[arg(last = true)]
         render_args: Vec<String>,
     },
+    /// Save a project as a template of its own ("Save as template").
+    Save {
+        /// The project folder, or its timeline file.
+        project: PathBuf,
+        /// The folder to make the template's folder in (the user templates folder).
+        #[arg(short, long, required_unless_present = "propose")]
+        out: Option<PathBuf>,
+        /// Print the proposal as JSON; write nothing.
+        #[arg(long)]
+        propose: bool,
+        /// JSON file of corrections to the proposal (name, fields' keep / label / max, groups…).
+        #[arg(long)]
+        choices: Option<PathBuf>,
+        /// Fill the new template with its examples and check it gives the project's video.
+        #[arg(long)]
+        verify: bool,
+        /// Render the sample and write the gallery picture and preview.
+        #[arg(long)]
+        previews: bool,
+        /// Make the picture and preview from this render of the project instead.
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// Arguments for the render, after `--`.
+        #[arg(last = true)]
+        render_args: Vec<String>,
+    },
     /// Render each template's sample and write its gallery picture and preview into its folder.
     Previews {
         /// Template ids; none: every template.
@@ -152,74 +185,7 @@ enum Command {
     },
 }
 
-/// The gallery picture's width (landscape) or height (portrait), in px.
-pub const THUMB_LONG_SIDE: u32 = 640;
-/// The moving preview's long side in px, frame rate, speed-up and longest length.
-pub const PREVIEW_LONG_SIDE: u32 = 480;
-pub const PREVIEW_FPS: u32 = 15;
-pub const PREVIEW_SPEED: f64 = 2.0;
-pub const PREVIEW_MAX_S: f64 = 18.0;
-/// What the files may weigh: a few tens of KB, and well under 1 MB.
-pub const THUMB_MAX_BYTES: u64 = 80_000;
-pub const PREVIEW_MAX_BYTES: u64 = 900_000;
-
-/// `-vf` scale for a long side of `long` px, keeping the aspect (even sizes for H.264).
-fn scale(portrait: bool, long: u32) -> String {
-    if portrait {
-        format!("scale=-2:{long}:flags=lanczos")
-    } else {
-        format!("scale={long}:-2:flags=lanczos")
-    }
-}
-
-/// ffmpeg arguments that write the poster frame of `video` at `at_ms` to `out` (JPEG).
-pub fn thumb_args(video: &Path, at_ms: u64, portrait: bool, out: &Path) -> Vec<String> {
-    vec![
-        "-y".into(),
-        "-v".into(),
-        "error".into(),
-        "-ss".into(),
-        format!("{:.3}", at_ms as f64 / 1000.0),
-        "-i".into(),
-        video.display().to_string(),
-        "-frames:v".into(),
-        "1".into(),
-        "-vf".into(),
-        scale(portrait, THUMB_LONG_SIDE),
-        "-q:v".into(),
-        "3".into(),
-        out.display().to_string(),
-    ]
-}
-
-/// ffmpeg arguments that write the preview of `video` (`duration_s` long) to `out`: sped up,
-/// at most [`PREVIEW_MAX_S`], no sound, H.264 for every webview.
-pub fn preview_args(video: &Path, duration_s: f64, portrait: bool, out: &Path) -> Vec<String> {
-    let length = (duration_s / PREVIEW_SPEED).min(PREVIEW_MAX_S);
-    vec![
-        "-y".into(),
-        "-v".into(),
-        "error".into(),
-        "-i".into(),
-        video.display().to_string(),
-        "-an".into(),
-        "-vf".into(),
-        format!("setpts=PTS/{PREVIEW_SPEED},fps={PREVIEW_FPS},{}", scale(portrait, PREVIEW_LONG_SIDE)),
-        "-t".into(),
-        format!("{length:.2}"),
-        "-c:v".into(),
-        "libx264".into(),
-        "-preset".into(),
-        "slow".into(),
-        "-crf".into(),
-        "26".into(),
-        "-pix_fmt".into(),
-        "yuv420p".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-        out.display().to_string(),
-    ]
-}
+pub use vimmer_storyboard::template_previews::{preview_args, thumb_args, PREVIEW_MAX_BYTES, THUMB_MAX_BYTES};
 
 pub(crate) fn ffmpeg(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let status = Process::new("ffmpeg").args(args).status().map_err(|e| format!("cannot run ffmpeg: {e}"))?;
@@ -345,6 +311,40 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
             }
             for s in skipped {
                 eprintln!("warning: {s}");
+            }
+            Ok(())
+        }
+        Command::Save { project, out, propose, choices, verify, previews, from, render_args } => {
+            use vimmer_storyboard::template_save;
+            let choices: template_save::Choices = match choices {
+                Some(path) => serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?)
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
+                None => template_save::Choices::default(),
+            };
+            if propose {
+                let prepared = template_save::prepare_project(&project)?;
+                let p = template_save::apply(template_save::propose(&prepared.source, &prepared.info), &choices);
+                println!("{}", serde_json::to_string_pretty(&p)?);
+                return Ok(());
+            }
+            let root = out.expect("required unless --propose");
+            let (t, saved) = template_save::save_project(&project, &choices, &root)?;
+            println!(
+                "saved {} as `{}` in {}: {} field(s), {} repeated or optional part(s), {} file(s)",
+                saved.name, saved.id, saved.dir, saved.fields, saved.groups, saved.files
+            );
+            if verify {
+                let work = std::env::temp_dir().join(format!("vimmer-save-verify-{}", std::process::id()));
+                let _ = std::fs::remove_dir_all(&work);
+                let diff = template_save::same_video(&project, &t.dir, &work)?;
+                let _ = std::fs::remove_dir_all(&work);
+                if !diff.is_empty() {
+                    return Err(format!("the template's sample is not the project's video:\n  {}", diff.join("\n  ")).into());
+                }
+                println!("verified: filled with its examples it is the project's video again");
+            }
+            if previews || from.is_some() {
+                make_previews(&t, from.as_deref(), None, &render_args)?;
             }
             Ok(())
         }

@@ -61,6 +61,7 @@ import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValue
 import { fileName } from "./templateForm";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
 import { createFakeVideoImport } from "./fakeImport";
+import { fakeBuild, fakePropose } from "./fakeSaveTemplate";
 
 type ShippedMeta = {
   id: string;
@@ -136,7 +137,7 @@ export const fakeTemplates = [
 /** What the shell's `Template::fill` does, enough for the mock: each placeholder gets its value,
  *  else its example; a group uses the count the form sent (else all its items). */
 const fillTemplate = (timeline: unknown, slots: TemplateSlot[], values: TemplateValues, groups: TemplateGroup[] = []): string => {
-  const counts = Object.fromEntries(groups.map((g) => [g.id, typeof values[g.id] === "number" ? (values[g.id] as number) : g.items.length]));
+  const counts = Object.fromEntries(groups.map((g) => [g.id, typeof values[g.id] === "number" ? (values[g.id] as number) : (g.sample ?? g.items.length)]));
   const valueOf = (id: string): string | number => {
     if (id.startsWith("count.")) return counts[id.slice(6)] ?? 0;
     const slot = slots.find((s) => s.id === id);
@@ -376,6 +377,8 @@ export type FakeOptions = {
   endpoint?: EndpointReport | (() => EndpointReport);
   /** P3: milliseconds one fake description takes. */
   describeMs?: number;
+  /** "My templates" has a folder that is not a usable template (the gallery names it). */
+  brokenTemplate?: boolean;
   /** Import a video: milliseconds per stage of the pretend analysis. */
   importStageMs?: number;
 };
@@ -419,6 +422,9 @@ export const fakeStripGeometry = (durationMs: number, width: number, height: num
 
 export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
   let projects = options.empty ? [] : seed(Date.now());
+  // "My templates": the user's own templates (Save as template), after the shipped ones.
+  let mine: { info: TemplateInfo; timeline: unknown }[] = [];
+  const allTemplates = () => [...fakeTemplates, ...mine];
   let root = ROOT;
   let recent: string[] = projects.slice(0, 3).map((p) => p.summary.dir);
   const mediaListeners = new Set<(p: MediaProgress) => void>();
@@ -654,9 +660,52 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return { root, defaultRoot: ROOT, isDefault: root === ROOT, recent: [] };
     },
     listProjects: async () => sorted(),
-    listTemplates: async () => fakeTemplates.map((t) => t.info),
+    listTemplates: async () => allTemplates().map((t) => t.info),
+    proposeTemplate: async (dir) => {
+      const p = find(dir);
+      await new Promise((r) => setTimeout(r, 150));
+      return {
+        proposal: fakePropose(p.timelineJson, p.summary.name),
+        render: p.renders.length ? "/assets/clips/counter-6s.mp4" : null,
+        thumb: p.summary.thumb,
+        folder: `${root}/My templates`,
+      };
+    },
+    saveAsTemplate: async (dir, choices) => {
+      const p = find(dir);
+      const proposal = fakePropose(p.timelineJson, p.summary.name);
+      const name = choices.name?.trim() || proposal.name;
+      const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "my-template";
+      let id = base;
+      for (let n = 2; mine.some((m) => m.info.id === `my:${id}`); n++) id = `${base}-${n}`;
+      const made = fakeBuild(p.timelineJson, proposal, choices, id);
+      made.info.thumb = p.summary.thumb;
+      mine = [...mine, made].sort((a, b) => a.info.name.localeCompare(b.info.name));
+      await new Promise((r) => setTimeout(r, 300));
+      return {
+        template: made.info,
+        fields: made.info.slots.length,
+        groups: made.info.groups?.length ?? 0,
+        notes: p.renders.length ? [] : ["Render the project before saving it as a template to give the template a moving preview."],
+      };
+    },
+    myTemplateProblems: async () =>
+      options.brokenTemplate ? [{ folder: "from-a-friend", why: "template `from-a-friend`: slot `title` is not used by the timeline" }] : [],
+    renameMyTemplate: async (id, name) => {
+      const t = mine.find((m) => m.info.id === id);
+      if (!t) throw new Error("Only your own templates can be renamed.");
+      if (!name.trim()) throw new Error("A template needs a name.");
+      t.info = { ...t.info, name: name.trim() };
+      mine = [...mine].sort((a, b) => a.info.name.localeCompare(b.info.name));
+      return t.info;
+    },
+    trashMyTemplate: async (id) => {
+      if (!mine.some((m) => m.info.id === id)) throw new Error("Only your own templates can be deleted.");
+      mine = mine.filter((m) => m.info.id !== id);
+    },
+    revealMyTemplates: async () => undefined,
     createFromTemplate: async (templateId, name, given, files) => {
-      const found = fakeTemplates.find((t) => t.info.id === templateId);
+      const found = allTemplates().find((t) => t.info.id === templateId);
       if (!found) throw new Error(`\`${templateId}\` is not a template`);
       const fakeTemplate = found.info;
       // A chosen file is "imported" next to the template's files.
@@ -683,7 +732,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     templateFill: async (args) => {
       await new Promise((r) => setTimeout(r, 600));
       const about = args.description.trim().split(/[\s,.，。]+/).slice(0, 3).join(" ") || "Your topic";
-      const t = fakeTemplates.find((x) => x.info.id === args.templateId)?.info;
+      const t = allTemplates().find((x) => x.info.id === args.templateId)?.info;
       const texts = (t?.slots ?? []).filter((s) => s.kind === "text");
       // The first few texts get a line from the description, cut to fit; one is "too long", as a model's sometimes are.
       const values: TemplateValues = {};

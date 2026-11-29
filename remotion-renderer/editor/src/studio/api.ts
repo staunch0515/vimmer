@@ -53,6 +53,10 @@ import type {
   TemplateFilled,
   TemplateInfo,
   TemplateValues,
+  BrokenTemplate,
+  ProposalView,
+  SavedTemplate,
+  TemplateChoices,
   UnderstandingEstimate,
   UnderstandingProgress,
   StockItem,
@@ -67,8 +71,19 @@ export interface StudioApi {
   setProjectsRoot(root: string): Promise<StudioSettings>;
   listProjects(): Promise<ProjectSummary[]>;
   createProject(name: string, lang: Lang | null, orientation: Orientation): Promise<ProjectSummary>;
-  /** The video templates that ship with the app. */
+  /** The video templates that ship with the app, then the user's own ("My templates"). */
   listTemplates(): Promise<TemplateInfo[]>;
+  /** Save as template: what Vimmer proposes for the project in `dir` (local rules; nothing is sent). */
+  proposeTemplate(dir: string): Promise<ProposalView>;
+  /** Writes the project in `dir` as a template of the user's own, with `choices` over the proposal. */
+  saveAsTemplate(dir: string, choices: TemplateChoices): Promise<SavedTemplate>;
+  /** Folders of "My templates" that are not usable templates. */
+  myTemplateProblems(): Promise<BrokenTemplate[]>;
+  renameMyTemplate(id: string, name: string): Promise<TemplateInfo>;
+  /** Moves one of the user's templates to the Trash. */
+  trashMyTemplate(id: string): Promise<void>;
+  /** Shows "My templates" (or one template's folder) in Finder. */
+  revealMyTemplates(id?: string): Promise<void>;
   /** A new project from a template: slots left out or blank take the template's example; a
    *  group's id gives how many of its items are used. `files`: slot id to a picture or clip on
    *  this computer, imported into the project for that slot. */
@@ -223,6 +238,12 @@ export const tauriApi: StudioApi = {
   listProjects: () => invoke("list_projects"),
   createProject: (name, lang, orientation) => invoke("create_project", { name, lang, orientation }),
   listTemplates: () => invoke("list_templates"),
+  proposeTemplate: (dir) => invoke("propose_template", { dir }),
+  saveAsTemplate: (dir, choices) => invoke("save_as_template", { args: { dir, choices } }),
+  myTemplateProblems: () => invoke("my_template_problems"),
+  renameMyTemplate: (id, name) => invoke("rename_my_template", { id, name }),
+  trashMyTemplate: (id) => invoke("trash_my_template", { id }),
+  revealMyTemplates: (id) => invoke("reveal_my_templates", { id: id ?? null }),
   createFromTemplate: (templateId, name, values, files) => invoke("create_from_template", { templateId, name, values, files: files ?? {} }),
   templateFillEstimate: (args) => invoke("template_fill_estimate", { ...args }),
   templateFill: (args) => invoke("template_fill", { ...args }),

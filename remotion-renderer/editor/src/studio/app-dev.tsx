@@ -87,6 +87,7 @@ const fake = createFakeApi({
   // ?describeMs=4000: how long one fake description takes.
   understandingModel: () => prefs.get().stored.understandingModel as string | undefined,
   noApiKey: query.has("noApiKey"),
+  brokenTemplate: query.has("brokenTemplate"),
   endpoint: fakeEndpoint,
   describeMs: query.has("describeMs") ? Number(query.get("describeMs")) : undefined,
   // ?importStageMs=2000: how long each stage of the pretend video analysis takes.
@@ -245,6 +246,12 @@ const handlers: Record<string, (a: Args) => unknown> = {
   list_projects: () => fake.listProjects(),
   create_project: (a) => fake.createProject(a.name, a.lang, a.orientation),
   list_templates: () => fake.listTemplates(),
+  propose_template: (a) => fake.proposeTemplate(a.dir),
+  save_as_template: (a) => fake.saveAsTemplate(a.args.dir, a.args.choices),
+  my_template_problems: () => fake.myTemplateProblems(),
+  rename_my_template: (a) => fake.renameMyTemplate(a.id, a.name),
+  trash_my_template: (a) => fake.trashMyTemplate(a.id),
+  reveal_my_templates: (a) => fake.revealMyTemplates(a.id ?? undefined),
   create_from_template: (a) => fake.createFromTemplate(a.templateId, a.name, a.values, a.files),
   template_fill_estimate: (a) => fake.templateFillEstimate(a as never),
   template_fill: (a) => fake.templateFill(a as never),

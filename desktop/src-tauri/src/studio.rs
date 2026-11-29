@@ -898,13 +898,16 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
 pub fn studio(app: &AppHandle) -> Result<Studio, String> {
     let config = app.path().app_config_dir().map_err(|e| format!("No settings folder: {e}"))?;
     let home = app.path().home_dir().map_err(|e| format!("No home folder: {e}"))?;
-    Ok(Studio {
+    let studio = Studio {
         settings_file: config.join("studio.json"),
         public_dir: crate::assets::public_dir(),
         ffmpeg: crate::prefs::ffmpeg(),
         home,
         trash: Arc::new(move_to_trash),
-    })
+    };
+    // Template ids of the user's own templates resolve in the projects folder chosen now.
+    crate::my_templates::set_user_root(crate::my_templates::root_of(&studio));
+    Ok(studio)
 }
 
 /// Lets the webview load thumbnails, assets and renders of the projects root and of the project

@@ -22,6 +22,8 @@ type Props = {
   onStartedNew?: () => void;
   /** Goes back to the editor without opening anything (when one is already open). */
   onBack?: () => void;
+  /** "Save as template…" in a project's menu: the editor opens it and shows the review. */
+  onSaveAsTemplate?: (opened: OpenedProject) => void | Promise<void>;
 };
 
 const ORIGIN_LABEL: Record<ProjectSummary["origin"], string | null> = {
@@ -65,6 +67,7 @@ type MenuProps = {
   onDuplicate: () => void;
   onReveal: () => void;
   onDelete: () => void;
+  onSaveAsTemplate?: () => void;
   onClose: () => void;
 };
 
@@ -100,6 +103,7 @@ const CardMenu = (p: MenuProps) => {
       {item("Open", p.onOpen)}
       {!p.locked && item("Rename…", p.onRename)}
       {item("Duplicate", p.onDuplicate)}
+      {p.onSaveAsTemplate && item("Save as template…", p.onSaveAsTemplate)}
       {item("Show in Finder", p.onReveal)}
       {!p.locked && <div className="st-menu-sep" />}
       {!p.locked && item("Move to Trash…", p.onDelete, true)}
@@ -166,7 +170,7 @@ const NewProjectDialog = ({ onClose, onCreate }: { onClose: () => void; onCreate
   );
 };
 
-export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }: Props) => {
+export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, onSaveAsTemplate }: Props) => {
   const api = useStudioApi();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [settings, setSettings] = useState<StudioSettings | null>(null);
@@ -443,6 +447,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
                       onDuplicate={() => void act(p.dir, async () => void (await api.duplicateProject(p.dir)))}
                       onReveal={() => void act(p.dir, () => api.reveal(p.dir))}
                       onDelete={() => void remove(p)}
+                      onSaveAsTemplate={onSaveAsTemplate ? () => void act(p.dir, async () => void (await onSaveAsTemplate(await api.openProject(p.dir)))) : undefined}
                     />
                   )}
                 </article>
