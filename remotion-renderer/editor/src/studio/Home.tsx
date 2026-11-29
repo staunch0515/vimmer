@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { cardHue, filterProjects, formatDuration, formatWhen, importSummary } from "./format";
 import { GenerateDialog } from "./GenerateDialog";
+import { RecipeDialog } from "./RecipeDialog";
 import { openCutFromMedia } from "../cutOpen";
 import { TemplateDialog } from "./TemplateDialog";
 import { Modal } from "./Modal";
@@ -173,7 +174,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ dir: string; name: string } | null>(null);
-  const [dialog, setDialog] = useState<"new" | "template" | "generate" | "cut" | null>(startNew > 0 ? "new" : null);
+  const [dialog, setDialog] = useState<"new" | "template" | "generate" | "cut" | "recipe" | null>(startNew > 0 ? "new" : null);
   // One request opens the dialog once, also when this screen is shown again later.
   useEffect(() => {
     if (startNew > 0) {
@@ -304,6 +305,9 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
         </button>
         <button className="btn" onClick={() => setDialog("cut")} title="Cut from media: build a video from the media imported into a project, guided by a one-line request" data-home-cut>
           Cut from media…
+        </button>
+        <button className="btn" onClick={() => setDialog("recipe")} title="Make videos from a web page or a data file with a recipe: a product page, a listing, a class list… in one language or several" data-home-recipe>
+          Make from…
         </button>
         <button className="btn primary" onClick={() => setDialog("generate")}>
           Generate from text
@@ -493,6 +497,18 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
             )}
           </div>
         </Modal>
+      )}
+      {dialog === "recipe" && (
+        <RecipeDialog
+          onClose={() => {
+            setDialog(null);
+            void refresh();
+          }}
+          onOpenProject={(dir) => {
+            setDialog(null);
+            void open(dir);
+          }}
+        />
       )}
       {dialog === "generate" && (
         <GenerateDialog

@@ -9,7 +9,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
 import { FAKE_CLI_FOLDER, createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
 import { PROJECT_FOLDER_TITLE } from "./api";
-import type { GenerateArgs } from "./types";
+import type { GenerateArgs, RecipeMakeArgs } from "./types";
 import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
 import { AZURE_VOICES, billableChars, looksLikeAzureVoice, textLang } from "../voices";
 import { AZURE_FREE_CHARS, AZURE_USD_PER_MILLION } from "../paidText";
@@ -290,6 +290,15 @@ const handlers: Record<string, (a: Args) => unknown> = {
     return fake.startGenerate(a.args as GenerateArgs);
   },
   cancel_generate: () => fake.cancelGenerate(),
+  list_recipes: () => fake.listRecipes(),
+  import_recipe: (a) => fake.importRecipe(a.path),
+  recipe_read_start: (a) => fake.recipeRead(a.recipe, a.input),
+  recipe_estimate: (a) => fake.recipeEstimate(a.args as RecipeMakeArgs),
+  recipe_make_start: (a) => {
+    if (!a.args.confirmed) throw new Error("The cost must be confirmed first.");
+    return fake.recipeMake(a.args as RecipeMakeArgs);
+  },
+  recipe_cancel: () => fake.recipeCancel(),
 
   // 偏好设置 (prefs.rs). `?noPrefs`: an older shell without the commands.
   ...(query.has("noPrefs")
@@ -434,6 +443,13 @@ void fake.onGenerate(
   (p) => void emit("generate-progress", p),
   (f) => void emit("generate-finished", f),
 );
+
+// Making from a recipe, as the shell's events.
+void fake.onRecipe({
+  progress: (p) => void emit("recipe-progress", p),
+  read: (r) => void emit("recipe-read", r),
+  finished: (f) => void emit("recipe-finished", f),
+});
 
 // The fake's derived-media progress, as the shell's `media-progress` event.
 void fake.onMediaProgress((p) => void emit("media-progress", p));

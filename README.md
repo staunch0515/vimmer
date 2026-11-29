@@ -1862,6 +1862,40 @@ showcase from it, and renders `<dir>/videos/<name>.mp4` (`vimmer_storyboard::pro
   run `vimmer template batch product-showcase --rows <dir>/rows.json -o <dir>/videos --render`
   to change the video without asking Claude again.
 
+**Recipes: from any page or data to videos.** A recipe (`vimmer-recipe/1`; format:
+[docs/recipe-格式说明.md](docs/recipe-格式说明.md)) says how one kind of source becomes a video:
+what to read (a web page, a list page of items, a CSV/Excel table, JSON), which facts to take out
+by rule (table labels, CSS, JSON-LD, meta, patterns, the shop's product data, columns), which
+template to fill, which slots the facts fill directly (`{{rent|money}}円`, lists spread over
+`feature_*`), which pictures go where by rule, and what Claude writes or chooses. Facts never go
+through Claude. An AI writes a recipe from a few samples with
+[docs/recipe-生成提示词.md](docs/recipe-生成提示词.md).
+- `vimmer recipe check <dir>`: the form, the template, the rules, and each sample against what
+  it expects (`samples[].expect`). Sends nothing.
+- `vimmer recipe try <dir> [--sample N] [--row]`: one sample in full: fields, pictures, who fills
+  each slot, Claude's cost.
+- `vimmer recipe run <recipe> <address | file> -o <dir> [--also en,zh] [--rows 1,3]`: reads the
+  source (a list page: every item), shows the cost once and asks, writes `<dir>/rows.json`
+  (and `rows.<lang>.json`) and renders `<dir>/videos/`.
+- `vimmer recipe list`, `vimmer recipe import <dir>`: the recipes folder (`VIMMER_RECIPES`, else
+  `recipes/`).
+- Shipped: `recipes/product-page/`. Examples (also the tests' fixtures):
+  `rust-core/crates/vimmer-storyboard/testdata/recipes/` — `rental-sample` (a listing page) and
+  `student-sample` (a class list, free: Claude writes only the narration).
+- Engine: `vimmer_storyboard::{recipe, recipe_read, recipe_fill, recipe_run}`.
+
+**In the app: Make from….** The home screen's "Make from…" lists the recipes (shipped, and those
+added with "Import a recipe…", kept in the app's data folder; one with problems is shown but
+cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
+1. Choose a recipe; paste the address or choose the file. It is read (free; a page's pictures
+   go into the app's data folder, `recipe-sources/`, and reading it again reuses them).
+2. Choose the items (a list page or a table has several), the standard language, the other
+   languages, the model and whether Claude sees the pictures. The cost follows; a recipe
+   without Claude and without translations is free and asks nothing.
+3. Each item's video, then its translations, each a project in the projects root ("Silk
+   Dryer (English)"), pictures copied in, ready to edit and render. An item or a language that
+   fails is reported and the others go on. Cancel stops between steps (and during a call).
+
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the
 render) and writes into its folder:

@@ -14,6 +14,12 @@ import type {
   GenerateArgs,
   GenerateFinished,
   GenerateProgress,
+  RecipeEstimate,
+  RecipeFinished,
+  RecipeInfo,
+  RecipeMakeArgs,
+  RecipeProgress,
+  RecipeReadDone,
   ImportedAsset,
   ImportedProject,
   ExportedTimeline,
@@ -143,6 +149,21 @@ export interface StudioApi {
   cancelGenerate(): Promise<boolean>;
   onGenerate(onProgress: (p: GenerateProgress) => void, onFinished: (f: GenerateFinished) => void): Promise<() => void>;
 
+  // Make from… (recipes)
+  listRecipes(): Promise<RecipeInfo[]>;
+  /** Checks a recipe folder and adds it to the app's recipes. */
+  importRecipe(path: string): Promise<RecipeInfo>;
+  /** Reads the address or file (free). The result arrives through `onRecipe`. */
+  recipeRead(recipe: string, input: string): Promise<{ job: string }>;
+  /** What Claude costs for the chosen items and languages. Free. */
+  recipeEstimate(args: RecipeMakeArgs): Promise<RecipeEstimate>;
+  /** Makes the videos. Call only after the user confirmed the estimate. */
+  recipeMake(args: RecipeMakeArgs): Promise<{ job: string }>;
+  recipeCancel(): Promise<boolean>;
+  onRecipe(handlers: { progress: (p: RecipeProgress) => void; read: (r: RecipeReadDone) => void; finished: (f: RecipeFinished) => void }): Promise<() => void>;
+  /** A data file for a recipe (null: cancelled). */
+  pickDataFile(extensions: string[]): Promise<string | null>;
+
   // The shell: files, dialogs, drops
   /** A URL the webview can load for a file on disk (thumbnail, asset, render). */
   fileUrl(path: string, version?: number): string;
@@ -226,6 +247,23 @@ export const tauriApi: StudioApi = {
     ]);
     return () => off.forEach((u) => u());
   },
+
+  listRecipes: () => invoke("list_recipes"),
+  importRecipe: (path) => invoke("import_recipe", { path }),
+  recipeRead: (recipe, input) => invoke("recipe_read_start", { recipe, input }),
+  recipeEstimate: (args) => invoke("recipe_estimate", { args: { ...args, confirmed: false } }),
+  // `confirmed` is set here and nowhere else: this is the call behind the confirm button.
+  recipeMake: (args) => invoke("recipe_make_start", { args: { ...args, confirmed: true } }),
+  recipeCancel: () => invoke("recipe_cancel"),
+  onRecipe: async ({ progress, read, finished }) => {
+    const off: UnlistenFn[] = await Promise.all([
+      listen<RecipeProgress>("recipe-progress", (e) => progress(e.payload)),
+      listen<RecipeReadDone>("recipe-read", (e) => read(e.payload)),
+      listen<RecipeFinished>("recipe-finished", (e) => finished(e.payload)),
+    ]);
+    return () => off.forEach((u) => u());
+  },
+  pickDataFile: (extensions) => pickOne("Data", extensions.length ? extensions : ["csv", "xlsx", "json"]),
 
   fileUrl: (path, version) => convertFileSrc(path) + (version ? `?v=${version}` : ""),
   pickTimelineFile: () => pickOne("Timeline JSON", ["json"]),

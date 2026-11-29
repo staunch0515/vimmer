@@ -15,6 +15,15 @@ import type {
   GenerateArgs,
   GenerateFinished,
   GenerateProgress,
+  Lang,
+  RecipeCost,
+  RecipeEstimate,
+  RecipeFinished,
+  RecipeInfo,
+  RecipeMakeArgs,
+  RecipeProgress,
+  RecipeRead,
+  RecipeReadDone,
   MediaAsset,
   MediaDerived,
   MediaProgress,
@@ -345,6 +354,8 @@ export type FakeOptions = {
   projectFolder?: string;
   /** Make "generate" fail with this message instead of finishing. */
   generateError?: string;
+  /** Make reading a recipe's source fail with this message. */
+  recipeReadError?: string;
   /** Milliseconds between the fake generation's steps. */
   stepMs?: number;
   /**
@@ -415,6 +426,34 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
   const mediaMs = options.mediaMs ?? 4000;
   const generateListeners = new Set<{ progress: (p: GenerateProgress) => void; finished: (f: GenerateFinished) => void }>();
   let running: { cancelled: boolean } | null = null;
+  type RecipeHandlers = Parameters<StudioApi["onRecipe"]>[0];
+  const recipeListeners = new Set<RecipeHandlers>();
+  let recipeRun: { cancelled: boolean } | null = null;
+  const recipeReads = new Map<string, { recipe: RecipeInfo; read: RecipeRead }>();
+  const fakeRecipes: RecipeInfo[] = [
+    {
+      id: "product-page", name: "Product page video", description: "A landscape product video from a product page, using only what the page and the shop's data say.",
+      button: "From a product page", kind: "url", prompt: "Paste the product page's address", placeholder: "https://shop.example.com/products/…", formats: [], pickRows: false,
+      standard: "source", offer: ["zh", "ja", "en"], claude: true, seePictures: true, model: "claude-sonnet-5-5", imported: false, problems: [],
+    },
+    {
+      id: "student-sample", name: "学生介绍视频（示例）", description: "A short portrait of one student from the class list: their photo, three moments of their school years, and their motto.",
+      button: "从学生名单生成", kind: "table", prompt: "选择从学生管理系统导出的名单（CSV 或 Excel）", placeholder: "", formats: ["csv", "xlsx"], pickRows: true,
+      standard: "zh", offer: ["en", "ja"], claude: false, seePictures: false, model: "claude-sonnet-5-5", imported: true, problems: [],
+    },
+  ];
+  const recipeCost = (calls: number, usd: number): RecipeCost => ({ usd, calls, inputTokens: calls * 14_000, outputTokens: calls * 2_000 });
+  const recipeEstimate = (args: RecipeMakeArgs): RecipeEstimate => {
+    const r = recipeReads.get(args.read);
+    if (!r) throw new Error("Read the source again: this read is no longer here.");
+    const items = args.items ?? r.read.items.map((i) => i.index);
+    if (items.length === 0) throw new Error("Choose at least one item.");
+    const others = args.also.filter((l, i, all) => l !== args.language && all.indexOf(l) === i).length;
+    const scale = args.model === "claude-opus-5-5" ? 1.7 : 1;
+    const standard = r.recipe.claude ? recipeCost(5 * items.length, (args.pictures === false ? 0.19 : 0.254) * scale * items.length) : recipeCost(0, 0);
+    const translations = recipeCost(3 * others * items.length, 0.117 * others * scale * items.length);
+    return { videos: items.length, standard, translations, total: recipeCost(standard.calls + translations.calls, standard.usd + translations.usd), model: args.model ?? r.recipe.model };
+  };
   const stepMs = options.stepMs ?? 900;
   const understandingListeners = new Set<(p: UnderstandingProgress) => void>();
   const transcriptListeners = new Set<(p: { dir: string; id: string }) => void>();
@@ -995,6 +1034,102 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       generateListeners.add(l);
       return () => void generateListeners.delete(l);
     },
+
+    listRecipes: async () => fakeRecipes,
+    importRecipe: async (path) => {
+      if (!path.trim()) throw new Error("Not a recipe.");
+      const name = path.split("/").pop() || "recipe";
+      const made: RecipeInfo = { ...fakeRecipes[1], id: name, name, button: `From ${name}`, imported: true };
+      fakeRecipes.push(made);
+      return made;
+    },
+    recipeRead: async (id, input) => {
+      const recipe = fakeRecipes.find((r) => r.id === id);
+      if (!recipe) throw new Error(`There is no recipe \`${id}\`.`);
+      if (recipe.kind === "url" && !/^https?:\/\//.test(input.trim())) throw new Error("Give the page's address (https://…).");
+      if (recipeRun) throw new Error("A video is already being made; wait for it or cancel it.");
+      const run = { cancelled: false };
+      recipeRun = run;
+      const job = `recipe-${Date.now()}`;
+      void (async () => {
+        const steps = recipe.kind === "url" ? [`Reading ${input.trim()}`, "Picture 12 of about 52", "Picture 40 of about 52"] : [`Reading ${input.split("/").pop()}`];
+        for (const message of steps) {
+          recipeListeners.forEach((l) => l.progress({ job, stage: "read", message }));
+          await wait(stepMs / 3);
+          if (run.cancelled) break;
+        }
+        recipeRun = null;
+        let done: RecipeReadDone;
+        if (run.cancelled) done = { job, ok: false, error: "The import was stopped.", cancelled: true };
+        else if (options.recipeReadError) done = { job, ok: false, error: options.recipeReadError, cancelled: false };
+        else {
+          const read: RecipeRead =
+            recipe.kind === "url"
+              ? { id: job, recipe: id, language: "zh", items: [{ index: 0, name: "KINUJO Silk Premium Dryer", source: input.trim(), fields: 3, pictures: 52, missing: [] }] }
+              : {
+                  id: job, recipe: id, language: "zh",
+                  items: [
+                    { index: 0, name: "三年二班-王小明", source: "row 1", fields: 14, pictures: 4, missing: [] },
+                    { index: 1, name: "三年二班-李华", source: "row 2", fields: 9, pictures: 1, missing: [] },
+                    { index: 2, name: "三年二班-张伟", source: "row 3", fields: 12, pictures: 3, missing: [] },
+                  ],
+                };
+          recipeReads.set(job, { recipe, read });
+          done = { job, ok: true, read, cancelled: false };
+        }
+        recipeListeners.forEach((l) => l.read(done));
+      })();
+      return { job };
+    },
+    recipeEstimate: async (args) => recipeEstimate(args),
+    recipeMake: async (args) => {
+      if (recipeRun) throw new Error("A video is already being made; wait for it or cancel it.");
+      const r = recipeReads.get(args.read);
+      if (!r) throw new Error("Read the source again: this read is no longer here.");
+      const run = { cancelled: false };
+      recipeRun = run;
+      const job = `recipe-${Date.now()}`;
+      const e = recipeEstimate(args);
+      const label = { zh: "Chinese", ja: "Japanese", en: "English" } as const;
+      const others = args.also.filter((l, i, all) => l !== args.language && all.indexOf(l) === i);
+      const items = r.read.items.filter((i) => !args.items || args.items.includes(i.index));
+      void (async () => {
+        const projects: RecipeFinished["projects"] = [];
+        const say = (stage: RecipeProgress["stage"], item: number, language: Lang, message: string) => recipeListeners.forEach((l) => l.progress({ job, stage, item, language, message }));
+        const finish = (f: Omit<RecipeFinished, "job">) => {
+          recipeRun = null;
+          recipeListeners.forEach((l) => l.finished({ job, ...f }));
+        };
+        for (const item of items) {
+          for (const [k, lang] of [args.language, ...others].entries()) {
+            say(k === 0 ? "write" : "translate", item.index, lang, k === 0 ? `${item.name}: ${r.recipe.claude ? "writing" : "filling"}` : `${item.name}: translating into ${label[lang]}`);
+            await wait(stepMs / 3);
+            if (run.cancelled) {
+              return finish({ ok: false, projects, problems: [], costUsd: e.total.usd * 0.3, inputTokens: 30_000, outputTokens: 4_000, error: "Stopped.", errorKind: "cancelled", cancelled: true });
+            }
+            say("project", item.index, lang, "Creating the project");
+            const name = `${item.name} (${label[lang]})`;
+            const made = add(name, timelineWith(name, ["assets/sample.jpeg", "assets/design.png"]), { lang, origin: "opened", thumb: "/assets/sample.jpeg", thumbVersion: 1 });
+            projects.push({ dir: made.summary.dir, name: made.summary.name, language: lang, item: item.index });
+          }
+        }
+        finish({
+          ok: true, projects, problems: r.recipe.claude ? [] : ["Chinese: Voice: moment 2: empty; the template's sample is used"],
+          costUsd: e.total.usd * 0.9, inputTokens: e.total.inputTokens, outputTokens: e.total.outputTokens, error: null, errorKind: null, cancelled: false,
+        });
+      })();
+      return { job };
+    },
+    recipeCancel: async () => {
+      if (!recipeRun) return false;
+      recipeRun.cancelled = true;
+      return true;
+    },
+    onRecipe: async (handlers) => {
+      recipeListeners.add(handlers);
+      return () => void recipeListeners.delete(handlers);
+    },
+    pickDataFile: async () => "/Users/you/Documents/class-3-2.csv",
 
     fileUrl: (path) => path,
     pickTimelineFile: async () => "/Users/you/old/product-demo.timeline.json",

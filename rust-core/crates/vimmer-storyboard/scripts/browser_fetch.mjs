@@ -5,6 +5,8 @@
 //   node browser_fetch.mjs --chrome <path to Chrome>
 //
 // Reads one request per line on stdin: {"url": "...", "to": "/path/file"}, and answers one line
+// (with "render": true and "wait_css": "<selector>", the page itself as Chrome shows it after its
+// scripts ran: it is opened, the element waited for (15 s at most), and its HTML written),
 // on stdout per request: {"ok": true, "status": 200, "bytes": 12345} or {"ok": false, "error": "..."}.
 // For each request it opens the page's origin in a tab first (once per origin, as a visitor
 // would), then fetches the address from inside that page, so the request carries the browser's
@@ -110,6 +112,22 @@ async function inPage(url) {
   return res.result.value;
 }
 
+// The page as shown: open it, wait for `waitCss`, write the document's HTML.
+async function render(url, to, waitCss) {
+  await open(url);
+  const wanted = JSON.stringify(waitCss || "body");
+  for (let i = 0; i < 75; i++) {
+    const r = await send("Runtime.evaluate", { expression: `!!document.querySelector(${wanted})`, returnByValue: true });
+    if (r.result && r.result.value) break;
+    await sleep(200);
+  }
+  const r = await send("Runtime.evaluate", { expression: "document.documentElement.outerHTML", returnByValue: true });
+  const html = "<!DOCTYPE html>\n" + (r.result && r.result.value ? r.result.value : "");
+  writeFileSync(to, html);
+  origin = new URL(url).origin;
+  return { ok: true, status: 200, bytes: Buffer.byteLength(html) };
+}
+
 let origin = null;
 async function get(url, to) {
   const o = new URL(url).origin;
@@ -144,7 +162,7 @@ for await (const line of rl) {
   let reply;
   try {
     const req = JSON.parse(line);
-    reply = await get(req.url, req.to);
+    reply = req.render ? await render(req.url, req.to, req.wait_css) : await get(req.url, req.to);
   } catch (e) {
     reply = { ok: false, error: String(e.message || e) };
   }

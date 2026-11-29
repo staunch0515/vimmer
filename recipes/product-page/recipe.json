@@ -1,0 +1,34 @@
+{
+  "schema": "vimmer-recipe/1",
+  "id": "product-page",
+  "name": "Product page video",
+  "description": "A landscape product video from a product page, using only what the page and the shop's data say: never invent numbers, awards, reviews or features. A claim keeps the footnote the page gives it in the matching note field. Narration is spoken, one or two short sentences per part.",
+  "button": "From a product page",
+  "input": {
+    "kind": "url",
+    "prompt": "Paste the product page's address",
+    "placeholder": "https://shop.example.com/products/…"
+  },
+  "read": {
+    "fetch": { "via": "auto", "pictures": { "min_side": 500, "max": 60 }, "clips": 3 },
+    "fields": [
+      { "id": "name", "label": "Product name", "from": [{ "product": "name" }, { "jsonld": "name" }, { "meta": "og:title" }, { "css": "h1" }], "required": true },
+      { "id": "brand", "label": "Brand", "from": [{ "product": "vendor" }, { "jsonld": "brand.name" }] },
+      { "id": "price", "label": "Price", "from": [{ "product": "price" }, { "jsonld": "offers.price" }, { "jsonld": "offers.lowPrice" }], "type": "money" }
+    ]
+  },
+  "template": { "id": "product-showcase" },
+  "fill": {
+    "direct": { "price": "{{price}}" },
+    "claude": { "slots": "rest", "see_pictures": true, "material": ["fields", "page_text", "pictures"] }
+  },
+  "languages": { "standard": "source", "offer": ["zh", "ja", "en"] },
+  "video": { "name": "{{name}}" },
+  "samples": [
+    {
+      "input": "samples/silk-dryer.html",
+      "url": "https://shop.example.com/products/silk-dryer",
+      "expect": { "fields": { "name": "丝柔吹风机", "brand": "示例品牌", "price": 49500 }, "slots": { "price": 49500 } }
+    }
+  ]
+}

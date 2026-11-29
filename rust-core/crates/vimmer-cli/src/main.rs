@@ -20,6 +20,7 @@ mod edit_cmd;
 mod expand_cmd;
 mod music_cmd;
 mod product_cmd;
+mod recipe_cmd;
 mod rasterize_cmd;
 mod resolve_cmd;
 mod scene_template_cmd;
@@ -379,6 +380,8 @@ async fn main() -> ExitCode {
         return template_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "product") {
         return product_cmd::main(args);
+    } else if args.get(1).is_some_and(|a| a == "recipe") {
+        return recipe_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "align-scenes") {
         return align_cmd::main(args).await;
     } else {

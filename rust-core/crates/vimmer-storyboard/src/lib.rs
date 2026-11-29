@@ -20,7 +20,13 @@ pub mod template_ai;
 pub mod template_batch;
 pub mod template_translate;
 pub mod product_import;
+pub mod product_fetch;
+pub mod product_pipeline;
 pub mod product_video;
+pub mod recipe;
+pub mod recipe_fill;
+pub mod recipe_read;
+pub mod recipe_run;
 pub mod understand;
 
 pub use convert::{

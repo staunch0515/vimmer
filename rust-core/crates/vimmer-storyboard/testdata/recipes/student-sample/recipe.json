@@ -1,0 +1,70 @@
+{
+  "schema": "vimmer-recipe/1",
+  "id": "student-sample",
+  "name": "学生介绍视频（示例）",
+  "description": "A short portrait of one student from the class list: their photo, three moments of their school years with photos, and their motto.",
+  "button": "从学生名单生成",
+  "input": {
+    "kind": "table",
+    "prompt": "选择从学生管理系统导出的名单（CSV 或 Excel）",
+    "formats": ["csv", "xlsx"],
+    "one_video_per": "row",
+    "pick_rows": true
+  },
+  "read": {
+    "fields": [
+      { "id": "name", "label": "姓名", "from": { "column": ["姓名", "名前", "Name"] }, "required": true },
+      { "id": "class", "label": "班级", "from": { "column": ["班级", "クラス", "Class"] } },
+      { "id": "photo", "label": "照片", "from": { "column": ["照片", "写真", "Photo"] }, "type": "file" },
+      { "id": "photo1", "label": "活动照片1", "from": { "column": ["活动照片1"] }, "type": "file" },
+      { "id": "photo2", "label": "活动照片2", "from": { "column": ["活动照片2"] }, "type": "file" },
+      { "id": "photo3", "label": "活动照片3", "from": { "column": ["活动照片3"] }, "type": "file" },
+      { "id": "year1", "label": "年份1", "from": { "column": ["年份1"] } },
+      { "id": "event1", "label": "经历1", "from": { "column": ["经历1"] } },
+      { "id": "year2", "label": "年份2", "from": { "column": ["年份2"] } },
+      { "id": "event2", "label": "经历2", "from": { "column": ["经历2"] } },
+      { "id": "year3", "label": "年份3", "from": { "column": ["年份3"] } },
+      { "id": "event3", "label": "经历3", "from": { "column": ["经历3"] } },
+      { "id": "intro", "label": "自我介绍", "from": { "column": ["自我介绍", "一言"] } },
+      { "id": "motto", "label": "座右铭", "from": { "column": ["座右铭"] } }
+    ]
+  },
+  "template": { "id": "profile" },
+  "fill": {
+    "direct": {
+      "name": "{{name}}",
+      "role": "{{class}}",
+      "intro": "{{intro|max:110}}",
+      "year_1": "{{year1}}", "headline_1": "{{event1|max:50}}",
+      "year_2": "{{year2}}", "headline_2": "{{event2|max:50}}",
+      "year_3": "{{year3}}", "headline_3": "{{event3|max:50}}",
+      "quote": "{{motto}}",
+      "quote_source": "{{name}}",
+      "accent_color": "#3a6ea5"
+    },
+    "pictures": {
+      "portrait": { "field": "photo" },
+      "photo_1": { "field": "photo1" },
+      "photo_2": { "field": "photo2" },
+      "photo_3": { "field": "photo3" },
+      "closing_photo": { "field": "photo" }
+    },
+    "claude": {
+      "slots": ["detail_*", "narration_intro", "narration_*", "narration_quote"],
+      "material": ["fields"],
+      "guidance": "Chinese, warm and plain, in the student's own voice. One or two sentences each. Use only what the table says; do not add achievements."
+    }
+  },
+  "languages": { "standard": "zh", "offer": ["en", "ja"], "keep": ["name", "quote_source"] },
+  "video": { "name": "{{class}} {{name}}" },
+  "samples": [
+    {
+      "input": "samples/class-3-2.csv",
+      "row": 1,
+      "expect": {
+        "fields": { "name": "王小明", "class": "三年二班", "year2": "2025" },
+        "slots": { "name": "王小明", "role": "三年二班", "headline_2": "市科技节二等奖", "quote_source": "王小明" }
+      }
+    }
+  ]
+}

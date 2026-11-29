@@ -226,6 +226,30 @@ const run = async (push: (s: Step) => void, setProject: (p: ProjectSummary, time
     return "refused";
   });
 
+  await step("recipes are listed and refuse a bad address and an unconfirmed start (free)", async () => {
+    const recipes = await api.listRecipes();
+    const product = recipes.find((r) => r.id === "product-page");
+    expect(!!product && product.problems.length === 0, `the product page recipe: ${JSON.stringify(product)}`);
+    const bad = await api.recipeRead("product-page", "shop.example.com/x").then(
+      () => "accepted",
+      (e) => String(e),
+    );
+    expect(bad.includes("https://"), `a page without https:// was accepted: ${bad}`);
+    const unconfirmed = await invoke("recipe_make_start", {
+      args: { read: "never-read", items: null, language: "zh", also: ["en"], model: "claude-sonnet-5-5", pictures: true, confirmed: false },
+    }).then(
+      () => "accepted",
+      (e) => String(e),
+    );
+    expect(unconfirmed.includes("confirmed"), `an unconfirmed start was accepted: ${unconfirmed}`);
+    const unread = await api.recipeEstimate({ read: "never-read", items: null, language: "zh", also: [], model: "claude-sonnet-5-5", pictures: true }).then(
+      () => "estimated",
+      (e) => String(e),
+    );
+    expect(unread.includes("no longer here"), `an estimate of a read that does not exist: ${unread}`);
+    return `${recipes.length} recipe(s); refused before anything is sent`;
+  });
+
   if (params.get("generate") === "1") {
     await step("generate a project from text (one paid call, Sonnet)", async () => {
       const args = {

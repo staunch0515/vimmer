@@ -35,6 +35,7 @@ use serde_json::{json, Map, Value};
 use vimmer_media::Limits;
 use vimmer_storyboard::generate::{api_key_present, LlmHelper};
 use vimmer_storyboard::template_ai::{self, FillOptions};
+use vimmer_storyboard::product_pipeline::TranslatePlan;
 use vimmer_storyboard::{template, template_batch, template_translate, Language};
 
 /// Video templates: whole timelines with named places to fill.
@@ -493,28 +494,17 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
                     Lang::Ja => Language::Ja,
                 })
                 .collect();
-            // Every call: (row, language, its parts, options). The cost first.
+            // One plan per row and language. The cost first.
             let mut jobs = Vec::new();
-            let (mut usd, mut calls) = (0.0, 0);
+            let mut cost = vimmer_storyboard::product_pipeline::Cost::default();
             for row in &table {
-                let part = template_translate::to_translate(&t, &row.cells);
-                let parts = vimmer_storyboard::product_video::parts(&part, vimmer_storyboard::product_video::SLOTS_PER_CALL);
                 for &lang in &langs {
-                    let mut opts = FillOptions::new(template_translate::description(lang), lang);
-                    opts.model = model.clone();
-                    opts.material = Some(template_translate::material(&t, &row.cells));
-                    opts.timeout = std::time::Duration::from_secs(300);
-                    if let Some(why) = template_ai::problem(&part, &opts) {
-                        return Err(format!("row {}: {why}", row.line).into());
-                    }
-                    for p in &parts {
-                        usd += template_ai::estimate(p, &opts)?.usd;
-                        calls += 1;
-                    }
-                    jobs.push((row, lang, part.clone(), parts.clone(), opts));
+                    let plan = TranslatePlan::new(t.clone(), &row.cells, lang, &model).map_err(|why| format!("row {}: {why}", row.line))?;
+                    cost.add(&plan.cost()?);
+                    jobs.push((lang, plan));
                 }
             }
-            let cost = format!("about ${usd:.3} with {model} in {calls} calls ({} row(s) × {} language(s))", table.len(), langs.len());
+            let cost = format!("about ${:.3} with {model} in {} calls ({} row(s) × {} language(s))", cost.usd, cost.calls, table.len(), langs.len());
             if estimate {
                 println!("{cost}; nothing was sent");
                 return Ok(());
@@ -534,30 +524,11 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
             }
             let helper = LlmHelper::locate(llm_python.as_deref())?;
             let work_dir = std::env::temp_dir().join(format!("vimmer-translate-{}", std::process::id()));
-            let none = std::collections::BTreeSet::new();
             let mut by_lang: Vec<(Language, Vec<Value>)> = langs.iter().map(|&l| (l, Vec::new())).collect();
-            for (row, lang, part, parts, mut opts) in jobs {
-                let source_name = row.cells.get("_name").and_then(Value::as_str).map(String::from).unwrap_or_else(|| format!("{}-{}", t.meta.id, row.line));
-                let name = format!("{source_name}-{}", template_translate::language_code(lang));
-                eprintln!("{name}: translating {} text(s)", part.meta.slots.len());
-                let mut written = match crate::product_cmd::fill_parts(&helper, &part, &parts, &mut opts, &work_dir, &|_| Vec::new(), &none, false) {
-                    Ok(w) => w,
-                    Err(e) => {
-                        let _ = std::fs::remove_dir_all(&work_dir);
-                        return Err(e);
-                    }
-                };
-                // Once more for the texts that came back untranslated.
-                let mut missing = part.clone();
-                missing.meta.slots.retain(|s| written.get(&s.id).and_then(Value::as_str).is_none_or(|v| v.trim().is_empty()));
-                if !missing.meta.slots.is_empty() {
-                    eprintln!("{name}: asking again for {} text(s)", missing.meta.slots.len());
-                    match crate::product_cmd::fill_parts(&helper, &missing, std::slice::from_ref(&missing), &mut opts, &work_dir, &|_| Vec::new(), &none, false) {
-                        Ok(w) => written.extend(w),
-                        Err(e) => eprintln!("{name}: {e}"),
-                    }
-                }
-                let r = template_translate::row(&t, &written, &row.cells, &name);
+            for (lang, mut plan) in jobs {
+                let name = plan.name.clone();
+                eprintln!("{name}: translating {} text(s)", plan.texts());
+                let (r, _) = plan.run(&helper, &work_dir, &Limits::none(), api_key_present(), &mut |line| eprintln!("{line}"))?;
                 for p in &r.problems {
                     println!("{name}: {p}");
                 }
