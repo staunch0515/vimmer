@@ -31,6 +31,7 @@ mod history;
 mod scene_templates;
 mod stock;
 mod templates;
+mod my_templates;
 mod understanding;
 mod video_import;
 
@@ -111,6 +112,12 @@ fn main() {
             studio::list_projects,
             studio::create_project,
             templates::list_templates,
+            my_templates::propose_template,
+            my_templates::save_as_template,
+            my_templates::my_template_problems,
+            my_templates::rename_my_template,
+            my_templates::trash_my_template,
+            my_templates::reveal_my_templates,
             history::project_history,
             history::read_version,
             scene_templates::scene_library,

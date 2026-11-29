@@ -1,0 +1,590 @@
+{
+  "name": "tips-list",
+  "description": "A vertical video of 7 scenes (about 40 s): intro, 5 points, wrap. The points can be 2 to 8. With narration.",
+  "summary": "Your own 7 scenes, with 2 to 8 points.",
+  "goodFor": [
+    "My videos",
+    "Shorts and Reels",
+    "Lists"
+  ],
+  "guidance": "Write in the language and tone of the examples; keep each field about as long as its example, and never longer than its limit. Every field is about the topic in the description, not about the examples. Each narration line is spoken over its scene: one or two sentences that say the scene's point in other words than its screen text. Write 2 to 8 points (as many as the description supports), in a sensible order, each with all of its parts. No hashtags, no emoji.",
+  "orientation": "portrait",
+  "durationS": 40,
+  "limits": "",
+  "posterMs": 2700,
+  "scenes": [
+    {
+      "index": 0,
+      "id": "intro",
+      "label": "Intro",
+      "durationMs": 4500,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 1,
+      "id": "point-1",
+      "label": "Point 1",
+      "durationMs": 6000,
+      "group": "point",
+      "item": 1,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 2,
+      "id": "point-2",
+      "label": "Point 2",
+      "durationMs": 6000,
+      "group": "point",
+      "item": 2,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 3,
+      "id": "point-3",
+      "label": "Point 3",
+      "durationMs": 6000,
+      "group": "point",
+      "item": 3,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 4,
+      "id": "point-4",
+      "label": "Point 4",
+      "durationMs": 6000,
+      "group": "point",
+      "item": 4,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 5,
+      "id": "point-5",
+      "label": "Point 5",
+      "durationMs": 6000,
+      "group": "point",
+      "item": 5,
+      "canBeOptional": false,
+      "optional": false
+    },
+    {
+      "index": 6,
+      "id": "wrap",
+      "label": "Wrap",
+      "durationMs": 5000,
+      "canBeOptional": false,
+      "optional": false
+    }
+  ],
+  "fields": [
+    {
+      "id": "voice_intro",
+      "label": "Voice: intro",
+      "kind": "text",
+      "example": "Five simple things that make better coffee at home.",
+      "max": 80.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 0,
+      "scenes": [
+        0
+      ],
+      "places": [
+        "/scenes/0/narration/text"
+      ]
+    },
+    {
+      "id": "intro_kicker",
+      "label": "Intro: Line above the title",
+      "kind": "text",
+      "example": "[[@count.point]] things to know about",
+      "max": 60.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 0,
+      "scenes": [
+        0
+      ],
+      "places": [
+        "/components/bound/1/value",
+        "/scenes/0/layers/3/text"
+      ]
+    },
+    {
+      "id": "intro_title",
+      "label": "Intro: Title",
+      "kind": "text",
+      "example": "Making better coffee at home",
+      "max": 33.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 0,
+      "scenes": [
+        0
+      ],
+      "places": [
+        "/scenes/0/layers/4/text",
+        "/components/scenes/0/scene/layers/3/text"
+      ]
+    },
+    {
+      "id": "point_1_narration",
+      "label": "Voice: point 1",
+      "kind": "text",
+      "example": "First, buy whole beans, and grind them just before you brew.",
+      "max": 150.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": false,
+      "keep": true,
+      "scene": 1,
+      "scenes": [
+        1
+      ],
+      "group": "point",
+      "item": 1,
+      "position": "0:narration",
+      "places": [
+        "/scenes/1/values/narration"
+      ]
+    },
+    {
+      "id": "point_1_headline",
+      "label": "Point 1: Headline",
+      "kind": "text",
+      "example": "Buy whole beans",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 1,
+      "scenes": [
+        1
+      ],
+      "group": "point",
+      "item": 1,
+      "position": "1:headline",
+      "places": [
+        "/scenes/1/values/headline",
+        "/components/scenes/0/slots/1/example"
+      ]
+    },
+    {
+      "id": "point_1_body",
+      "label": "Point 1: Body",
+      "kind": "text",
+      "example": "Ground coffee goes stale within days. Grind just before you brew.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 1,
+      "scenes": [
+        1
+      ],
+      "group": "point",
+      "item": 1,
+      "position": "2:body",
+      "places": [
+        "/scenes/1/values/body",
+        "/components/scenes/0/slots/2/example"
+      ]
+    },
+    {
+      "id": "point_2_narration",
+      "label": "Voice: point 2",
+      "kind": "text",
+      "example": "Second, weigh your coffee: about one gram for every sixteen of water.",
+      "max": 150.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": false,
+      "keep": true,
+      "scene": 2,
+      "scenes": [
+        2
+      ],
+      "group": "point",
+      "item": 2,
+      "position": "0:narration",
+      "places": [
+        "/scenes/2/values/narration"
+      ]
+    },
+    {
+      "id": "point_2_headline",
+      "label": "Point 2: Headline",
+      "kind": "text",
+      "example": "Weigh, don't scoop",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 2,
+      "scenes": [
+        2
+      ],
+      "group": "point",
+      "item": 2,
+      "position": "1:headline",
+      "places": [
+        "/scenes/2/values/headline"
+      ]
+    },
+    {
+      "id": "point_2_body",
+      "label": "Point 2: Body",
+      "kind": "text",
+      "example": "Use about one gram of coffee for every sixteen grams of water.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 2,
+      "scenes": [
+        2
+      ],
+      "group": "point",
+      "item": 2,
+      "position": "2:body",
+      "places": [
+        "/scenes/2/values/body"
+      ]
+    },
+    {
+      "id": "point_3_narration",
+      "label": "Voice: point 3",
+      "kind": "text",
+      "example": "Third, let the water cool for a moment, to around ninety-four degrees.",
+      "max": 150.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": false,
+      "keep": true,
+      "scene": 3,
+      "scenes": [
+        3
+      ],
+      "group": "point",
+      "item": 3,
+      "position": "0:narration",
+      "places": [
+        "/scenes/3/values/narration"
+      ]
+    },
+    {
+      "id": "point_3_headline",
+      "label": "Point 3: Headline",
+      "kind": "text",
+      "example": "Mind the water",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 3,
+      "scenes": [
+        3
+      ],
+      "group": "point",
+      "item": 3,
+      "position": "1:headline",
+      "places": [
+        "/scenes/3/values/headline"
+      ]
+    },
+    {
+      "id": "point_3_body",
+      "label": "Point 3: Body",
+      "kind": "text",
+      "example": "Just off the boil, around 94 °C, brings out the best flavor.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 3,
+      "scenes": [
+        3
+      ],
+      "group": "point",
+      "item": 3,
+      "position": "2:body",
+      "places": [
+        "/scenes/3/values/body"
+      ]
+    },
+    {
+      "id": "point_4_narration",
+      "label": "Voice: point 4",
+      "kind": "text",
+      "example": "Fourth, let it bloom: a splash of water, thirty seconds, then the rest.",
+      "max": 150.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": false,
+      "keep": true,
+      "scene": 4,
+      "scenes": [
+        4
+      ],
+      "group": "point",
+      "item": 4,
+      "position": "0:narration",
+      "places": [
+        "/scenes/4/values/narration"
+      ]
+    },
+    {
+      "id": "point_4_headline",
+      "label": "Point 4: Headline",
+      "kind": "text",
+      "example": "Let it bloom",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 4,
+      "scenes": [
+        4
+      ],
+      "group": "point",
+      "item": 4,
+      "position": "1:headline",
+      "places": [
+        "/scenes/4/values/headline"
+      ]
+    },
+    {
+      "id": "point_4_body",
+      "label": "Point 4: Body",
+      "kind": "text",
+      "example": "Pour a little water first, wait thirty seconds, then pour the rest.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 4,
+      "scenes": [
+        4
+      ],
+      "group": "point",
+      "item": 4,
+      "position": "2:body",
+      "places": [
+        "/scenes/4/values/body"
+      ]
+    },
+    {
+      "id": "point_5_narration",
+      "label": "Voice: point 5",
+      "kind": "text",
+      "example": "And fifth, keep your gear clean, because old oils taste bitter.",
+      "max": 150.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": false,
+      "keep": true,
+      "scene": 5,
+      "scenes": [
+        5
+      ],
+      "group": "point",
+      "item": 5,
+      "position": "0:narration",
+      "places": [
+        "/scenes/5/values/narration"
+      ]
+    },
+    {
+      "id": "point_5_headline",
+      "label": "Point 5: Headline",
+      "kind": "text",
+      "example": "Keep it clean",
+      "max": 36.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 5,
+      "scenes": [
+        5
+      ],
+      "group": "point",
+      "item": 5,
+      "position": "1:headline",
+      "places": [
+        "/scenes/5/values/headline"
+      ]
+    },
+    {
+      "id": "point_5_body",
+      "label": "Point 5: Body",
+      "kind": "text",
+      "example": "Old oils turn bitter. Rinse your gear after every cup.",
+      "max": 100.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 5,
+      "scenes": [
+        5
+      ],
+      "group": "point",
+      "item": 5,
+      "position": "2:body",
+      "places": [
+        "/scenes/5/values/body"
+      ]
+    },
+    {
+      "id": "voice_wrap",
+      "label": "Voice: wrap",
+      "kind": "text",
+      "example": "Try one tomorrow morning, and save this for later.",
+      "max": 80.0,
+      "spoken": true,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 6,
+      "scenes": [
+        6
+      ],
+      "places": [
+        "/scenes/6/narration/text"
+      ]
+    },
+    {
+      "id": "wrap_wrap_title",
+      "label": "Wrap: Title",
+      "kind": "text",
+      "example": "Your best cup starts now",
+      "max": 26.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 6,
+      "scenes": [
+        6
+      ],
+      "places": [
+        "/scenes/6/layers/4/text"
+      ]
+    },
+    {
+      "id": "wrap_wrap_body",
+      "label": "Wrap: Body",
+      "kind": "text",
+      "example": "Try one change tomorrow and taste the difference.",
+      "max": 49.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 6,
+      "scenes": [
+        6
+      ],
+      "places": [
+        "/scenes/6/layers/5/text"
+      ]
+    },
+    {
+      "id": "wrap_cta",
+      "label": "Wrap: Button",
+      "kind": "text",
+      "example": "Save this for later",
+      "max": 19.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scene": 6,
+      "scenes": [
+        6
+      ],
+      "places": [
+        "/scenes/6/layers/7/text"
+      ]
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#d9381e",
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [
+        0,
+        6,
+        18446744073709551614
+      ],
+      "why": "Used in 11 places",
+      "hint": "Used for the accents of the whole video.",
+      "places": [
+        "/components/scenes/0/scene/layers/0/fill",
+        "/components/scenes/0/scene/layers/2/fill/$step/at",
+        "/components/scenes/0/scene/layers/4/color",
+        "/components/scenes/0/scene/layers/6/stroke",
+        "/components/scenes/0/scene/layers/8/fill",
+        "/scenes/0/layers/0/fill",
+        "/scenes/0/layers/2/color",
+        "/scenes/0/layers/5/stroke",
+        "/scenes/6/layers/0/fill",
+        "/scenes/6/layers/2/color",
+        "/scenes/6/layers/6/fill"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "point",
+      "label": "Points",
+      "item": "point",
+      "scenes": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        [
+          5
+        ]
+      ],
+      "count": 5,
+      "min": 2,
+      "max": 8,
+      "source": "master",
+      "keep": true
+    }
+  ],
+  "notes": []
+}

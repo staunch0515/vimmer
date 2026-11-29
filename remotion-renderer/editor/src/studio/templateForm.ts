@@ -143,7 +143,9 @@ const pluralName = (g: TemplateGroup): string => (g.item ? `${g.item.toLowerCase
 /** How many items of `g` the draft uses: what the user chose, else all of them (the sample). */
 export const countOf = (g: TemplateGroup, d: Pick<Draft, "counts">): number => {
   const n = d.counts?.[g.id];
-  return n === undefined ? g.items.length : Math.max(groupMin(g), Math.min(g.items.length, n));
+  // Untouched: the template's sample (a saved template may have room for more than its sample).
+  const start = Math.max(groupMin(g), Math.min(g.items.length, g.sample ?? g.items.length));
+  return n === undefined ? start : Math.max(groupMin(g), Math.min(g.items.length, n));
 };
 
 /** The group a slot belongs to and its 1-based item, or null. */

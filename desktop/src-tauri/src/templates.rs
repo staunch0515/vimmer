@@ -47,6 +47,9 @@ pub struct TemplateView {
     pub thumb: Option<String>,
     /// `preview.mp4` of the template, when it has one (absolute path).
     pub preview: Option<String>,
+    /// One of the user's own templates (`My templates`, made with "Save as template"): it can be
+    /// renamed and deleted.
+    pub mine: bool,
 }
 
 pub fn view(t: &Template) -> TemplateView {
@@ -64,11 +67,17 @@ pub fn view(t: &Template) -> TemplateView {
         min_scenes: t.min_scene_count(),
         thumb: t.thumb().map(|p| p.display().to_string()),
         preview: t.preview().map(|p| p.display().to_string()),
+        mine: false,
     }
 }
 
-/// The template `id` of `root`. The id is a folder name, never a path.
+/// The template `id` of `root`. The id is a folder name, never a path. A user template's id is
+/// `my:<folder>`, in the user templates folder (`my_templates`), and works the same everywhere.
 pub fn find(root: &Path, id: &str) -> Result<Template, String> {
+    if id.starts_with(crate::my_templates::MINE) {
+        let mine = crate::my_templates::user_root().ok_or("Your templates folder is not known yet.")?;
+        return crate::my_templates::find_in(&mine, id);
+    }
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(format!("`{id}` is not a template"));
     }
@@ -142,7 +151,19 @@ pub async fn list_templates(app: AppHandle) -> Result<Vec<TemplateView>, String>
     // The gallery shows each template's picture and preview through the asset protocol, like
     // project thumbnails; only the templates folder is added to its scope.
     let _ = app.asset_protocol_scope().allow_directory(templates_dir(), true);
-    blocking(|| Ok(template::list(&templates_dir()).0.iter().map(view).collect())).await
+    // The user's own templates follow ("My templates" in the gallery).
+    let mine = crate::studio::studio(&app).map(|s| crate::my_templates::root_of(&s)).ok();
+    if let Some(dir) = &mine {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
+    blocking(move || {
+        let mut views: Vec<TemplateView> = template::list(&templates_dir()).0.iter().map(view).collect();
+        if let Some(dir) = mine {
+            views.extend(crate::my_templates::list(&dir).0);
+        }
+        Ok(views)
+    })
+    .await
 }
 
 #[tauri::command]

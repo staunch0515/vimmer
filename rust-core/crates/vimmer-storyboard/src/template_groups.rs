@@ -14,8 +14,8 @@
 //!
 //! Which items are used ([`split_values`]): the values may give the count under the group's id
 //! (the form always does); then items `1..=n` are used and a blank slot of a used item takes its
-//! example. Without a count, an item is given when any of its slots has a value: none given, every
-//! item with its examples (the full sample); else only the given ones, moved up in order to the
+//! example. Without a count, an item is given when any of its slots has a value: none given, the
+//! sample (the group's `sample` items, else every item, with their examples); else only the given ones, moved up in order to the
 //! first places, and example items after them up to `min`. The items used are always the first
 //! `n`, so whatever a template draws by position (numbers, the look of the third picture) stays
 //! in order.
@@ -53,6 +53,11 @@ pub struct Group {
     pub min: usize,
     /// Each item's slot ids, in order. Every item has the same shape.
     pub items: Vec<Vec<String>>,
+    /// How many items the sample video (the examples alone) uses, and the form starts with.
+    /// Absent: all of them. A template saved from a project with three tips that may have up to
+    /// six says 3, so its sample is the project again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<usize>,
 }
 
 impl Group {
@@ -67,6 +72,10 @@ impl Group {
         } else {
             &self.item
         }
+    }
+    /// How many items the sample uses: `sample`, else all of them (kept within `min`..=`max`).
+    pub fn sample_count(&self) -> usize {
+        self.sample.unwrap_or(self.max()).clamp(self.min.min(self.max()), self.max())
     }
     /// The 1-based item a slot belongs to.
     pub fn item_of(&self, slot: &str) -> Option<usize> {
@@ -125,6 +134,9 @@ pub fn check_groups(groups: &[Group], slots: &[Slot], timeline: &Value) -> Resul
         }
         if g.items.is_empty() || g.min > g.max() {
             return Err(format!("group `{}` needs at least one item and `min` at most its {} items", g.id, g.max()));
+        }
+        if let Some(n) = g.sample.filter(|n| *n < g.min || *n > g.max()) {
+            return Err(format!("group `{}`: `sample` is {n}; it must be {} to {}", g.id, g.min, g.max()));
         }
         for (k, item) in g.items.iter().enumerate() {
             if item.is_empty() {
@@ -237,7 +249,7 @@ pub fn split_values(groups: &[Group], values: &Map<String, Value>) -> Result<(Ma
             _ => {
                 let given: Vec<usize> = (0..g.max()).filter(|&k| filled(&out, &g.items[k])).collect();
                 if given.is_empty() {
-                    g.max()
+                    g.sample_count()
                 } else {
                     // The given items, moved up in order; what was left of the others goes.
                     let moved: Vec<Vec<Option<Value>>> = given
@@ -329,6 +341,7 @@ fn prune(v: &Value, counts: &Counts) -> Value {
 
 /// Every combination of counts [`crate::template::Template::check`] fills: all groups at their
 /// most, all at their least, and each group at each of its counts with the others at their most.
+/// (The sample's counts are among these: each group's count is in its range.)
 pub fn counts_to_check(groups: &[Group]) -> Vec<Counts> {
     let full = full_counts(groups);
     let mut out = vec![full.clone()];

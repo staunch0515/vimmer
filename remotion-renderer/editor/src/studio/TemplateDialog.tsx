@@ -9,6 +9,10 @@
 // was typed for a template is kept while the dialog is open. A model can write the texts from a
 // description: it only fills these fields (it cannot change the video's structure), the cost is
 // shown first and nothing is sent before the user confirms it; what it writes lands in the form.
+// The user's own templates (made with "Save as template", or folders copied into "My templates")
+// follow the built-in ones under their own heading; they can be renamed, shown in Finder and
+// deleted (moved to the Trash, after a confirmation), and are used exactly like the others. A
+// folder there that is not a usable template is named with the reason, under the cards.
 // Optional, repeated parts ("3 to 5 points") are a section each: the count the video will have,
 // each item's fields, Remove and Add within the template's range. Picture and clip fields start as
 // the template's placeholders; a file on this computer can be chosen for them (imported when the
@@ -45,7 +49,7 @@ import {
   summaryOf,
   withDraft,
 } from "./templateForm";
-import type { Lang, TemplateFillEstimate, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues } from "./types";
+import type { BrokenTemplate, Lang, TemplateFillEstimate, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues } from "./types";
 
 const MODELS: [string, string][] = [
   ["claude-sonnet-5-5", "Sonnet 5.5"],
@@ -72,19 +76,25 @@ export const TemplateDialog = ({ onClose, onCreate }: Props) => {
   /** The template whose form is open. */
   const [chosen, setChosen] = useState<TemplateInfo | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [broken, setBroken] = useState<BrokenTemplate[]>([]);
+  const [loads, setLoads] = useState(0);
 
   useEffect(() => {
     api
       .listTemplates()
       .then((list) => {
-        setTemplates(list);
-        setSelected((s) => s ?? list[0]?.id ?? null);
+        // Built-in first, then the user's own (the gallery shows them in two sections).
+        const ordered = [...list.filter((t) => !t.mine), ...list.filter((t) => t.mine)];
+        setTemplates(ordered);
+        setSelected((s) => (s && ordered.some((t) => t.id === s) ? s : ordered[0]?.id ?? null));
       })
       .catch((e) => {
         setTemplates([]);
         setLoadError(errorText(e));
       });
-  }, [api]);
+    // A broken folder never breaks the gallery: it is listed apart.
+    api.myTemplateProblems().then(setBroken, () => setBroken([]));
+  }, [api, loads]);
 
   if (!chosen) {
     return (
@@ -93,8 +103,13 @@ export const TemplateDialog = ({ onClose, onCreate }: Props) => {
         error={loadError}
         selected={selected}
         drafts={drafts}
+        broken={broken}
         onSelect={setSelected}
         onUse={setChosen}
+        onChanged={(id) => {
+          if (id !== undefined) setSelected(id);
+          setLoads((n) => n + 1);
+        }}
         onClose={onClose}
       />
     );
@@ -123,12 +138,16 @@ type GalleryProps = {
   error: string | null;
   selected: string | null;
   drafts: Record<string, Draft>;
+  broken: BrokenTemplate[];
   onSelect: (id: string) => void;
   onUse: (t: TemplateInfo) => void;
+  /** A template of the user's was renamed or deleted: the list is read again (`id`: select it). */
+  onChanged: (id?: string | null) => void;
   onClose: () => void;
 };
 
-const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose }: GalleryProps) => {
+const Gallery = ({ templates, error, selected, drafts, broken, onSelect, onUse, onChanged, onClose }: GalleryProps) => {
+  const api = useStudioApi();
   const [filter, setFilter] = useState<FormatFilter>("all");
   const grid = useRef<HTMLDivElement>(null);
   const all = templates ?? [];
@@ -189,9 +208,21 @@ const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose 
           {error && <div className="st-inline bad" role="alert">{error}</div>}
           {templates !== null && all.length > 0 && shown.length === 0 && <p className="dim">No {filter} templates.</p>}
           <div className="st-tgrid" ref={grid} role="listbox" aria-label="Templates" onKeyDown={onKey}>
-            {shown.map((t) => {
+            {shown.map((t, i) => {
               const on = current?.id === t.id;
-              return (
+              const heading =
+                t.mine && !shown[i - 1]?.mine ? (
+                  <div key="mine-heading" className="st-tsection" role="presentation" data-template-mine-heading>
+                    My templates
+                    <button type="button" className="btn ghost small" onClick={() => void api.revealMyTemplates().catch(() => undefined)} title="The folder in your projects folder; copy a template folder there to add it">
+                      Show folder
+                    </button>
+                  </div>
+                ) : !t.mine && i === 0 && shown.some((x) => x.mine) ? (
+                  <div key="builtin-heading" className="st-tsection" role="presentation">Built-in</div>
+                ) : null;
+              return [
+                heading,
                 <button
                   key={t.id}
                   type="button"
@@ -215,13 +246,26 @@ const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose 
                   <span className="st-tcard-body">
                     <span className="st-tcard-name">
                       {t.name}
+                      {t.mine && <span className="st-tag" data-template-mine>Mine</span>}
                       {hasDraft(drafts[t.id]) && <span className="st-tag ok">Started</span>}
                     </span>
                     <span className="st-tcard-line dim">{summaryOf(t)}</span>
                   </span>
-                </button>
-              );
+                </button>,
+              ];
             })}
+            {broken.length > 0 && (
+              <div className="st-inline warn st-tbroken" role="status" data-template-broken>
+                {broken.length === 1 ? "A folder in My templates could not be used:" : "Some folders in My templates could not be used:"}
+                <ul>
+                  {broken.map((b) => (
+                    <li key={b.folder}>
+                      <b>{b.folder}</b>: {b.why}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
         {current && (
@@ -247,6 +291,7 @@ const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose 
                 <span className="field-label">You fill in</span>
                 <span>{fillSummary(current.slots, current.groups)}</span>
               </div>
+              {current.mine && <MineActions key={current.id} t={current} onChanged={onChanged} />}
             </div>
           </aside>
         )}
@@ -262,6 +307,73 @@ const Gallery = ({ templates, error, selected, drafts, onSelect, onUse, onClose 
         </button>
       </div>
     </Modal>
+  );
+};
+
+// One of the user's templates: rename, show in Finder, delete (after a confirmation).
+const MineActions = ({ t, onChanged }: { t: TemplateInfo; onChanged: (id?: string | null) => void }) => {
+  const api = useStudioApi();
+  const [mode, setMode] = useState<"idle" | "rename" | "delete">("idle");
+  const [name, setName] = useState(t.name);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (work: () => Promise<void>) => {
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <div className="st-tdetail-row" data-template-mine-actions>
+      <span className="field-label">Your template</span>
+      {mode === "rename" ? (
+        <form
+          className="st-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              const renamed = await api.renameMyTemplate(t.id, name);
+              setMode("idle");
+              onChanged(renamed.id);
+            });
+          }}
+        >
+          <input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Template name" data-template-rename-input />
+          <button type="submit" className="btn small primary" disabled={!name.trim()} data-template-rename-save>
+            Rename
+          </button>
+          <button type="button" className="btn small ghost" onClick={() => setMode("idle")}>
+            Cancel
+          </button>
+        </form>
+      ) : mode === "delete" ? (
+        <div className="st-inline warn" role="alert">
+          Delete “{t.name}”? Its folder moves to the Trash; projects made from it are not touched.
+          <div className="st-row">
+            <button type="button" className="btn small danger" onClick={() => void run(async () => (await api.trashMyTemplate(t.id), onChanged(null)))} data-template-delete-confirm>
+              Delete
+            </button>
+            <button type="button" className="btn small ghost" onClick={() => setMode("idle")}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <span className="st-row">
+          <button type="button" className="btn small" onClick={() => setMode("rename")} data-template-rename>
+            Rename…
+          </button>
+          <button type="button" className="btn small" onClick={() => void run(() => api.revealMyTemplates(t.id))} data-template-reveal>
+            Show in Finder
+          </button>
+          <button type="button" className="btn small ghost danger" onClick={() => setMode("delete")} data-template-delete>
+            Delete…
+          </button>
+        </span>
+      )}
+      {error && <div className="st-inline bad">{error}</div>}
+    </div>
   );
 };
 

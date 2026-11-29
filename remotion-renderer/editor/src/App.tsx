@@ -97,6 +97,7 @@ import { AlignScenes } from "./components/AlignScenes";
 import "./studio/studio.css";
 import { ASSET_DRAG_TYPE, assetRefOf, type AssetDrag } from "./studio/AssetPanel";
 import { errorText, tauriApi } from "./studio/api";
+import { SaveTemplateDialog } from "./studio/SaveTemplateDialog";
 import { Home } from "./studio/Home";
 import { LeaveDialog } from "./studio/LeaveDialog";
 import { checkProjectBeforeRender, startProjectRender, type ProjectRenderFinished } from "./studio/projectRender";
@@ -559,6 +560,17 @@ export const App = () => {
   // New and Open go to the projects screen. A lone timeline file is only imported there, or
   // exported from a project. The browser build has no projects and keeps plain files.
   const [homeNew, setHomeNew] = useState(0);
+  // "Save as template…": the project (folder) whose review is open, once it is the one open here.
+  const [saveTemplateFor, setSaveTemplateFor] = useState<string | null>(null);
+  const saveAsTemplate = async () => {
+    if (!project) return;
+    // The template is made from the project on disk: what is on screen is saved first.
+    if (dirtyRef.current && !(await autoSaveNow())) {
+      setError("Save the project first: the template is made from what is saved.");
+      return;
+    }
+    setSaveTemplateFor(project.dir);
+  };
   const doNew = async () => {
     if (inTauri()) {
       setHomeNew((n) => n + 1);
@@ -1411,6 +1423,7 @@ export const App = () => {
         onOpen={() => void doOpen()}
         onSave={() => void doSave(false)}
         onSaveAs={() => void doSave(true)}
+        onSaveAsTemplate={inTauri() && project ? () => void saveAsTemplate() : undefined}
         onUndo={() => dispatch({ type: "undo" })}
         onRedo={() => dispatch({ type: "redo" })}
         onResolution={(w, h) => dispatch({ type: "setResolution", width: w, height: h })}
@@ -1688,8 +1701,21 @@ export const App = () => {
           onBack={() => setScreen("editor")}
           startNew={homeNew}
           onStartedNew={() => setHomeNew(0)}
+          onSaveAsTemplate={async (opened) => {
+            await openProject(opened);
+            setSaveTemplateFor(opened.project.dir);
+          }}
         />
       </div>
+    )}
+    {saveTemplateFor && project?.dir === saveTemplateFor && screen === "editor" && (
+      <SaveTemplateDialog
+        dir={saveTemplateFor}
+        timeline={preview}
+        assetRoot={assetRoot}
+        durations={timeMap.spans.map((x) => x.endMs - x.startMs)}
+        onClose={() => setSaveTemplateFor(null)}
+      />
     )}
     {naming && <NameProjectDialog onDone={naming.resolve} />}
     {sceneLibraryAt !== null && (
