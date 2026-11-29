@@ -2189,11 +2189,19 @@ the scene master buttons) opens a review (`propose_scene_save` / `save_scene_to_
   the video only when the background is known (not a picture), every colour that covers 2 % of the
   frame or is used for text has a sure role, and on the opposite look every text that read before
   still reads. Otherwise the review proposes keeping the scene's own colours and says why.
-- **Its own colours in a video like it.** The saved scene remembers the colour each role had
-  (`own_colors` in `scene-template.json`). In a video of the same look (dark or light) they are used
-  where they still read (3:1), so the scene inserted back into its own video is the same scene; in a
-  video of the other look the palette's colours apply. Built-in scenes have no `own_colors` and fill
-  exactly as before.
+- **Its own colours in a video like it.** The saved scene remembers every colour it had
+  (`own_colors` in `scene-template.json`): a role's most visible colour as the role (`surface`),
+  each other colour sharing the role as its own (`surface.2`, placeholder `{{look.surface.2}}`).
+  In a video of the same look (dark or light) they are used where they still read (3:1; always on
+  the very background it was made on), so the scene inserted back into its own video is the same
+  scene; in a video of the other look the palette's colours apply, and a second colour of a role is
+  that colour moved in lightness as far as it was from the first (the other way round), so the two
+  stay apart (`scene_template::variant_colors`). A blank accent keeps the scene's own accent in a
+  video that already uses that colour, else follows the video. The proposal inserts the scene back
+  into its video in memory and proposes keeping its colours when it would not come back exactly;
+  saving refuses a scene that would not. Built-in scenes have no `own_colors` and fill exactly as
+  before. A test sweeps every scene of every shipped template sample and library scene (193) with
+  the default and with "follow the video" forced.
 - **Fields** follow the "Save as template" rules on this one scene (texts, numbers, pictures and
   clips with this scene's content as examples; labels, numbering and symbols stay). The spoken line
   is an optional field that starts **empty**, like every built-in library scene: the old sentence

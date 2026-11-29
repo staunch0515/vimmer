@@ -20,6 +20,7 @@ import {
   fieldLabel,
   layerText,
   MAX_NAME,
+  mergedOnContrast,
   MAX_SUMMARY,
   ROLE_HINTS,
   ROLE_LABELS,
@@ -133,6 +134,7 @@ const Preview = ({ view, review, timeline, sceneId, assetRoot }: { view: SceneSa
   const p = view.proposal;
   const other = useMemo(() => contrastTimeline(p, review, timeline.resolution, timeline.fps) as VideoTimeline, [p, review, timeline.resolution, timeline.fps]);
   const unreadable = useMemo(() => unreadableOnContrast(p, review), [p, review]);
+  const merged = useMemo(() => mergedOnContrast(p, review), [p, review]);
   const shape = p.format === "portrait" ? "portrait" : "landscape";
   return (
     <section className={`st-savescene-preview ${shape}`} data-save-scene-preview>
@@ -162,6 +164,12 @@ const Preview = ({ view, review, timeline, sceneId, assetRoot }: { view: SceneSa
         ) : (
           <span className="bad" data-save-scene-unreadable={unreadable.length}>
             Hard to read there: {unreadable.map((u) => `“${layerText(p, u.layer)}”`).join(", ")}. Change a colour’s role, or keep the scene’s own colours.
+          </span>
+        )}
+        {merged.length > 0 && (
+          <span className="dim" data-save-scene-merged>
+            {" "}
+            There, {merged.join("; ")} become the same colour.
           </span>
         )}
       </div>

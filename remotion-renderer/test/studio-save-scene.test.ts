@@ -87,6 +87,23 @@ test("a scene with a photo follows the video but never touches the photo or what
   assert.equal(colorsShown(p)[0].color, "#f4efe6");
 });
 
+test("two colours sharing a role stay apart, and the preview is what the saved scene really gives", () => {
+  // tips-list's point: the lower card #ebe4d6 and the unlit dashes #d8d0c3 are both "card or line".
+  const p = fixture("save-scene-tips-point-proposal.json");
+  assert.equal(p.adapt, true);
+  assert.deepEqual(p.roundTrip, [], "inserted back into its video it is the same scene");
+  const shell = JSON.parse(readFileSync(new URL("./fixtures/save-scene-tips-point-adapted.json", import.meta.url), "utf8"));
+  const after = contrastScene(p, sceneReviewOf(p));
+  for (const c of p.colors)
+    for (const s of c.sites) {
+      const at = (scene: any) => s.place.split("/").slice(1).reduce((v: any, k: string) => v?.[k], scene);
+      assert.equal(at(after), at(shell), `${c.color} at ${s.place}`);
+    }
+  const card = layer(after, p.colors.find((c) => c.color === "#ebe4d6")!.sites[0].layer);
+  const dash = layer(after, p.colors.find((c) => c.color === "#d8d0c3")!.sites[0].layer);
+  assert.notEqual(card.fill, dash.fill, "not collapsed into one colour");
+});
+
 test("fields: untick, rename; a name is needed", () => {
   const p = garden();
   const [f, g] = p.fields.filter((x) => x.kind === "text" && x.keep);

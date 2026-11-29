@@ -6,7 +6,7 @@
 // colour the proposal says what it becomes on a contrasting look under every role, so the review
 // redraws its "In another video" picture at once when the user changes a role, with no call to
 // the shell, and checks here that every text still reads there.
-import type { ColorProposal, ColorRole, ProposedField, SceneSaveChoices, SceneSaveProposal } from "./types";
+import type { ColorProposal, ColorRole, ColorSite, ProposedField, SceneSaveChoices, SceneSaveProposal } from "./types";
 
 export const MAX_NAME = 40;
 export const MAX_SUMMARY = 90;
@@ -120,13 +120,116 @@ const getAt = (v: Json, pointer: string): unknown => {
   return at;
 };
 
-/** The scene on the contrasting look with the review's roles (unchanged when it keeps its colours). */
+/** The palette colour a role takes at a place (vimmer-storyboard `scene_save::token`), by name:
+ *  `ink`, `soft`, `faint`, `surface`, `edge`, `on_accent`, `accent_text`, `accent_big`, `bg`,
+ *  `accent`; null: the colour stays. */
+export const tokenName = (role: ColorRole, kind: ColorSite["kind"], big: boolean): string | null => {
+  if (role === "keep" || kind === "decor") return null;
+  switch (role) {
+    case "background":
+      return "bg";
+    case "text":
+      return "ink";
+    case "secondary":
+      return kind === "text" ? "soft" : "faint";
+    case "accent":
+      return kind === "text" ? (big ? "accent_big" : "accent_text") : "accent";
+    case "on_accent":
+      return "on_accent";
+    case "panel":
+      return kind === "stroke" ? "edge" : "surface";
+  }
+};
+const TRANSLUCENT = new Set(["surface", "edge"]);
+const TEXT_NAMES = new Set(["ink", "soft", "on_accent", "accent_text", "accent_big"]);
+
+const hslOf = (c: number[]): [number, number, number] => {
+  const [r, g, b] = c.map((v) => v / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = (max === r ? (((g - b) / d) % 6 + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+  return [h, s, l];
+};
+const rgbOf = (h: number, s: number, l: number): number[] => {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((((h / 60) % 2) + 2) % 2 - 1));
+  const m = l - c / 2;
+  const k = Math.floor(h / 60);
+  const [r, g, b] = k === 0 ? [c, x, 0] : k === 1 ? [x, c, 0] : k === 2 ? [0, c, x] : k === 3 ? [0, x, c] : k === 4 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map((v) => Math.min(255, Math.max(0, Math.round((v + m) * 255))));
+};
+const hex6 = (c: number[]) => "#" + c.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+
+/** Another colour of a role, as the shell makes it (`scene_template::variant_of`): the role's
+ *  colour moved in lightness as much as the scene's own colour differs from the role's main one
+ *  (the other way round on the other look), so two colours that shared a role stay apart. */
+export const variantOf = (base: string, bg: number[], own: string, main: string, flip: boolean): string => {
+  const b = seen(base, bg);
+  const l = (h: string) => hslOf(rgba(h)?.slice(0, 3) ?? [0, 0, 0])[2];
+  const d = (l(own) - l(main)) * (flip ? -1 : 1);
+  const [h, sat, lb] = hslOf(b);
+  return hex6(rgbOf(h, sat, Math.min(1, Math.max(0, lb + d))));
+};
+
+const alphaHex = (c: string) => {
+  const x = rgba(c);
+  return x && x[3] < 255 ? x[3].toString(16).padStart(2, "0") : "";
+};
+
+/** The scene on the contrasting look with the review's roles (unchanged when it keeps its
+ *  colours), as the shell's saved scene gives it: each role's most visible colour takes the
+ *  role's colour there, every other colour sharing the role a variant of it. */
 export const contrastScene = (p: SceneSaveProposal, r: SceneReview): Json => {
   const scene = structuredClone(p.scene);
   if (!r.adapt) return scene;
+  const bg = rgba(p.contrast.bg)?.slice(0, 3) ?? [0, 0, 0];
+  const mineOf = (name: string, color: string) => (TRANSLUCENT.has(name) ? color : color.slice(0, 7));
+  // The colours of each role and how much they show, as `build` weighs them.
+  const uses = new Map<string, Map<string, number>>();
   for (const c of p.colors) {
     const role = roleOf(r, c);
-    for (const s of c.sites) setAt(scene, s.place, s.contrast[role]);
+    for (const s of c.sites) {
+      const name = tokenName(role, s.kind, s.big);
+      if (!name) continue;
+      const m = uses.get(name) ?? new Map<string, number>();
+      m.set(mineOf(name, c.color), (m.get(mineOf(name, c.color)) ?? 0) + c.area + 0.0001);
+      uses.set(name, m);
+    }
+  }
+  const main = new Map<string, string>();
+  for (const [name, m] of uses) {
+    const sorted = [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    main.set(name, sorted[0][0]);
+  }
+  // The role's colour there: its main colour's value.
+  const baseOf = new Map<string, string>();
+  for (const c of p.colors) {
+    const role = roleOf(r, c);
+    for (const s of c.sites) {
+      const name = tokenName(role, s.kind, s.big);
+      if (name && main.get(name) === mineOf(name, c.color) && !baseOf.has(name)) {
+        const v = s.contrast[role];
+        baseOf.set(name, TRANSLUCENT.has(name) ? v : v.slice(0, 7));
+      }
+    }
+  }
+  const accent = rgba(p.contrast.accent ?? "")?.slice(0, 3) ?? bg;
+  for (const c of p.colors) {
+    const role = roleOf(r, c);
+    for (const s of c.sites) {
+      const name = tokenName(role, s.kind, s.big);
+      const mine = name ? mineOf(name, c.color) : "";
+      if (!name || main.get(name) === mine) {
+        setAt(scene, s.place, s.contrast[role]);
+        continue;
+      }
+      const base = baseOf.get(name)!;
+      let v = variantOf(base, bg, mine, main.get(name)!, name !== "accent");
+      if (TEXT_NAMES.has(name) && contrastRatio(rgba(v)!, name === "on_accent" ? accent : bg) < 3) v = base.slice(0, 7);
+      setAt(scene, s.place, TRANSLUCENT.has(name) ? v : v + alphaHex(c.color));
+    }
   }
   return scene;
 };
@@ -227,3 +330,23 @@ export const colorsLine = (p: SceneSaveProposal, r: SceneReview): string =>
 /** The colours as the review lists them: the visible ones first. */
 export const colorsShown = (p: SceneSaveProposal): ColorProposal[] =>
   [...p.colors].sort((a, b) => Number(b.text || b.area >= 0.02) - Number(a.text || a.area >= 0.02) || b.area - a.area);
+
+/** Pairs of the scene's colours that become one colour on the contrasting look although they
+ *  differ here (a variant that could not stay apart and still read): "#a and #b". */
+export const mergedOnContrast = (p: SceneSaveProposal, r: SceneReview): string[] => {
+  if (!r.adapt) return [];
+  const after = contrastScene(p, r);
+  const valueAt = (place: string) => String(getAt(after, place) ?? "").toLowerCase();
+  const seenAs = new Map<string, Set<string>>();
+  for (const c of p.colors) {
+    if (roleOf(r, c) === "keep") continue;
+    for (const s of c.sites) {
+      if (s.kind === "decor") continue;
+      const v = valueAt(s.place);
+      const set = seenAs.get(v) ?? new Set<string>();
+      set.add(c.color.slice(0, 7));
+      seenAs.set(v, set);
+    }
+  }
+  return [...seenAs.values()].filter((x) => x.size > 1).map((x) => [...x].join(" and "));
+};

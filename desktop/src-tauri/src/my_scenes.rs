@@ -144,7 +144,7 @@ pub fn save(studio: &Studio, args: &SaveArgs) -> Result<SavedView, String> {
     let timeline = scene_save::with_paths(parse(&args.timeline_json)?, &project);
     let p = scene_save::apply(scene_save::propose(&timeline, &args.scene_id, &ProjectInfo { name: project_name(&project) })?, &args.choices);
     let root = root_of(studio);
-    let (t, saved) = scene_save::save(&p, &project, &root)?;
+    let (t, saved) = scene_save::save(&p, &timeline, &project, &root)?;
     let mut notes = Vec::new();
     match (crate::my_templates::fresh_render(&project), args.start_ms) {
         (Some(video), Some(start)) if args.saved => notes.extend(make_pictures(&studio.ffmpeg, &video, start, &t)),

@@ -239,6 +239,8 @@ fn explicit_colors(layer: &mut Value, timeline: &Value) {
     let kind = layer_kind(layer).to_string();
     let Some(o) = layer.as_object_mut() else { return };
     let has_bg = o.contains_key("background_color");
+    // A ring that shows no number has no label colour to speak of.
+    let ring_label = o.get("show_label").and_then(Value::as_bool) != Some(false) || o.get("label").and_then(Value::as_str).is_some_and(|l| !l.trim().is_empty());
     let mut put = |k: &str, v: String| {
         if o.get(k).is_none_or(Value::is_null) {
             o.insert(k.into(), Value::String(v));
@@ -262,7 +264,9 @@ fn explicit_colors(layer: &mut Value, timeline: &Value) {
         "progress_ring" => {
             put("color", primary);
             put("track_color", "#ffffff26".into());
-            put("label_color", text);
+            if ring_label {
+                put("label_color", text);
+            }
         }
         _ => {}
     }
@@ -709,6 +713,10 @@ pub struct SceneProposal {
     pub adapt: bool,
     /// Why the colours are kept by default, in plain words (empty when they adapt).
     pub reasons: Vec<String>,
+    /// Where the scene, saved to follow the video and inserted back into this video, would differ
+    /// from itself (empty: it comes back exactly). Saving refuses such a scene.
+    #[serde(default)]
+    pub round_trip: Vec<String>,
     pub own: LookPreview,
     /// The look the review shows it on, to see whether the colours follow.
     pub contrast: LookPreview,
@@ -962,7 +970,7 @@ fn analyze(timeline: &Value, scene: &Value, format: Format) -> Analysis {
     let own = LookPreview { look: own_look, bg: bg.clone().map(|b| opaque_hex(&b)).unwrap_or_else(|| DEFAULT_FRAME_BG.into()), accent: accent.clone(), font: None };
     let contrast = contrast_look(own_look, accent.as_deref());
     let caccent = contrast.accent.clone().unwrap_or_else(|| "#e8590c".into());
-    let cfit = Fit { bg: Some(contrast.bg.clone()), bg_from: Some("brand".into()), ink: None, soft: None, accent: Some(caccent.clone()), accent_from: Some("brand".into()) };
+    let cfit = Fit { bg: Some(contrast.bg.clone()), bg_from: Some("brand".into()), ink: None, soft: None, accent: Some(caccent.clone()), accent_from: Some("brand".into()), used: Vec::new() };
     let (_, palette) = fitted_palette(own_look, None, &cfit, &caccent);
     let colors = order
         .iter()
@@ -1011,44 +1019,87 @@ fn sites_area(found: &[Found], c: &str) -> f64 {
     found.iter().filter(|f| f.color == c).map(|f| f.area).sum::<f64>().min(1.0)
 }
 
-/// The scene with each colour's places set to what they are on the contrasting look (with the
-/// colours' roles; `adapt: false` leaves every colour as it is).
-pub fn on_contrast(scene: &Value, colors: &[ColorProposal], adapt: bool) -> Value {
-    let mut out = scene.clone();
-    if !adapt {
-        return out;
+/// The scene the proposal saves, in memory (its files still by the project's paths).
+fn in_memory(p: &SceneProposal) -> SceneTemplate {
+    let (meta, scene) = build(p, "my-check");
+    SceneTemplate { dir: PathBuf::from("/nowhere"), meta, scenes: [(p.format, scene)].into() }
+}
+
+/// The scene as the saved scene gives it in a video of the contrasting look (with the proposal's
+/// roles; unchanged when it keeps its own colours): what the review's "after" picture shows.
+pub fn on_contrast(p: &SceneProposal) -> Value {
+    if !p.adapt {
+        return p.scene.clone();
     }
-    for c in colors {
-        for s in &c.sites {
-            if let (Some(v), Some(slot)) = (s.contrast.get(&c.role), out.pointer_mut(&s.place)) {
-                *slot = Value::String(v.clone());
+    in_memory(p).fill_into(&contrast_video(p.format, &p.contrast), Some(0), &Map::new()).map(|f| f.scene).unwrap_or_else(|_| p.scene.clone())
+}
+
+/// A scene as it compares: colours written out the same way, its id and an empty narration gone.
+fn comparable_scene(scene: &Value, timeline: &Value) -> Value {
+    fn numbers(v: &mut Value) {
+        match v {
+            Value::Number(n) => {
+                if let Some(f) = n.as_f64() {
+                    *v = json!((f * 1e6).round() / 1e6);
+                }
             }
+            Value::Array(a) => a.iter_mut().for_each(numbers),
+            Value::Object(o) => o.values_mut().for_each(numbers),
+            _ => {}
         }
     }
-    out
+    let mut s = normalized(scene, timeline);
+    numbers(&mut s);
+    if let Some(o) = s.as_object_mut() {
+        o.remove("id");
+        if o.get("narration").is_some_and(|n| n["text"].as_str().is_none_or(|t| t.trim().is_empty())) {
+            o.remove("narration");
+        }
+    }
+    s
+}
+
+/// Where the saved scene, inserted back into `timeline` right after the scene it was made from
+/// (with its examples), differs from that scene as the proposal saves it (empty: the same).
+pub fn round_trip(timeline: &Value, p: &SceneProposal) -> Vec<String> {
+    let mut derived = timeline.clone();
+    if derived.get("components").is_some_and(|c| !c.is_null()) && vimmer_dsl::components::materialize(&mut derived).is_err() {
+        return vec!["the video's scene masters could not be derived".into()];
+    }
+    let after = derived["scenes"].as_array().and_then(|s| s.iter().position(|x| x["id"] == p.scene_id.as_str()));
+    match in_memory(p).fill_into(&derived, after, &Map::new()) {
+        Ok(f) => template_save::differences(&comparable_scene(&p.scene, timeline), &comparable_scene(&f.scene, timeline)),
+        Err(e) => vec![format!("it could not be filled: {e}")],
+    }
 }
 
 /// Why the colours had better be kept (empty: they can follow the video).
-fn reasons_of(scene: &Value, colors: &[ColorProposal], picture: bool, format: Format, own: &LookPreview, contrast: &LookPreview) -> Vec<String> {
+fn reasons_of(p: &SceneProposal) -> Vec<String> {
     let mut why = Vec::new();
-    if picture {
+    if p.picture {
         why.push("The scene is drawn over a picture or a clip, whose colours never change.".into());
         return why;
     }
-    for c in colors.iter().filter(|c| !c.sure && (c.text || c.area >= VISIBLE_AREA)) {
+    for c in p.colors.iter().filter(|c| !c.sure && (c.text || c.area >= VISIBLE_AREA)) {
         why.push(format!("Vimmer is not sure what {} is for ({}).", c.color, c.why.to_lowercase()));
     }
-    let (w, h) = format.resolution();
+    let (w, h) = p.format.resolution();
     let aspect = f64::from(w) / f64::from(h);
-    let before: BTreeSet<String> = unreadable(scene, aspect, &own.bg).into_iter().map(|u| u.place).collect();
-    let look = if contrast.look == LookName::Light { "light" } else { "dark" };
-    for u in unreadable(&on_contrast(scene, colors, true), aspect, &contrast.bg) {
+    let before: BTreeSet<String> = unreadable(&p.scene, aspect, &p.own.bg).into_iter().map(|u| u.place).collect();
+    let look = if p.contrast.look == LookName::Light { "light" } else { "dark" };
+    let after = on_contrast(&SceneProposal { adapt: true, ..p.clone() });
+    for u in unreadable(&after, aspect, &p.contrast.bg) {
         if !before.contains(&u.place) {
             let text: String = u.text.chars().take(30).collect();
             why.push(format!("On a {look} look, “{text}” would be hard to read."));
         }
     }
     why
+}
+
+/// Says where a scene would not come back the same, in plain words.
+fn round_trip_reason(diff: &[String]) -> String {
+    format!("Inserted back into this video it would not be exactly the same ({}).", diff.first().map(String::as_str).unwrap_or(""))
 }
 
 /// Vimmer's proposal for scene `scene_id` of `timeline` (files by path).
@@ -1093,7 +1144,7 @@ pub fn propose_prepared(timeline: &Value, prepared: &Prepared, info: &ProjectInf
     }
     let a = analyze(timeline, scene, format);
     let contrast = contrast_look(a.own.look, a.own.accent.as_deref());
-    let reasons = reasons_of(scene, &a.colors, a.picture, format, &a.own, &contrast);
+
     // The line that says most: a text of a few words, else the first one.
     let texts: Vec<&str> = fields.iter().filter(|f| f.kind == SlotKind::Text && f.keep).filter_map(|f| f.example.as_str()).collect();
     let first_text = texts.iter().find(|t| t.split_whitespace().count() >= 2).or(texts.first()).map(|t| t.to_string());
@@ -1127,7 +1178,7 @@ pub fn propose_prepared(timeline: &Value, prepared: &Prepared, info: &ProjectInf
     if prepared.master.is_some() {
         notes.push("This scene is one of a scene master's scenes: the master's design is saved, with this scene's content as the example.".into());
     }
-    SceneProposal {
+    let mut p = SceneProposal {
         name,
         summary,
         scene_id: scene["id"].as_str().unwrap_or("").into(),
@@ -1135,8 +1186,9 @@ pub fn propose_prepared(timeline: &Value, prepared: &Prepared, info: &ProjectInf
         duration_ms: scene["duration_ms"].as_u64().unwrap_or(4000),
         scene: scene.clone(),
         fields,
-        adapt: reasons.is_empty(),
-        reasons,
+        adapt: true,
+        reasons: Vec::new(),
+        round_trip: Vec::new(),
         colors: a.colors,
         own: a.own,
         contrast,
@@ -1145,7 +1197,16 @@ pub fn propose_prepared(timeline: &Value, prepared: &Prepared, info: &ProjectInf
         added_background: prepared.added_background.clone(),
         picture: a.picture,
         notes,
+    };
+    // Its colours follow the video only when that is safe: sure roles, readable on the other look,
+    // and the scene comes back exactly when inserted into this video again.
+    p.reasons = reasons_of(&p);
+    p.round_trip = round_trip(timeline, &p);
+    if !p.round_trip.is_empty() {
+        p.reasons.push(round_trip_reason(&p.round_trip));
     }
+    p.adapt = p.reasons.is_empty();
+    p
 }
 
 fn scene_id_stem(id: &str) -> String {
@@ -1186,7 +1247,7 @@ pub fn apply(mut p: SceneProposal, c: &SceneChoices) -> SceneProposal {
         }
     }
     if changed {
-        p.reasons = reasons_of(&p.scene, &p.colors, p.picture, p.format, &p.own, &p.contrast);
+        p.reasons = reasons_of(&p);
     }
     if let Some(a) = c.adapt {
         p.adapt = a;
@@ -1221,30 +1282,49 @@ pub fn build(p: &SceneProposal, id: &str) -> (SceneTemplateMeta, Value) {
             full_width: false,
         });
     }
-    // Colours: a role is a placeholder (its alpha kept), and the scene remembers its own colour
-    // for each (the most visible place).
+    // Colours: a role is a placeholder (its alpha kept), and the scene remembers its own colour:
+    // the role's most visible colour as the role itself (`ink`), each other colour that shares the
+    // role as one of its own (`ink.2`, placeholder `{{look.ink.2}}`), so all of them come back in a
+    // video like this one and stay apart in another ([`scene_template::variant_colors`]).
     let mut own: BTreeMap<String, (String, f64)> = BTreeMap::new();
     let mut accent: Option<(String, f64)> = None;
     if p.adapt {
         own.insert("bg".into(), (opaque_hex(&p.own.bg), f64::MAX));
+        let name_of = |t: &str| if t == ACCENT_SLOT { "accent".to_string() } else { t.trim_start_matches("look.").to_string() };
+        let mut uses: BTreeMap<String, Vec<(String, f64)>> = BTreeMap::new();
         for c in &p.colors {
             for s in &c.sites {
                 let Some(t) = token(c.role, s.kind, s.big) else { continue };
-                let value = if translucent(t) { format!("{{{{{t}}}}}") } else { format!("{{{{{t}}}}}{}", alpha_suffix(&c.color)) };
+                let mine = if translucent(t) { c.color.clone() } else { opaque_hex(&c.color) };
+                let list = uses.entry(name_of(t)).or_default();
+                match list.iter_mut().find(|(m, _)| *m == mine) {
+                    Some((_, w)) => *w += c.area + 0.0001,
+                    None => list.push((mine, c.area + 0.0001)),
+                }
+            }
+        }
+        let mut placeholder: BTreeMap<(String, String), String> = BTreeMap::new();
+        for (name, mut list) in uses {
+            list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            for (k, (mine, w)) in list.into_iter().enumerate() {
+                let key = if k == 0 { name.clone() } else { format!("{name}.{}", k + 1) };
+                let ph = if k == 0 && name == "accent" { ACCENT_SLOT.to_string() } else { format!("look.{key}") };
+                if k == 0 && name == "accent" {
+                    accent = Some((mine.clone(), w));
+                } else {
+                    own.insert(key, (mine.clone(), w));
+                }
+                placeholder.insert((name.clone(), mine), ph);
+            }
+        }
+        for c in &p.colors {
+            for s in &c.sites {
+                let Some(t) = token(c.role, s.kind, s.big) else { continue };
+                let mine = if translucent(t) { c.color.clone() } else { opaque_hex(&c.color) };
+                let ph = &placeholder[&(name_of(t), mine)];
+                let value = if translucent(t) { format!("{{{{{ph}}}}}") } else { format!("{{{{{ph}}}}}{}", alpha_suffix(&c.color)) };
                 if let Some(v) = scene.pointer_mut(&s.place) {
                     *v = Value::String(value);
-                }
-                let mine = if translucent(t) { c.color.clone() } else { opaque_hex(&c.color) };
-                let weight = c.area + 0.0001;
-                if t == ACCENT_SLOT {
-                    if accent.as_ref().is_none_or(|(_, w)| weight > *w) {
-                        accent = Some((mine, weight));
-                    }
-                } else if let Some(key) = t.strip_prefix("look.") {
-                    let e = own.entry(key.to_string()).or_insert((mine.clone(), weight));
-                    if weight > e.1 {
-                        *e = (mine, weight);
-                    }
                 }
             }
         }
@@ -1353,7 +1433,15 @@ pub struct SavedScene {
 /// Saves the proposal (with `choices`) as a scene of `root` (a new folder there): the scene's
 /// files from `project` copied under `assets/scene-library/<id>/` (named by their content, so two
 /// scenes never share a name for different pictures). The picture and preview are the caller's.
-pub fn save(p: &SceneProposal, project: &Path, root: &Path) -> Result<(SceneTemplate, SavedScene), String> {
+pub fn save(p: &SceneProposal, timeline: &Value, project: &Path, root: &Path) -> Result<(SceneTemplate, SavedScene), String> {
+    // Never saved with a difference: inserted back into its video, it must be the same scene.
+    let diff = round_trip(timeline, p);
+    if !diff.is_empty() {
+        return Err(format!(
+            "{} Change the role of that colour, or keep the scene's own colours.",
+            round_trip_reason(&diff)
+        ));
+    }
     let id = free_id(root, &p.name);
     let (mut meta, mut scene) = build(p, &id);
     // Files: by the project's paths (read before they became fields), copied into the scene's

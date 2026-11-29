@@ -52,7 +52,7 @@ fn save_and_verify(name: &str, timeline: &Value, id: &str, choices: &SceneChoice
     let dir = project(name, timeline);
     let p = apply(propose(timeline, id, &info()).unwrap(), choices);
     let root = dir.join("My scenes");
-    let (t, saved) = save(&p, &dir, &root).unwrap();
+    let (t, saved) = save(&p, timeline, &dir, &root).unwrap();
     assert_eq!(saved.dir, root.join(&saved.id).display().to_string());
     let v = verify(timeline, &dir, id, &t, &dir.join("work")).unwrap();
     (p, t, v)
@@ -136,7 +136,7 @@ fn text_on_the_accent_and_on_a_kept_colour_stays_readable() {
     // preview's check says so. The user keeps the scene's own colours instead.
     let kept = apply(p.clone(), &SceneChoices { colors: [("#161412".to_string(), Role::Keep)].into(), ..Default::default() });
     let (w, h) = (1920.0, 1080.0);
-    let dark = on_contrast(&kept.scene, &kept.colors, true);
+    let dark = on_contrast(&SceneProposal { adapt: true, ..kept.clone() });
     assert!(unreadable(&dark, w / h, &kept.contrast.bg).iter().any(|u| u.layer == "title"));
 }
 
@@ -165,7 +165,7 @@ fn a_kept_scene_is_saved_with_its_colours_and_marked() {
     fs::write(dir.join("timeline.json"), tl.to_string()).unwrap();
     let p = propose(&tl, "photo", &info()).unwrap();
     let root = dir.join(USER_SCENES_DIR);
-    let (t, saved) = save(&p, &dir, &root).unwrap();
+    let (t, saved) = save(&p, &tl, &dir, &root).unwrap();
     assert!(t.meta.fixed_colors && t.meta.own_colors.is_none() && t.slot(ACCENT_SLOT).is_none());
     assert_eq!((t.meta.category.as_str(), saved.id.as_str()), (CATEGORY, "my-photo"));
     let text = fs::read_to_string(t.dir.join("landscape.json")).unwrap();
@@ -197,7 +197,7 @@ fn saved_and_inserted_back_it_is_the_same_scene_and_on_the_other_look_it_reads()
     assert_eq!(at("rule", "stroke"), accent.as_str());
     assert_eq!(at("glow", "fill"), format!("{accent}33").as_str());
     // The review's preview is what the saved scene really gives there.
-    let preview = on_contrast(&p.scene, &p.colors, true);
+    let preview = on_contrast(&p);
     for id in ["bg", "title", "sub", "rule", "glow", "panel"] {
         let l = preview["layers"].as_array().unwrap().iter().find(|l| l["id"] == id).unwrap();
         for k in ["fill", "stroke", "color"] {
@@ -294,8 +294,8 @@ fn the_users_scenes_are_listed_renamed_and_a_broken_folder_is_reported() {
     let dir = project("library", &tl);
     let root = dir.join(USER_SCENES_DIR);
     let p = propose(&tl, "card", &info()).unwrap();
-    let (a, _) = save(&p, &dir, &root).unwrap();
-    let (b, _) = save(&p, &dir, &root).unwrap();
+    let (a, _) = save(&p, &tl, &dir, &root).unwrap();
+    let (b, _) = save(&p, &tl, &dir, &root).unwrap();
     assert_eq!((a.meta.id.as_str(), b.meta.id.as_str()), ("my-card", "my-card-2"));
     fs::create_dir_all(root.join("notes")).unwrap();
     fs::create_dir_all(root.join("Bad Name")).unwrap();
@@ -371,4 +371,73 @@ fn a_scene_longer_than_a_library_scene_says_so() {
     let tl = video(1920, 1080, json!([s]));
     assert!(propose(&tl, "card", &info()).unwrap_err().contains("at most 15 s"));
     assert!(propose(&tl, "nope", &info()).unwrap_err().contains("no scene `nope`"));
+}
+
+/// Every scene of every shipped project template's sample and every built-in library scene's
+/// sample (each format it has), saved with the default proposal and with "follow the video"
+/// forced: inserted back into its video it is the same scene; on the opposite look its texts
+/// read, or the default keeps its colours and says why. `cargo test sweep -- --nocapture` prints
+/// the counts and every scene that does not adapt cleanly.
+#[test]
+fn sweep_every_shipped_scene_round_trips_and_reads() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut videos: Vec<(String, Value)> = Vec::new();
+    let mut dirs: Vec<PathBuf> = fs::read_dir(repo.join("templates")).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("template.json").is_file()).collect();
+    dirs.sort();
+    for d in &dirs {
+        let t = template::load(d).unwrap_or_else(|e| panic!("{}: {e}", d.display()));
+        videos.push((format!("template {}", t.meta.id), t.fill(&Map::new()).unwrap()));
+    }
+    let templates = dirs.len();
+    let (library, _) = scene_template::list(&repo.join("scene-templates"));
+    for t in &library {
+        for f in &t.meta.formats {
+            let (w, h) = f.resolution();
+            let s = t.fill(*f, &Map::new(), &Fit::none()).unwrap().scene;
+            videos.push((format!("library {} {}", t.meta.id, f.name()), video(w, h, json!([s]))));
+        }
+    }
+    let (mut scenes, mut adapt_default, mut skipped) = (0, 0, Vec::new());
+    let (mut failures, mut unreadable_forced) = (Vec::new(), Vec::new());
+    for (name, tl) in &videos {
+        for id in tl["scenes"].as_array().unwrap().iter().filter_map(|s| s["id"].as_str()) {
+            let p = match propose(tl, id, &info()) {
+                Ok(p) => p,
+                Err(e) => {
+                    skipped.push(format!("{name} / {id}: {e}"));
+                    continue;
+                }
+            };
+            scenes += 1;
+            adapt_default += usize::from(p.adapt);
+            let forced = apply(p.clone(), &SceneChoices { adapt: Some(true), ..Default::default() });
+            for (how, q) in [("default", &p), ("forced", &forced)] {
+                let diff = round_trip(tl, q);
+                if !diff.is_empty() {
+                    failures.push(format!("{name} / {id} ({how}): {}", diff.join("; ")));
+                }
+            }
+            // The opposite look: what the default shows reads wherever the scene read before.
+            let (w, h) = p.format.resolution();
+            let aspect = f64::from(w) / f64::from(h);
+            let before: BTreeSet<String> = unreadable(&p.scene, aspect, &p.own.bg).into_iter().map(|u| u.place).collect();
+            let new = |q: &SceneProposal| unreadable(&on_contrast(q), aspect, if q.adapt { &q.contrast.bg } else { &q.own.bg }).into_iter().filter(|u| !before.contains(&u.place)).map(|u| format!("“{}” {:.2}:1", u.text, u.contrast)).collect::<Vec<_>>();
+            let shown = new(&p);
+            assert!(shown.is_empty(), "{name} / {id}: the default shows unreadable text on the other look: {shown:?}");
+            let bad = new(&forced);
+            if !bad.is_empty() {
+                assert!(!p.adapt && !p.reasons.is_empty(), "{name} / {id}: unreadable when forced but the default adapts");
+                unreadable_forced.push(format!("{name} / {id}: {}", bad.join(", ")));
+            }
+        }
+    }
+    eprintln!("sweep: {} videos ({templates} project templates, {} library scene samples), {scenes} scenes, {adapt_default} follow the video by default", videos.len(), videos.len() - templates);
+    for s in &skipped {
+        eprintln!("  skipped: {s}");
+    }
+    for s in &unreadable_forced {
+        eprintln!("  forced to follow, hard to read on the other look (so the default keeps its colours): {s}");
+    }
+    assert!(failures.is_empty(), "round trip differs:\n{}", failures.join("\n"));
+    assert!(templates >= 13 && scenes >= 100, "{templates} templates, {scenes} scenes");
 }

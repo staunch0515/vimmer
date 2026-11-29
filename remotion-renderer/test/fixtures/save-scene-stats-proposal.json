@@ -406,6 +406,7 @@
     "Vimmer is not sure what #f4a259 is for (text in a colour of its own).",
     "On a light look, “48200” would be hard to read."
   ],
+  "roundTrip": [],
   "own": {
     "look": "dark",
     "bg": "#13293d",

@@ -215,6 +215,14 @@ export const fakeFillScene = (timelineJson: string, templateId: string, values: 
     if (own.on_accent && contrast(rgba(own.on_accent)!, a) >= 3) p.on_accent = own.on_accent;
   }
   for (const [k, v] of Object.entries(p)) resolved[`look.${k}`] = v;
+  // Its other colours of a role (`ink.2`): its own in a video of its own look; here, simply the
+  // role's colour on the other look (the shell keeps them apart; see scene_template::variant_colors).
+  if (own)
+    for (const [k, v] of Object.entries(own))
+      if (k.includes(".")) {
+        const name = k.split(".")[0];
+        resolved[`look.${k}`] = look === e.meta.look ? v : name === "accent" ? accent : (p[name] ?? v);
+      }
   const walkWith = (map: Record<string, string | number>) => {
     const walk = (v: Json): Json => {
       if (typeof v === "string") {

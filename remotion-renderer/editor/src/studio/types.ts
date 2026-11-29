@@ -622,6 +622,8 @@ export type SceneSaveProposal = {
   narration?: string;
   addedBackground?: string;
   picture: boolean;
+  /** Where the scene, saved to follow the video and inserted back into it, would differ (empty: it comes back exactly; saving refuses otherwise). */
+  roundTrip?: string[];
   notes: string[];
 };
 

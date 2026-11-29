@@ -170,7 +170,7 @@ fn save(project: &Path, scene: &str, out: Option<&Path>, propose: bool, choices:
         return Ok(());
     }
     let out = out.ok_or("--out <folder> names the library to save into")?;
-    let (t, saved) = scene_save::save(&p, &dir, out)?;
+    let (t, saved) = scene_save::save(&p, &timeline, &dir, out)?;
     println!(
         "saved “{}” as {} ({} field(s), {} file(s), {})",
         saved.name,

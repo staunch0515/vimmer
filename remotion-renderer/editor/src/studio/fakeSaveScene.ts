@@ -332,15 +332,36 @@ export const fakeSaveScene = (p: SceneSaveProposal, c: SceneSaveChoices): SavedS
   const own: Record<string, string> = { bg: p.own.bg };
   let accent: string | null = null;
   if (adapt) {
+    // As the shell: each role's most visible colour is the role, every other one a variant (`ink.2`).
+    const nameOf = (tk: string) => (tk === "accent_color" ? "accent" : tk.slice(5));
+    const mineOf = (tk: string, c: string) => (tk === "look.surface" || tk === "look.edge" ? c : opaque(c));
+    const uses = new Map<string, Map<string, number>>();
     for (const col of p.colors) {
       const role = c.colors?.[col.color] ?? col.role;
       for (const s of col.sites) {
         const tk = s.kind === "decor" ? null : TOKEN[role](s.kind, s.big);
         if (!tk) continue;
+        const m = uses.get(nameOf(tk)) ?? new Map<string, number>();
+        m.set(mineOf(tk, col.color), (m.get(mineOf(tk, col.color)) ?? 0) + col.area + 0.0001);
+        uses.set(nameOf(tk), m);
+      }
+    }
+    const holder = new Map<string, string>();
+    for (const [name, m] of uses)
+      [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).forEach(([mine], k) => {
+        const key = k === 0 ? name : `${name}.${k + 1}`;
+        if (k === 0 && name === "accent") accent = mine;
+        else own[key] = mine;
+        holder.set(`${name} ${mine}`, k === 0 && name === "accent" ? "accent_color" : `look.${key}`);
+      });
+    for (const col of p.colors) {
+      const role = c.colors?.[col.color] ?? col.role;
+      for (const s of col.sites) {
+        const tk = s.kind === "decor" ? null : TOKEN[role](s.kind, s.big);
+        if (!tk) continue;
+        const ph = holder.get(`${nameOf(tk)} ${mineOf(tk, col.color)}`)!;
         const panel = tk === "look.surface" || tk === "look.edge";
-        setAt(s.place, panel ? `{{${tk}}}` : `{{${tk}}}${alphaOf(col.color)}`);
-        if (tk === "accent_color") accent ??= opaque(col.color);
-        else own[tk.slice(5)] ??= panel ? col.color : opaque(col.color);
+        setAt(s.place, panel ? `{{${ph}}}` : `{{${ph}}}${alphaOf(col.color)}`);
       }
     }
     if (accent) {
