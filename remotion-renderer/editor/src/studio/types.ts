@@ -5,7 +5,8 @@ import type { EndpointReport } from "../endpoint";
 
 export type Lang = "zh" | "ja" | "en";
 export type Orientation = "landscape" | "portrait";
-export type Origin = "blank" | "generated" | "imported";
+/** `opened`: a folder outside the projects root opened with "Open folder…" (for example one `vimmer template batch` wrote). */
+export type Origin = "blank" | "generated" | "imported" | "opened";
 
 export type ProjectSummary = {
   /** Absolute path of the project folder; the project's identity in every call. */

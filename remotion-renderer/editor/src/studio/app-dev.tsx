@@ -7,7 +7,8 @@ import type { EndpointReport } from "../endpoint";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
-import { createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
+import { FAKE_CLI_FOLDER, createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
+import { PROJECT_FOLDER_TITLE } from "./api";
 import type { GenerateArgs } from "./types";
 import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
 import { AZURE_VOICES, billableChars, looksLikeAzureVoice, textLang } from "../voices";
@@ -213,6 +214,9 @@ let devCache = { dir: "/repo/remotion-renderer/public/generated/render-cache", e
 (window as unknown as { __shellLog: string[] }).__shellLog = log;
 
 const dialogOpen = (options: Args) => {
+  // "Open folder…": a folder `vimmer template batch` wrote; ?openFolder=/some/dir picks another
+  // (one that is not a project shows the message).
+  if (options?.directory && options?.title === PROJECT_FOLDER_TITLE) return query.get("openFolder") || FAKE_CLI_FOLDER;
   if (options?.directory) return "/Users/you/Movies/Vimmer";
   const filter: string = options?.filters?.[0]?.name ?? "";
   if (filter === "Timeline JSON") return "/Users/you/old/product-demo.timeline.json";
@@ -242,6 +246,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
   scene_library: (a) => fake.sceneLibrary(a.timelineJson, a.after ?? null),
   fill_scene_template: (a) => fake.fillSceneTemplate(a as never),
   open_project: (a) => fake.openProject(a.dir),
+  open_project_folder: (a) => fake.openProjectFolder(a.path),
   save_project: (a) => fake.saveProject(a.dir, a.timelineJson, a.kind),
   project_history: (a) => fake.projectHistory(a.dir),
   read_version: (a) => fake.readVersion(a.dir, a.id),

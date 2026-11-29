@@ -67,6 +67,10 @@ export interface StudioApi {
   /** A scene template filled and fitted for the timeline of project `dir`, with a free id; its files are copied into the project. */
   fillSceneTemplate(args: SceneFillArgs): Promise<FilledScene>;
   openProject(dir: string): Promise<OpenedProject>;
+  /** Opens a project folder anywhere, where it is: one of the projects root, or any folder with a
+   *  `timeline.json` (as `vimmer template fill` / `batch` write them), which then stays in the list.
+   *  Throws with a message saying why when the folder is not a Vimmer project. */
+  openProjectFolder(path: string): Promise<OpenedProject>;
   /** Saves the timeline atomically and updates the project's facts and thumbnail. */
   saveProject(dir: string, timelineJson: string, kind?: SaveKind): Promise<SavedProject>;
   /** The project's saved versions, newest first (every save leaves one; see history.rs). */
@@ -147,10 +151,15 @@ export interface StudioApi {
   pickVideoFile(): Promise<string | null>;
   pickTextFile(): Promise<{ name: string; text: string } | null>;
   pickFolder(): Promise<string | null>;
+  /** Asks for a project folder to open (null: cancelled). */
+  pickProjectFolder(): Promise<string | null>;
   confirm(message: string, okLabel: string): Promise<boolean>;
   /** Files dragged from Finder onto the window. Resolves to a function that stops listening. */
   onFilesDropped(handler: (paths: string[]) => void): Promise<() => void>;
 }
+
+/** The title of the "Open folder…" picker (the browser harness answers it with a project folder). */
+export const PROJECT_FOLDER_TITLE = "Open a project folder";
 
 const pickOne = async (name: string, extensions: string[]): Promise<string | null> => {
   const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }] });
@@ -169,6 +178,7 @@ export const tauriApi: StudioApi = {
   sceneLibrary: (timelineJson, after) => invoke("scene_library", { timelineJson, after }),
   fillSceneTemplate: (args) => invoke("fill_scene_template", { ...args }),
   openProject: (dir) => invoke("open_project", { dir }),
+  openProjectFolder: (path) => invoke("open_project_folder", { path }),
   saveProject: (dir, timelineJson, kind) => invoke("save_project", { dir, timelineJson, kind: kind ?? "manual" }),
   projectHistory: (dir) => invoke("project_history", { dir }),
   readVersion: (dir, id) => invoke("read_version", { dir, id }),
@@ -232,6 +242,10 @@ export const tauriApi: StudioApi = {
   },
   pickFolder: async () => {
     const picked = await open({ multiple: false, directory: true });
+    return typeof picked === "string" ? picked : null;
+  },
+  pickProjectFolder: async () => {
+    const picked = await open({ multiple: false, directory: true, title: PROJECT_FOLDER_TITLE });
     return typeof picked === "string" ? picked : null;
   },
   confirm: (message, okLabel) => ask(message, { title: "Vimmer Studio", kind: "warning", okLabel, cancelLabel: "Cancel" }),

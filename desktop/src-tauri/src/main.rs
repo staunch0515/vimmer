@@ -106,6 +106,7 @@ fn main() {
             paid_voices::paid_narration_estimate,
             templates::create_from_template,
             studio::open_project,
+            studio::open_project_folder,
             studio::save_project,
             studio::rename_project,
             studio::duplicate_project,

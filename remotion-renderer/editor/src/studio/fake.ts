@@ -173,6 +173,11 @@ const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
 };
 
 const ROOT = "/Users/you/Documents/Vimmer";
+/** A folder outside the projects root as `vimmer template batch` writes it (timeline.json and its
+ *  pictures, no project.json): what the fake "Open folder…" picker answers. Its pictures are the
+ *  dev server's own, so the preview shows them. */
+export const FAKE_CLI_FOLDER = "/Users/you/vimmer-out/videos/silk-dryer";
+const CLI_PICTURES = ["assets/sample.jpeg", "assets/design.png", "assets/sample.png"];
 const HOUR = 3_600_000;
 
 const timelineWith = (name: string, images: string[], portrait = false): string =>
@@ -336,6 +341,8 @@ When seawater evaporates, the salt stays behind, so over millions of years the s
 export type FakeOptions = {
   /** Start with no projects (the empty Home screen). */
   empty?: boolean;
+  /** What the "Open folder…" picker answers (default: [`FAKE_CLI_FOLDER`]). */
+  projectFolder?: string;
   /** Make "generate" fail with this message instead of finishing. */
   generateError?: string;
   /** Milliseconds between the fake generation's steps. */
@@ -585,7 +592,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     };
   };
 
-  return {
+  const api: StudioApi = {
     settings: async () => ({
       root,
       defaultRoot: ROOT,
@@ -650,6 +657,21 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       const p = find(dir);
       recent = [dir, ...recent.filter((d) => d !== dir)];
       return { project: p.summary, timelineJson: p.timelineJson };
+    },
+    openProjectFolder: async (path) => {
+      const dir = path.replace(/\/+$/, "");
+      // As the shell: a folder of the root, or one opened before, is that project.
+      if (projects.some((x) => x.summary.dir === dir)) return api.openProject(dir);
+      if (dir !== FAKE_CLI_FOLDER) {
+        throw new Error(
+          `“${dir}” is not a Vimmer project: it has no timeline.json. Pick the folder that holds the video's timeline.json (for a template batch, one of the folders in videos/).`,
+        );
+      }
+      const name = dir.split("/").pop()!;
+      const p = add(name, timelineWith(name, CLI_PICTURES, true), { orientation: "portrait", origin: "opened" });
+      p.summary = { ...p.summary, dir, name };
+      p.assets = CLI_PICTURES.map((path) => asset(path, 120_000, { width: 1600, height: 900 }));
+      return api.openProject(dir);
     },
     saveProject: async (dir, timelineJson, kind = "manual") => {
       const p = find(dir);
@@ -980,9 +1002,11 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     pickVideoFile: async () => "/assets/clips/life-tone-4s.mp4",
     pickTextFile: async () => ({ name: "sea.txt", text: SAMPLE_TEXT }),
     pickFolder: async () => "/Users/you/Movies/Vimmer",
+    pickProjectFolder: async () => options.projectFolder ?? FAKE_CLI_FOLDER,
     confirm: async (message) => window.confirm(message),
     onFilesDropped: async () => () => undefined,
   };
+  return api;
 };
 
 // ---- The resolved timeline (`resolve_timeline`, docs/P1-解析接口.md) -----------------------------
