@@ -74,6 +74,7 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
                 keyframes: _,
                 enter: _,
                 exit: _,
+                cue: _,
                 content,
             } = layer;
             match content {

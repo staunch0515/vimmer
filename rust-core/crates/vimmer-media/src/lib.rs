@@ -6,6 +6,7 @@ pub mod audio;
 pub mod avatar;
 pub mod azure_tts;
 pub mod beats;
+pub mod breakdown;
 mod cdp;
 pub mod chrome_local;
 pub mod estimate;

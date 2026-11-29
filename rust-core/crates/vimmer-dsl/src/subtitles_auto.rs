@@ -600,6 +600,12 @@ pub fn narration_on_screen(scene: &Scene, spoken: &str, offset_ms: u64) -> bool 
 
 /// Whether a narration source is worth recognizing for text paging: its scene shows its text in
 /// pages and the narration speaks that same text.
+/// Whether `source` is the narration of a scene with layers that start on its words
+/// ([`crate::cue_timing`]): those words are recognized like a paged scene's.
+pub fn cues_follow(timeline: &VideoTimeline, source: &SpeechSource) -> bool {
+    source.kind == SourceKind::Narration && timeline.scenes[source.scene_index].layers.iter().any(|l| l.cue.is_some())
+}
+
 pub fn pages_follow(timeline: &VideoTimeline, source: &SpeechSource) -> bool {
     let scene = &timeline.scenes[source.scene_index];
     source.kind == SourceKind::Narration
@@ -1216,7 +1222,7 @@ pub fn sources_to_recognize(
     let paged: Vec<SpeechSource> = if with_pages {
         group
             .iter()
-            .filter(|s| pages_follow(timeline, s))
+            .filter(|s| pages_follow(timeline, s) || cues_follow(timeline, s))
             .cloned()
             .collect()
     } else {

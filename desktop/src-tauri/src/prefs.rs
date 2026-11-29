@@ -544,6 +544,13 @@ fn origin_of(tools: &[Tool]) -> Origin {
     tools.iter().map(|t| effective(*t).origin).find(|o| *o != Origin::Default).unwrap_or(Origin::Default)
 }
 
+/// whisper-cli and its model as the preferences give them (else `$VIMMER_WHISPER_*`, the login
+/// shell's PATH and the usual model in the home folder), for local speech recognition.
+pub fn whisper() -> Result<vimmer_media::transcribe::WhisperCli, String> {
+    let path = crate::render::user_path();
+    vimmer_media::transcribe::WhisperCli::locate(given(Tool::WhisperCli).as_deref(), given(Tool::WhisperModel).as_deref(), Some(&path)).map_err(|e| e.to_string())
+}
+
 fn given(tool: Tool) -> Option<PathBuf> {
     let e = effective(tool);
     (e.origin != Origin::Default).then(|| e.value.map(PathBuf::from)).flatten()

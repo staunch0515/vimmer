@@ -123,7 +123,9 @@ const sameTimeline = (a: VideoTimeline, b: VideoTimeline): boolean => JSON.strin
 const patchedLayer = (t: VideoTimeline, sceneIndex: number, index: number, patch: Partial<Record<string, unknown>>): VideoTimeline | null => {
   const layer = t.scenes[sceneIndex]?.layers?.[index];
   if (!layer) return null;
-  let merged = Object.fromEntries(Object.entries({ ...layer, ...patch }).filter(([, v]) => v !== undefined)) as Layer;
+  // A layer timed by hand no longer follows the narration's words (`cue`).
+  const retimed = ("start_ms" in patch || "end_ms" in patch) && !("cue" in patch) ? { cue: undefined } : {};
+  let merged = Object.fromEntries(Object.entries({ ...layer, ...patch, ...retimed }).filter(([, v]) => v !== undefined)) as Layer;
   // Another file in a video layer: the old file's trims do not carry over.
   if (layer.kind === "video" && merged.kind === "video") merged = withoutCarriedTrims(layer, merged);
   const layers = t.scenes[sceneIndex].layers!.map((l, i) => (i === index ? merged : l));

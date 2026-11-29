@@ -408,6 +408,7 @@ fn base(id: &str, x: f32, y: f32, width: f32, height: Option<f32>, content: Laye
         keyframes: Vec::new(),
         enter: None,
         exit: None,
+        cue: None,
         content,
     }
 }

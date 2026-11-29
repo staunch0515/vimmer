@@ -1,0 +1,76 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "phrase-card",
+  "name": "Phrase card",
+  "summary": "A sentence, how it sounds, and its meaning in one or two lines.",
+  "description": "One phrase to learn: the sentence large in the middle, how it is said in small type under it, then its meaning in the accent color and a second meaning (another script or language) under that, with a small tag in the corner. Made for cards repeated many times with different content, such as a sentence drill.",
+  "category": "Text",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 2500,
+  "slots": [
+    {
+      "id": "phrase",
+      "label": "Phrase",
+      "kind": "text",
+      "max": 80,
+      "example": "Could you say that again?",
+      "hint": "The sentence itself."
+    },
+    {
+      "id": "sound",
+      "label": "How it sounds",
+      "kind": "text",
+      "max": 80,
+      "example": "/kʊd ju seɪ ðæt əˈɡen/",
+      "hint": "A pronunciation or reading. Left empty: no line.",
+      "required": false
+    },
+    {
+      "id": "meaning",
+      "label": "Meaning",
+      "kind": "text",
+      "max": 60,
+      "example": "你能再说一遍吗？",
+      "hint": "Its meaning or translation."
+    },
+    {
+      "id": "meaning_2",
+      "label": "Second meaning",
+      "kind": "text",
+      "max": 60,
+      "example": "你能再說一遍嗎？",
+      "hint": "Another script or language. Left empty: no line.",
+      "required": false
+    },
+    {
+      "id": "tag",
+      "label": "Tag",
+      "kind": "text",
+      "max": 12,
+      "example": "12",
+      "hint": "A lesson number or a word, in the corner.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#2b46c8",
+      "hint": "The meaning. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

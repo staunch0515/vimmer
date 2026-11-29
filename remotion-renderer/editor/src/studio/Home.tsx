@@ -5,6 +5,7 @@ import { GenerateDialog } from "./GenerateDialog";
 import { RecipeDialog } from "./RecipeDialog";
 import { openCutFromMedia } from "../cutOpen";
 import { TemplateDialog } from "./TemplateDialog";
+import { VideoImportDialog } from "./VideoImportDialog";
 import { Modal } from "./Modal";
 import { PreferencesButton } from "./PreferencesDialog";
 import type { TemplateValues } from "./types";
@@ -174,7 +175,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ dir: string; name: string } | null>(null);
-  const [dialog, setDialog] = useState<"new" | "template" | "generate" | "cut" | "recipe" | null>(startNew > 0 ? "new" : null);
+  const [dialog, setDialog] = useState<"new" | "template" | "generate" | "cut" | "recipe" | "video" | null>(startNew > 0 ? "new" : null);
   // One request opens the dialog once, also when this screen is shown again later.
   useEffect(() => {
     if (startNew > 0) {
@@ -308,6 +309,9 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
         </button>
         <button className="btn" onClick={() => setDialog("recipe")} title="Make videos from a web page or a data file with a recipe: a product page, a listing, a class list… in one language or several" data-home-recipe>
           Make from…
+        </button>
+        <button className="btn" onClick={() => setDialog("video")} title="Import a finished video: Vimmer rebuilds its structure (shots, layouts, text, pacing, narration) with its own scenes; the video's pictures and sound are not copied" data-home-video>
+          Import a video…
         </button>
         <button className="btn primary" onClick={() => setDialog("generate")}>
           Generate from text
@@ -500,6 +504,18 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir }:
       )}
       {dialog === "recipe" && (
         <RecipeDialog
+          onClose={() => {
+            setDialog(null);
+            void refresh();
+          }}
+          onOpenProject={(dir) => {
+            setDialog(null);
+            void open(dir);
+          }}
+        />
+      )}
+      {dialog === "video" && (
+        <VideoImportDialog
           onClose={() => {
             setDialog(null);
             void refresh();

@@ -161,6 +161,7 @@ Common fields (every kind):
 | `rotation` | `0` | degrees clockwise about the box center, within ±360 |
 | `keyframes` | none | the scene keyframe format, `at_ms` from the scene start: `x`/`y` offset the box in percent of the frame, `scale` grows it about its center, `opacity` multiplies, `rotation` adds |
 | `enter`, `exit` | none | `{ "kind", "duration_ms" = 400, "ease"? }`, kind `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right` (fade while moving 6% of the frame's short side) or `pop` (grows from half size with an overshoot; exit shrinks). `enter` starts on the layer's first frame, `exit` ends on its last; together they must fit in the layer's time. `ease` (any keyframe easing) replaces the kind's own curve, e.g. `elastic_out` for a springy pop |
+| `cue` | none | words of the scene's narration the layer starts on (a remade video's row highlight carries its row's sentence). Once the narration is synthesized and its words are recognized (as for text pages), `resolve` starts the layer 150 ms before those words; a layer with an end ends where the next cued layer starts (the last keeps its length). Cues are found in order. Until the words are known (the preview before recognition) the layers keep their own times; when a cue is not found in what was heard, the scene's layers keep their own times and an info note (`cue.kept`) says why. Changing the layer's start or end in the editor removes it |
 
 Kind fields (lengths that are not positions are fractions of the **frame height**):
 
@@ -2893,6 +2894,171 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
   environment.
 - Command line: `vimmer assets transcribe | understand <project> [--ids …] [--estimate]`,
   `vimmer generate-from-media <project> --intent "…" [--ids …] [--seconds N] [--estimate]`.
+
+## Breaking down a finished video (`vimmer breakdown`)
+
+The first step of "import a finished video, get an editable project with its structure": a
+local analysis of the video's skeleton. Nothing is sent anywhere and no model is called; there
+is no UI yet. The measurements, the rejected alternatives and the known failure cases are in
+`docs/导入成片-第1步-本地分析-报告.md`.
+
+```bash
+vimmer breakdown clip.mp4                    # the shot table
+vimmer breakdown clip.mp4 --out /tmp/bd      # + breakdown.json, frames/shot-NN.jpg, sheet.jpg
+vimmer breakdown clip.mp4 --json             # the vimmer-breakdown/1 JSON on stdout
+# --no-text / --no-speech / --no-music, --language zh, --force (ignore the cache)
+```
+
+- **Shots** from the pixels (every frame decoded at 128 px): hard cuts frame-accurate, dissolves,
+  fades through black/white, wipes and other transitions with their length. A flash, a burned-in
+  caption changing and a title popping in are not cuts; a change of only part of the picture is
+  a cut with low confidence (`?` on the contact sheet), dropped when the text recognized before
+  it is still there after it. A change after which the very same text is there and less than
+  half of the picture changed (a row lit up, tinted or underlined) is not a cut either. Shots
+  under 0.2 s are merged; under 0.5 s flagged `short`. Each shot has a representative frame (the
+  stillest between 40 % and 85 % of it).
+- **Steps inside a shot**: when the layout stays and one region changes (a highlight moving down
+  the rows of a teaching card, the items of a list appearing one by one), the shot has `steps`,
+  each with its time, the region that changed (fractions of the frame), its kind (`highlight`,
+  `appear`, `change`), the text items in the region and the sentences said during it. A step
+  starts only on a layout that was still for half a second, so animations coming in are not
+  steps; footage that keeps moving has none, and with text recognition a step with no text in
+  its region and nothing said during it (a player's control bar) is dropped. The contact sheet
+  outlines each step's region.
+- **Text on screen** with the macOS Vision framework (Chinese, Japanese, English), read every
+  0.5 s in each shot (a frame whose thumbnail has not changed reuses the text read before it, so
+  a static card is read once) and merged into **items**: text, box (fractions of the frame), when it is
+  visible, size (line height / frame height) and kind: `title`, `body`, `caption`, `label`,
+  `watermark`. A caption that repeats the speech heard while it shows has `matches_speech`.
+  Vision is reached through a small Swift helper compiled on first use with the system's `swiftc`
+  into `~/Library/Caches/vimmer/ocr` (`VIMMER_OCR_HELPER` names a prebuilt one). Without it the
+  analysis runs and says text recognition is unavailable and why.
+- **Layouts**: shots whose text sits in the same places at the same sizes (a drill video's
+  cards, a deck's slides) are one layout with named slots (`title`, `body 1`, `label`,
+  `watermark` ...); each of its shots gives the text of each slot, so a video of 165 cards reads
+  as one scene and a table of rows.
+- **Speech** through the usual whisper setup, each 30-second window recognized without the text
+  before it as context (on long videos whisper otherwise loops on one sentence for minutes), split
+  by shot (a sentence goes whole to the shot where most of it is spoken). A sentence repeated
+  for 30 s or more, or 6 times in a row, is recognition looping: it is dropped, listed under
+  `speech.unreliable`, and the shots it covered say `unreliable`; **music**: tempo and beat confidence (`vimmer beats`), and how many
+  cuts fall within 70 ms of a beat compared with chance.
+- **The JSON** (`vimmer-breakdown/1`): `video` (size, fps, length, orientation, `background` and
+  `accent` colours), `text_recognition` / `speech` / `music` (each says whether it ran and why
+  not), `shots[]` (`start_ms`, `end_ms`, frames, `starts: {kind, transition_ms}`, `confidence`,
+  `note`, `short`, `frame`, `text[]`, `speech: {text, sentences}`, `on_beat`, `steps[]`) and
+  `timings`, and `layouts[]` with each shot's `layout`. `steps` came with analysis version 2 and
+  layouts with 3 (the schema name is unchanged: older documents simply have none, and are
+  analysed again when read from the cache). It is
+  cached by the file's content key in `<public>/generated/media/<key>/breakdown/`, next to the
+  other derived files (outside a checkout: `~/Library/Caches/vimmer/media`), with the frames and
+  the contact sheet; analysing the same file again takes milliseconds.
+- **Speed** on an M1: a 60 s 1080p video takes about 21 s the first time (decoding and shots 1 s,
+  text 11 s, whisper 7 s); shots alone (`--no-text --no-speech --no-music`) 3 s.
+- **Accuracy** on rendered templates, scene-library samples and ffmpeg-made clips (report set,
+  never tuned on): 53 of 55 boundaries found, 1 false, cuts within one frame; 95 of 97 texts
+  found at 98.4 % character accuracy. Generated cards with highlights and lists: every step
+  found. Real footage will be worse; the report says where.
+- Library: `vimmer_media::breakdown` (`frames`, `shots`, `steps`, `text`, `speech`, `sheet`). The
+  test set is made by `scripts/breakdown/` (`make_test_clips.py`, `make_card_clips.py`,
+  `truth_from_timeline.py`) and scored by
+  `eval_breakdown.py`; `ffmpeg_baseline.py` scores ffmpeg's own scene score for comparison.
+
+## Remaking a finished video (`vimmer remake`)
+
+Takes the structure of a finished video (its shots, the layout and roles of its text, its pacing,
+what is said) and builds a **new, editable project** from the scene library with the same
+structure. The reference's own pictures and sound are not used (only its text and speech, as
+starting content to rewrite).
+
+```bash
+vimmer remake clip.mp4 --out ~/Documents/Vimmer/"My remake"     # analyses it first (vimmer breakdown, cached)
+vimmer remake breakdown.json --out ./remake                     # or from a saved breakdown
+vimmer remake long.mp4 --out ./part2 --part 2                   # the next part of a reference over 10 minutes
+vimmer remake clip.mp4 --out ./remake --model-map               # let Claude map the scenes (asks first)
+vimmer remake clip.mp4 --outline                                # print the cleaned outline, write nothing
+```
+
+What it does:
+
+1. **Outline.** The breakdown becomes an ordered list of scenes (one per shot), cleaned by local
+   rules, each counted in the output: R1 watermarks dropped, R2 burned-in captions dropped, R3
+   unreadable text dropped, R4 words wrapped onto a phonetic line moved back to the line above,
+   R5 phonetic lines kept but flagged; S1 speech the breakdown marks unreliable becomes unknown,
+   S2 the speech takes the screen's wording where both say the same thing (names; not where they
+   differ only by characters text recognition confuses, such as 日/曰 or `|`/I), and a correction
+   learned that way applies to every scene, S3 a line read out (a sentence card) becomes the line
+   said once per reading, with half sentences drifted from the neighbouring card dropped.
+2. **Mapping.** By rules (the default, nothing leaves the machine): a scene's shape picks the
+   library scene — rows highlighted in turn → *Rows in turn*, a big line with smaller lines →
+   *Phrase card*, a heading and paragraphs → *Text slide*, a heading over one sentence →
+   *Problem statement*, a quote → *Quote*, a number → *Key number*, a title and a line → *Feature
+   card*, a title → *Chapter divider*, a last scene asking to subscribe → *Wrap-up*. Text longer
+   than a slot is shortened at a sentence or word and flagged; optional slots with no content stay
+   empty (never the library's example). With `--model-map`, Claude names each scene's role and
+   picks the scene and slot values: the exact text that would be sent (no pictures; each layout
+   once with three sample rows) and an estimated cost are printed, and nothing is sent without a
+   `y` (or `--yes`, given beforehand). Every choice is checked against the library and the slot
+   limits, what is turned down is sent back once, and whatever is still not usable keeps the rules'
+   mapping; if the call fails, the rules map everything.
+3. **Project.** Scenes last as long as in the reference and start the same way (cut, fade, wipe);
+   the narration is the cleaned speech. A shot with steps is **one** scene whose rows are
+   highlighted at the reference's times (the library scene's `step-<n>-*` layers with an `end_ms`),
+   each highlight carrying its row's sentence as a `cue`: once the new narration is synthesized and
+   its words are recognized, the highlight moves onto the first word of that sentence (see
+   "Layers" › `cue`); until then, or when the words are not found, it keeps the reference's clock.
+   Shots sharing a layout become **instances of one scene master**, so the design is changed once
+   for all of them. Text that would overflow is made smaller (down to 65%). A reference longer than
+   10 minutes is built in parts of at most 9.5 minutes (`--max-minutes`), each ending where the
+   lesson label changes when that is near; `--part N` builds the others, and `source/rows.csv`
+   lists every row of the whole reference.
+
+The folder is a normal project (`project.json`, `timeline.json`, `assets/`, `renders/`) with
+`source/outline.json`, `source/remake.json` (what each scene became, what was dropped, gaps,
+uncertain things, how it was mapped) and `source/rows.csv`. Put it in the projects folder to open
+it in the app; render it like any timeline (`vimmer <dir>/timeline.json -o out.mp4`).
+
+### In the app: Import a video…
+
+The home screen's **Import a video…** (beside "Make from…") does the same without a terminal
+(`desktop/src-tauri/src/video_import.rs`, `studio/VideoImportDialog.tsx`, `studio/videoImport.ts`):
+
+1. **Choose a video.** The analysis (`vimmer breakdown`'s) runs in the background on this
+   computer, free, with its stages (reading the frames, finding the shots, reading the text,
+   recognizing speech), counts where they are known, an estimate for a long video (about 8
+   minutes for 35 minutes) and Cancel (it stops within a fraction of a second). A video analysed
+   before (in the app or with `vimmer breakdown`/`remake`, same cache) opens at once.
+2. **Review.** Every scene that will be made: the video's frame beside the library scene's
+   picture, its length, its text by field, its narration, its rows in turn, and what to look at
+   (text left out, shortened, a phonetic line to check, a library gap, speech not known, an empty
+   required field). Scenes sharing a layout are one group (one scene master in the project):
+   choosing another library scene for the group changes all of them; open the group to edit one
+   card. Change the library scene, the text and the narration of any scene, or drop it. The list
+   draws only the rows in view, so a 165-card video stays quick.
+3. **Parts.** A video longer than 10 minutes shows its parts (each at most 9.5 minutes); choose
+   which one to make (part 1 by default). Each part becomes its own project; import the video
+   again for the next part (it opens at once).
+4. **Ask Claude to map the scenes** (optional, off by default): shows the exact text that would
+   be sent (no pictures, no files, no paths), its tokens and cost, with **Cancel** as the default
+   (focused; Escape too). Only Send sends, and only that very text (the shell refuses a request
+   that is not confirmed or whose scenes changed since). Afterwards: what changed, what was turned
+   down; if it fails, the mapping you had stays. Without an API key the confirmation says so and
+   Send is off.
+5. **Create project…**: a name (folder rules as for every new project), then the project is
+   written into the projects folder with `source/` (outline, `remake.json`, `rows.csv`, and the
+   text sent to Claude if it was asked) and opens in the editor.
+
+Text reading uses a small macOS Vision helper. The app is built with it: `desktop/src-tauri/build.rs`
+compiles `ocr_helper.swift` (universal arm64 + x86_64, macOS 12 or later) into
+`src-tauri/resources/vimmer-ocr`, shipped as a bundle resource and used before anything else
+(`$VIMMER_OCR_HELPER` still wins), so a user's Mac needs no Command Line Tools. When the machine
+building the app cannot compile it, the build warns and the app falls back to compiling it on
+first use, as the command line always does.
+
+Library scenes added for remakes: **Rows in turn** (`highlight-rows`), **Phrase card**
+(`phrase-card`), **Text slide** (`text-slide`). Code: `vimmer_storyboard::remake` (`outline`,
+`map`, `build`, `fit`) and `remake_ai`; the helper `scripts/remake_map.py` and
+`prompts/remake_map.md`; the command `vimmer-cli/src/remake_cmd.rs`.
 
 ## Quality check
 

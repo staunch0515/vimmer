@@ -458,3 +458,105 @@ export type SceneFillArgs = { dir: string; templateId: string; values: TemplateV
 export type SaveKind = "manual" | "auto" | "restore";
 
 export type VersionInfo = { id: string; savedMs: number; kind: SaveKind; bytes: number; scenes: number | null; durationMs: number | null };
+
+// ---- Import a video (desktop `video_import.rs`) -------------------------------------------------
+
+/** The analysis started: the review follows through `onVideoImport`. */
+export type ImportStarted = { job: string; source: string; cached: boolean; durationMs: number; estimateMs: number };
+
+/** A stage of the local analysis (`frames`, `shots`, `text`, `speech`, `music`, `outline`). */
+export type ImportProgress = { job: string; stage: string; message: string; done: number | null; total: number | null };
+
+export type ImportAnalysed = { job: string; ok: boolean; review?: ImportReview; error?: string; cancelled: boolean };
+
+/** One scene's library scene and the text in its fields (`remake::map::Mapping`). */
+export type ImportMapping = {
+  scene: number;
+  template: string;
+  shape: string;
+  values: Record<string, unknown>;
+  gap: string | null;
+  leftOut: string[];
+  shortened: string[];
+  examples: string[];
+  by: string;
+};
+
+export type ImportStep = { startMs: number; endMs: number; text: string[]; speech: string };
+export type ImportText = { role: string; text: string; phonetic: boolean };
+
+/** One scene of the reference as the analysis read it, with the rules' mapping. */
+export type ImportScene = {
+  n: number;
+  startMs: number;
+  durationMs: number;
+  starts: string;
+  layout: string | null;
+  /** The reference's frame (absolute path), when it is there. */
+  frame: string | null;
+  texts: ImportText[];
+  steps: ImportStep[];
+  /** null: what is said is not known. */
+  speech: string | null;
+  speechNotes: string[];
+  uncertain: string[];
+  mapping: ImportMapping;
+};
+
+export type ImportSlot = { id: string; label: string; max: number | null; required: boolean };
+export type ImportLibraryScene = { id: string; name: string; summary: string; category: string; thumb: string | null; slots: ImportSlot[]; spoken: boolean };
+export type ImportPart = { part: number; first: number; last: number; scenes: number; durationMs: number };
+export type ImportLayout = { id: string; slots: string[]; scenes: number[] };
+export type ImportCleaning = { rule: string; what: string; count: number; examples: string[] };
+
+export type ImportReview = {
+  id: string;
+  source: string;
+  video: string;
+  durationMs: number;
+  orientation: Orientation;
+  cached: boolean;
+  analysedMs: number;
+  textReason: string | null;
+  speechReason: string | null;
+  language: string | null;
+  scenes: ImportScene[];
+  layouts: ImportLayout[];
+  parts: ImportPart[];
+  library: ImportLibraryScene[];
+  cleaning: ImportCleaning[];
+  name: string;
+};
+
+/** One scene as the person leaves it in the review. */
+export type ImportSceneEdit = { n: number; template: string; values: Record<string, unknown>; speech: string | null; dropped: boolean };
+
+export type ImportModelPreview = {
+  message: string;
+  units: number;
+  scenes: number;
+  inputTokens: number;
+  outputTokens: number;
+  usd: number;
+  model: string;
+  keyPresent: boolean;
+  noKeyMessage: string | null;
+};
+
+export type ImportModelResult = {
+  ok: boolean;
+  mappings: ImportMapping[];
+  changed: { scene: number; from: string; to: string }[];
+  refilled: number[];
+  rejected: string[];
+  missing: string[];
+  usd: number;
+  inputTokens: number;
+  outputTokens: number;
+  model: string;
+  error: string | null;
+  errorKind: string | null;
+};
+
+export type ImportCreateArgs = { review: string; edits: ImportSceneEdit[]; part: number; name: string; mappedBy: string | null; modelRequest: string | null };
+export type ImportCreated = { project: ProjectSummary; scenes: number; failed: [number, string][] };

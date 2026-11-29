@@ -1,0 +1,609 @@
+{
+  "id": "highlight-rows",
+  "duration_ms": 7500,
+  "text": null,
+  "highlights": [],
+  "image": null,
+  "motion": "static",
+  "audio": null,
+  "narration": {
+    "voice": null,
+    "text": "{{narration}}"
+  },
+  "transition_in": {
+    "kind": "fade",
+    "duration_ms": 400
+  },
+  "layers": [
+    {
+      "id": "bg",
+      "kind": "shape",
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1,
+      "fill": "{{look.bg}}",
+      "z": -10
+    },
+    {
+      "id": "bar",
+      "kind": "shape",
+      "x": 0.05,
+      "y": 0.05,
+      "width": 0.9,
+      "height": 0.11,
+      "fill": "{{accent_color}}",
+      "corner_radius": 0.02,
+      "z": -2,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "x": 0.08,
+      "y": 0.06,
+      "width": 0.5,
+      "text": "{{title}}",
+      "font_size": 0.05,
+      "color": "{{look.on_accent}}",
+      "font": "heading",
+      "weight": 800,
+      "align": "left",
+      "height": 0.09,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "subtitle",
+      "kind": "text",
+      "x": 0.58,
+      "y": 0.06,
+      "width": 0.34,
+      "text": "{{subtitle}}",
+      "font_size": 0.03,
+      "color": "{{look.on_accent}}",
+      "weight": 600,
+      "align": "right",
+      "height": 0.09,
+      "opacity": 0.85,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 500
+      }
+    },
+    {
+      "id": "card",
+      "kind": "shape",
+      "x": 0.05,
+      "y": 0.18,
+      "width": 0.9,
+      "height": 0.778,
+      "fill": "{{look.surface}}",
+      "stroke": "{{look.edge}}",
+      "stroke_width": 0.0015,
+      "corner_radius": 0.02,
+      "z": -4,
+      "start_ms": 100,
+      "enter": {
+        "kind": "slide_up",
+        "duration_ms": 500,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-1-hl",
+      "kind": "shape",
+      "x": 0.060000000000000005,
+      "y": 0.19,
+      "width": 0.88,
+      "height": 0.142,
+      "fill": "{{look.surface}}",
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "corner_radius": 0.016,
+      "z": -2,
+      "start_ms": 600,
+      "end_ms": 1700,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 300,
+        "ease": "back_out"
+      },
+      "exit": {
+        "kind": "fade",
+        "duration_ms": 250
+      }
+    },
+    {
+      "id": "step-1-num",
+      "kind": "text",
+      "x": 0.1,
+      "y": 0.261,
+      "width": 0.045,
+      "text": "1",
+      "font_size": 0.034,
+      "color": "{{look.on_accent}}",
+      "anchor": "center",
+      "weight": 800,
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 1.0
+      },
+      "start_ms": 340,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-1-text",
+      "kind": "text",
+      "x": 0.15,
+      "y": 0.198,
+      "width": 0.5,
+      "text": "{{row_1}}",
+      "font_size": 0.036,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.15,
+      "start_ms": 390,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-1-tag",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.20500000000000002,
+      "width": 0.25,
+      "text": "{{tag_1}}",
+      "font_size": 0.022,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 440,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-1-note",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.235,
+      "width": 0.25,
+      "text": "{{note_1}}",
+      "font_size": 0.028,
+      "color": "{{look.soft}}",
+      "height": 0.08199999999999999,
+      "weight": 500,
+      "align": "left",
+      "line_height": 1.2,
+      "start_ms": 440,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-2-hl",
+      "kind": "shape",
+      "x": 0.060000000000000005,
+      "y": 0.344,
+      "width": 0.88,
+      "height": 0.142,
+      "fill": "{{look.surface}}",
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "corner_radius": 0.016,
+      "z": -2,
+      "start_ms": 1900,
+      "end_ms": 3000,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 300,
+        "ease": "back_out"
+      },
+      "exit": {
+        "kind": "fade",
+        "duration_ms": 250
+      }
+    },
+    {
+      "id": "step-2-num",
+      "kind": "text",
+      "x": 0.1,
+      "y": 0.415,
+      "width": 0.045,
+      "text": "2",
+      "font_size": 0.034,
+      "color": "{{look.on_accent}}",
+      "anchor": "center",
+      "weight": 800,
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 1.0
+      },
+      "start_ms": 430,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-2-text",
+      "kind": "text",
+      "x": 0.15,
+      "y": 0.352,
+      "width": 0.5,
+      "text": "{{row_2}}",
+      "font_size": 0.036,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.15,
+      "start_ms": 480,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-2-tag",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.359,
+      "width": 0.25,
+      "text": "{{tag_2}}",
+      "font_size": 0.022,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 530,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-2-note",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.38899999999999996,
+      "width": 0.25,
+      "text": "{{note_2}}",
+      "font_size": 0.028,
+      "color": "{{look.soft}}",
+      "height": 0.08199999999999999,
+      "weight": 500,
+      "align": "left",
+      "line_height": 1.2,
+      "start_ms": 530,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-3-hl",
+      "kind": "shape",
+      "x": 0.060000000000000005,
+      "y": 0.498,
+      "width": 0.88,
+      "height": 0.142,
+      "fill": "{{look.surface}}",
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "corner_radius": 0.016,
+      "z": -2,
+      "start_ms": 3200,
+      "end_ms": 4300,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 300,
+        "ease": "back_out"
+      },
+      "exit": {
+        "kind": "fade",
+        "duration_ms": 250
+      }
+    },
+    {
+      "id": "step-3-num",
+      "kind": "text",
+      "x": 0.1,
+      "y": 0.569,
+      "width": 0.045,
+      "text": "3",
+      "font_size": 0.034,
+      "color": "{{look.on_accent}}",
+      "anchor": "center",
+      "weight": 800,
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 1.0
+      },
+      "start_ms": 520,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-3-text",
+      "kind": "text",
+      "x": 0.15,
+      "y": 0.506,
+      "width": 0.5,
+      "text": "{{row_3}}",
+      "font_size": 0.036,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.15,
+      "start_ms": 570,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-3-tag",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.513,
+      "width": 0.25,
+      "text": "{{tag_3}}",
+      "font_size": 0.022,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 620,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-3-note",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.543,
+      "width": 0.25,
+      "text": "{{note_3}}",
+      "font_size": 0.028,
+      "color": "{{look.soft}}",
+      "height": 0.08199999999999999,
+      "weight": 500,
+      "align": "left",
+      "line_height": 1.2,
+      "start_ms": 620,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-4-hl",
+      "kind": "shape",
+      "x": 0.060000000000000005,
+      "y": 0.6519999999999999,
+      "width": 0.88,
+      "height": 0.142,
+      "fill": "{{look.surface}}",
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "corner_radius": 0.016,
+      "z": -2,
+      "start_ms": 4500,
+      "end_ms": 5600,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 300,
+        "ease": "back_out"
+      },
+      "exit": {
+        "kind": "fade",
+        "duration_ms": 250
+      }
+    },
+    {
+      "id": "step-4-num",
+      "kind": "text",
+      "x": 0.1,
+      "y": 0.7229999999999999,
+      "width": 0.045,
+      "text": "4",
+      "font_size": 0.034,
+      "color": "{{look.on_accent}}",
+      "anchor": "center",
+      "weight": 800,
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 1.0
+      },
+      "start_ms": 610,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-4-text",
+      "kind": "text",
+      "x": 0.15,
+      "y": 0.6599999999999999,
+      "width": 0.5,
+      "text": "{{row_4}}",
+      "font_size": 0.036,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.15,
+      "start_ms": 660,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-4-tag",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.6669999999999999,
+      "width": 0.25,
+      "text": "{{tag_4}}",
+      "font_size": 0.022,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 710,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-4-note",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.697,
+      "width": 0.25,
+      "text": "{{note_4}}",
+      "font_size": 0.028,
+      "color": "{{look.soft}}",
+      "height": 0.08199999999999999,
+      "weight": 500,
+      "align": "left",
+      "line_height": 1.2,
+      "start_ms": 710,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-5-hl",
+      "kind": "shape",
+      "x": 0.060000000000000005,
+      "y": 0.806,
+      "width": 0.88,
+      "height": 0.142,
+      "fill": "{{look.surface}}",
+      "stroke": "{{accent_color}}",
+      "stroke_width": 0.005,
+      "corner_radius": 0.016,
+      "z": -2,
+      "start_ms": 5800,
+      "end_ms": 6900,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 300,
+        "ease": "back_out"
+      },
+      "exit": {
+        "kind": "fade",
+        "duration_ms": 250
+      }
+    },
+    {
+      "id": "step-5-num",
+      "kind": "text",
+      "x": 0.1,
+      "y": 0.877,
+      "width": 0.045,
+      "text": "5",
+      "font_size": 0.034,
+      "color": "{{look.on_accent}}",
+      "anchor": "center",
+      "weight": 800,
+      "background": {
+        "color": "{{accent_color}}",
+        "padding": 0.45,
+        "radius": 1.0
+      },
+      "start_ms": 700,
+      "enter": {
+        "kind": "pop",
+        "duration_ms": 400,
+        "ease": "back_out"
+      }
+    },
+    {
+      "id": "step-5-text",
+      "kind": "text",
+      "x": 0.15,
+      "y": 0.8140000000000001,
+      "width": 0.5,
+      "text": "{{row_5}}",
+      "font_size": 0.036,
+      "color": "{{look.ink}}",
+      "height": 0.11,
+      "weight": 700,
+      "align": "left",
+      "line_height": 1.15,
+      "start_ms": 750,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-5-tag",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.8210000000000001,
+      "width": 0.25,
+      "text": "{{tag_5}}",
+      "font_size": 0.022,
+      "color": "{{look.accent_text}}",
+      "weight": 700,
+      "align": "left",
+      "start_ms": 800,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    },
+    {
+      "id": "step-5-note",
+      "kind": "text",
+      "x": 0.67,
+      "y": 0.8510000000000001,
+      "width": 0.25,
+      "text": "{{note_5}}",
+      "font_size": 0.028,
+      "color": "{{look.soft}}",
+      "height": 0.08199999999999999,
+      "weight": 500,
+      "align": "left",
+      "line_height": 1.2,
+      "start_ms": 800,
+      "enter": {
+        "kind": "fade",
+        "duration_ms": 400
+      }
+    }
+  ]
+}

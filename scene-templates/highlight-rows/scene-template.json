@@ -1,0 +1,185 @@
+{
+  "schema": "vimmer-scene-template/1",
+  "id": "highlight-rows",
+  "name": "Rows in turn",
+  "summary": "Numbered rows that stay on screen while a highlight moves down them.",
+  "description": "A title bar and up to five numbered rows, each with a main line, a smaller note and a tag; the rows come in, then a highlight lights up one row after another, in step with what is said. Made for a sentence built up step by step, a list read out, or the steps of a process.",
+  "category": "Lists and steps",
+  "formats": [
+    "landscape",
+    "portrait"
+  ],
+  "look": "light",
+  "poster_ms": 3300,
+  "slots": [
+    {
+      "id": "title",
+      "label": "Title",
+      "kind": "text",
+      "max": 36,
+      "example": "One sentence, five steps",
+      "hint": "Above the rows."
+    },
+    {
+      "id": "subtitle",
+      "label": "Subtitle",
+      "kind": "text",
+      "max": 48,
+      "example": "Adding one detail at a time",
+      "hint": "A line under (9:16) or beside (16:9) the title.",
+      "required": false
+    },
+    {
+      "id": "row_1",
+      "label": "Row 1",
+      "kind": "text",
+      "max": 110,
+      "example": "Wake up early.",
+      "hint": "The row's main line.",
+      "required": true
+    },
+    {
+      "id": "note_1",
+      "label": "Row 1 note",
+      "kind": "text",
+      "max": 44,
+      "example": "早起。",
+      "hint": "A smaller line: a translation, a detail.",
+      "required": false
+    },
+    {
+      "id": "tag_1",
+      "label": "Row 1 tag",
+      "kind": "text",
+      "max": 10,
+      "example": "core",
+      "hint": "A word or two that names the row.",
+      "required": false
+    },
+    {
+      "id": "row_2",
+      "label": "Row 2",
+      "kind": "text",
+      "max": 110,
+      "example": "Wake up early every day.",
+      "hint": "The row's main line. Left empty: the row is not shown.",
+      "required": false
+    },
+    {
+      "id": "note_2",
+      "label": "Row 2 note",
+      "kind": "text",
+      "max": 44,
+      "example": "每天早起。",
+      "hint": "A smaller line: a translation, a detail.",
+      "required": false
+    },
+    {
+      "id": "tag_2",
+      "label": "Row 2 tag",
+      "kind": "text",
+      "max": 10,
+      "example": "+ when",
+      "hint": "A word or two that names the row.",
+      "required": false
+    },
+    {
+      "id": "row_3",
+      "label": "Row 3",
+      "kind": "text",
+      "max": 110,
+      "example": "Wake up early every day to run.",
+      "hint": "The row's main line. Left empty: the row is not shown.",
+      "required": false
+    },
+    {
+      "id": "note_3",
+      "label": "Row 3 note",
+      "kind": "text",
+      "max": 44,
+      "example": "每天早起去跑步。",
+      "hint": "A smaller line: a translation, a detail.",
+      "required": false
+    },
+    {
+      "id": "tag_3",
+      "label": "Row 3 tag",
+      "kind": "text",
+      "max": 10,
+      "example": "+ why",
+      "hint": "A word or two that names the row.",
+      "required": false
+    },
+    {
+      "id": "row_4",
+      "label": "Row 4",
+      "kind": "text",
+      "max": 110,
+      "example": "Wake up early every day to run in the park.",
+      "hint": "The row's main line. Left empty: the row is not shown.",
+      "required": false
+    },
+    {
+      "id": "note_4",
+      "label": "Row 4 note",
+      "kind": "text",
+      "max": 44,
+      "example": "每天早起去公园跑步。",
+      "hint": "A smaller line: a translation, a detail.",
+      "required": false
+    },
+    {
+      "id": "tag_4",
+      "label": "Row 4 tag",
+      "kind": "text",
+      "max": 10,
+      "example": "+ where",
+      "hint": "A word or two that names the row.",
+      "required": false
+    },
+    {
+      "id": "row_5",
+      "label": "Row 5",
+      "kind": "text",
+      "max": 110,
+      "example": "Wake up early every day to run in the park with a friend.",
+      "hint": "The row's main line. Left empty: the row is not shown.",
+      "required": false
+    },
+    {
+      "id": "note_5",
+      "label": "Row 5 note",
+      "kind": "text",
+      "max": 44,
+      "example": "每天和朋友早起去公园跑步。",
+      "hint": "A smaller line: a translation, a detail.",
+      "required": false
+    },
+    {
+      "id": "tag_5",
+      "label": "Row 5 tag",
+      "kind": "text",
+      "max": 10,
+      "example": "+ who",
+      "hint": "A word or two that names the row.",
+      "required": false
+    },
+    {
+      "id": "accent_color",
+      "label": "Accent color",
+      "kind": "color",
+      "example": "#e11d63",
+      "hint": "The title bar, the numbers and the highlight. Left empty: the video's own accent."
+    },
+    {
+      "id": "narration",
+      "label": "Spoken line",
+      "kind": "text",
+      "max": 200,
+      "example": "",
+      "hint": "Spoken over this scene. Left empty: no narration.",
+      "required": false,
+      "spoken": true
+    }
+  ]
+}

@@ -285,7 +285,7 @@ def chapter():
 
     template(i, "Chapter divider", "Titles", "dark", "Marks a new part: a label and a title between two lines.",
              "Separates the parts of a longer video: two hairlines sweep in, a small label (Part 2, Chapter 3) and the part's title appear in the middle, with an accent mark under them.",
-             [slot("label", "Label", "text", "Part 2", "Which part this is.", max=20),
+             [slot("label", "Label", "text", "Part 2", "Which part this is. Left empty: the title alone.", max=20, required=False),
               slot("title", "Title", "text", "Getting started", "What this part is about.", max=36),
               accent("#6366f1"), voice()],
              {L: build(L), P: build(P)}, poster_ms=2400)
@@ -1319,11 +1319,153 @@ def testimonial():
              {L: build(L), P: build(P)}, {own(i, "photo.jpg"): TPL / "testimonials" / "assets" / "customer-1.jpg"}, poster_ms=3500, credits=CUP)
 
 
+# ====================================================================== Rows in turn, cards and slides
+# Made for remaking a finished video (vimmer remake): the shapes the owner's reference videos have
+# that the library had nothing for. They work as ordinary library scenes too.
+
+STEP_ROWS = 5
+
+
+def highlight_rows():
+    """Up to five numbered rows that stay on screen while a highlight moves from one to the next.
+
+    Convention read by `vimmer remake` (vimmer-storyboard `remake`): every layer of row n is named
+    `step-<n>-...`; the ones with an `end_ms` are the row's highlight and are timed to the step it
+    shows (start_ms / end_ms), and the rows a remade scene has no content for are taken out."""
+    i = "highlight-rows"
+    ms = 7500
+    on = [600 + 1300 * n for n in range(STEP_ROWS)]
+    off = [t + 1100 for t in on]
+
+    def build(fmt):
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10)]
+        if fmt == P:
+            layers += [rect("bar", 0.06, 0.055, 0.88, 0.095, fill=ACC, corner_radius=0.02, z=-2, enter=enter("fade", 400)),
+                       head("title", 0.1, 0.066, 0.8, "{{title}}", 0.03, ON_ACC, weight=800, align="left", height=0.04, enter=enter("fade", 400)),
+                       text("subtitle", 0.1, 0.106, 0.8, "{{subtitle}}", 0.017, ON_ACC, weight=600, align="left", height=0.03, opacity=0.85, enter=enter("fade", 500))]
+            top, row_h, gap = 0.175, 0.138, 0.014
+            bx, bw = 0.145, 0.075
+            tx, tw, ts, ns = 0.24, 0.67, 0.022, 0.017
+            main_h, note_y, note_h = 0.075, 0.083, 0.045
+        else:
+            layers += [rect("bar", 0.05, 0.05, 0.9, 0.11, fill=ACC, corner_radius=0.02, z=-2, enter=enter("fade", 400)),
+                       head("title", 0.08, 0.06, 0.5, "{{title}}", 0.05, ON_ACC, weight=800, align="left", height=0.09, enter=enter("fade", 400)),
+                       text("subtitle", 0.58, 0.06, 0.34, "{{subtitle}}", 0.03, ON_ACC, weight=600, align="right", height=0.09, opacity=0.85, enter=enter("fade", 500))]
+            top, row_h, gap = 0.19, 0.142, 0.012
+            bx, bw = 0.1, 0.045
+            tx, tw, ts, ns = 0.15, 0.5, 0.036, 0.028
+            main_h, note_y, note_h = 0.11, 0.015, 0.11
+        x0, w0 = (0.06, 0.88) if fmt == P else (0.05, 0.9)
+        bottom = top + STEP_ROWS * (row_h + gap) - gap
+        layers.append(rect("card", x0, top - 0.01, w0, bottom - top + 0.02, fill=SURF, stroke=EDGE, stroke_width=0.0015, corner_radius=0.02, z=-4,
+                           start_ms=100, enter=enter("slide_up", 500, "back_out")))
+        for n in range(1, STEP_ROWS + 1):
+            y = top + (n - 1) * (row_h + gap)
+            appear = 150 + n * 90
+            cy = y + row_h * (0.36 if fmt == P else 0.5)
+            layers += [
+                # The row's highlight: an accent frame around the row while its step lasts.
+                rect(f"step-{n}-hl", x0 + 0.01, y, w0 - 0.02, row_h, fill=SURF, stroke=ACC, stroke_width=0.005, corner_radius=0.016, z=-2,
+                     start_ms=on[n - 1], end_ms=off[n - 1], enter=enter("pop", 300, "back_out"), exit=enter("fade", 250)),
+                text(f"step-{n}-num", bx, cy, bw, str(n), 0.03 if fmt == P else 0.034, ON_ACC, anchor="center", weight=800,
+                     background={"color": ACC, "padding": 0.45, "radius": 1.0}, start_ms=appear + 100, enter=enter("pop", 400, "back_out")),
+                text(f"step-{n}-text", tx, y + 0.008, tw, "{{row_%d}}" % n, ts, INK, height=main_h, weight=700, align="left", line_height=1.15,
+                     start_ms=appear + 150, enter=enter("fade", 400)),
+            ]
+            if fmt == P:
+                layers += [text(f"step-{n}-tag", bx, y + row_h * 0.72, 0.11, "{{tag_%d}}" % n, 0.0145, ACC_T, anchor="center", weight=700,
+                                start_ms=appear + 200, enter=enter("fade", 400)),
+                           text(f"step-{n}-note", tx, y + note_y, tw, "{{note_%d}}" % n, ns, SOFT, height=note_h, weight=500, align="left",
+                                line_height=1.2, start_ms=appear + 200, enter=enter("fade", 400))]
+            else:
+                layers += [text(f"step-{n}-tag", tx + tw + 0.02, y + 0.015, 0.25, "{{tag_%d}}" % n, 0.022, ACC_T, weight=700, align="left",
+                                start_ms=appear + 200, enter=enter("fade", 400)),
+                           text(f"step-{n}-note", tx + tw + 0.02, y + 0.045, 0.25, "{{note_%d}}" % n, ns, SOFT, height=row_h - 0.06, weight=500,
+                                align="left", line_height=1.2, start_ms=appear + 200, enter=enter("fade", 400))]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 400})
+
+    examples = [("Wake up early.", "早起。", "core"), ("Wake up early every day.", "每天早起。", "+ when"),
+                ("Wake up early every day to run.", "每天早起去跑步。", "+ why"),
+                ("Wake up early every day to run in the park.", "每天早起去公园跑步。", "+ where"),
+                ("Wake up early every day to run in the park with a friend.", "每天和朋友早起去公园跑步。", "+ who")]
+    slots_ = [slot("title", "Title", "text", "One sentence, five steps", "Above the rows.", max=36),
+              slot("subtitle", "Subtitle", "text", "Adding one detail at a time", "A line under (9:16) or beside (16:9) the title.", max=48, required=False)]
+    for n, (row, note, tag) in enumerate(examples, 1):
+        slots_ += [slot(f"row_{n}", f"Row {n}", "text", row, "The row's main line." + (" Left empty: the row is not shown." if n > 1 else ""), max=110, required=n == 1),
+                   slot(f"note_{n}", f"Row {n} note", "text", note, "A smaller line: a translation, a detail.", max=44, required=False),
+                   slot(f"tag_{n}", f"Row {n} tag", "text", tag, "A word or two that names the row.", max=10, required=False)]
+    template(i, "Rows in turn", "Lists and steps", "light", "Numbered rows that stay on screen while a highlight moves down them.",
+             "A title bar and up to five numbered rows, each with a main line, a smaller note and a tag; the rows come in, then a highlight lights up one row after another, in step with what is said. Made for a sentence built up step by step, a list read out, or the steps of a process.",
+             slots_ + [accent("#e11d63", "The title bar, the numbers and the highlight. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, poster_ms=3300)
+
+
+def phrase_card():
+    i = "phrase-card"
+    ms = 6000
+
+    def build(fmt):
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10)]
+        if fmt == L:
+            g = dict(tx=0.03, ty=0.035, ts=0.035, py=0.1, ph=0.34, ps=0.1, sy=0.46, sh=0.07, ss=0.045, my=0.57, mh=0.1, ms_=0.068, m2y=0.68, w=0.86, x=0.07)
+        else:
+            g = dict(tx=0.05, ty=0.03, ts=0.022, py=0.17, ph=0.25, ps=0.042, sy=0.44, sh=0.05, ss=0.024, my=0.51, mh=0.07, ms_=0.036, m2y=0.585, w=0.88, x=0.06)
+        layers += [
+            text("tag", g["tx"], g["ty"], 0.3, "{{tag}}", g["ts"], SOFT, weight=600, align="left", enter=enter("fade", 400)),
+            head("phrase", g["x"], g["py"], g["w"], "{{phrase}}", g["ps"], INK, height=g["ph"], weight=700, line_height=1.15, enter=enter("slide_up", 500)),
+            text("sound", g["x"], g["sy"], g["w"], "{{sound}}", g["ss"], SOFT, height=g["sh"], weight=400, start_ms=350, enter=enter("fade", 500)),
+            line("rule", 0.5 - (0.04 if fmt == L else 0.07), g["sy"] + g["sh"] + 0.008, 0.08 if fmt == L else 0.14, ACC, 0.004, start_ms=500, enter=enter("pop", 400)),
+            text("meaning", g["x"], g["my"], g["w"], "{{meaning}}", g["ms_"], ACC_B, height=g["mh"], weight=700, start_ms=650, enter=enter("slide_up", 450)),
+            text("meaning-2", g["x"], g["m2y"], g["w"], "{{meaning_2}}", g["ms_"], INK, height=g["mh"], weight=700, start_ms=850, enter=enter("slide_up", 450)),
+        ]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 300})
+
+    template(i, "Phrase card", "Text", "light", "A sentence, how it sounds, and its meaning in one or two lines.",
+             "One phrase to learn: the sentence large in the middle, how it is said in small type under it, then its meaning in the accent color and a second meaning (another script or language) under that, with a small tag in the corner. Made for cards repeated many times with different content, such as a sentence drill.",
+             [slot("phrase", "Phrase", "text", "Could you say that again?", "The sentence itself.", max=80),
+              slot("sound", "How it sounds", "text", "/kʊd ju seɪ ðæt əˈɡen/", "A pronunciation or reading. Left empty: no line.", max=80, required=False),
+              slot("meaning", "Meaning", "text", "你能再说一遍吗？", "Its meaning or translation.", max=60),
+              slot("meaning_2", "Second meaning", "text", "你能再說一遍嗎？", "Another script or language. Left empty: no line.", max=60, required=False),
+              slot("tag", "Tag", "text", "12", "A lesson number or a word, in the corner.", max=12, required=False),
+              accent("#2b46c8", "The meaning. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, poster_ms=2500)
+
+
+def text_slide():
+    i = "text-slide"
+    ms = 8000
+
+    def build(fmt):
+        layers = [rect("bg", 0, 0, 1, 1, fill=BG, z=-10)]
+        if fmt == L:
+            g = dict(x=0.07, w=0.86, hy=0.07, hs=0.06, ry=0.175, ty=0.21, ts=0.055, t2y=0.6, t2s=0.042, ps=0.024)
+        else:
+            g = dict(x=0.08, w=0.84, hy=0.07, hs=0.036, ry=0.135, ty=0.165, ts=0.034, t2y=0.6, t2s=0.026, ps=0.018)
+        layers += [
+            head("heading", g["x"], g["hy"], g["w"], "{{heading}}", g["hs"], ACC_B, weight=800, align="left", line_height=1.1, enter=enter("fade", 400)),
+            line("rule", g["x"], g["ry"], 0.12 if fmt == L else 0.2, sw=0.005, start_ms=200, enter=enter("slide_right", 450)),
+            text("text", g["x"], g["ty"], g["w"], "{{text}}", g["ts"], INK, weight=600, align="left", line_height=1.4, start_ms=300, enter=enter("fade", 600)),
+            text("text-2", g["x"], g["t2y"], g["w"], "{{text_2}}", g["t2s"], SOFT, weight=500, align="left", line_height=1.4, start_ms=700, enter=enter("fade", 600)),
+            text("page", 0.94 if fmt == L else 0.9, 0.93, 0.1, "{{page}}", g["ps"], FAINT, anchor="center", weight=600, enter=enter("fade", 400)),
+        ]
+        return scene(i, ms, layers, transition={"kind": "fade", "duration_ms": 300})
+
+    template(i, "Text slide", "Text", "light", "A heading and one or two paragraphs, like a slide.",
+             "A page of reading: a heading in the accent color with a short rule, a main paragraph, a smaller second paragraph under it (a translation, a comment) and a page number in the corner. For lessons, readings and presentations where the words themselves are the content.",
+             [slot("heading", "Heading", "text", "The Analects, 2.13", "What the page is about.", max=40),
+              slot("text", "Text", "text", "Act first, then speak: let your words follow what you have already done.", "The main paragraph.", max=280),
+              slot("text_2", "Second text", "text", "先做了，再说出来；说出来的话，要和做过的事一致。", "A smaller paragraph under it. Left empty: none.", max=320, required=False),
+              slot("page", "Page", "text", "1", "A page number. Left empty: none.", max=6, required=False),
+              accent("#2f7d4f", "The heading and the rule. Left empty: the video's own accent."), voice()],
+             {L: build(L), P: build(P)}, poster_ms=3000)
+
+
 def write():
     for fn in [opening_title, photo_title, count_title, chapter, statement, quote, comparison, lambda: feature("left"), lambda: feature("right"),
                feature_stack, numbered_point, three_steps, checklist, key_number, bar_chart, stat_pair, full_photo, framed_print, photo_split, full_clip, clip_text,
                lower_third, speaker_card, call_to_action, wrap_up, photo_strip,
-               event_cover, date_card, photo_quote, facts_glance, before_after_photos, news_photo, milestone, portrait_intro, testimonial]:
+               event_cover, date_card, photo_quote, facts_glance, before_after_photos, news_photo, milestone, portrait_intro, testimonial,
+               highlight_rows, phrase_card, text_slide]:
         fn()
     ROOT.mkdir(exist_ok=True)
     known = {t["id"] for t in LIBRARY}

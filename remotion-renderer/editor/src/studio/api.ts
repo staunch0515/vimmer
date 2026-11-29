@@ -20,6 +20,15 @@ import type {
   RecipeMakeArgs,
   RecipeProgress,
   RecipeReadDone,
+  ImportAnalysed,
+  ImportCreateArgs,
+  ImportCreated,
+  ImportMapping,
+  ImportModelPreview,
+  ImportModelResult,
+  ImportProgress,
+  ImportSceneEdit,
+  ImportStarted,
   ImportedAsset,
   ImportedProject,
   ExportedTimeline,
@@ -164,6 +173,25 @@ export interface StudioApi {
   /** A data file for a recipe (null: cancelled). */
   pickDataFile(extensions: string[]): Promise<string | null>;
 
+  // Import a video (video_import.rs): a finished video becomes a project from the scene library
+  /** Asks for the finished video to import (null: cancelled). */
+  pickReferenceVideo(): Promise<string | null>;
+  /** Starts the local analysis (free; nothing is sent). The review arrives through `onVideoImport`. */
+  videoImportStart(path: string): Promise<ImportStarted>;
+  /** Stops the analysis or the model call. */
+  videoImportCancel(): Promise<boolean>;
+  onVideoImport(handlers: { progress: (p: ImportProgress) => void; analysed: (a: ImportAnalysed) => void }): Promise<() => void>;
+  /** Scenes `scenes` mapped to library scene `template` (a layout's scenes with one plan). */
+  videoImportRemap(review: string, scenes: number[], template: string): Promise<ImportMapping[]>;
+  /** The exact text a model mapping would send and its cost. Sends nothing. */
+  videoImportModelPreview(review: string, edits: ImportSceneEdit[]): Promise<ImportModelPreview>;
+  /** Sends `message` (the text the person saw) to Claude. Call only after the person said yes. */
+  videoImportModelMap(review: string, edits: ImportSceneEdit[], message: string): Promise<ImportModelResult>;
+  /** Makes one part of the edited scenes a project in the projects folder. */
+  videoImportCreate(args: ImportCreateArgs): Promise<ImportCreated>;
+  /** Forgets a review (the dialog closed). */
+  videoImportClose(review: string): Promise<void>;
+
   // The shell: files, dialogs, drops
   /** A URL the webview can load for a file on disk (thumbnail, asset, render). */
   fileUrl(path: string, version?: number): string;
@@ -181,6 +209,8 @@ export interface StudioApi {
 
 /** The title of the "Open folder…" picker (the browser harness answers it with a project folder). */
 export const PROJECT_FOLDER_TITLE = "Open a project folder";
+/** The title of the "Import a video…" picker (the browser harness answers it with a fake video). */
+export const REFERENCE_VIDEO_TITLE = "Choose a finished video to import";
 
 const pickOne = async (name: string, extensions: string[]): Promise<string | null> => {
   const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }] });
@@ -264,6 +294,26 @@ export const tauriApi: StudioApi = {
     return () => off.forEach((u) => u());
   },
   pickDataFile: (extensions) => pickOne("Data", extensions.length ? extensions : ["csv", "xlsx", "json"]),
+
+  pickReferenceVideo: async () => {
+    const picked = await open({ multiple: false, directory: false, title: REFERENCE_VIDEO_TITLE, filters: [{ name: "Video", extensions: ["mp4", "mov", "m4v", "webm", "mkv"] }] });
+    return typeof picked === "string" ? picked : null;
+  },
+  videoImportStart: (path) => invoke("video_import_start", { path }),
+  videoImportCancel: () => invoke("video_import_cancel"),
+  onVideoImport: async ({ progress, analysed }) => {
+    const off: UnlistenFn[] = await Promise.all([
+      listen<ImportProgress>("video-import-progress", (e) => progress(e.payload)),
+      listen<ImportAnalysed>("video-import-analysed", (e) => analysed(e.payload)),
+    ]);
+    return () => off.forEach((u) => u());
+  },
+  videoImportRemap: (review, scenes, template) => invoke("video_import_remap", { review, scenes, template }),
+  videoImportModelPreview: (review, edits) => invoke("video_import_model_preview", { review, edits }),
+  // `confirmed` is set here and nowhere else: this is the call behind the confirm button.
+  videoImportModelMap: (review, edits, message) => invoke("video_import_model_map", { args: { review, edits, message, confirmed: true } }),
+  videoImportCreate: (args) => invoke("video_import_create", { args }),
+  videoImportClose: (review) => invoke("video_import_close", { review }),
 
   fileUrl: (path, version) => convertFileSrc(path) + (version ? `?v=${version}` : ""),
   pickTimelineFile: () => pickOne("Timeline JSON", ["json"]),

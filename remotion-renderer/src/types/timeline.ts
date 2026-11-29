@@ -218,6 +218,10 @@ export type LayerCommon = {
   keyframes?: Keyframe[]; // at_ms from the scene start
   enter?: LayerAnimation | null;
   exit?: LayerAnimation | null;
+  // Words of the scene's narration this layer starts on (a row's highlight on its sentence):
+  // the resolver moves the layer there once the synthesized narration's words are known
+  // (vimmer-dsl cue_timing.rs). Changing the layer's start or end by hand removes it.
+  cue?: string | null;
 };
 
 export type ImageLayer = LayerCommon & {

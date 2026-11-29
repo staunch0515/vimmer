@@ -8,7 +8,8 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import sample from "../../../../fixtures/sample-timeline.json";
 import { FAKE_CLI_FOLDER, createFakeApi, createFakePreferences, fakeCompareSeen, fakeResolution } from "./fake";
-import { PROJECT_FOLDER_TITLE } from "./api";
+import { PROJECT_FOLDER_TITLE, REFERENCE_VIDEO_TITLE } from "./api";
+import { FAKE_LONG_VIDEO, FAKE_SHORT_VIDEO } from "./fakeImport";
 import type { GenerateArgs, RecipeMakeArgs } from "./types";
 import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
 import { AZURE_VOICES, billableChars, looksLikeAzureVoice, textLang } from "../voices";
@@ -88,6 +89,8 @@ const fake = createFakeApi({
   noApiKey: query.has("noApiKey"),
   endpoint: fakeEndpoint,
   describeMs: query.has("describeMs") ? Number(query.get("describeMs")) : undefined,
+  // ?importStageMs=2000: how long each stage of the pretend video analysis takes.
+  importStageMs: query.has("importStageMs") ? Number(query.get("importStageMs")) : undefined,
 });
 // ?resolveMs=600: how long the fake `resolve_timeline` takes (a newer call supersedes an older
 // one, as the shell's lane does); ?resolveFail: it answers ok: false; ?noResolve: an older shell
@@ -218,6 +221,8 @@ const dialogOpen = (options: Args) => {
   // (one that is not a project shows the message).
   if (options?.directory && options?.title === PROJECT_FOLDER_TITLE) return query.get("openFolder") || FAKE_CLI_FOLDER;
   if (options?.directory) return "/Users/you/Movies/Vimmer";
+  // "Import a video…": a made-up 52 s lesson; ?longVideo: a made-up 35-minute course (in parts).
+  if (options?.title === REFERENCE_VIDEO_TITLE) return query.has("longVideo") ? FAKE_LONG_VIDEO : FAKE_SHORT_VIDEO;
   const filter: string = options?.filters?.[0]?.name ?? "";
   if (filter === "Timeline JSON") return "/Users/you/old/product-demo.timeline.json";
   if (filter === "Text") return "/Users/you/notes/sea.txt";
@@ -299,6 +304,19 @@ const handlers: Record<string, (a: Args) => unknown> = {
     return fake.recipeMake(a.args as RecipeMakeArgs);
   },
   recipe_cancel: () => fake.recipeCancel(),
+  // Import a video (video_import.rs)
+  video_import_start: (a) => fake.videoImportStart(a.path),
+  video_import_cancel: () => fake.videoImportCancel(),
+  video_import_remap: (a) => fake.videoImportRemap(a.review, a.scenes, a.template),
+  video_import_model_preview: (a) => fake.videoImportModelPreview(a.review, a.edits),
+  video_import_model_map: (a) => {
+    // As the shell: refused without the confirm button's `confirmed`.
+    if (!a.args?.confirmed) throw new Error("Nothing was sent: the request must be confirmed first.");
+    log.push("video_import_model_map SENT");
+    return fake.videoImportModelMap(a.args.review, a.args.edits, a.args.message);
+  },
+  video_import_create: (a) => fake.videoImportCreate(a.args),
+  video_import_close: (a) => fake.videoImportClose(a.review),
 
   // 偏好设置 (prefs.rs). `?noPrefs`: an older shell without the commands.
   ...(query.has("noPrefs")
@@ -449,6 +467,12 @@ void fake.onRecipe({
   progress: (p) => void emit("recipe-progress", p),
   read: (r) => void emit("recipe-read", r),
   finished: (f) => void emit("recipe-finished", f),
+});
+
+// Importing a video, as the shell's events.
+void fake.onVideoImport({
+  progress: (p) => void emit("video-import-progress", p),
+  analysed: (a) => void emit("video-import-analysed", a),
 });
 
 // The fake's derived-media progress, as the shell's `media-progress` event.

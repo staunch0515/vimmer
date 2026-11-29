@@ -967,6 +967,11 @@ pub struct Layer {
     pub enter: Option<LayerAnimation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit: Option<LayerAnimation>,
+    /// The words of the scene's narration this layer starts on (a row's highlight on the row's
+    /// sentence). Where the narration is synthesized and its words are known, `resolve` moves the
+    /// layer onto them ([`crate::cue_timing`]); otherwise the layer keeps its own times.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue: Option<String>,
     #[serde(flatten)]
     pub content: LayerContent,
 }

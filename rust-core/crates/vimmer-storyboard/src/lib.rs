@@ -12,6 +12,8 @@ mod estimate;
 pub mod generate;
 pub mod illustrate;
 pub mod media_catalog;
+pub mod remake;
+pub mod remake_ai;
 mod model;
 pub mod scene_template;
 pub mod template;
@@ -46,5 +48,7 @@ mod edit_tests;
 mod generate_tests;
 #[cfg(test)]
 mod illustrate_tests;
+#[cfg(test)]
+mod remake_tests;
 #[cfg(test)]
 mod tests;
