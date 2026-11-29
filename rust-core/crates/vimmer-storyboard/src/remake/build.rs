@@ -137,6 +137,24 @@ pub fn time_steps(scene: &mut Value, steps: &[(u64, u64)], duration_ms: u64) {
     }
 }
 
+/// Each row's highlight (a `step-<n>-*` layer with an end) starts on its row's words of the
+/// narration once the narration is synthesized (`cue`, `vimmer_dsl::cue_timing`); until then, or
+/// when the words are not found, it keeps the reference's clock that [`time_steps`] gave it.
+/// A row with nothing said gets no cue.
+pub fn cue_steps(scene: &mut Value, cues: &[String]) {
+    let Some(layers) = scene["layers"].as_array_mut() else { return };
+    for l in layers.iter_mut() {
+        let id = l["id"].as_str().unwrap_or("");
+        let Some(n) = id.strip_prefix("step-").and_then(|r| r.split_once('-')).and_then(|(n, _)| n.parse::<usize>().ok()) else { continue };
+        if l.get("end_ms").is_none() {
+            continue;
+        }
+        if let Some(cue) = cues.get(n.wrapping_sub(1)).filter(|c| !c.is_empty()) {
+            l["cue"] = json!(cue);
+        }
+    }
+}
+
 /// One built scene, for the summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Built {
@@ -275,6 +293,8 @@ pub fn timeline(o: &Outline, maps: &[Mapping], library: &[SceneTemplate], range:
                 if s.steps.len() >= 2 {
                     let steps: Vec<(u64, u64)> = s.steps.iter().take(5).map(|st| (st.start_ms, st.end_ms)).collect();
                     time_steps(&mut scene, &steps, dur);
+                    let cues: Vec<String> = s.steps.iter().take(5).map(|st| st.speech.trim().to_string()).collect();
+                    cue_steps(&mut scene, &cues);
                 }
                 let smaller: Vec<String> = super::fit::shrink(&scene, (w, h)).into_iter().map(|c| c.0).collect();
                 let overflow = super::fit::fit_scene(&mut scene, (w, h));

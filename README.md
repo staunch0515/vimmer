@@ -161,6 +161,7 @@ Common fields (every kind):
 | `rotation` | `0` | degrees clockwise about the box center, within ±360 |
 | `keyframes` | none | the scene keyframe format, `at_ms` from the scene start: `x`/`y` offset the box in percent of the frame, `scale` grows it about its center, `opacity` multiplies, `rotation` adds |
 | `enter`, `exit` | none | `{ "kind", "duration_ms" = 400, "ease"? }`, kind `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right` (fade while moving 6% of the frame's short side) or `pop` (grows from half size with an overshoot; exit shrinks). `enter` starts on the layer's first frame, `exit` ends on its last; together they must fit in the layer's time. `ease` (any keyframe easing) replaces the kind's own curve, e.g. `elastic_out` for a springy pop |
+| `cue` | none | words of the scene's narration the layer starts on (a remade video's row highlight carries its row's sentence). Once the narration is synthesized and its words are recognized (as for text pages), `resolve` starts the layer 150 ms before those words; a layer with an end ends where the next cued layer starts (the last keeps its length). Cues are found in order. Until the words are known (the preview before recognition) the layers keep their own times; when a cue is not found in what was heard, the scene's layers keep their own times and an info note (`cue.kept`) says why. Changing the layer's start or end in the editor removes it |
 
 Kind fields (lengths that are not positions are fractions of the **frame height**):
 
@@ -3002,7 +3003,10 @@ What it does:
    mapping; if the call fails, the rules map everything.
 3. **Project.** Scenes last as long as in the reference and start the same way (cut, fade, wipe);
    the narration is the cleaned speech. A shot with steps is **one** scene whose rows are
-   highlighted at the reference's times (the library scene's `step-<n>-*` layers with an `end_ms`).
+   highlighted at the reference's times (the library scene's `step-<n>-*` layers with an `end_ms`),
+   each highlight carrying its row's sentence as a `cue`: once the new narration is synthesized and
+   its words are recognized, the highlight moves onto the first word of that sentence (see
+   "Layers" › `cue`); until then, or when the words are not found, it keeps the reference's clock.
    Shots sharing a layout become **instances of one scene master**, so the design is changed once
    for all of them. Text that would overflow is made smaller (down to 65%). A reference longer than
    10 minutes is built in parts of at most 9.5 minutes (`--max-minutes`), each ending where the
@@ -3013,6 +3017,43 @@ The folder is a normal project (`project.json`, `timeline.json`, `assets/`, `ren
 `source/outline.json`, `source/remake.json` (what each scene became, what was dropped, gaps,
 uncertain things, how it was mapped) and `source/rows.csv`. Put it in the projects folder to open
 it in the app; render it like any timeline (`vimmer <dir>/timeline.json -o out.mp4`).
+
+### In the app: Import a video…
+
+The home screen's **Import a video…** (beside "Make from…") does the same without a terminal
+(`desktop/src-tauri/src/video_import.rs`, `studio/VideoImportDialog.tsx`, `studio/videoImport.ts`):
+
+1. **Choose a video.** The analysis (`vimmer breakdown`'s) runs in the background on this
+   computer, free, with its stages (reading the frames, finding the shots, reading the text,
+   recognizing speech), counts where they are known, an estimate for a long video (about 8
+   minutes for 35 minutes) and Cancel (it stops within a fraction of a second). A video analysed
+   before (in the app or with `vimmer breakdown`/`remake`, same cache) opens at once.
+2. **Review.** Every scene that will be made: the video's frame beside the library scene's
+   picture, its length, its text by field, its narration, its rows in turn, and what to look at
+   (text left out, shortened, a phonetic line to check, a library gap, speech not known, an empty
+   required field). Scenes sharing a layout are one group (one scene master in the project):
+   choosing another library scene for the group changes all of them; open the group to edit one
+   card. Change the library scene, the text and the narration of any scene, or drop it. The list
+   draws only the rows in view, so a 165-card video stays quick.
+3. **Parts.** A video longer than 10 minutes shows its parts (each at most 9.5 minutes); choose
+   which one to make (part 1 by default). Each part becomes its own project; import the video
+   again for the next part (it opens at once).
+4. **Ask Claude to map the scenes** (optional, off by default): shows the exact text that would
+   be sent (no pictures, no files, no paths), its tokens and cost, with **Cancel** as the default
+   (focused; Escape too). Only Send sends, and only that very text (the shell refuses a request
+   that is not confirmed or whose scenes changed since). Afterwards: what changed, what was turned
+   down; if it fails, the mapping you had stays. Without an API key the confirmation says so and
+   Send is off.
+5. **Create project…**: a name (folder rules as for every new project), then the project is
+   written into the projects folder with `source/` (outline, `remake.json`, `rows.csv`, and the
+   text sent to Claude if it was asked) and opens in the editor.
+
+Text reading uses a small macOS Vision helper. The app is built with it: `desktop/src-tauri/build.rs`
+compiles `ocr_helper.swift` (universal arm64 + x86_64, macOS 12 or later) into
+`src-tauri/resources/vimmer-ocr`, shipped as a bundle resource and used before anything else
+(`$VIMMER_OCR_HELPER` still wins), so a user's Mac needs no Command Line Tools. When the machine
+building the app cannot compile it, the build warns and the app falls back to compiling it on
+first use, as the command line always does.
 
 Library scenes added for remakes: **Rows in turn** (`highlight-rows`), **Phrase card**
 (`phrase-card`), **Text slide** (`text-slide`). Code: `vimmer_storyboard::remake` (`outline`,

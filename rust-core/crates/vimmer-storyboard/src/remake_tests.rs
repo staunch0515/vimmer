@@ -280,6 +280,28 @@ fn a_shot_with_steps_is_one_scene_whose_rows_light_up_at_the_steps_times() {
 }
 
 #[test]
+fn each_rows_highlight_follows_its_sentence_in_the_new_narration() {
+    let lib = library();
+    let o = outline(&rows_doc());
+    let maps = map::map_by_rules(&o, &lib, Format::Portrait);
+    let made = build::timeline(&o, &maps, &lib, 0..1);
+    let s = &made.timeline["scenes"][0];
+    let hl = |s: &Value, n: usize| s["layers"].as_array().unwrap().iter().find(|l| l["id"] == format!("step-{n}-hl")).cloned().unwrap();
+    assert_eq!(hl(s, 1)["cue"], "Plant the seed.");
+    assert_eq!(hl(s, 2)["cue"], "Plant the seed in spring.");
+    assert!(s["layers"].as_array().unwrap().iter().filter(|l| l.get("cue").is_some()).all(|l| l["id"].as_str().unwrap().ends_with("-hl")), "only the highlights follow the words");
+    // A new voice, slower than the reference: 600 ms a word from 0.5 s.
+    let said = s["narration"]["text"].as_str().unwrap();
+    let words: Vec<(String, u64, u64)> = said.split_whitespace().enumerate().map(|(k, w)| (w.to_string(), 500 + k as u64 * 600, 1000 + k as u64 * 600)).collect();
+    let mut scene: vimmer_dsl::Scene = serde_json::from_value(s.clone()).unwrap();
+    assert_eq!(vimmer_dsl::cue_timing::time_cued_layers(&mut scene, &words), Ok(3));
+    let moved = serde_json::to_value(&scene).unwrap();
+    // Sentences start at words 0, 3 and 8 (the third misheard in the reference, said right now).
+    assert_eq!([1, 2, 3].map(|n| hl(&moved, n)["start_ms"].as_u64().unwrap()), [350, 2150, 5150]);
+    assert_eq!(hl(&moved, 1)["end_ms"].as_u64(), Some(2150), "a row's highlight ends as the next one starts");
+}
+
+#[test]
 fn time_steps_clamps_to_the_scene() {
     let mut s = json!({"layers": [{"id": "step-1-hl", "start_ms": 0, "end_ms": 10}, {"id": "step-1-text"}, {"id": "step-2-hl", "end_ms": 5}, {"id": "bg"}]});
     build::time_steps(&mut s, &[(5000, 99_000)], 6000);

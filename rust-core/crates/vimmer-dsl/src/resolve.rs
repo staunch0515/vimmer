@@ -757,6 +757,9 @@ pub fn resolve(timeline: &VideoTimeline, measurements: &Measurements) -> Resolve
     // Stage 7: text page timing, on the final lengths and start frames.
     let (pages_estimated, mut pages_notes) = text_pages(&mut tl, &lengths, &mut cx);
 
+    // Stage 7b: layers that start on words of the narration ([`crate::cue_timing`]).
+    cued_layers(&mut tl, &mut cx);
+
     // Stage 8: clip planning, on the final frames.
     let (mut backgrounds, mut layer_clips) = plan_clips(&tl, &mut cx);
 
@@ -1116,6 +1119,29 @@ fn text_pages(
         notes[i] = Some(paged.note);
     }
     (out, notes)
+}
+
+/// Stage 7b: each scene with cued layers whose narration is synthesized and recognized gets its
+/// layers moved onto the words ([`crate::cue_timing`]); otherwise they keep their own times (an
+/// info issue says why when the words are there but a cue is not found).
+fn cued_layers(tl: &mut VideoTimeline, cx: &mut Cx<'_>) {
+    for scene in tl.scenes.iter_mut() {
+        if !scene.layers.iter().any(|l| l.cue.is_some()) || scene.narration.is_none() {
+            continue;
+        }
+        let Some(audio) = scene.audio.as_ref().filter(|a| a.source.starts_with(crate::beatsync::TTS_DIR_PREFIX)) else {
+            continue;
+        };
+        let Some(ws) = cx.m.words.get(&audio.source) else {
+            continue;
+        };
+        // The words are in the clip's time; the clip starts `offset_ms` into the scene.
+        let words: Vec<(String, u64, u64)> = ws.iter().map(|w| (w.text.clone(), w.start_ms + audio.offset_ms, w.end_ms + audio.offset_ms)).collect();
+        let id = scene.id.clone();
+        if let Err(why) = crate::cue_timing::time_cued_layers(scene, &words) {
+            cx.push("cue.kept", Severity::Info, Some(&id), false, format!("scene `{id}`: layers that follow the narration keep their own times ({why})"));
+        }
+    }
 }
 
 /// Stage 8, clip planning ([`crate::clip_plan`]) on the measured clip lengths: per scene, the
@@ -1566,6 +1592,31 @@ mod tests {
         assert_eq!(a.offset_ms, 0);
         assert!(r.timeline.scenes[1].audio.is_none());
         assert!(!r.has_errors(), "{:?}", r.issues);
+    }
+
+    #[test]
+    fn cued_layers_follow_the_narrations_words_once_they_are_known() {
+        let said = "Plant the seed. Plant the seed in spring.";
+        let hl = |n: u64, cue: &str, start: u64| json!({"id": format!("step-{n}-hl"), "kind": "shape", "x": 0.1, "y": 0.2, "width": 0.8, "height": 0.1,
+            "fill": "#ffffff", "start_ms": start, "end_ms": start + 1500, "cue": cue});
+        let tl = timeline(json!([{"id": "rows", "duration_ms": 9000, "narration": {"text": said, "voice": null},
+            "layers": [hl(1, "Plant the seed.", 500), hl(2, "Plant the seed in spring.", 2000)]}]));
+        let at = |r: &ResolvedTimeline| r.timeline.scenes[0].layers.iter().map(|l| (l.start_ms, l.end_ms)).collect::<Vec<_>>();
+        // Synthesized, words not recognized yet: the layers keep their times (the preview's case).
+        let mut m = speech(&[("rows", 6000, false)]);
+        let r = resolve(&tl, &m);
+        assert_eq!(at(&r), [(500, Some(2000)), (2000, Some(3500))]);
+        // The words: the second sentence is said at 3.2 s.
+        let w = |t: &str, a: u64| Word { text: t.into(), start_ms: a, end_ms: a + 300, joined: false };
+        m.words.insert("generated/tts/rows.wav".into(), vec![w("Plant", 400), w("the", 800), w("seed.", 1200), w("Plant", 3200), w("the", 3600), w("seed", 4000), w("in", 4400), w("spring.", 4800)]);
+        let r = resolve(&tl, &m);
+        assert_eq!(at(&r), [(250, Some(3050)), (3050, Some(4550))]);
+        assert!(!r.has_errors(), "{:?}", r.issues);
+        // Words of something else: nothing moves, and an info note says why.
+        m.words.insert("generated/tts/rows.wav".into(), vec![w("Hello", 0), w("there.", 500)]);
+        let r = resolve(&tl, &m);
+        assert_eq!(at(&r), [(500, Some(2000)), (2000, Some(3500))]);
+        assert!(r.issues.iter().any(|i| i.code == "cue.kept" && i.severity == Severity::Info));
     }
 
     #[test]

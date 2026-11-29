@@ -358,3 +358,103 @@ fn progress_lines_become_stages_and_long_videos_get_an_estimate() {
     assert!((30_000..45_000).contains(&estimate_ms(100_000)));
     assert!((420_000..540_000).contains(&estimate_ms(35 * 60_000)));
 }
+
+/// The whole path of the dialog on a real video, as the commands run it: the analysis (ffmpeg,
+/// whisper, the helper built with the app), the review, and one part made a project. Opt-in and
+/// local: `VIMMER_IMPORT_VIDEO=/path/video.mp4 VIMMER_IMPORT_ROOT=/some/folder cargo test
+/// real_video -- --ignored --nocapture` (`VIMMER_IMPORT_CACHE`: the breakdown cache, default a
+/// fresh one in the root; `VIMMER_IMPORT_PART`: the part; `VIMMER_IMPORT_CANCEL_AFTER`: seconds
+/// after which the analysis is cancelled, to time the stop). Nothing is sent anywhere.
+#[test]
+#[ignore]
+fn real_video() {
+    let Some(video) = std::env::var_os("VIMMER_IMPORT_VIDEO").map(PathBuf::from) else { return };
+    let root = PathBuf::from(std::env::var_os("VIMMER_IMPORT_ROOT").expect("VIMMER_IMPORT_ROOT"));
+    fs::create_dir_all(&root).unwrap();
+    let cache_root = std::env::var_os("VIMMER_IMPORT_CACHE").map(PathBuf::from).unwrap_or_else(|| root.join("media-cache"));
+    let ffmpeg = crate::render::find_in_path("ffmpeg", &crate::render::user_path());
+    let (whisper, whisper_missing) = match vimmer_media::transcribe::WhisperCli::locate(None, None, Some(&crate::render::user_path())) {
+        Ok(mut w) => {
+            w.ffmpeg = ffmpeg.clone();
+            (Some(w), None)
+        }
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join(BUNDLED_OCR_HELPER);
+    let env = AnalyseEnv { ffmpeg: ffmpeg.clone(), cache_root: cache_root.clone(), helper_cache: root.join("no-ocr-cache"), ocr_helper: Some(bundled), whisper, whisper_missing };
+    let (cached, duration) = look(&video, &cache_root, &ffmpeg).unwrap();
+    println!("look: cached {cached}, {:.1} s, estimate {:.0} s", duration as f64 / 1000.0, estimate_ms(duration) as f64 / 1000.0);
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some(secs) = std::env::var("VIMMER_IMPORT_CANCEL_AFTER").ok().and_then(|s| s.parse::<u64>().ok()) {
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+            flag.store(true, Ordering::Relaxed);
+        });
+    }
+    let flag = stop.clone();
+    let limits = Limits { timeout: None, cancelled: Arc::new(move || flag.load(Ordering::Relaxed)) };
+    let started = std::time::Instant::now();
+    let last = Mutex::new(String::new());
+    let r = analyse(&video, &env, &limits, &|p| {
+        let line = format!("{:>6.1} s  {:<7} {}", started.elapsed().as_secs_f64(), p.stage, p.message);
+        let mut l = last.lock().unwrap();
+        // Counted stages print every tenth of the way.
+        let step = p.total.map(|t| (p.done.unwrap_or(0) * 10 / t.max(1)).to_string()).unwrap_or_default();
+        if *l != format!("{}{}", p.stage, step) {
+            println!("{line}");
+            *l = format!("{}{}", p.stage, step);
+        }
+    });
+    let (doc, dir) = match r {
+        Ok(x) => x,
+        Err(e) => {
+            println!("analysis ended after {:.1} s: {e}", started.elapsed().as_secs_f64());
+            return;
+        }
+    };
+    println!("analysed in {:.1} s (text: {}, speech: {})", started.elapsed().as_secs_f64(), doc.text_recognition.available, doc.speech.available);
+    let r = review("real", &video, &dir, doc, library(), cached).unwrap();
+    let v = review_view(&r);
+    println!("{} scenes, {} layouts, {} parts, frames shown: {}", v.scenes.len(), v.layouts.len(), v.parts.len(), v.scenes.iter().filter(|s| s.frame.is_some()).count());
+    for p in &v.parts {
+        println!("  part {}: scenes {}-{} ({}), {:.0} s", p.part, p.first, p.last, p.scenes, p.duration_ms as f64 / 1000.0);
+    }
+    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+    for s in &v.scenes {
+        *by.entry(s.mapping.template.clone()).or_default() += 1;
+    }
+    println!("library scenes: {by:?}");
+    let flags = |f: &dyn Fn(&SceneView) -> bool| v.scenes.iter().filter(|s| f(s)).count();
+    println!(
+        "flags: left out {}, shortened {}, uncertain {}, gap {}, speech unknown {}, steps {}",
+        flags(&|s| !s.mapping.left_out.is_empty()),
+        flags(&|s| !s.mapping.shortened.is_empty()),
+        flags(&|s| !s.uncertain.is_empty()),
+        flags(&|s| s.mapping.gap.is_some()),
+        flags(&|s| s.speech.is_none()),
+        flags(&|s| s.steps.len() >= 2)
+    );
+    let preview = model_preview(&r, &[], remake_ai::DEFAULT_MODEL, false).unwrap();
+    println!("a model mapping would send {} characters, about {} + {} tokens, ${:.4} (not sent)", preview.message.chars().count(), preview.input_tokens, preview.output_tokens, preview.usd);
+    let part = std::env::var("VIMMER_IMPORT_PART").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let studio = Studio {
+        settings_file: root.join("studio.json"),
+        public_dir: crate::assets::public_dir(),
+        ffmpeg,
+        home: root.clone(),
+        trash: Arc::new(|_| Err("no trash here".into())),
+    };
+    studio.set_root(&root.join("projects").display().to_string()).unwrap();
+    let a = CreateArgs { review: "real".into(), edits: vec![], part: Some(part), name: projectish(&v, part), mapped_by: None, model_request: None };
+    let made = create(&studio, &r, &a, None).unwrap();
+    println!("made {} ({} scenes, {} failed, {:.1} s)", made.project.dir, made.scenes, made.failed.len(), made.project.duration_ms as f64 / 1000.0);
+}
+
+fn projectish(v: &ReviewView, part: usize) -> String {
+    if v.parts.len() > 1 {
+        format!("{} (part {part} of {})", v.name, v.parts.len())
+    } else {
+        v.name.clone()
+    }
+}

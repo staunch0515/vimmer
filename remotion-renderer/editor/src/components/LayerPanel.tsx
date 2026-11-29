@@ -323,6 +323,12 @@ const LayerEditor = ({
           onCommit={(v) => patch({ end_ms: v })}
         />
       </div>
+      {layer.cue && (
+        <div className="hint-block dim" data-layer-cue>
+          Starts when the narration says “{layer.cue.length > 60 ? `${layer.cue.slice(0, 57)}…` : layer.cue}” (once the narration is made). Changing Start or End times it by hand
+          instead.
+        </div>
+      )}
       <div className="two-col">
         <NumField
           label="Opacity"

@@ -258,8 +258,8 @@ pub struct BreakdownOptions<'a> {
     pub limits: Limits,
     /// Progress lines.
     pub progress: &'a (dyn Fn(&str) + Sync),
-    /// Counted progress inside a long stage: (`frames` or `text`, done, total). Totals of
-    /// `frames` are estimated from the video's length.
+    /// Counted progress inside a long stage: (`frames`, `detect`, `extract` or `text`, done,
+    /// total). Totals of `frames` are estimated from the video's length; `detect` has none (0).
     pub counted: Option<&'a (dyn Fn(&str, usize, usize) + Sync)>,
 }
 
@@ -328,6 +328,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     let t0 = Instant::now();
     let params = Params::default();
     let th = Thumbs { w: frames.thumb_w as usize, h: frames.thumb_h as usize, frames: &frames.thumbs };
+    count("detect", 0, 0);
     let boundaries = detect(&frames.stats, &th, fps, &params);
     let mut spans = shots_from_boundaries(&boundaries, n, fps, &params);
     // Without text recognition, a highlight switched on and off is told from a cut by its
@@ -379,7 +380,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     wanted.extend(&reps);
     wanted.sort_unstable();
     wanted.dedup();
-    extract_frames(&opts.ffmpeg, video, fps, &info, &wanted, &samples_dir, &opts.limits)?;
+    extract_frames(&opts.ffmpeg, video, fps, &info, &wanted, &samples_dir, &opts.limits, &|done, total| count("extract", done, total))?;
     let file_of = |f: usize| samples_dir.join(format!("f{f:06}.jpg"));
 
     // Text.
@@ -715,12 +716,14 @@ pub fn sample_frames(s: &ShotSpan, fps: f64) -> Vec<usize> {
 
 /// Writes frames `wanted` (indices at the constant rate `fps`) as `dir/fNNNNNN.jpg`, at most
 /// [`TEXT_LONG_EDGE`] on the long side, in one ffmpeg pass.
-fn extract_frames(ffmpeg: &Path, video: &Path, fps: f64, info: &crate::VideoInfo, wanted: &[usize], dir: &Path, limits: &Limits) -> Result<(), MediaError> {
+#[allow(clippy::too_many_arguments)]
+fn extract_frames(ffmpeg: &Path, video: &Path, fps: f64, info: &crate::VideoInfo, wanted: &[usize], dir: &Path, limits: &Limits, done: &dyn Fn(usize, usize)) -> Result<(), MediaError> {
     if wanted.is_empty() {
         return Ok(());
     }
     // select on the frame number, in batches so the expression stays short.
-    for chunk in wanted.chunks(200) {
+    for (k, chunk) in wanted.chunks(200).enumerate() {
+        done(k * 200, wanted.len());
         let expr: Vec<String> = chunk.iter().map(|f| format!("eq(n\\,{f})")).collect();
         let scale = if info.width.max(info.height) > TEXT_LONG_EDGE {
             if info.width >= info.height {

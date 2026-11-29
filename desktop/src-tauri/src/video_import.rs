@@ -134,11 +134,14 @@ pub fn analyse(video: &Path, env: &AnalyseEnv, limits: &Limits, emit: &(dyn Fn(P
     }
     let progress = |line: &str| emit(Progress { stage: stage_of(line).into(), message: capitalised(line), done: None, total: None });
     let counted = |stage: &str, done: usize, total: usize| {
-        let message = match stage {
-            "frames" => format!("Reading the frames: {done} of about {total}"),
-            _ => format!("Reading the text on screen: {done} of {total} frames"),
+        let (ui, message) = match stage {
+            "frames" => ("frames", format!("Reading the frames: {done} of about {total}")),
+            "detect" => ("shots", "Finding where each shot starts".to_string()),
+            "extract" => ("text", format!("Taking out the frames to read: {done} of {total}")),
+            _ => ("text", format!("Reading the text on screen: {done} of {total} frames")),
         };
-        emit(Progress { stage: stage.into(), message, done: Some(done), total: Some(total) })
+        let known = total > 0;
+        emit(Progress { stage: ui.into(), message, done: known.then_some(done), total: known.then_some(total) })
     };
     let opts = BreakdownOptions {
         ffmpeg: env.ffmpeg.clone(),

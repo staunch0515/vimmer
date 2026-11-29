@@ -8,6 +8,7 @@ pub mod beatsync;
 pub mod brand;
 pub mod clip_plan;
 pub mod components;
+pub mod cue_timing;
 pub mod layer;
 pub mod library;
 pub mod look;

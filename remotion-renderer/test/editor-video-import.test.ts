@@ -250,3 +250,35 @@ test("the stages and the clock read as the dialog shows them", () => {
   assert.equal(vi.seconds(4000), "4.0 s");
   assert.equal(vi.partLabel({ part: 1, first: 1, last: 46, scenes: 46, durationMs: 569_000 }, 4), "Part 1 of 4 · scenes 1–46 · 9:29");
 });
+
+test("a row's highlight timed by hand no longer follows the narration's words", async () => {
+  const { reducer } = await import("../editor/src/state.ts");
+  type T = Parameters<typeof reducer>[0]["timeline"];
+  const timeline = {
+    fps: 30,
+    resolution: { width: 1920, height: 1080 },
+    subtitles: [],
+    scenes: [
+      {
+        id: "rows",
+        duration_ms: 9000,
+        text: "",
+        highlights: [],
+        image: null,
+        motion: "static",
+        audio: null,
+        narration: { text: "Plant the seed." },
+        layers: [{ id: "step-1-hl", kind: "shape", x: 0.1, y: 0.2, width: 0.8, height: 0.1, fill: "#fff", start_ms: 500, end_ms: 2000, cue: "Plant the seed." }],
+      },
+    ],
+  } as unknown as T;
+  const start = { timeline, selection: { kind: "none" } as const, history: [], future: [] };
+  const layer = (s: ReturnType<typeof reducer>) => s.timeline.scenes[0].layers![0] as { cue?: string; start_ms?: number; opacity?: number };
+  const faded = reducer(start, { type: "patchLayer", sceneIndex: 0, index: 0, patch: { opacity: 0.5 } });
+  assert.equal(layer(faded).cue, "Plant the seed.", "other changes keep it");
+  const moved = reducer(start, { type: "patchLayer", sceneIndex: 0, index: 0, patch: { start_ms: 1200 } });
+  assert.equal(layer(moved).cue, undefined);
+  assert.equal(layer(moved).start_ms, 1200);
+  const ended = reducer(start, { type: "patchLayer", sceneIndex: 0, index: 0, patch: { end_ms: 3000 } });
+  assert.ok(!("cue" in (layer(ended) as object)));
+});

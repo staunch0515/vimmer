@@ -971,3 +971,19 @@ fn a_clips_heard_speech_becomes_marked_cues_without_split_words() {
     m.words.clear();
     assert!(resolve(&t, &m).scenes[0].subtitles_pending);
 }
+
+#[test]
+fn the_narration_of_a_scene_with_cued_layers_is_recognized_like_a_paged_scenes() {
+    let plain = narrated("a", 4000, "Plant the seed.");
+    let mut cued = narrated("b", 4000, "Plant the seed.");
+    cued.layers = vec![serde_json::from_value(serde_json::json!({"id": "step-1-hl", "kind": "shape", "x": 0.1, "y": 0.1, "width": 0.5, "height": 0.1,
+        "fill": "#ffffff", "start_ms": 500, "end_ms": 1500, "cue": "Plant the seed."}))
+    .unwrap()];
+    let t = timeline_of(vec![plain, cued]);
+    let policy = SubtitlePolicy::of(None);
+    let sources = vec![SpeechSource::at(0, 0, 4000), SpeechSource::at(1, 4000, 8000)];
+    let (out, for_subtitles) = sources_to_recognize(&t, &policy, sources, true);
+    assert_eq!(out.iter().map(|s| s.scene_index).collect::<Vec<_>>(), [1], "only the scene whose layers follow its words");
+    assert_eq!(for_subtitles, 0);
+    assert!(cues_follow(&t, &SpeechSource::at(1, 0, 1)) && !cues_follow(&t, &SpeechSource::at(0, 0, 1)));
+}
