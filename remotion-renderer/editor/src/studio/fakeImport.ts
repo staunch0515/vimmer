@@ -220,7 +220,6 @@ const shortVideo = (): ImportReview => {
     ms: 6000,
     layout: "A",
     speech: `${word}. ${word}.`,
-    uncertain: [`the phonetic line “${sound}” was read from the screen and may be wrong`],
     place: [word, sound, meaning, "", "Lesson 1"],
   });
   return build(
@@ -306,7 +305,6 @@ const longVideo = (): ImportReview => {
       ms: 12_500,
       layout: "A",
       speech: k % 23 === 7 ? null : `${word}. ${word}. ${word}.`,
-      uncertain: [`the phonetic line “/word ${k + 1}/” was read from the screen and may be wrong`],
       place: [word, `/word ${k + 1}/`, `Meaning number ${k + 1}.`, "", lesson],
     });
   }

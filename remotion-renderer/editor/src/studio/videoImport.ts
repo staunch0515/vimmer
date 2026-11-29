@@ -165,6 +165,9 @@ export const flagsOf = (scene: ImportScene, s: DraftScene, lib: ImportLibrarySce
     });
   for (const x of m.shortened) out.push({ kind: "shortened", text: `Shortened: ${x}` });
   for (const x of scene.uncertain) out.push({ kind: "uncertain", text: x });
+  // A phonetic line (R5) is read badly by text recognition: check it where it is kept.
+  const kept = new Set(Object.values(s.values).filter((v): v is string => typeof v === "string"));
+  for (const t of scene.texts) if (t.phonetic && kept.has(t.text)) out.push({ kind: "uncertain", text: `Phonetic line read from the screen, often wrong: “${t.text}”` });
   if (s.speech === null)
     out.push({
       kind: "speech-unknown",
