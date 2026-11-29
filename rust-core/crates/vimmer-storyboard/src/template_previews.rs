@@ -73,3 +73,36 @@ pub fn preview_args(video: &Path, duration_s: f64, portrait: bool, out: &Path) -
     ]
 }
 
+
+/// A library scene's picture: its long side in px, and the most it may weigh.
+pub const SCENE_THUMB_LONG_SIDE: u32 = 480;
+pub const SCENE_THUMB_MAX_BYTES: u64 = 60_000;
+/// A library scene's moving preview: long side, frame rate, and the most it may weigh. Real
+/// speed: a scene is a few seconds long, and its animation is what the preview is for.
+pub const SCENE_PREVIEW_LONG_SIDE: u32 = 400;
+pub const SCENE_PREVIEW_FPS: u32 = 15;
+pub const SCENE_PREVIEW_MAX_BYTES: u64 = 300_000;
+
+/// ffmpeg arguments for a library scene's picture: the frame of `video` at `at_ms`
+/// (`vimmer scene-template previews`, and "Save to my library" from a project's render).
+pub fn scene_thumb_args(video: &Path, at_ms: u64, portrait: bool, out: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-y", "-v", "error", "-ss"].map(String::from).to_vec();
+    a.push(format!("{:.3}", at_ms as f64 / 1000.0));
+    a.extend(["-i".into(), video.display().to_string(), "-frames:v".into(), "1".into(), "-vf".into(), scale(portrait, SCENE_THUMB_LONG_SIDE), "-q:v".into(), "4".into()]);
+    a.push(out.display().to_string());
+    a
+}
+
+/// ffmpeg arguments for a library scene's preview: `video` from `start_ms` for `length_ms`,
+/// silent, H.264.
+pub fn scene_preview_args(video: &Path, start_ms: u64, length_ms: u64, portrait: bool, out: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-y", "-v", "error", "-ss"].map(String::from).to_vec();
+    a.push(format!("{:.3}", start_ms as f64 / 1000.0));
+    a.extend(["-t".into(), format!("{:.3}", length_ms as f64 / 1000.0), "-i".into(), video.display().to_string(), "-an".into(), "-vf".into()]);
+    a.push(format!("fps={SCENE_PREVIEW_FPS},{}", scale(portrait, SCENE_PREVIEW_LONG_SIDE)));
+    for s in ["-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart"] {
+        a.push(s.into());
+    }
+    a.push(out.display().to_string());
+    a
+}

@@ -214,6 +214,17 @@ pub struct SceneTemplateMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster_ms: Option<u64>,
     pub slots: Vec<Slot>,
+    /// A scene the user saved ([`crate::scene_save`]): its own colours by palette name (`bg`,
+    /// `ink`, `soft`, `faint`, `surface`, `edge`, `on_accent`, `accent_text`, `accent_big`).
+    /// In a video of the same look (dark or light) they are used where they still read, so the
+    /// scene looks as it was made; in a video of the other look the palette's own apply. Built-in
+    /// scenes have none, and fill as they always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_colors: Option<BTreeMap<String, String>>,
+    /// The scene keeps its colours as made: it names no look colour and does not adapt (the
+    /// picker says so).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_colors: bool,
 }
 
 /// A scene template read from its folder.
@@ -313,8 +324,76 @@ pub fn readable(color: [u8; 3], on: &[[u8; 3]], toward: [u8; 3], min: f64) -> St
     hex(toward)
 }
 
+/// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` as lowercase `#rrggbb` / `#rrggbbaa` (an opaque
+/// alpha dropped); anything else as it is.
+pub fn normalize_hex(hex: &str) -> String {
+    match parse_hex(hex) {
+        Some([r, g, b, 255]) => format!("#{r:02x}{g:02x}{b:02x}"),
+        Some([r, g, b, a]) => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+        None => hex.to_string(),
+    }
+}
+
+/// The opaque part of a colour (`#rrggbb`).
+pub fn opaque_hex(hex: &str) -> String {
+    match parse_hex(hex) {
+        Some([r, g, b, _]) => format!("#{r:02x}{g:02x}{b:02x}"),
+        None => hex.to_string(),
+    }
+}
+
+/// The palette a scene of look `own` gets with `fit` and `accent`: [`Fit::palette`], and for a
+/// scene the user saved (`own_colors`), its own colours where the video's look is its own and
+/// they still read (text 3:1 on the background, the label on the accent 3:1, the accent's text
+/// colours only while the accent is its own). Every colour comes out as `#rrggbb` (`surface` and
+/// `edge` keep their alpha), so a saved scene may add an alpha to any of them.
+pub fn fitted_palette(own: LookName, own_colors: Option<&BTreeMap<String, String>>, fit: &Fit, accent: &str) -> (LookName, Palette) {
+    let Some(mine) = own_colors else {
+        return fit.palette(own, accent);
+    };
+    // A video with nothing to match (only pictures): the scene's own background.
+    let fit = match (&fit.bg, mine.get("bg")) {
+        (None, Some(bg)) => Fit { bg: Some(bg.clone()), ink: None, soft: None, ..fit.clone() },
+        _ => fit.clone(),
+    };
+    let (look, mut p) = fit.palette(own, accent);
+    let bg = rgb(&p.bg).unwrap_or([0, 0, 0]);
+    let reads = |c: &str, on: [u8; 3]| rgb(c).is_some_and(|c| contrast_ratio(c, on) >= 3.0);
+    if look == own {
+        for (key, slot) in [("ink", &mut p.ink), ("soft", &mut p.soft), ("faint", &mut p.faint)] {
+            if let Some(c) = mine.get(key).filter(|c| reads(c, bg)) {
+                *slot = c.clone();
+            }
+        }
+        for (key, slot) in [("surface", &mut p.surface), ("edge", &mut p.edge)] {
+            if let Some(c) = mine.get(key).filter(|c| parse_hex(c).is_some()) {
+                *slot = c.clone();
+            }
+        }
+        if mine.get("accent").is_some_and(|a| opaque_hex(a) == opaque_hex(accent)) {
+            for (key, slot) in [("accent_text", &mut p.accent_text), ("accent_big", &mut p.accent_big)] {
+                if let Some(c) = mine.get(key).filter(|c| reads(c, bg)) {
+                    *slot = c.clone();
+                }
+            }
+        }
+    }
+    if let (Some(c), Some(a)) = (mine.get("on_accent"), rgb(accent)) {
+        if reads(c, a) {
+            p.on_accent = c.clone();
+        }
+    }
+    for c in [&mut p.bg, &mut p.ink, &mut p.soft, &mut p.faint, &mut p.on_accent, &mut p.accent_text, &mut p.accent_big] {
+        *c = opaque_hex(c);
+    }
+    for c in [&mut p.surface, &mut p.edge] {
+        *c = normalize_hex(c);
+    }
+    (look, p)
+}
+
 /// A full-frame, opaque background shape of a scene, if it draws one.
-fn drawn_background(scene: &Value) -> Option<String> {
+pub fn drawn_background(scene: &Value) -> Option<String> {
     let layers = scene["layers"].as_array()?;
     let full = |l: &Value| {
         let f = |k: &str, d: f64| l[k].as_f64().unwrap_or(d);
@@ -378,13 +457,17 @@ fn sat_light(c: [u8; 3]) -> (f64, f64) {
 }
 
 /// The accent a video already uses: its most frequent clearly colored fill, stroke or text color
-/// (layers at least half opaque, full-frame backgrounds left out); ties go to the first seen.
+/// (layers at least half opaque, full-frame backgrounds and shapes covering a quarter of the frame
+/// or more left out); ties go to the first seen.
 pub fn video_accent(timeline: &Value) -> Option<String> {
     let mut counts: Vec<(String, usize)> = Vec::new();
     for scene in timeline["scenes"].as_array().into_iter().flatten() {
         for l in scene["layers"].as_array().into_iter().flatten() {
+            // A card covering a quarter of the frame or more is a surface, not an accent.
+            let big = l["kind"] == "shape" && l["width"].as_f64().unwrap_or(0.0) * l["height"].as_f64().unwrap_or(0.0) >= 0.25;
             if l["opacity"].as_f64().unwrap_or(1.0) < 0.5
                 || drawn_background(&json!({"layers": [l]})).is_some()
+                || big
             {
                 continue;
             }
@@ -843,11 +926,17 @@ impl SceneTemplate {
                 Unknown::Key(k) => self.invalid(format!("`{k}` is not one of its slots")),
                 Unknown::Value(e) => e,
             })?;
+        // A saved scene may add an alpha to the accent (`{{accent_color}}33`): `#rrggbb`.
+        if self.meta.own_colors.is_some() {
+            if let Some(Value::String(a)) = resolved.get_mut(ACCENT_SLOT) {
+                *a = opaque_hex(a);
+            }
+        }
         let accent = resolved
             .get(ACCENT_SLOT)
             .and_then(Value::as_str)
             .map(str::to_string);
-        let (look, palette) = fit.palette(self.meta.look, accent.as_deref().unwrap_or(""));
+        let (look, palette) = fitted_palette(self.meta.look, self.meta.own_colors.as_ref(), fit, accent.as_deref().unwrap_or(""));
         let p = serde_json::to_value(&palette).expect("serializes");
         for (k, v) in p.as_object().expect("an object") {
             resolved.insert(format!("look.{k}"), v.clone());

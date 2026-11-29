@@ -14,6 +14,15 @@
 //!   real speed, silent, small) into its folder. Arguments after `--` go to the render
 //!   (`-- --tts say`); `--keep DIR` keeps the sample renders. Needs ffmpeg.
 //!
+//! - `save <project-or-timeline> --scene <id> --out <folder>`: saves that scene of a project into
+//!   a scene library of one's own (`folder`, e.g. `<projects>/My scenes`), as the editor's "Save to
+//!   my library…" does (`vimmer_storyboard::scene_save`). `--propose` prints Vimmer's proposal
+//!   (fields, colour roles, whether the colours follow the video) as JSON and saves nothing;
+//!   `--choices file.json` applies corrections (`{"name", "colors": {"#hex": "keep"}, "adapt"}`);
+//!   `--verify` checks the saved scene: inserted back into its video it is the same scene, and in a
+//!   video of the opposite look its texts read, its old background is gone and the colours it
+//!   keeps are kept. `--adapted FILE` writes that opposite-look video, for a look at it.
+//!
 //! The library is `--library DIR`, else `$VIMMER_SCENE_TEMPLATES`, else `scene-templates/` here or
 //! one folder up (the repository's).
 
@@ -100,6 +109,29 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Save one scene of a project into a scene library of your own.
+    Save {
+        /// The project folder (or its timeline.json).
+        project: PathBuf,
+        /// The scene's id.
+        #[arg(long)]
+        scene: String,
+        /// The library folder to save into (a new folder in it).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Print the proposal as JSON and save nothing.
+        #[arg(long)]
+        propose: bool,
+        /// A JSON file of corrections (`SceneChoices`).
+        #[arg(long)]
+        choices: Option<PathBuf>,
+        /// Check the saved scene (round trip and the opposite look).
+        #[arg(long)]
+        verify: bool,
+        /// With --verify: write a timeline of the opposite-look video with the scene here.
+        #[arg(long)]
+        adapted: Option<PathBuf>,
+    },
     /// Render the samples and write each scene template's pictures and previews into its folder.
     Previews {
         /// Scene template ids; none: every one.
@@ -113,78 +145,84 @@ enum Command {
     },
 }
 
-/// The picker's picture: its long side in px, and the most it may weigh.
-pub const THUMB_LONG_SIDE: u32 = 480;
-pub const THUMB_MAX_BYTES: u64 = 60_000;
-/// The moving preview: long side, frame rate, and the most it may weigh. Real speed: a scene is
-/// a few seconds long, and its animation is what the preview is for.
-pub const PREVIEW_LONG_SIDE: u32 = 400;
-pub const PREVIEW_FPS: u32 = 15;
-pub const PREVIEW_MAX_BYTES: u64 = 300_000;
-
-fn scale(format: Format, long: u32) -> String {
-    match format {
-        Format::Portrait => format!("scale=-2:{long}:flags=lanczos"),
-        Format::Landscape => format!("scale={long}:-2:flags=lanczos"),
-    }
-}
+use vimmer_storyboard::template_previews::{SCENE_PREVIEW_MAX_BYTES as PREVIEW_MAX_BYTES, SCENE_THUMB_MAX_BYTES as THUMB_MAX_BYTES};
 
 /// ffmpeg arguments for the picture: the frame of `video` at `at_ms`.
 pub fn thumb_args(video: &Path, at_ms: u64, format: Format, out: &Path) -> Vec<String> {
-    let mut a: Vec<String> = ["-y", "-v", "error", "-ss"].map(String::from).to_vec();
-    a.push(format!("{:.3}", at_ms as f64 / 1000.0));
-    a.extend([
-        "-i".into(),
-        video.display().to_string(),
-        "-frames:v".into(),
-        "1".into(),
-        "-vf".into(),
-        scale(format, THUMB_LONG_SIDE),
-        "-q:v".into(),
-        "4".into(),
-    ]);
-    a.push(out.display().to_string());
-    a
+    vimmer_storyboard::template_previews::scene_thumb_args(video, at_ms, format == Format::Portrait, out)
 }
 
 /// ffmpeg arguments for the preview: `video` from `start_ms` for `length_ms`, silent, H.264.
-pub fn preview_args(
-    video: &Path,
-    start_ms: u64,
-    length_ms: u64,
-    format: Format,
-    out: &Path,
-) -> Vec<String> {
-    let mut a: Vec<String> = ["-y", "-v", "error", "-ss"].map(String::from).to_vec();
-    a.push(format!("{:.3}", start_ms as f64 / 1000.0));
-    a.extend([
-        "-t".into(),
-        format!("{:.3}", length_ms as f64 / 1000.0),
-        "-i".into(),
-        video.display().to_string(),
-        "-an".into(),
-        "-vf".into(),
-    ]);
-    a.push(format!(
-        "fps={PREVIEW_FPS},{}",
-        scale(format, PREVIEW_LONG_SIDE)
-    ));
-    for s in [
-        "-c:v",
-        "libx264",
-        "-preset",
-        "slow",
-        "-crf",
-        "28",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-    ] {
-        a.push(s.into());
+pub fn preview_args(video: &Path, start_ms: u64, length_ms: u64, format: Format, out: &Path) -> Vec<String> {
+    vimmer_storyboard::template_previews::scene_preview_args(video, start_ms, length_ms, format == Format::Portrait, out)
+}
+
+fn save(project: &Path, scene: &str, out: Option<&Path>, propose: bool, choices: Option<&Path>, verify: bool, adapted: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
+    use vimmer_storyboard::scene_save;
+    let (timeline, dir, info) = scene_save::read_project(project)?;
+    let choices: scene_save::SceneChoices = match choices {
+        Some(p) => serde_json::from_str(&std::fs::read_to_string(p)?).map_err(|e| format!("{} is not a choices file: {e}", p.display()))?,
+        None => Default::default(),
+    };
+    let p = scene_save::apply(scene_save::propose(&timeline, scene, &info)?, &choices);
+    if propose {
+        println!("{}", serde_json::to_string_pretty(&p)?);
+        return Ok(());
     }
-    a.push(out.display().to_string());
-    a
+    let out = out.ok_or("--out <folder> names the library to save into")?;
+    let (t, saved) = scene_save::save(&p, &dir, out)?;
+    println!(
+        "saved “{}” as {} ({} field(s), {} file(s), {})",
+        saved.name,
+        saved.dir,
+        saved.fields,
+        saved.files,
+        if saved.adapt { "its colours follow the video" } else { "it keeps its own colours" }
+    );
+    for c in &p.colors {
+        println!("  {:<10} {:<20} {}{}", c.color, c.role.label(), c.why, if c.sure { "" } else { " (not sure)" });
+    }
+    for r in &p.reasons {
+        println!("  kept because: {r}");
+    }
+    for n in &p.notes {
+        println!("  note: {n}");
+    }
+    if verify {
+        let work = std::env::temp_dir().join(format!("vimmer-scene-verify-{}", std::process::id()));
+        let v = scene_save::verify(&timeline, &dir, scene, &t, &work)?;
+        let _ = std::fs::remove_dir_all(&work);
+        if let Some(path) = adapted {
+            let mut host = scene_save::contrast_video(p.format, &scene_save::contrast_look(t.meta.look, t.slot(scene_template::ACCENT_SLOT).and_then(|s| s.example.as_str())));
+            scene_template::insert(&mut host, Some(0), v.adapted.clone());
+            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)?;
+            }
+            t.copy_assets(path.parent().unwrap_or(Path::new(".")))?;
+            std::fs::write(path, serde_json::to_string_pretty(&host)? + "\n")?;
+            println!("wrote the opposite-look video to {}", path.display());
+        }
+        if v.round_trip.is_empty() {
+            println!("round trip: inserted back into its video, it is the same scene");
+        } else {
+            println!("round trip: it differs:");
+            for d in &v.round_trip {
+                println!("  {d}");
+            }
+        }
+        if v.adaptation.is_empty() {
+            println!("opposite look: every text reads, the old background is gone, kept colours are kept");
+        } else {
+            println!("opposite look: problems:");
+            for d in &v.adaptation {
+                println!("  {d}");
+            }
+        }
+        if !v.round_trip.is_empty() || !v.adaptation.is_empty() {
+            return Err("the saved scene did not pass the check".into());
+        }
+    }
+    Ok(())
 }
 
 /// A scene of a sample: its template id, where it starts and how long it lasts (ms).
@@ -392,6 +430,7 @@ fn run(cli: SceneCli) -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
+        Command::Save { project, scene, out, propose, choices, verify, adapted } => save(&project, &scene, out.as_deref(), propose, choices.as_deref(), verify, adapted.as_deref()),
         Command::Previews {
             ids,
             keep,
