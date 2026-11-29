@@ -12,7 +12,8 @@ const msToFrames = (ms: number, fps: number): number => Math.round((ms * fps) / 
 // `value` with `decimals` decimals, `separator` between groups of three integer digits and
 // `decimalMark` before the decimals; "-" before the prefix for negatives, never "-0". Uses
 // toFixed (exact, locale-free), never toLocaleString / Intl, so the text does not depend on the
-// machine's locale.
+// machine's locale. A word next to the number is spaced from it ("102 people", "USD 5",
+// "¥49,500 and up"); a sign or one letter is not ("50%", "3x", "1.2K", "102位").
 export const formatNumber = (
   value: number,
   decimals: number,
@@ -31,7 +32,9 @@ export const formatNumber = (
     if (i > 0 && (int.length - i) % 3 === 0) grouped += separator;
     grouped += int[i];
   }
-  return `${negative ? "-" : ""}${prefix}${grouped}${frac ? decimalMark + frac : ""}${suffix}`;
+  const before = /[A-Za-z]{2}$/.test(prefix) ? `${prefix} ` : prefix;
+  const after = /^[A-Za-z]{2}/.test(suffix) ? ` ${suffix}` : suffix;
+  return `${negative ? "-" : ""}${before}${grouped}${frac ? decimalMark + frac : ""}${after}`;
 };
 
 // Frames an animation of `durationMs` takes, or, without a duration, the layer's frames before its

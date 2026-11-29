@@ -294,6 +294,12 @@ test("numbers are formatted without the machine's locale", () => {
   assert.equal(formatNumber(1234567, 0, " ", ",", "", " €"), "1 234 567 €");
   assert.equal(formatNumber(999, 0), "999");
   assert.equal(formatNumber(1000, 0), "1,000");
+  assert.equal(formatNumber(102, 0, ",", ".", "", "people"), "102 people");
+  assert.equal(formatNumber(49500, 0, ",", ".", "¥", "and up"), "¥49,500 and up");
+  assert.equal(formatNumber(5, 0, ",", ".", "USD", ""), "USD 5");
+  assert.equal(formatNumber(3, 0, ",", ".", "", "x"), "3x");
+  assert.equal(formatNumber(102, 0, ",", ".", "", "位"), "102位");
+  assert.equal(formatNumber(50, 0, ",", ".", "", "%"), "50%");
   assert.equal(formatNumber(-1500.26, 1, ".", ",", "", "%"), "-1.500,3%");
   assert.equal(formatNumber(-0.004, 2), "0.00");
   assert.equal(formatNumber(0, 0), "0");
