@@ -2050,7 +2050,8 @@ Slots are the video templates' slots (same kinds, `video` included, limits and f
   background's lightness picks the dark or light palette for the text colors, with the brand's
   `text` / `muted_text` where they read on it (4.5:1). The **accent** (when the field is left
   blank; the field shows it) is the brand's `primary`, else the accent the video already uses
-  most (the most frequent clearly colored fill, stroke or text color), else the template's example.
+  most (the most frequent clearly colored fill, stroke or text color; full-frame backgrounds and
+  shapes covering a quarter of the frame or more are surfaces, not accents), else the template's example.
   Text in the accent uses `look.accent_text` / `accent_big`: the accent itself where it reads
   (4.5:1 / 3:1 for large text), else lightened or darkened until it does; a label on the accent
   is white or near-black, whichever reads. **Fonts** are never named: headlines say
@@ -2158,6 +2159,78 @@ file it names is copied into the project at the same relative path (from next to
 first, then from `public/`), so the timeline itself is stored unchanged; library music and URLs
 stay references. Nothing is moved or deleted in the old place. Old MP4s join a project through
 **Add video…**.
+
+#### Save a scene to my library ("My scenes")
+
+A scene you made can join your own scene library and be used in any video, filled with new words
+and pictures, like a ready-made one. In the Scene tab of a project, **Save to my library…** (under
+the scene master buttons) opens a review (`propose_scene_save` / `save_scene_to_library`,
+`vimmer-storyboard` `scene_save.rs`; local rules, nothing is sent):
+
+- **Before and after.** At the top, the scene as it is ("In this video") and the same scene in a
+  video of the opposite look: light for a dark scene, dark for a light one, with an accent of another
+  hue and another font, drawn by the real render components. It stays in view while you change
+  anything below; a line under it says whether every text still reads there (4.5:1, 3:1 for large
+  text) and names the ones that do not.
+- **Colours.** Each colour the scene draws, with a swatch and a role you change with one click:
+  *Background*, *Main text*, *Secondary text*, *Accent*, *Text on the accent*, *Card or line*,
+  *Keep this colour*. A role becomes the `{{look.*}}` placeholder the built-in scenes use (or
+  `{{accent_color}}`), keeping the colour's own alpha (`{{accent_color}}33` is a tint of the
+  accent). Pictures and clips, and anything drawn on them, never change. Or choose **Keep this
+  scene's own colours**: the scene is saved with its colours as they are (`fixed_colors`), and the
+  picker marks it "Own colours".
+- **How roles are proposed.** The full-frame background shape is the background (a scene that
+  showed the frame's colour gets that colour as a background of its own); a colour equal to the
+  brand's `primary` / `accent` is the accent, else the only strong colour, else the one the rest
+  of the video uses most (otherwise the most used one, marked "not sure"); a second strong colour
+  is kept; text on the accent is *Text on the accent*; a neutral text colour that reads best on the
+  background is the main text, quieter ones secondary; a see-through neutral, or a card a shade off
+  the background, is a card; text on a kept colour is kept with it. **Default**: the colours follow
+  the video only when the background is known (not a picture), every colour that covers 2 % of the
+  frame or is used for text has a sure role, and on the opposite look every text that read before
+  still reads. Otherwise the review proposes keeping the scene's own colours and says why.
+- **Its own colours in a video like it.** The saved scene remembers the colour each role had
+  (`own_colors` in `scene-template.json`). In a video of the same look (dark or light) they are used
+  where they still read (3:1), so the scene inserted back into its own video is the same scene; in a
+  video of the other look the palette's colours apply. Built-in scenes have no `own_colors` and fill
+  exactly as before.
+- **Fields** follow the "Save as template" rules on this one scene (texts, numbers, pictures and
+  clips with this scene's content as examples; labels, numbering and symbols stay). The spoken line
+  is an optional field that starts **empty**, like every built-in library scene: the old sentence
+  would be wrong in another video. A scene master's instance is saved as its master's design with
+  this instance's content (the master's slot labels name the fields). A layer that runs along the
+  whole video (a progress bar) is left out.
+- **Fonts** follow the video's brand fonts: a layer names a font role (`heading` / `body`), never a
+  family, as in every library scene.
+- **Format.** The scene is saved in the format it was made in and offered only there (the picker
+  says so): a 16:9 and a 9:16 layout differ in more than size, and no sound automatic re-layout
+  exists (the built-in scenes are laid out by hand for each format).
+- **Picture.** When the project has a render newer than its last change, the picture and moving
+  preview are cut from the render where the scene is; otherwise the picker draws the scene itself
+  (with the render components) as its picture. `vimmer scene-template previews --library "<projects
+  folder>/My scenes" <id>` renders a moving preview for one later.
+
+User scenes live in **`<projects folder>/My scenes/`**, next to `My templates/`, one folder each,
+in the built-in library's format (`my-<name>/scene-template.json`, `landscape.json` or
+`portrait.json`, `assets/scene-library/my-<name>/…` with files named by their content). Share one
+by copying its folder there. **+ Scene** lists them first under **My scenes**, with **Rename…**,
+**Show in Finder** and **Delete…** (to the Trash, after a confirmation; built-in scenes cannot be
+deleted); a folder there that is not a usable scene is reported in the picker and never breaks it.
+Inserting one (plain or as a master) is the built-in path; only the folder differs (ids `my:<folder>`).
+
+From the command line:
+
+```bash
+# The proposal (fields, colour roles, whether the colours follow the video) as JSON
+vimmer scene-template save ~/Documents/Vimmer/launch --scene feature-2 --propose
+# Save it, with corrections, and check it: inserted back into its video it is the same scene;
+# in a video of the opposite look every text reads, the old background is gone, kept colours stay
+vimmer scene-template save ~/Documents/Vimmer/launch --scene feature-2 --out ~/Documents/Vimmer/"My scenes" \
+  --choices choices.json --verify --adapted /tmp/adapted/timeline.json
+```
+
+`choices.json` holds only corrections: `{"name": "Feature card", "adapt": true, "colors": {"#0ea5e9":
+"accent"}, "fields": {"feature_2_title": {"label": "Heading"}}}`.
 
 ### Plain timeline files
 
