@@ -1094,7 +1094,9 @@ pub fn propose_prepared(timeline: &Value, prepared: &Prepared, info: &ProjectInf
     let a = analyze(timeline, scene, format);
     let contrast = contrast_look(a.own.look, a.own.accent.as_deref());
     let reasons = reasons_of(scene, &a.colors, a.picture, format, &a.own, &contrast);
-    let first_text = fields.iter().find(|f| f.kind == SlotKind::Text && f.keep).and_then(|f| f.example.as_str()).map(str::to_string);
+    // The line that says most: a text of a few words, else the first one.
+    let texts: Vec<&str> = fields.iter().filter(|f| f.kind == SlotKind::Text && f.keep).filter_map(|f| f.example.as_str()).collect();
+    let first_text = texts.iter().find(|t| t.split_whitespace().count() >= 2).or(texts.first()).map(|t| t.to_string());
     let name = prepared
         .master
         .as_ref()

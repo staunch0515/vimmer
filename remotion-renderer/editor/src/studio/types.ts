@@ -518,7 +518,13 @@ export type TemplateFillArgs = { templateId: string; description: string; langua
 export type SceneFormat = "landscape" | "portrait";
 
 /** One format's version of a scene template. */
-export type SceneVariant = { durationMs: number; thumb: string | null; preview: string | null };
+export type SceneVariant = {
+  durationMs: number;
+  thumb: string | null;
+  preview: string | null;
+  /** One of the user's scenes without a picture: the scene filled with its examples, which the picker draws (files relative to the scene's `dir`). */
+  still?: Record<string, unknown> | null;
+};
 
 /** A ready-made scene with places to fill (`vimmer_storyboard::scene_template`). */
 export type SceneTemplateInfo = {
@@ -532,6 +538,12 @@ export type SceneTemplateInfo = {
   slots: TemplateSlot[];
   /** Its versions; it is offered only for these formats. */
   formats: Partial<Record<SceneFormat, SceneVariant>>;
+  /** One of the user's own scenes ("My scenes"; id `my:<folder>`): can be renamed and deleted. */
+  mine?: boolean;
+  /** It keeps its own colours: it does not follow the video it joins. */
+  fixedColors?: boolean;
+  /** Its folder (where its files are). */
+  dir?: string;
 };
 
 /** What a scene inserted at a place takes from the video (`scene_template::Fit`). */
@@ -547,7 +559,85 @@ export type SceneFit = {
   accentFrom: "brand" | "video" | null;
 };
 
-export type SceneLibrary = { templates: SceneTemplateInfo[]; format: SceneFormat; fit: SceneFit };
+export type SceneLibrary = {
+  templates: SceneTemplateInfo[];
+  format: SceneFormat;
+  fit: SceneFit;
+  /** Folders of "My scenes" that are not usable scenes, and why. */
+  problems?: BrokenTemplate[];
+  /** Where the user's scenes are. */
+  mine?: string | null;
+};
+
+// ---- Save to my library (desktop `my_scenes.rs`, vimmer-storyboard `scene_save`) -------------
+
+/** What a colour of a scene is for. */
+export type ColorRole = "background" | "text" | "secondary" | "accent" | "on_accent" | "panel" | "keep";
+
+/** One place a colour is used. */
+export type ColorSite = {
+  /** JSON pointer from the scene (`/layers/3/color`). */
+  place: string;
+  kind: "fill" | "stroke" | "text" | "box" | "decor";
+  layer: string;
+  big: boolean;
+  /** For a text: the place of the fill behind it; absent: the background. */
+  behind?: string;
+  overPicture: boolean;
+  /** What it becomes on the contrasting look, per role. */
+  contrast: Record<ColorRole, string>;
+};
+
+export type ColorProposal = {
+  color: string;
+  role: ColorRole;
+  sure: boolean;
+  why: string;
+  area: number;
+  text: boolean;
+  roles: ColorRole[];
+  sites: ColorSite[];
+};
+
+export type LookPreview = { look: "dark" | "light"; bg: string; accent?: string; font?: string };
+
+/** What Vimmer proposes for saving one scene to the user's library. */
+export type SceneSaveProposal = {
+  name: string;
+  summary: string;
+  sceneId: string;
+  format: SceneFormat;
+  durationMs: number;
+  /** The scene as it will be saved, with this scene's content and colours. */
+  scene: Record<string, unknown>;
+  fields: ProposedField[];
+  colors: ColorProposal[];
+  /** Proposed: the colours follow the video it joins. */
+  adapt: boolean;
+  /** Why the colours are kept by default. */
+  reasons: string[];
+  own: LookPreview;
+  contrast: LookPreview;
+  master?: string;
+  narration?: string;
+  addedBackground?: string;
+  picture: boolean;
+  notes: string[];
+};
+
+export type SceneSaveChoices = {
+  name?: string;
+  summary?: string;
+  fields?: Record<string, { keep?: boolean; label?: string; max?: number }>;
+  colors?: Record<string, ColorRole>;
+  adapt?: boolean;
+};
+
+export type SceneSaveView = { proposal: SceneSaveProposal; folder: string; render: string | null };
+
+export type SaveSceneArgs = { dir: string; timelineJson: string; sceneId: string; choices: SceneSaveChoices; startMs: number | null; saved: boolean };
+
+export type SavedScene = { scene: SceneTemplateInfo; fields: number; adapt: boolean; notes: string[] };
 
 /**
  * A filled scene, for the editor to insert. Asked for as a master (`asMaster`): `master` is the

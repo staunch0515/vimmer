@@ -38,6 +38,8 @@ type Props = {
    * assignSceneClip). Missing: the clip is only set.
    */
   onSceneClip?: (index: number, path: string) => void;
+  /** "Save to my library…" on a scene (desktop app, a project open). Missing: no button. */
+  onSaveToLibrary?: (index: number) => void;
   beats: DetectedBeats | null;
   beatStatus: BeatStatus;
   onDetectBeats: () => void;

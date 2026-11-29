@@ -7,10 +7,38 @@ import type { FilledScene, SceneFit, SceneFormat, SceneLibrary, SceneTemplateInf
 
 type Json = any;
 
-type Meta = { id: string; name: string; summary: string; description: string; category: string; formats: string[]; look: string; slots: unknown[] };
-type Entry = { meta: Meta; landscape?: { scene: Json; thumb: string; preview: string }; portrait?: { scene: Json; thumb: string; preview: string } };
+type Meta = { id: string; name: string; summary: string; description: string; category: string; formats: string[]; look: string; slots: unknown[]; own_colors?: Record<string, string>; fixed_colors?: boolean };
+type Variant = { scene: Json; thumb: string | null; preview: string | null; still?: Json };
+export type FakeSceneEntry = { meta: Meta; landscape?: Variant; portrait?: Variant; mine?: boolean };
+type Entry = FakeSceneEntry;
 
 const entries = shippedScenes as unknown as Entry[];
+
+// "My scenes" in the mock: what "Save to my library" saved (fakeSaveScene.ts), and whether a broken
+// folder is shown there.
+let mineEntries: Entry[] = [];
+let mineProblems: { folder: string; why: string }[] = [];
+export const fakeMine = {
+  add: (e: Entry) => {
+    mineEntries = [...mineEntries, { ...e, mine: true }].sort((a, b) => a.meta.name.localeCompare(b.meta.name));
+  },
+  ids: () => mineEntries.map((e) => e.meta.id),
+  find: (id: string) => mineEntries.find((e) => `my:${e.meta.id}` === id),
+  rename: (id: string, name: string) => {
+    const e = mineEntries.find((x) => `my:${x.meta.id}` === id);
+    if (!e) throw new Error("Only your own scenes can be renamed.");
+    if (!name.trim()) throw new Error("A scene needs a name.");
+    e.meta = { ...e.meta, name: name.trim() };
+    return info(e);
+  },
+  remove: (id: string) => {
+    if (!mineEntries.some((x) => `my:${x.meta.id}` === id)) throw new Error("Only your own scenes can be deleted.");
+    mineEntries = mineEntries.filter((x) => `my:${x.meta.id}` !== id);
+  },
+  setProblems: (p: { folder: string; why: string }[]) => {
+    mineProblems = p;
+  },
+};
 
 const info = (e: Entry): SceneTemplateInfo => ({
   id: e.meta.id,
@@ -21,8 +49,12 @@ const info = (e: Entry): SceneTemplateInfo => ({
   look: e.meta.look as "dark" | "light",
   slots: e.meta.slots as TemplateSlot[],
   formats: Object.fromEntries(
-    (["landscape", "portrait"] as const).filter((f) => e[f]).map((f) => [f, { durationMs: e[f]!.scene.duration_ms as number, thumb: e[f]!.thumb, preview: e[f]!.preview }]),
+    (["landscape", "portrait"] as const)
+      .filter((f) => e[f])
+      .map((f) => [f, { durationMs: e[f]!.scene.duration_ms as number, thumb: e[f]!.thumb, preview: e[f]!.preview, ...(e[f]!.still ? { still: e[f]!.still } : {}) }]),
   ),
+  ...(e.mine ? { id: `my:${e.meta.id}`, mine: true, category: "My scenes", dir: "/" } : {}),
+  ...(e.meta.fixed_colors ? { fixedColors: true } : {}),
 });
 
 /** Every shipped scene template, as `scene_library` lists them. A test checks none is missing. */
@@ -46,7 +78,7 @@ const contrast = (a: number[], b: number[]) => {
 };
 const hex = (c: number[]) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 const over = (top: number[], under: number[]) => under.map((u, i) => top[i] * (top[3] / 255) + u * (1 - top[3] / 255));
-const readable = (color: number[], on: number[][], toward: number[], min: number): string => {
+export const readable = (color: number[], on: number[][], toward: number[], min: number): string => {
   for (let step = 0; step <= 20; step++) {
     const c = color.slice(0, 3).map((v, i) => Math.round(v * (1 - step / 20) + toward[i] * (step / 20)));
     if (on.every((b) => contrast(c, b) >= min)) return hex(c);
@@ -54,7 +86,7 @@ const readable = (color: number[], on: number[][], toward: number[], min: number
   return hex(toward);
 };
 
-const PALETTES = {
+export const PALETTES = {
   dark: { bg: "#0b0b12", ink: "#fafafa", soft: "#d4d4d8", faint: "#a1a1aa", surface: "#ffffff0f", edge: "#ffffff26" },
   light: { bg: "#f4efe6", ink: "#161412", soft: "#4f4943", faint: "#6b635b", surface: "#ffffffb8", edge: "#1614121f" },
 };
@@ -82,7 +114,8 @@ const videoAccent = (t: Json): string | null => {
   const counts = new Map<string, number>();
   for (const s of t.scenes ?? [])
     for (const l of s.layers ?? []) {
-      if ((l.opacity ?? 1) < 0.5 || drawnBackground({ layers: [l] })) continue;
+      // A card covering a quarter of the frame or more is a surface, not an accent.
+      if ((l.opacity ?? 1) < 0.5 || drawnBackground({ layers: [l] }) || (l.kind === "shape" && (l.width ?? 0) * (l.height ?? 0) >= 0.25)) continue;
       for (const key of ["fill", "stroke", "color"]) {
         const c = rgba(l[key]);
         if (!c || c[3] < 128) continue;
@@ -133,13 +166,13 @@ const formatOf = (t: Json): SceneFormat => ((t.resolution?.height ?? 0) > (t.res
 
 export const fakeSceneLibrary = (timelineJson: string, after: number | null): SceneLibrary => {
   const t = JSON.parse(timelineJson);
-  return { templates: fakeSceneTemplates, format: formatOf(t), fit: fakeFit(t, after) };
+  return { templates: [...fakeSceneTemplates, ...mineEntries.map(info)], format: formatOf(t), fit: fakeFit(t, after), problems: mineProblems, mine: "/Users/you/Documents/Vimmer/My scenes" };
 };
 
 export const fakeFillScene = (timelineJson: string, templateId: string, values: TemplateValues, after: number | null, asMaster = false): Omit<FilledScene, "copied"> & { files: string[] } => {
   const t = JSON.parse(timelineJson);
   const format = formatOf(t);
-  const e = entries.find((x) => x.meta.id === templateId);
+  const e = entries.find((x) => x.meta.id === templateId) ?? fakeMine.find(templateId);
   if (!e) throw new Error(`\`${templateId}\` is not a scene template`);
   const variant = e[format];
   if (!variant) throw new Error(`template \`${templateId}\`: it has no ${format} version`);
@@ -170,6 +203,17 @@ export const fakeFillScene = (timelineJson: string, templateId: string, values: 
   p.on_accent = contrast([255, 255, 255], a) >= 3 ? "#ffffff" : "#161412";
   p.accent_text = readable(a, [under, card], toward, 4.5);
   p.accent_big = readable(a, [under, card], toward, 3);
+  // A scene the user saved: its own colours in a video of its own look, where they read.
+  const own = e.meta.own_colors;
+  if (own) {
+    const bgNow = rgba(p.bg)!;
+    if (look === e.meta.look) {
+      for (const k of ["ink", "soft", "faint"]) if (own[k] && contrast(rgba(own[k])!, bgNow) >= 3) p[k] = own[k];
+      for (const k of ["surface", "edge"]) if (own[k]) p[k] = own[k];
+      if (own.accent && own.accent.toLowerCase() === accent.toLowerCase().slice(0, 7)) for (const k of ["accent_text", "accent_big"]) if (own[k]) p[k] = own[k];
+    }
+    if (own.on_accent && contrast(rgba(own.on_accent)!, a) >= 3) p.on_accent = own.on_accent;
+  }
   for (const [k, v] of Object.entries(p)) resolved[`look.${k}`] = v;
   const walkWith = (map: Record<string, string | number>) => {
     const walk = (v: Json): Json => {
@@ -192,8 +236,8 @@ export const fakeFillScene = (timelineJson: string, templateId: string, values: 
     for (const s of content) keep[s.id] = `[[${s.id}]]`;
     const { id: _id, ...def } = walkWith(keep)(variant.scene);
     const masters = new Set<string>((t.components?.scenes ?? []).map((m: Json) => m.id));
-    let mid = templateId;
-    for (let n = 2; masters.has(mid); n++) mid = `${templateId}-${n}`;
+    let mid = e.meta.id;
+    for (let n = 2; masters.has(mid); n++) mid = `${e.meta.id}-${n}`;
     const taken = new Set((t.scenes ?? []).map((s: Json) => s.id));
     let sid = mid;
     for (let n = 2; taken.has(sid); n++) sid = `${mid}-${n}`;
@@ -204,8 +248,8 @@ export const fakeFillScene = (timelineJson: string, templateId: string, values: 
   scene.layers = (scene.layers ?? []).filter((l: Json) => !(l.kind === "text" && typeof l.text === "string" && l.text.trim() === ""));
   if (typeof scene.narration?.text === "string" && scene.narration.text.trim() === "") delete scene.narration;
   const taken = new Set((t.scenes ?? []).map((s: Json) => s.id));
-  let id = templateId;
-  for (let n = 2; taken.has(id); n++) id = `${templateId}-${n}`;
+  let id = e.meta.id;
+  for (let n = 2; taken.has(id); n++) id = `${e.meta.id}-${n}`;
   scene.id = id;
   return { scene, look, accent, files };
 };

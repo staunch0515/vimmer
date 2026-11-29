@@ -1,0 +1,378 @@
+{
+  "name": "Garden",
+  "summary": "From a project: The garden opens in May",
+  "sceneId": "garden",
+  "format": "landscape",
+  "durationMs": 5000,
+  "scene": {
+    "duration_ms": 5000,
+    "highlights": [],
+    "id": "garden",
+    "image": null,
+    "layers": [
+      {
+        "fill": "#f4efe6",
+        "height": 1,
+        "id": "bg",
+        "kind": "shape",
+        "width": 1,
+        "x": 0,
+        "y": 0,
+        "z": -10
+      },
+      {
+        "fit": "cover",
+        "height": 1,
+        "id": "photo",
+        "kind": "image",
+        "src": "media/garden.jpg",
+        "width": 0.5,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "color": "#d9381e",
+        "font_size": 0.03,
+        "id": "kicker",
+        "kind": "text",
+        "text": "OPEN DAYS",
+        "weight": 700,
+        "width": 0.38,
+        "x": 0.56,
+        "y": 0.22
+      },
+      {
+        "color": "#161412",
+        "font": "heading",
+        "font_size": 0.065,
+        "id": "title",
+        "kind": "text",
+        "text": "The garden opens in May",
+        "weight": 700,
+        "width": 0.38,
+        "x": 0.56,
+        "y": 0.3
+      },
+      {
+        "height": 0,
+        "id": "rule",
+        "kind": "shape",
+        "shape": "line",
+        "stroke": "#d9381e",
+        "stroke_width": 0.005,
+        "width": 0.12,
+        "x": 0.56,
+        "y": 0.55
+      },
+      {
+        "color": "#4f4943",
+        "font_size": 0.034,
+        "id": "body",
+        "kind": "text",
+        "text": "Saturdays and Sundays, ten to five.",
+        "width": 0.38,
+        "x": 0.56,
+        "y": 0.6
+      },
+      {
+        "color": "#ffffff",
+        "font_size": 0.028,
+        "id": "caption",
+        "kind": "text",
+        "text": "The rose walk",
+        "width": 0.44,
+        "x": 0.03,
+        "y": 0.9
+      }
+    ],
+    "motion": "static",
+    "narration": {
+      "text": "",
+      "voice": null
+    },
+    "text": null
+  },
+  "fields": [
+    {
+      "id": "garden_photo",
+      "label": "Photo",
+      "kind": "image",
+      "example": "media/garden.jpg",
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/1/src"
+      ]
+    },
+    {
+      "id": "garden_kicker",
+      "label": "Line above the title",
+      "kind": "text",
+      "example": "OPEN DAYS",
+      "max": 20.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": false,
+      "scenes": [],
+      "why": "A heading of the design",
+      "places": [
+        "/layers/2/text"
+      ]
+    },
+    {
+      "id": "garden_title",
+      "label": "Title",
+      "kind": "text",
+      "example": "The garden opens in May",
+      "max": 34.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/3/text"
+      ]
+    },
+    {
+      "id": "garden_body",
+      "label": "Text",
+      "kind": "text",
+      "example": "Saturdays and Sundays, ten to five.",
+      "max": 55.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/5/text"
+      ]
+    },
+    {
+      "id": "garden_caption",
+      "label": "Caption",
+      "kind": "text",
+      "example": "The rose walk",
+      "max": 25.0,
+      "spoken": false,
+      "alsoSpoken": false,
+      "required": true,
+      "keep": true,
+      "scenes": [],
+      "places": [
+        "/layers/6/text"
+      ]
+    }
+  ],
+  "colors": [
+    {
+      "color": "#f4efe6",
+      "role": "background",
+      "sure": true,
+      "why": "The full-frame background",
+      "area": 1.0,
+      "text": false,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "panel",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/0/fill",
+          "kind": "fill",
+          "layer": "bg",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#f4efe6",
+            "panel": "#ffffff0f",
+            "keep": "#f4efe6"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#d9381e",
+      "role": "accent",
+      "sure": true,
+      "why": "Text in the accent colour",
+      "area": 0.005,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/2/color",
+          "kind": "text",
+          "layer": "kicker",
+          "big": false,
+          "behind": "/layers/0/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#5182ef",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#d9381e"
+          }
+        },
+        {
+          "place": "/layers/4/stroke",
+          "kind": "stroke",
+          "layer": "rule",
+          "big": true,
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#a1a1aa",
+            "accent": "#2563eb",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff26",
+            "keep": "#d9381e"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#161412",
+      "role": "text",
+      "sure": true,
+      "why": "The scene's main text colour",
+      "area": 0.03,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/3/color",
+          "kind": "text",
+          "layer": "title",
+          "big": true,
+          "behind": "/layers/0/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#2563eb",
+            "on_accent": "#161412",
+            "panel": "#ffffff0f",
+            "keep": "#161412"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#4f4943",
+      "role": "secondary",
+      "sure": true,
+      "why": "Quieter than the main text",
+      "area": 0.013,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "on_accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/5/color",
+          "kind": "text",
+          "layer": "body",
+          "big": false,
+          "behind": "/layers/0/fill",
+          "overPicture": false,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#5182ef",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#4f4943"
+          }
+        }
+      ]
+    },
+    {
+      "color": "#ffffff",
+      "role": "keep",
+      "sure": true,
+      "why": "On a picture, whose colours never change",
+      "area": 0.003,
+      "text": true,
+      "roles": [
+        "background",
+        "text",
+        "secondary",
+        "accent",
+        "keep"
+      ],
+      "sites": [
+        {
+          "place": "/layers/6/color",
+          "kind": "text",
+          "layer": "caption",
+          "big": false,
+          "overPicture": true,
+          "contrast": {
+            "background": "#0b0b12",
+            "text": "#fafafa",
+            "secondary": "#d4d4d8",
+            "accent": "#5182ef",
+            "on_accent": "#ffffff",
+            "panel": "#ffffff0f",
+            "keep": "#ffffff"
+          }
+        }
+      ]
+    }
+  ],
+  "adapt": true,
+  "reasons": [],
+  "own": {
+    "look": "light",
+    "bg": "#f4efe6",
+    "accent": "#d9381e"
+  },
+  "contrast": {
+    "look": "dark",
+    "bg": "#0b0b12",
+    "accent": "#2563eb",
+    "font": "Georgia"
+  },
+  "narration": "Our garden opens on the first of May.",
+  "picture": false,
+  "notes": []
+}
