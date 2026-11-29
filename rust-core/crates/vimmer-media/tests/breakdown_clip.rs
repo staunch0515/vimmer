@@ -49,6 +49,7 @@ fn a_cut_and_a_dissolve_are_found_and_the_result_is_cached() {
         ffmpeg: "ffmpeg".into(),
         cache_root: dir.join("cache"),
         helper_cache: dir.join("helper"),
+        ocr_helper: None,
         text: false,
         transcriber: None,
         transcriber_missing: None,
@@ -57,6 +58,7 @@ fn a_cut_and_a_dissolve_are_found_and_the_result_is_cached() {
         force: false,
         limits: Limits::none(),
         progress: &progress,
+        counted: None,
     };
     let (doc, folder) = breakdown(&clip, &opts).unwrap();
     assert_eq!(doc.schema, SCHEMA);
@@ -115,6 +117,7 @@ fn a_card_with_a_moving_highlight_is_one_shot_with_steps() {
         ffmpeg: "ffmpeg".into(),
         cache_root: dir.join("cache"),
         helper_cache: dir.join("helper"),
+        ocr_helper: None,
         text: false,
         transcriber: None,
         transcriber_missing: None,
@@ -123,6 +126,7 @@ fn a_card_with_a_moving_highlight_is_one_shot_with_steps() {
         force: false,
         limits: Limits::none(),
         progress: &progress,
+        counted: None,
     };
     let doc = breakdown(&clip, &opts).unwrap().0;
     assert_eq!(doc.shots.len(), 1, "{:?}", doc.shots.iter().map(|s| s.start_frame).collect::<Vec<_>>());
@@ -133,4 +137,44 @@ fn a_card_with_a_moving_highlight_is_one_shot_with_steps() {
     // Around the second and the third row (y 230 and 380 of 640).
     assert!((steps[0].2 - 222.0 / 640.0).abs() < 0.03 && (steps[1].2 - 372.0 / 640.0).abs() < 0.03, "{steps:?}");
     assert!(doc.shots[0].steps.iter().all(|s| s.kind == vimmer_media::breakdown::steps::StepKind::Highlight));
+}
+
+/// Frame decoding counts the frames as it goes and stops (ffmpeg killed) when cancelled; before
+/// step 3 a cancel during this stage waited for the whole video to be decoded.
+#[test]
+fn decoding_the_frames_counts_them_and_stops_on_cancel() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use vimmer_media::breakdown::frames::{decode_frames_with, COUNT_EVERY};
+    use vimmer_media::MediaError;
+    if !Command::new("ffmpeg").arg("-version").output().is_ok_and(|o| o.status.success()) {
+        eprintln!("ffmpeg not found: skipping");
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-scratch/breakdown-cancel");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mp4");
+    let out = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=30", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(&clip)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let ffmpeg = Path::new("ffmpeg");
+    let seen = AtomicUsize::new(0);
+    let f = decode_frames_with(ffmpeg, &clip, 160, 90, 30.0, &Limits::none(), &|n| seen.store(n, Ordering::SeqCst)).unwrap();
+    assert_eq!(f.stats.len(), 900);
+    assert_eq!(seen.load(Ordering::SeqCst), 900 / COUNT_EVERY * COUNT_EVERY);
+    // Cancelled after the first count: it stops there.
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let limits = Limits { timeout: None, cancelled: Arc::new(move || flag.load(Ordering::SeqCst)) };
+    let counted = AtomicUsize::new(0);
+    let r = decode_frames_with(ffmpeg, &clip, 160, 90, 30.0, &limits, &|n| {
+        counted.store(n, Ordering::SeqCst);
+        stop.store(true, Ordering::SeqCst);
+    });
+    assert!(matches!(r, Err(MediaError::Cancelled)), "{:?}", r.map(|f| f.stats.len()));
+    assert_eq!(counted.load(Ordering::SeqCst), COUNT_EVERY);
 }

@@ -32,6 +32,7 @@ mod scene_templates;
 mod stock;
 mod templates;
 mod understanding;
+mod video_import;
 
 fn main() {
     tauri::Builder::default()
@@ -44,6 +45,7 @@ fn main() {
         .manage(cut_media::CutState::default())
         .manage(recipes::RecipeState::default())
         .manage(template_ai::FillState::default())
+        .manage(video_import::ImportState::default())
         .setup(|app| {
             // 偏好设置 first: everything below may read a tool path.
             if let Ok(dir) = app.path().app_config_dir() {
@@ -94,6 +96,13 @@ fn main() {
             recipes::recipe_estimate,
             recipes::recipe_make_start,
             recipes::recipe_cancel,
+            video_import::video_import_start,
+            video_import::video_import_cancel,
+            video_import::video_import_remap,
+            video_import::video_import_model_preview,
+            video_import::video_import_model_map,
+            video_import::video_import_create,
+            video_import::video_import_close,
             template_ai::template_fill_estimate,
             template_ai::template_fill,
             template_ai::template_fill_cancel,

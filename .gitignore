@@ -35,3 +35,5 @@ remotion-renderer/public/assets/**/*.whisper-*.json
 # macOS AppleDouble files on non-Apple filesystems, Python caches
 ._*
 __pycache__/
+# The text recognition helper, compiled by desktop/src-tauri/build.rs.
+desktop/src-tauri/resources/

@@ -120,6 +120,7 @@ fn run(cli: &BreakdownCli) -> Result<(), String> {
         ffmpeg: cli.ffmpeg.clone(),
         cache_root: cache_root(cli.public_dir.as_deref()),
         helper_cache: home_cache().join("ocr"),
+        ocr_helper: None,
         text: !cli.no_text,
         transcriber: whisper.as_ref().map(|w| w as &dyn Transcriber),
         transcriber_missing: missing,
@@ -128,6 +129,7 @@ fn run(cli: &BreakdownCli) -> Result<(), String> {
         force: cli.force,
         limits: Limits { timeout: None, cancelled: Arc::new(move || cancelled.load(Ordering::SeqCst)) },
         progress: &progress,
+        counted: None,
     };
     let started = std::time::Instant::now();
     let (doc, dir) = breakdown(&cli.video, &opts).map_err(|e| e.to_string())?;
@@ -362,6 +364,7 @@ pub(crate) fn analyse(video: &Path, public_dir: Option<&Path>, language: Option<
         ffmpeg: PathBuf::from("ffmpeg"),
         cache_root: cache_root(public_dir),
         helper_cache: home_cache().join("ocr"),
+        ocr_helper: None,
         text: true,
         transcriber: whisper.as_ref().map(|w| w as &dyn Transcriber),
         transcriber_missing: missing,
@@ -370,6 +373,7 @@ pub(crate) fn analyse(video: &Path, public_dir: Option<&Path>, language: Option<
         force,
         limits: Limits { timeout: None, cancelled: Arc::new(move || cancelled.load(Ordering::SeqCst)) },
         progress: &progress,
+        counted: None,
     };
     breakdown(video, &opts).map(|(doc, _)| doc).map_err(|e| e.to_string())
 }

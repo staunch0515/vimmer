@@ -54,6 +54,13 @@ impl OcrEngine {
     /// (compiled now when missing; about 20 s once). `Err` says why text recognition is not
     /// available.
     pub fn locate(cache: &Path) -> Result<Self, String> {
+        Self::locate_with(None, cache)
+    }
+
+    /// [`OcrEngine::locate`], preferring `prebuilt` (a helper built with the app and shipped in
+    /// it, see `desktop/src-tauri/build.rs`) to compiling one: `$VIMMER_OCR_HELPER`, else
+    /// `prebuilt` when it is a file, else the one compiled in `cache`.
+    pub fn locate_with(prebuilt: Option<&Path>, cache: &Path) -> Result<Self, String> {
         if let Some(p) = std::env::var_os(ENV_OCR_HELPER).filter(|p| !p.is_empty()) {
             let p = PathBuf::from(p);
             return if p.is_file() {
@@ -61,6 +68,9 @@ impl OcrEngine {
             } else {
                 Err(format!("{ENV_OCR_HELPER} names {}, which does not exist", p.display()))
             };
+        }
+        if let Some(p) = prebuilt.filter(|p| is_program(p)) {
+            return Ok(Self { binary: p.to_path_buf() });
         }
         if !cfg!(target_os = "macos") {
             return Err("text recognition uses the macOS Vision framework, which this system does not have".into());
@@ -92,6 +102,11 @@ impl OcrEngine {
 
     /// Reads every image; one result per image, in order.
     pub fn read(&self, images: &[PathBuf], limits: &Limits) -> Result<Vec<Vec<OcrLine>>, MediaError> {
+        self.read_counted(images, limits, &|_| {})
+    }
+
+    /// [`OcrEngine::read`], telling `done` how many images are read after each batch.
+    pub fn read_counted(&self, images: &[PathBuf], limits: &Limits, done: &dyn Fn(usize)) -> Result<Vec<Vec<OcrLine>>, MediaError> {
         let mut out = Vec::with_capacity(images.len());
         // Batches keep the command line short and the timeout meaningful.
         for chunk in images.chunks(64) {
@@ -115,8 +130,24 @@ impl OcrEngine {
                     .unwrap_or_default();
                 out.push(parsed);
             }
+            done(out.len());
         }
         Ok(out)
+    }
+}
+
+/// A non-empty file that may be run (a prebuilt helper that is a placeholder, or lost its
+/// execute bit in a copy, is not used).
+fn is_program(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        m.is_file() && m.len() > 0 && m.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        m.is_file() && m.len() > 0
     }
 }
 
@@ -697,6 +728,35 @@ pub fn classify(shots: &mut [(u64, u64, Vec<TextItem>)], words: &[SpokenWord]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helper_built_with_the_app_is_used_instead_of_compiling_one() {
+        if std::env::var_os(ENV_OCR_HELPER).is_some() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vimmer-ocr-locate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shipped = dir.join("vimmer-ocr");
+        std::fs::write(&shipped, b"#!/bin/sh\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&shipped, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(OcrEngine::locate_with(Some(&shipped), &dir.join("cache")).unwrap().binary, shipped);
+        // An empty placeholder (the app was built without the Xcode tools), or a file that lost its
+        // execute bit, is not used: the one compiled for this source in the cache is.
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let compiled = cache.join(format!("vimmer-ocr-{}", source_hash()));
+        std::fs::write(&compiled, b"x").unwrap();
+        let empty = dir.join("empty");
+        std::fs::write(&empty, b"").unwrap();
+        std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(OcrEngine::locate_with(Some(&empty), &cache).unwrap().binary, compiled);
+        std::fs::set_permissions(&shipped, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(OcrEngine::locate_with(Some(&shipped), &cache).unwrap().binary, compiled);
+        assert_eq!(OcrEngine::locate(&cache).unwrap().binary, compiled, "the command line's way is unchanged");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn line(text: &str, x: f32, y: f32, h: f32) -> OcrLine {
         OcrLine { text: text.into(), conf: 0.9, x, y, w: 0.4, h, line_h: 0.0 }

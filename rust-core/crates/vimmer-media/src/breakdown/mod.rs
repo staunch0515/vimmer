@@ -28,7 +28,7 @@ use crate::transcribe::{TranscribeRequest, Transcriber};
 use crate::understanding::{Span, TimedWord};
 use crate::MediaError;
 
-use frames::{decode_frames, thumb_diff, Frames};
+use frames::{decode_frames_with, thumb_diff, Frames};
 use shots::{detect, representative_frame, shots_from_boundaries, Params, ShotSpan, StartKind, Thumbs};
 use speech::{beat_fit, split_by_shot, split_by_steps, words_from_tokens, BeatFit, ShotSpeech};
 use steps::{find_steps, StepKind, StepSpan};
@@ -243,6 +243,8 @@ pub struct BreakdownOptions<'a> {
     pub cache_root: PathBuf,
     /// Where the OCR helper is compiled (see [`OcrEngine::locate`]).
     pub helper_cache: PathBuf,
+    /// A helper built with the app, used instead of compiling one ([`OcrEngine::locate_with`]).
+    pub ocr_helper: Option<PathBuf>,
     /// Read text on screen.
     pub text: bool,
     /// Recognize speech with this (None: no speech).
@@ -256,6 +258,9 @@ pub struct BreakdownOptions<'a> {
     pub limits: Limits,
     /// Progress lines.
     pub progress: &'a (dyn Fn(&str) + Sync),
+    /// Counted progress inside a long stage: (`frames` or `text`, done, total). Totals of
+    /// `frames` are estimated from the video's length.
+    pub counted: Option<&'a (dyn Fn(&str, usize, usize) + Sync)>,
 }
 
 /// Where the breakdown of the file with `key` lives.
@@ -289,7 +294,7 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
     let started = Instant::now();
     let key = crate::quick_fingerprint(video)?;
     let dir = breakdown_dir(&opts.cache_root, &key);
-    let ocr = if opts.text { Some(OcrEngine::locate(&opts.helper_cache)) } else { None };
+    let ocr = if opts.text { Some(OcrEngine::locate_with(opts.ocr_helper.as_deref(), &opts.helper_cache)) } else { None };
     if !opts.force {
         if let Some(doc) = read_cached(&dir) {
             // A document made without text or speech is made again once they are available.
@@ -308,7 +313,13 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
 
     progress("reading the frames");
     let t0 = Instant::now();
-    let frames = decode_frames(&opts.ffmpeg, video, info.width, info.height, fps)?;
+    let expected = ((info.duration_ms as f64 / 1000.0) * fps).round() as usize;
+    let count = |stage: &str, done: usize, total: usize| {
+        if let Some(c) = opts.counted {
+            c(stage, done, total);
+        }
+    };
+    let frames = decode_frames_with(&opts.ffmpeg, video, info.width, info.height, fps, &opts.limits, &|n| count("frames", n, expected.max(n)))?;
     timings.decode_ms = t0.elapsed().as_millis() as u64;
     if frames.stats.is_empty() {
         return Err(MediaError::Video { path: video.display().to_string(), reason: "no frames".into() });
@@ -380,7 +391,8 @@ pub fn breakdown(video: &Path, opts: &BreakdownOptions) -> Result<(Breakdown, Pa
         Some(Ok(engine)) => {
             progress(&format!("reading text in {} frames", to_read.len()));
             let files: Vec<PathBuf> = to_read.iter().map(|&f| file_of(f)).collect();
-            match engine.read(&files, &opts.limits) {
+            let total = files.len();
+            match engine.read_counted(&files, &opts.limits, &|n| count("text", n, total)) {
                 Ok(results) => {
                     for (f, lines) in to_read.iter().zip(results) {
                         read.insert(*f, lines);

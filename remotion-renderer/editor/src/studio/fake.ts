@@ -60,6 +60,7 @@ import productShowcaseTimeline from "../../../../templates/product-showcase/time
 import type { SaveKind, TemplateGroup, TemplateInfo, TemplateSlot, TemplateValues, VersionInfo } from "./types";
 import { fileName } from "./templateForm";
 import { fakeFillScene, fakeSceneLibrary } from "./fakeScenes";
+import { createFakeVideoImport } from "./fakeImport";
 
 type ShippedMeta = {
   id: string;
@@ -375,6 +376,8 @@ export type FakeOptions = {
   endpoint?: EndpointReport | (() => EndpointReport);
   /** P3: milliseconds one fake description takes. */
   describeMs?: number;
+  /** Import a video: milliseconds per stage of the pretend analysis. */
+  importStageMs?: number;
 };
 
 // ---- P3: canned descriptions and transcripts (docs/P3-接口约定.md) ----
@@ -631,7 +634,13 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     };
   };
 
+  const videoImport = createFakeVideoImport({
+    stageMs: options.importStageMs,
+    noApiKey: options.noApiKey,
+    makeProject: (name, orientation, _durationMs, timeline) => add(name, JSON.stringify(timeline, null, 2), { orientation, origin: "generated" }).summary,
+  });
   const api: StudioApi = {
+    ...videoImport,
     settings: async () => ({
       root,
       defaultRoot: ROOT,

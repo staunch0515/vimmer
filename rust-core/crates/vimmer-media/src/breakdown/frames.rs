@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::process::Limits;
 use crate::MediaError;
 
 /// Long side of the decoded analysis picture, px.
@@ -70,6 +71,23 @@ pub fn decode_frames(
     height: u32,
     fps: f64,
 ) -> Result<Frames, MediaError> {
+    decode_frames_with(ffmpeg, video, width, height, fps, &Limits::none(), &|_| {})
+}
+
+/// How many frames go by between two calls of the frame counter of [`decode_frames_with`].
+pub const COUNT_EVERY: usize = 250;
+
+/// [`decode_frames`] that can be stopped (`limits.cancelled`, polled between frames; ffmpeg is
+/// killed) and that reports the frames decoded so far every [`COUNT_EVERY`] frames.
+pub fn decode_frames_with(
+    ffmpeg: &Path,
+    video: &Path,
+    width: u32,
+    height: u32,
+    fps: f64,
+    limits: &Limits,
+    decoded: &dyn Fn(usize),
+) -> Result<Frames, MediaError> {
     let (aw, ah) = analysis_size(width, height);
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
@@ -98,6 +116,16 @@ pub fn decode_frames(
     let mut buf = vec![0u8; size];
     while read_exact_or_eof(&mut stdout, &mut buf)? {
         reducer.push(&buf);
+        let n = reducer.stats.len();
+        if n % COUNT_EVERY == 0 {
+            if (limits.cancelled)() {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = err_thread.join();
+                return Err(MediaError::Cancelled);
+            }
+            decoded(n);
+        }
     }
     let status = child.wait()?;
     let stderr = err_thread.join().unwrap_or_default();
