@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/vimmer-logo/png/lockup-horizontal-white-1200.png">
+    <img src="brand/vimmer-logo/png/lockup-horizontal-color-1200.png" alt="Vimmer" width="360">
+  </picture>
+</p>
+
 # Vimmer — text-to-video generation
 
 Self-hosted, modular pipeline that turns a JSON scene description into a

@@ -150,9 +150,10 @@ body.split-dragging iframe, body.split-dragging video { pointer-events: none; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-sub { color: var(--text-3); font-weight: 500; }
 .logo {
-  width: 18px; height: 18px; border-radius: 5px;
-  background: linear-gradient(135deg, var(--accent), var(--cyan));
-  box-shadow: 0 0 16px var(--accent-glow);
+  width: 20px; height: 20px; flex: none;
+  /* The Vimmer logo (brand/vimmer-logo/svg/logo-tight.svg): the tile without padding, for small sizes. */
+  background: url("./assets/vimmer-logo.svg") center / contain no-repeat;
+  filter: drop-shadow(0 0 8px var(--accent-glow));
 }
 /* On narrow windows the file name and status shrink first, so Render stays in view; the bar
    scrolls sideways only as a last resort. */
