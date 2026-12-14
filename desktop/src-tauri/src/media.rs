@@ -446,6 +446,7 @@ pub(crate) fn key_of(file: &Path) -> Option<String> {
 static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Hidden copy of a `media.json` that could not be read, kept before it is rebuilt.
+#[cfg(test)]
 pub use vimmer_media::UNREADABLE_MANIFEST;
 
 /// Runs `f` while no other call reads, changes or writes a media list.

@@ -602,6 +602,7 @@ impl Studio {
     }
 
     /// Saves the timeline (atomically) and brings `project.json` and the thumbnail up to date.
+    #[cfg(test)]
     pub fn save(&self, dir: &str, timeline_json: &str) -> Result<ProjectSummary, String> {
         self.save_with_ids(dir, timeline_json).map(|s| s.project)
     }

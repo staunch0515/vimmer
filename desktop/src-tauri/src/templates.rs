@@ -87,6 +87,7 @@ pub fn find(root: &Path, id: &str) -> Result<Template, String> {
 /// A new project named `name` from template `id`: its timeline filled with `values` (slot id to
 /// value; a slot left out or blank takes its example; a group's id gives how many of its items
 /// are used) and its files copied in.
+#[cfg(test)]
 pub fn create(studio: &Studio, root: &Path, id: &str, name: &str, values: &Map<String, Value>, engine: Option<&str>) -> Result<ProjectSummary, String> {
     create_with_files(studio, root, id, name, values, &Map::new(), engine)
 }

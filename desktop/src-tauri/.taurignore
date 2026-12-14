@@ -1,0 +1,4 @@
+# macOS writes "._name" copies beside files on non-Mac drives: changes to them must not
+# rebuild the app (tauri dev reads this file like .gitignore).
+._*
+.DS_Store

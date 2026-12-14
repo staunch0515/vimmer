@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { assistantPlugin } from "./assistant-server";
+import { assistantPlugin } from "./assistant-server.ts";
 
 // The editor lives beside the Remotion project so it can import the same
 // `Timeline` composition that the renderer uses. Public assets come from the
@@ -36,5 +36,7 @@ export default defineConfig({
     // `..` is remotion-renderer; the templates folder holds the gallery's pictures and previews; scene-templates/ the scene library's
     // (the mocked shell serves them from there, as the desktop app does through its asset protocol).
     fs: { allow: ["..", "../../templates", "../../scene-templates"] },
+    // macOS writes `._name` copies beside files on non-Mac drives: not the app's files, no reload.
+    watch: { ignored: ["**/._*", "**/.DS_Store"] },
   },
 });

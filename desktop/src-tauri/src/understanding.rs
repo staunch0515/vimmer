@@ -172,6 +172,7 @@ impl Batches {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn is_cancelled(&self, job: &str) -> bool {
         self.jobs.iter().any(|j| j.job == job && j.cancelled)
     }
