@@ -59,7 +59,10 @@ struct BreakdownCli {
 }
 
 fn home_cache() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)) {
+        return PathBuf::from(local).join("vimmer").join("cache");
+    }
+    let home = vimmer_media::platform::home_dir().unwrap_or_else(std::env::temp_dir);
     if cfg!(target_os = "macos") {
         home.join("Library/Caches/vimmer")
     } else {

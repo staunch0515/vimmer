@@ -27,7 +27,11 @@ pub const ENV_API_KEY: &str = "ANTHROPIC_API_KEY";
 /// Python interpreter that has the `anthropic` SDK installed.
 pub const ENV_LLM_PYTHON: &str = "VIMMER_LLM_PYTHON";
 /// Default interpreter: the venv made by `scripts/install_llm.sh`.
+#[cfg(not(windows))]
 pub const DEFAULT_LLM_PYTHON_IN_HOME: &str = ".local/share/vimmer/llm-venv/bin/python";
+/// A Windows venv keeps its interpreter in `Scripts\\`.
+#[cfg(windows)]
+pub const DEFAULT_LLM_PYTHON_IN_HOME: &str = ".local/share/vimmer/llm-venv/Scripts/python.exe";
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
 pub const DEFAULT_EFFORT: &str = "medium";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -290,9 +294,8 @@ impl LlmHelper {
                     .filter(|s| !s.trim().is_empty())
             })
             .or_else(|| {
-                std::env::var_os("HOME").map(|h| {
-                    PathBuf::from(h)
-                        .join(DEFAULT_LLM_PYTHON_IN_HOME)
+                vimmer_media::platform::home_dir().map(|h| {
+                    h.join(DEFAULT_LLM_PYTHON_IN_HOME)
                         .to_string_lossy()
                         .into_owned()
                 })
@@ -679,7 +682,7 @@ pub fn generate_with_key_check(
         return Err(fail(
             FailureKind::NoApiKey,
             format!(
-                "{ENV_API_KEY} is not set; export it in ~/.zshrc and open a new shell (see README)"
+                "{ENV_API_KEY} is not set; {} (see README)", vimmer_media::platform::set_it_hint()
             ),
             &attempts,
             usage,

@@ -851,7 +851,7 @@ pub fn propose_edit_with_key_check(
         return Err(fail(
             FailureKind::NoApiKey,
             format!(
-                "{ENV_API_KEY} is not set; export it in ~/.zshrc and open a new shell (see README)"
+                "{ENV_API_KEY} is not set; {} (see README)", vimmer_media::platform::set_it_hint()
             ),
             &attempts,
             usage,

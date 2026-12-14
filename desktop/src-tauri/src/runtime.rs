@@ -94,7 +94,7 @@ pub fn prepare_renderer(bundled: &Path, data: &Path) -> Result<PathBuf, String> 
 }
 
 /// Copies `from` to `to` (which must not exist). On macOS a clone (`cp -c`: instant and taking no
-/// space on the same APFS volume), else a plain copy.
+/// space on the same APFS volume), on Windows hard links where possible, else a plain copy.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -125,10 +125,21 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
                 std::fs::copy(e.path(), &dst)?;
             }
         } else {
-            std::fs::copy(e.path(), &dst)?;
+            place_file(&e.path(), &dst)?;
         }
     }
     Ok(())
+}
+
+/// One file of the copy. Windows: a hard link when the app and its data are on the same drive (a
+/// per-user install: both under %LOCALAPPDATA%), instant where copying ~700 MB of small files
+/// takes minutes; a copy otherwise. Elsewhere a copy (macOS clones the whole tree first).
+fn place_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if std::fs::hard_link(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to).map(|_| ())
 }
 
 #[cfg(test)]

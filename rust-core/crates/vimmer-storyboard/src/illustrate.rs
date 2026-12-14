@@ -684,7 +684,7 @@ pub fn illustrate_with_key_check(
     } else {
         if !key_present {
             report.unavailable = Some(format!(
-                "{ENV_API_KEY} is not set; no illustrations (export it in ~/.zshrc, see README)"
+                "{ENV_API_KEY} is not set; no illustrations ({}, see README)", vimmer_media::platform::set_it_hint()
             ));
             return report;
         }

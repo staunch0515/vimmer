@@ -36,6 +36,7 @@ import {
   type Draft,
   type Row,
 } from "./videoImport";
+import { forPlatform } from "../platform";
 
 type Props = {
   onClose: () => void;
@@ -46,7 +47,7 @@ type Props = {
 type Step = "intro" | "analysing" | "review" | "name";
 
 const ROW_H = 60;
-const NO_KEY_HELP = "Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when the request is sent and is never stored by the app.";
+const NO_KEY_HELP = forPlatform("Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when the request is sent and is never stored by the app.");
 
 /** Which list row is selected: a scene, or a group by its layout. */
 type Selected = { kind: "scene"; n: number } | { kind: "group"; layout: string };

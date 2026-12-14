@@ -5,7 +5,6 @@
 //! group, so killing the group also stops anything it started.
 
 use std::io::Read;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::thread;
@@ -56,8 +55,8 @@ impl std::fmt::Debug for Limits {
 pub fn run_limited(mut cmd: Command, limits: &Limits) -> Result<Output, MediaError> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    own_group(&mut cmd);
     if (limits.cancelled)() {
         return Err(MediaError::Cancelled);
     }
@@ -117,13 +116,37 @@ pub fn run_limited(mut cmd: Command, limits: &Limits) -> Result<Output, MediaErr
     })
 }
 
-/// SIGKILL to the process group led by `pid`.
-pub(crate) fn kill_group(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{pid}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// Starts `cmd` as the leader of its own process group, so [`kill_group`] also stops whatever it
+/// starts. On Windows: a new process group, and no console window flashing up for it.
+pub fn own_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(cmd, CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+}
+
+#[cfg(windows)]
+pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Kills the process `pid` and everything it started: SIGKILL to its process group on Unix,
+/// `taskkill /T /F` (the whole process tree) on Windows.
+pub fn kill_group(pid: u32) {
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = Command::new("kill");
+        c.args(["-KILL", "--", &format!("-{pid}")]);
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = Command::new("taskkill");
+        c.args(["/T", "/F", "/PID", &pid.to_string()]);
+        std::os::windows::process::CommandExt::creation_flags(&mut c, CREATE_NO_WINDOW);
+        c
+    };
+    let _ = cmd.stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 #[cfg(test)]

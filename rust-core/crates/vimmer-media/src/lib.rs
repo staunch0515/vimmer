@@ -14,6 +14,7 @@ pub mod image_norm;
 pub mod kokoro;
 pub mod media_cache;
 pub mod media_manifest;
+pub mod platform;
 pub mod process;
 pub mod project_media;
 pub mod speech;

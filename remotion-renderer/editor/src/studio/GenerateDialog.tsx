@@ -4,6 +4,7 @@ import { formatCost, formatUsd } from "./format";
 import { Modal } from "./Modal";
 import { MAX_DURATION_S } from "../limits";
 import type { Estimate, GenerateArgs, GenerateFinished, GenerateModel, GenerateProgress, IllustrationDetail, Lang, Orientation } from "./types";
+import { forPlatform } from "../platform";
 
 type Props = {
   onClose: () => void;
@@ -38,8 +39,8 @@ export const guessLang = (text: string): Lang => {
 };
 
 const REJECTED_KEY_HELP =
-  "The endpoint rejected this key. Make sure ANTHROPIC_API_KEY in ~/.zshrc is a key created in the Anthropic Console (starts with sk-ant-) and that the account has credit; Preferences shows the endpoint and credential in use. After fixing it, just retry; no restart needed.";
-const NO_KEY_HELP = "Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when a generation starts and is never stored by the app.";
+  forPlatform("The endpoint rejected this key. Make sure ANTHROPIC_API_KEY in ~/.zshrc is a key created in the Anthropic Console (starts with sk-ant-) and that the account has credit; Preferences shows the endpoint and credential in use. After fixing it, just retry; no restart needed.");
+const NO_KEY_HELP = forPlatform("Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when a generation starts and is never stored by the app.");
 
 export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
   const api = useStudioApi();

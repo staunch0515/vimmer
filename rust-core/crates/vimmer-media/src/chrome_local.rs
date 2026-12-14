@@ -15,8 +15,7 @@ pub fn needs_local_copy(path: &Path) -> bool {
 }
 
 fn cache_root() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(PathBuf::from(home).join("Library/Caches/vimmer/chrome"))
+    Some(crate::platform::home_dir()?.join("Library/Caches/vimmer/chrome"))
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {

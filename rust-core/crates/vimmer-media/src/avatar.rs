@@ -114,8 +114,7 @@ pub fn avatar_home(home: Option<&Path>) -> PathBuf {
     if let Some(h) = std::env::var_os(ENV_AVATAR_HOME).filter(|v| !v.is_empty()) {
         return PathBuf::from(h);
     }
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
+    crate::platform::home_dir()
         .unwrap_or_default()
         .join(DEFAULT_AVATAR_HOME_IN_HOME)
 }
@@ -271,7 +270,7 @@ impl AvatarEngine {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        crate::process::own_group(&mut cmd);
         if (limits.cancelled)() {
             return Err(MediaError::Cancelled);
         }

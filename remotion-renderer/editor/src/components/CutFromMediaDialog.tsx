@@ -15,6 +15,7 @@ import { Modal } from "../studio/Modal";
 import type { AssetInfo } from "../studio/types";
 import { MediaThumb } from "./MediaThumb";
 import "./mediaChoice.css";
+import { forPlatform } from "../platform";
 
 type Props = {
   request: CutRequest;
@@ -373,7 +374,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
               {proposal.retries > 0 ? ` · ${proposal.retries} ${proposal.retries === 1 ? "correction" : "corrections"}` : ""}
             </div>
             <div className="st-modal-foot">
-              <span className="dim">You can undo with ⌘Z after applying.</span>
+              <span className="dim">{forPlatform("You can undo with ⌘Z after applying.")}</span>
               <span className="spacer" />
               <button className="btn ghost" onClick={onClose} data-cut-discard>
                 Discard

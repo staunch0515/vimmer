@@ -7,6 +7,7 @@ import type { EndpointReport } from "./endpoint";
 import { destinationText, formatUsd, understandingStateOf } from "./studio/assetInsight";
 import type { AssetInfo } from "./studio/types";
 import { MAX_DURATION_S } from "./limits";
+import { forPlatform } from "./platform";
 
 export const CUT_MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
@@ -240,7 +241,7 @@ export const applyCut = (current: VideoTimeline, p: CutProposal, mode: ApplyMode
 export const cutFailureHint = (f: CutFailure): string | null => {
   switch (f.error.kind) {
     case "no_api_key":
-      return "Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.";
+      return forPlatform("Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.");
     case "helper_missing":
       return "Install the Claude assistant first: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
     case "invalid":

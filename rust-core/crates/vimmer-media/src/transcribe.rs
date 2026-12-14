@@ -130,16 +130,13 @@ pub fn guess_language(text: &str) -> Option<&'static str> {
 
 /// Finds an executable: a path containing `/` is used as is, a bare name is searched on `path_var`.
 pub fn find_executable(name: &str, path_var: Option<&str>) -> Option<PathBuf> {
-    if name.contains('/') {
-        let p = PathBuf::from(name);
-        return p.is_file().then_some(p);
+    if crate::platform::is_path(name) {
+        return crate::platform::existing_program(Path::new(name));
     }
     let path_var = path_var
         .map(str::to_string)
         .or_else(|| std::env::var("PATH").ok())?;
-    std::env::split_paths(&path_var)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
+    crate::platform::find_in_path_var(name, &path_var)
 }
 
 /// The `--dtw` preset matching a model file name, e.g. `ggml-large-v3-turbo-q5_0.bin` →
@@ -233,7 +230,7 @@ impl WhisperCli {
                     .map(PathBuf::from)
             })
             .or_else(|| {
-                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(DEFAULT_MODEL_IN_HOME))
+                crate::platform::home_dir().map(|h| h.join(DEFAULT_MODEL_IN_HOME))
             })
             .ok_or_else(|| MediaError::Transcribe("no whisper model configured".into()))?;
         if !model.is_file() {

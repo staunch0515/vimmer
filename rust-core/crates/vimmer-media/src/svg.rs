@@ -934,10 +934,16 @@ fn chrome_args(profile_dir: &Path, width: u32, height: u32) -> Vec<String> {
 /// `file://` URL for an absolute path, percent-encoding everything but unreserved characters
 /// and `/`.
 fn file_url(path: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let mut url = String::from("file://");
-    for &b in path.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+    #[cfg(unix)]
+    let (bytes, mut url) = {
+        use std::os::unix::ffi::OsStrExt;
+        (path.as_os_str().as_bytes().to_vec(), String::from("file://"))
+    };
+    // Windows: `C:\a\b` becomes `file:///C:/a/b` (the drive letter's colon stays as it is).
+    #[cfg(windows)]
+    let (bytes, mut url) = (path.to_string_lossy().replace('\\', "/").into_bytes(), String::from("file:///"));
+    for &b in &bytes {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) || (cfg!(windows) && b == b':') {
             url.push(b as char);
         } else {
             url.push_str(&format!("%{b:02X}"));

@@ -11,6 +11,7 @@ import { PreferencesButton } from "./PreferencesDialog";
 import { SetupBanner } from "./SetupBanner";
 import type { TemplateValues } from "./types";
 import type { Lang, OpenedProject, Orientation, ProjectSummary, StudioSettings } from "./types";
+import { forPlatform } from "../platform";
 
 type Props = {
   /** A project was opened (clicked, created, generated or imported): show it in the editor. */
@@ -105,9 +106,9 @@ const CardMenu = (p: MenuProps) => {
       {!p.locked && item("Rename…", p.onRename)}
       {item("Duplicate", p.onDuplicate)}
       {p.onSaveAsTemplate && item("Save as template…", p.onSaveAsTemplate)}
-      {item("Show in Finder", p.onReveal)}
+      {item(forPlatform("Show in Finder"), p.onReveal)}
       {!p.locked && <div className="st-menu-sep" />}
-      {!p.locked && item("Move to Trash…", p.onDelete, true)}
+      {!p.locked && item(forPlatform("Move to Trash…"), p.onDelete, true)}
     </div>
   );
 };
@@ -255,8 +256,8 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
   const remove = (p: ProjectSummary) =>
     act(p.dir, async () => {
       const yes = await api.confirm(
-        `Move “${p.name}” to the Trash?\n\nIts timeline, assets and ${p.renders} render${p.renders === 1 ? "" : "s"} go with it. You can put it back from the Trash.`,
-        "Move to Trash",
+        forPlatform(`Move “${p.name}” to the Trash?\n\nIts timeline, assets and ${p.renders} render${p.renders === 1 ? "" : "s"} go with it. You can put it back from the Trash.`),
+        forPlatform("Move to Trash"),
       );
       if (yes) await api.trashProject(p.dir);
     });
@@ -474,7 +475,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
             </button>
           )}
           <button className="btn ghost small" onClick={() => void act(null, () => api.reveal(settings.root))}>
-            Show in Finder
+            {forPlatform("Show in Finder")}
           </button>
         </footer>
       )}

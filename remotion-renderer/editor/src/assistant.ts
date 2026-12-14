@@ -3,6 +3,7 @@ import type { VideoTimeline } from "../../src/types/timeline";
 import { inTauri } from "./project";
 import type { Conversation } from "./chat";
 import type { MediaChoice } from "./mediaChoice";
+import { forPlatform } from "./platform";
 
 // The editing assistant: Claude proposes a JSON Patch, the Rust core checks it (the desktop app
 // runs that in-process; the dev server runs `vimmer edit --dry-run --json`, same JSON), and the
@@ -93,18 +94,18 @@ export const failureHint = (
   }
   // 接口地址 = Anthropic 官方: a token in the environment does not stand in for the key.
   if (f.error.kind === "no_api_key" && endpoint?.mode === "anthropic" && endpoint.ignored?.includes("ANTHROPIC_AUTH_TOKEN")) {
-    return "Requests go to the Anthropic endpoint and need ANTHROPIC_API_KEY; ANTHROPIC_AUTH_TOKEN from the environment is not used. Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.";
+    return forPlatform("Requests go to the Anthropic endpoint and need ANTHROPIC_API_KEY; ANTHROPIC_AUTH_TOKEN from the environment is not used. Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.");
   }
   if (f.error.kind === "auth" && endpoint?.keyLooksWrong) {
-    return `Check ${endpoint.credentialVar} in ~/.zshrc: Claude did not accept it, and it does not look like an Anthropic key (those start with sk-ant-).`;
+    return forPlatform(`Check ${endpoint.credentialVar} in ~/.zshrc: Claude did not accept it, and it does not look like an Anthropic key (those start with sk-ant-).`);
   }
   switch (f.error.kind) {
     case "no_api_key":
-      return "Set ANTHROPIC_API_KEY in ~/.zshrc, then restart the editor. The rest of the editor works without it.";
+      return forPlatform("Set ANTHROPIC_API_KEY in ~/.zshrc, then restart the editor. The rest of the editor works without it.");
     case "helper_missing":
       return "Install the Claude helper: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
     case "auth":
-      return "Check ANTHROPIC_API_KEY in ~/.zshrc: Claude did not accept it.";
+      return forPlatform("Check ANTHROPIC_API_KEY in ~/.zshrc: Claude did not accept it.");
     case "no_binary":
       return "Build the CLI first: cd rust-core && cargo build -p vimmer-cli (or set VIMMER_BIN).";
     case "invalid":

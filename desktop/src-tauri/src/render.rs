@@ -650,7 +650,7 @@ pub fn reveal_in_finder(path: String) -> Result<(), String> {
     if !Path::new(&path).exists() {
         return Err(format!("{path} does not exist"));
     }
-    Command::new("open").arg("-R").arg(&path).status().map_err(|e| e.to_string())?;
+    crate::platform::reveal(Path::new(&path))?;
     Ok(())
 }
 
@@ -675,6 +675,9 @@ pub(crate) fn default_remotion_dir() -> PathBuf {
 pub(crate) fn user_path() -> String {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
+        if cfg!(windows) {
+            return crate::platform::windows_path();
+        }
         let shell_path = Command::new("/bin/zsh")
             .args(["-lc", "printf %s \"$PATH\""])
             .output()
@@ -708,6 +711,9 @@ pub(crate) fn shell_var(name: &str) -> Option<String> {
 fn shell_vars() -> &'static [Option<String>; SHELL_VARS.len()] {
     static VARS: OnceLock<[Option<String>; SHELL_VARS.len()]> = OnceLock::new();
     VARS.get_or_init(|| {
+        if cfg!(windows) {
+            return SHELL_VARS.map(crate::platform::user_var);
+        }
         let script = SHELL_VARS.iter().map(|v| format!("\"${v}\"")).collect::<Vec<_>>().join(" ");
         let out = Command::new("/bin/zsh")
             .args(["-lc", &format!("printf '%s\\0' {script}")])
@@ -721,11 +727,10 @@ fn shell_vars() -> &'static [Option<String>; SHELL_VARS.len()] {
     })
 }
 
+/// `name` in the directories of `path` (`;`-separated on Windows, where `.exe` is tried too), else
+/// the bare name.
 pub(crate) fn find_in_path(name: &str, path: &str) -> PathBuf {
-    path.split(':')
-        .map(|dir| Path::new(dir).join(name))
-        .find(|candidate| candidate.is_file())
-        .unwrap_or_else(|| PathBuf::from(name))
+    vimmer_media::platform::find_in_path_var(name, path).unwrap_or_else(|| PathBuf::from(name))
 }
 
 pub(crate) fn unix_millis() -> u128 {

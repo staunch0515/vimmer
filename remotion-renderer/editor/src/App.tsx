@@ -118,6 +118,7 @@ import { closeTalkEditor, openTalkEditor, subscribeTalk, talkRequest, type TalkR
 import type { ApplyResult as TalkApplied } from "./talkCut";
 import { CutFromMediaDialog } from "./components/CutFromMediaDialog";
 import { closeCutFromMedia, cutRequest, subscribeCut, type CutRequest } from "./cutOpen";
+import { forPlatform } from "./platform";
 
 // Unsaved work is mirrored here so a crash or reload does not lose it. Cleared on save.
 const DRAFT_KEY = "vimmer-studio-draft";
@@ -742,7 +743,7 @@ export const App = () => {
     const restored = parseTimeline(await tauriApi.readVersion(p.dir, v.id));
     nextKindRef.current = "restore";
     dispatch({ type: "commitTimeline", timeline: restored, selection: { kind: "none" } });
-    setEditNote({ text: `Restored the version of ${clockLabel(v.savedMs)}. Undo (⌘Z) goes back.`, warn: false });
+    setEditNote({ text: forPlatform(`Restored the version of ${clockLabel(v.savedMs)}. Undo (⌘Z) goes back.`), warn: false });
   };
 
   /** Shows a project in the editor. Throws when its timeline cannot be read. */
@@ -1254,7 +1255,7 @@ export const App = () => {
   const pasteText = async (text: string | null) => {
     const clip = text ? parseScenesClip(text) : null;
     if (!clip) {
-      say(["The clipboard has no scenes (select scenes and press ⌘C first)"], true);
+      say([forPlatform("The clipboard has no scenes (select scenes and press ⌘C first)")], true);
       return;
     }
     const after = () => insertAfter(stateRef.current.selection, stateRef.current.timeline.scenes.length, playheadScene());
@@ -1573,7 +1574,7 @@ export const App = () => {
             ) : null}
             <span className="spacer" />
             <ProxyToggle />
-            <span className="dim">Space play · S split · ⌘S save · ⌘Z undo · <button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
+            <span className="dim">{forPlatform("Space play · S split · ⌘S save · ⌘Z undo · ")}<button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
           </div>
           <NarrationBar
             counts={good ? speechCounts(good.json) : null}
@@ -1688,7 +1689,7 @@ export const App = () => {
         timeline={timeline}
         onApply={(r) => {
           dispatch({ type: "commitTimeline", timeline: r.timeline, selection: sceneSelection(Array.from({ length: r.count }, (_, k) => r.first + k), r.first) });
-          say(["Cut from media done; ⌘Z to undo", ...r.notes]);
+          say([forPlatform("Cut from media done; ⌘Z to undo"), ...r.notes]);
           closeCutFromMedia();
         }}
         onClose={closeCutFromMedia}

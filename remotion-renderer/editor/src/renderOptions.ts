@@ -45,11 +45,14 @@ export const AUTO_SUBTITLE_MODES: { value: AutoSubtitlesMode; label: string; hel
   { value: "all", label: "All", help: "Subtitles every narrated scene, even when its text is on screen (captions)." },
 ];
 
+/** The engines to offer: `say` is macOS's own narrator, so Windows does not list it (the same
+ * check as platform.ts's isWindows, inline: this file has no runtime imports). */
+const isWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 export const TTS_ENGINES: { value: TtsName; label: string }[] = [
   { value: "kokoro", label: "Kokoro (on-device neural network, default)" },
   { value: "say", label: "say (older macOS voices, used for all scenes)" },
   { value: "azure", label: "Azure (paid neural voices with speaking styles; asks before it spends)" },
-];
+].filter((e) => !(isWindows && e.value === "say")) as { value: TtsName; label: string }[];
 
 /**
  * What `start_render` receives as `options`; mirrors `PanelOptions` in render.rs. Only machine

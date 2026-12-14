@@ -1,4 +1,5 @@
 import { SHORTCUTS } from "../shortcuts";
+import { forPlatform } from "../platform";
 
 // The keyboard shortcuts (`?` or the timeline's ? button). Esc or ? closes it.
 export const ShortcutsHelp = ({ onClose }: { onClose: () => void }) => (
@@ -14,7 +15,7 @@ export const ShortcutsHelp = ({ onClose }: { onClose: () => void }) => (
           <tbody>
             {g.items.map(([keys, what]) => (
               <tr key={keys}>
-                <td><kbd>{keys}</kbd></td>
+                <td><kbd>{forPlatform(keys)}</kbd></td>
                 <td>{what}</td>
               </tr>
             ))}
@@ -22,6 +23,6 @@ export const ShortcutsHelp = ({ onClose }: { onClose: () => void }) => (
         </table>
       </section>
     ))}
-    <div className="dim" style={{ marginTop: 8 }}>While typing in a text field, shortcuts other than ⌘S / ⌘O / ⌘N are disabled.</div>
+    <div className="dim" style={{ marginTop: 8 }}>While typing in a text field, shortcuts other than {forPlatform("⌘S / ⌘O / ⌘N")} are disabled.</div>
   </div>
 );

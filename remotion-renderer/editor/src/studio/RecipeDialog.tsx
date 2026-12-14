@@ -3,6 +3,7 @@ import { errorText, useStudioApi } from "./api";
 import { formatUsd } from "./format";
 import { Modal } from "./Modal";
 import type { GenerateModel, Lang, RecipeEstimate, RecipeFinished, RecipeInfo, RecipeMakeArgs, RecipeProgress, RecipeRead } from "./types";
+import { forPlatform } from "../platform";
 
 type Props = {
   onClose: () => void;
@@ -27,7 +28,7 @@ const MODELS: { value: GenerateModel; label: string; note: string }[] = [
   { value: "claude-opus-5-5", label: "Opus 5.5", note: "the most careful; costs more" },
 ];
 
-const NO_KEY_HELP = "Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when the writing starts and is never stored by the app.";
+const NO_KEY_HELP = forPlatform("Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc, then try again. The key is read when the writing starts and is never stored by the app.");
 
 /** The languages to translate into: the ones offered and chosen, without the standard one. */
 export const otherLanguages = (standard: Lang, offered: Lang[], chosen: Lang[]): Lang[] => offered.filter((l, i) => l !== standard && chosen.includes(l) && offered.indexOf(l) === i);

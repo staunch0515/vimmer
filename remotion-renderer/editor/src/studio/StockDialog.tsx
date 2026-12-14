@@ -11,6 +11,7 @@ import { creditLine, orientationOf } from "./stockFormat";
 import "./stock.css";
 
 import { NAMES } from "./stockFormat";
+import { isWindows, setVarLine } from "../platform";
 const HOMES: Record<StockProvider, string> = { pexels: "https://www.pexels.com", pixabay: "https://pixabay.com" };
 const KEY_VARS: Record<StockProvider, string> = { pexels: "PEXELS_API_KEY", pixabay: "PIXABAY_API_KEY" };
 
@@ -114,9 +115,9 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
         {status && !keyed ? (
           <div className="st-stock-nokey" data-stock-nokey>
             <p>
-              {NAMES[provider]} needs a free API key. Get one at {HOMES[provider].replace("https://", "")}, then add this line to <code>~/.zshrc</code> and search again:
+              {NAMES[provider]} needs a free API key. Get one at {HOMES[provider].replace("https://", "")}, {isWindows ? <>then run this line in a terminal (Windows keeps it in your environment variables) and search again:</> : <>then add this line to <code>~/.zshrc</code> and search again:</>}
             </p>
-            <pre>export {KEY_VARS[provider]}=your-key</pre>
+            <pre>{setVarLine(KEY_VARS[provider], "your-key")}</pre>
           </div>
         ) : (
           <form

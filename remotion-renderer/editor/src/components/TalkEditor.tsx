@@ -18,6 +18,7 @@ import { refPath } from "../studio/session";
 import { inTauri } from "../project";
 import type { TalkRequest } from "../talkOpen";
 import "./talk.css";
+import { forPlatform } from "../platform";
 
 export type TalkEditorProps = {
   request: TalkRequest;
@@ -564,7 +565,7 @@ export const TalkEditor = (p: TalkEditorProps) => {
               <li>Click a word: jump there · Drag / ⇧-click: select a range</li>
               <li>Delete: remove / restore the selection (the file is not deleted)</li>
               <li>Double-click or Enter: fix a wrong word (changes the subtitle only, not the timing)</li>
-              <li>⌘Z / ⇧⌘Z: undo / redo (before applying)</li>
+              <li>{forPlatform("⌘Z / ⇧⌘Z: undo / redo (before applying)")}</li>
             </ul>
             {plan && plan.notes.length > 0 && <p className="dim small" data-talk-plan-notes>{plan.notes.join("; ")}</p>}
             <div className="talk-apply">

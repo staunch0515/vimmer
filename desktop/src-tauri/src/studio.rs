@@ -16,6 +16,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -872,6 +873,19 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("{} does not exist", path.display()));
     }
+    #[cfg(windows)]
+    {
+        crate::platform::recycle(path)
+    }
+    #[cfg(not(windows))]
+    {
+        mac_trash(path)
+    }
+}
+
+/// `/usr/bin/trash` (macOS 15 and later), else Finder.
+#[cfg(not(windows))]
+fn mac_trash(path: &Path) -> Result<(), String> {
     if Path::new("/usr/bin/trash").is_file() {
         let done = Command::new("/usr/bin/trash").arg(path).output();
         if done.as_ref().is_ok_and(|o| o.status.success()) && !path.exists() {
@@ -1044,7 +1058,7 @@ pub async fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
         if !target.starts_with(&root) && !studio.linked().iter().any(|d| target.starts_with(d)) {
             return Err(format!("{path} is not inside {}", root.display()));
         }
-        Command::new("open").arg("-R").arg(&target).status().map_err(|e| e.to_string())?;
+        crate::platform::reveal(&target)?;
         Ok(())
     })
     .await

@@ -7,6 +7,14 @@
     "resources": {
       "resources/vimmer-ocr": "resources/vimmer-ocr",
       "runtime": "runtime"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
     }
   }
 }

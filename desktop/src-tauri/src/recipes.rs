@@ -93,10 +93,11 @@ fn imported_dir(app: &AppHandle) -> Result<PathBuf, String> {
 fn tools() -> Tools {
     let path = crate::render::user_path();
     let ffmpeg = crate::prefs::ffmpeg();
-    let beside = ffmpeg.with_file_name("ffprobe");
+    let beside = vimmer_media::platform::existing_program(&ffmpeg.with_file_name("ffprobe"));
     Tools {
-        curl: "/usr/bin/curl".into(),
-        ffprobe: if beside.is_file() { beside } else { crate::render::find_in_path("ffprobe", &path) },
+        // Windows 10 and 11 come with curl.exe in System32.
+        curl: if cfg!(windows) { crate::render::find_in_path("curl", &path) } else { "/usr/bin/curl".into() },
+        ffprobe: beside.unwrap_or_else(|| crate::render::find_in_path("ffprobe", &path)),
         ffmpeg,
         node: std::env::var_os("VIMMER_NODE").map(PathBuf::from).or_else(crate::runtime::node).unwrap_or_else(|| crate::render::find_in_path("node", &path)),
         chrome: None,

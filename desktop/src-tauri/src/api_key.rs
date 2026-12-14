@@ -13,8 +13,13 @@ use std::sync::Mutex;
 
 use vimmer_storyboard::generate::{LlmHelper, ENV_API_KEY};
 
+#[cfg(not(windows))]
 pub const NO_KEY_MESSAGE: &str =
     "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again.";
+/// Windows: the user's environment variables, which the app reads again without a restart.
+#[cfg(windows)]
+pub const NO_KEY_MESSAGE: &str =
+    "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in Windows' environment variables (or run `setx ANTHROPIC_API_KEY ...` in a terminal), then try again.";
 
 /// The key as read from the user's shell. Memory only; only a found key is remembered, so
 /// adding it to ~/.zshrc works without restarting the app.
@@ -104,6 +109,9 @@ fn read_key_from_shell() -> Option<String> {
 /// `$name` (letters, digits and `_` only) as a login shell that has read `~/.zshrc` sees it, for
 /// keys the app was not started with. Only stdout is read; nothing is logged.
 pub fn shell_var(name: &str) -> Option<String> {
+    if cfg!(windows) {
+        return crate::platform::user_var(name);
+    }
     if !Path::new("/bin/zsh").is_file() || name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
@@ -400,7 +408,10 @@ fn shell_endpoint_vars() -> [Option<String>; 3] {
         }
     }
     let mut vars = [None, None, None];
-    if Path::new("/bin/zsh").is_file() {
+    if cfg!(windows) {
+        let set = |n: &str| crate::platform::user_var(n).map(|_| "1".to_string());
+        vars = [crate::platform::user_var(ENV_BASE_URL), set(ENV_AUTH_TOKEN), set(ENV_API_KEY)];
+    } else if Path::new("/bin/zsh").is_file() {
         let script = format!(
             r#"source ~/.zshrc >/dev/null 2>&1; printf '%s\0%s\0%s' "${ENV_BASE_URL}" "${{{ENV_AUTH_TOKEN}:+1}}" "${{{ENV_API_KEY}:+1}}""#
         );

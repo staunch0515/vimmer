@@ -24,6 +24,7 @@ mod recording;
 mod render;
 mod renders;
 mod resolve;
+mod platform;
 mod runtime;
 mod studio;
 mod synth;

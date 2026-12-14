@@ -12,12 +12,13 @@
 //! `Page.navigate` and wait for `Page.loadEventFired`, `Page.captureScreenshot` (PNG). Chrome
 //! runs in its own process group, which is killed afterwards, on timeout and on cancellation.
 
+#[cfg(unix)]
 use std::ffi::c_int;
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ pub(crate) enum CdpError {
     Failed(String),
 }
 
+#[cfg(unix)]
 unsafe extern "C" {
     fn dup2(old: c_int, new: c_int) -> c_int;
     fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
@@ -43,6 +45,7 @@ unsafe extern "C" {
 }
 
 /// `F_DUPFD` is 0 on macOS and Linux.
+#[cfg(unix)]
 const F_DUPFD: c_int = 0;
 
 /// Loads `url` in headless `chrome` with a `width` x `height` viewport and returns the PNG.
@@ -64,8 +67,47 @@ pub(crate) fn capture_png(
     let started = Instant::now();
     let fail = |what: &str, e: std::io::Error| CdpError::Failed(format!("{what}: {e}"));
     std::fs::create_dir_all(work_dir).map_err(|e| fail("cannot create the profile dir", e))?;
+    let (child, mut to_chrome, from_chrome) = spawn_with_pipe(chrome, args, work_dir)?;
+    let mut chrome = Running::new(child, from_chrome);
+
+    let deadline = limits.timeout.map(|t| (started + t, t.as_secs()));
+    let mut session = Session {
+        next_id: 0,
+        to_chrome: &mut to_chrome,
+        chrome: &mut chrome,
+        limits,
+        deadline,
+    };
+    let result = session.screenshot(url, width, height);
+    drop(to_chrome);
+    let stderr = chrome.finish();
+    result.map_err(|e| match e {
+        CdpError::Failed(m) => {
+            let last = stderr
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .map(|l| format!(" (Chrome said: {})", l.trim()))
+                .unwrap_or_default();
+            CdpError::Failed(format!("{m}{last}"))
+        }
+        other => other,
+    })
+}
+
+/// Starts Chrome with `--remote-debugging-pipe`: it reads commands from fd 3 (the returned
+/// writer's other end) and writes to fd 4 (the returned reader's).
+#[cfg(unix)]
+fn spawn_with_pipe(
+    chrome: &Path,
+    args: &[String],
+    work_dir: &Path,
+) -> Result<(Child, std::io::PipeWriter, std::io::PipeReader), CdpError> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let fail = |what: &str, e: std::io::Error| CdpError::Failed(format!("{what}: {e}"));
     // Commands: we write `to_chrome`, Chrome reads `chrome_in` as fd 3.
-    let (chrome_in, mut to_chrome) = std::io::pipe().map_err(|e| fail("pipe", e))?;
+    let (chrome_in, to_chrome) = std::io::pipe().map_err(|e| fail("pipe", e))?;
     // Responses: Chrome writes `chrome_out` as fd 4, we read `from_chrome`.
     let (from_chrome, chrome_out) = std::io::pipe().map_err(|e| fail("pipe", e))?;
     let (in_fd, out_fd) = (chrome_in.as_raw_fd(), chrome_out.as_raw_fd());
@@ -100,31 +142,19 @@ pub(crate) fn capture_png(
     // Only Chrome may hold these ends, or its exit would never show up as end-of-file here.
     drop(chrome_in);
     drop(chrome_out);
-    let mut chrome = Running::new(child, from_chrome);
+    Ok((child, to_chrome, from_chrome))
+}
 
-    let deadline = limits.timeout.map(|t| (started + t, t.as_secs()));
-    let mut session = Session {
-        next_id: 0,
-        to_chrome: &mut to_chrome,
-        chrome: &mut chrome,
-        limits,
-        deadline,
-    };
-    let result = session.screenshot(url, width, height);
-    drop(to_chrome);
-    let stderr = chrome.finish();
-    result.map_err(|e| match e {
-        CdpError::Failed(m) => {
-            let last = stderr
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .map(|l| format!(" (Chrome said: {})", l.trim()))
-                .unwrap_or_default();
-            CdpError::Failed(format!("{m}{last}"))
-        }
-        other => other,
-    })
+/// Windows passes no extra file descriptors to a child, so Chrome cannot be given fd 3 and 4:
+/// DevTools is unavailable and callers use Chrome's `--screenshot` mode instead (svg.rs), which
+/// works there (it only hangs on some Macs).
+#[cfg(windows)]
+fn spawn_with_pipe(
+    _chrome: &Path,
+    _args: &[String],
+    _work_dir: &Path,
+) -> Result<(Child, std::io::PipeWriter, std::io::PipeReader), CdpError> {
+    Err(CdpError::Failed("DevTools over a pipe is not available on Windows".into()))
 }
 
 /// The Chrome child with its message and stderr readers.
@@ -157,7 +187,7 @@ impl Running {
     /// Kills the whole process group (the PNG is already in hand, so there is nothing to wait
     /// for; Chrome does not exit promptly after `Browser.close` anyway) and collects stderr.
     fn finish(&mut self) -> String {
-        kill_group(self.child.id());
+        crate::process::kill_group(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(r) = self.reader.take() {
@@ -177,15 +207,6 @@ impl Drop for Running {
             self.finish();
         }
     }
-}
-
-/// SIGKILL to the process group led by `pid`.
-fn kill_group(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{pid}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 /// Splits Chrome's output into NUL-terminated messages until end-of-file.

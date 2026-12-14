@@ -27,6 +27,7 @@ import { analysisHint, choiceRows } from "../mediaChoice";
 import { requestAnalysis } from "../analysisRequest";
 import { MediaThumb } from "./MediaThumb";
 import "./mediaChoice.css";
+import { forPlatform } from "../platform";
 
 type Props = {
   timeline: VideoTimeline;
@@ -338,7 +339,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
           {busy ? "Thinking…" : "Send"}
         </button>
       </div>
-      <div className="dim small">Each message is a paid API call. Nothing changes until you accept. ⌘↵ sends.</div>
+      <div className="dim small">Each message is a paid API call. Nothing changes until you accept. {forPlatform("⌘↵")} sends.</div>
     </div>
   );
 };

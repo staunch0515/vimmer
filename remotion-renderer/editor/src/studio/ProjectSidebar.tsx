@@ -3,6 +3,7 @@ import { AssetPanel } from "./AssetPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { RendersPanel } from "./RendersPanel";
 import type { AssetInfo, ChangedAsset, ProjectSummary, VersionInfo } from "./types";
+import { forPlatform } from "../platform";
 
 type Props = {
   project: ProjectSummary;
@@ -96,7 +97,7 @@ export const PlainFileSidebar = ({ fileName, onHome, onMakeProject }: PlainProps
     <div className="st-plain">
       <div className="section-label">Not a project yet</div>
       <p className="dim">This video is not saved as a project. Until it is, its images, audio and clips are read from the app's shared folder and it has no render history.</p>
-      <p className="dim">Save (⌘S) makes it a project: a folder that keeps its timeline, media and renders together.</p>
+      <p className="dim">{forPlatform("Save (⌘S) makes it a project: a folder that keeps its timeline, media and renders together.")}</p>
       <button className="btn small" disabled={!onMakeProject} onClick={onMakeProject} data-make-project>
         Save as a project…
       </button>

@@ -18,13 +18,21 @@ use crate::MediaError;
 /// Selects the narration engine (`say` or `kokoro`) when no explicit choice is made.
 pub const ENV_TTS: &str = "VIMMER_TTS";
 /// How to get Kokoro, for every message about it missing.
+#[cfg(not(windows))]
 pub const KOKORO_INSTALL_HINT: &str = "install it with `rust-core/crates/vimmer-media/scripts/install_kokoro.sh` (needs Python 3.10–3.12; it fills ~/.local/share/vimmer/kokoro-venv and ~/.local/share/vimmer/models/kokoro), or choose the `say` engine for this render";
+/// Windows: the PowerShell installer (same folders, under %USERPROFILE%); there is no `say`.
+#[cfg(windows)]
+pub const KOKORO_INSTALL_HINT: &str = "install it with `powershell -ExecutionPolicy Bypass -File rust-core\\crates\\vimmer-media\\scripts\\install_kokoro.ps1` (needs Python 3.10–3.12 from python.org; it fills %USERPROFILE%\\.local\\share\\vimmer\\kokoro-venv and ...\\models\\kokoro)";
 /// Python interpreter that has kokoro-onnx and misaki installed.
 pub const ENV_KOKORO_PYTHON: &str = "VIMMER_KOKORO_PYTHON";
 /// Directory holding the Kokoro model and voice files.
 pub const ENV_KOKORO_MODELS: &str = "VIMMER_KOKORO_MODELS";
 /// Default interpreter: the venv made by `scripts/install_kokoro.sh`.
+#[cfg(not(windows))]
 pub const DEFAULT_KOKORO_PYTHON_IN_HOME: &str = ".local/share/vimmer/kokoro-venv/bin/python";
+/// A Windows venv keeps its interpreter in `Scripts\` (install_kokoro.ps1 makes it).
+#[cfg(windows)]
+pub const DEFAULT_KOKORO_PYTHON_IN_HOME: &str = ".local/share/vimmer/kokoro-venv/Scripts/python.exe";
 /// Default model directory, filled by `scripts/install_kokoro.sh`.
 pub const DEFAULT_KOKORO_MODELS_IN_HOME: &str = ".local/share/vimmer/models/kokoro";
 /// The batch helper, written next to the system temp dir at run time.
@@ -237,7 +245,7 @@ impl KokoroSpeech {
         models: Option<&Path>,
         path_var: Option<&str>,
     ) -> Result<Self, MediaError> {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = crate::platform::home_dir();
         let python_name = python
             .map(|p| p.to_string_lossy().into_owned())
             .or_else(|| env_nonempty(ENV_KOKORO_PYTHON))

@@ -342,7 +342,7 @@ pub fn fill_with_model(
     if !key_present {
         return Err(fail(
             FailureKind::NoApiKey,
-            format!("{ENV_API_KEY} is not set; export it in ~/.zshrc and open a new shell (see README)"),
+            format!("{ENV_API_KEY} is not set; {} (see README)", vimmer_media::platform::set_it_hint()),
             &attempts,
             usage,
         ));

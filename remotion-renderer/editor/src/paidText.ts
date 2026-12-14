@@ -18,6 +18,12 @@ export const paidQuestion = (p: PaidNarration): string => {
   );
 };
 
-/** The message when Azure's key is not set. */
-export const missingKeyMessage = (p: PaidNarration): string =>
-  `Scenes ${p.scenes.join(", ")} use an Azure voice: add \`export AZURE_SPEECH_KEY=…\` and \`export AZURE_SPEECH_REGION=…\` (your Speech resource's key and region, e.g. japaneast) to ~/.zshrc, or pick another voice.`;
+/** The message when Azure's key is not set (Windows: the user's environment variables, read
+ * without a restart; the check is platform.ts's isWindows, inline: no runtime imports here). */
+export const missingKeyMessage = (
+  p: PaidNarration,
+  windows: boolean = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent),
+): string =>
+  windows
+    ? `Scenes ${p.scenes.join(", ")} use an Azure voice: set AZURE_SPEECH_KEY and AZURE_SPEECH_REGION (your Speech resource's key and region, e.g. japaneast) in Windows' environment variables, or pick another voice.`
+    : `Scenes ${p.scenes.join(", ")} use an Azure voice: add \`export AZURE_SPEECH_KEY=…\` and \`export AZURE_SPEECH_REGION=…\` (your Speech resource's key and region, e.g. japaneast) to ~/.zshrc, or pick another voice.`;

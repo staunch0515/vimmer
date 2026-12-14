@@ -910,8 +910,11 @@ pub(crate) async fn run_process(
 ) -> Result<std::process::Output, SchedulerError> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(vimmer_media::process::CREATE_NEW_PROCESS_GROUP | vimmer_media::process::CREATE_NO_WINDOW);
     if let Some(path) = &cfg.child_path {
         cmd.env("PATH", path);
     }

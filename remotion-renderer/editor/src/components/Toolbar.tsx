@@ -1,4 +1,5 @@
 import { PreferencesButton } from "../studio/PreferencesDialog";
+import { forPlatform } from "../platform";
 
 type Props = {
   fileName: string;
@@ -39,13 +40,13 @@ export const Toolbar = (p: Props) => {
       {/* 偏好设置: the desktop app only (where there is a Projects button). */}
       {p.onHome && <PreferencesButton />}
       {/* Desktop app: a video is a project; New goes to the projects screen, Open asks for a project folder. */}
-      <button className="btn ghost" onClick={p.onNew} title={p.onHome ? "New project (⌘N)" : "New (⌘N)"}>New</button>
-      <button className="btn ghost" onClick={p.onOpen} title={p.onHome ? "Open a project folder, also one outside the projects folder (⌘O)" : "Open (⌘O)"} data-open>Open</button>
-      <button className="btn ghost" onClick={p.onSave} title={p.onHome ? "Save the project (⌘S)" : "Save (⌘S)"}>Save</button>
+      <button className="btn ghost" onClick={p.onNew} title={forPlatform(p.onHome ? "New project (⌘N)" : "New (⌘N)")}>New</button>
+      <button className="btn ghost" onClick={p.onOpen} title={forPlatform(p.onHome ? "Open a project folder, also one outside the projects folder (⌘O)" : "Open (⌘O)")} data-open>Open</button>
+      <button className="btn ghost" onClick={p.onSave} title={forPlatform(p.onHome ? "Save the project (⌘S)" : "Save (⌘S)")}>Save</button>
       {p.onHome ? (
-        <button className="btn ghost" onClick={p.onSaveAs} title="Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)" data-export>Export…</button>
+        <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)")} data-export>Export…</button>
       ) : (
-        <button className="btn ghost" onClick={p.onSaveAs} title="Save as (⇧⌘S)">Save as</button>
+        <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Save as (⇧⌘S)")}>Save as</button>
       )}
       {p.onSaveAsTemplate && (
         <button className="btn ghost" onClick={p.onSaveAsTemplate} title="Turn this project into a template of your own: next time, fill in new words and pictures (or let Claude write them) and get a video like this one" data-save-as-template>
@@ -53,8 +54,8 @@ export const Toolbar = (p: Props) => {
         </button>
       )}
       <div className="divider" />
-      <button className="btn ghost" onClick={p.onUndo} disabled={!p.canUndo} title="Undo (⌘Z)">Undo</button>
-      <button className="btn ghost" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (⇧⌘Z)">Redo</button>
+      <button className="btn ghost" onClick={p.onUndo} disabled={!p.canUndo} title={forPlatform("Undo (⌘Z)")}>Undo</button>
+      <button className="btn ghost" onClick={p.onRedo} disabled={!p.canRedo} title={forPlatform("Redo (⇧⌘Z)")}>Redo</button>
       <div className="divider" />
       <label className="field-inline">
         <span className="dim">Format</span>

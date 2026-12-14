@@ -218,7 +218,7 @@ pub async fn reveal_my_templates(app: AppHandle, id: Option<String>) -> Result<(
             Some(f) => root.join(f),
             None => root,
         };
-        Command::new("open").arg("-R").arg(&target).status().map_err(|e| e.to_string())?;
+        crate::platform::reveal(&target)?;
         Ok(())
     })
     .await

@@ -67,14 +67,10 @@ impl CancelHandle {
     }
 }
 
-/// Sends SIGKILL to a process group. Spawned processes lead their own group (`process_group(0)`),
-/// so the group id equals the child's pid.
+/// Kills a process and everything it started (spawned processes lead their own group:
+/// `process_group(0)`, a new process group on Windows).
 fn kill_group(pid: u32) {
-    let _ = std::process::Command::new("kill")
-        .args(["-KILL", "--", &format!("-{pid}")])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+    vimmer_media::process::kill_group(pid);
 }
 
 /// Everything a render reports to and listens to.

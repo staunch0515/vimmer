@@ -85,7 +85,7 @@ fn curl(config: &str, args: &[&str], secret: &str) -> Result<Vec<u8>, String> {
 /// What curl's failure means to a user.
 fn explain(p: Provider, why: &str) -> String {
     if why.contains("401") || why.contains("403") {
-        format!("{} did not accept the key in {}. Check it in ~/.zshrc.", p.name(), p.key_var())
+        format!("{} did not accept the key in {}. Check it in {}.", p.name(), p.key_var(), vimmer_media::platform::var_home())
     } else if why.contains("429") {
         format!("{} says too many searches for now; try again in a few minutes.", p.name())
     } else {
@@ -148,7 +148,7 @@ pub async fn stock_status() -> Result<StockStatus, String> {
 pub async fn stock_search(app: AppHandle, query: StockQuery) -> Result<StockPage, String> {
     let cache = app.path().app_cache_dir().ok().map(|d| d.join("stock"));
     blocking(move || {
-        let k = key(query.provider).ok_or_else(|| format!("No {} key: add `export {}=…` to ~/.zshrc (a free key from {}).", query.provider.name(), query.provider.key_var(), query.provider.home()))?;
+        let k = key(query.provider).ok_or_else(|| format!("No {} key: {} (a free key from {}).", query.provider.name(), vimmer_media::platform::set_var_hint(query.provider.key_var()), query.provider.home()))?;
         search_with(&query, &k, cache.as_deref())
     })
     .await
@@ -232,7 +232,7 @@ pub fn stock_open(url: String) -> Result<(), String> {
     if !openable(&url) {
         return Err("Only Pexels and Pixabay pages open from here.".into());
     }
-    Command::new("open").arg(&url).spawn().map(|_| ()).map_err(|e| format!("Could not open the page: {e}"))
+    crate::platform::open_url(&url).map_err(|e| format!("Could not open the page: {e}"))
 }
 
 #[cfg(test)]

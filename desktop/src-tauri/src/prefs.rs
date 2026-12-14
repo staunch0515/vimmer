@@ -403,7 +403,7 @@ fn process_env(name: &str) -> Option<String> {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    vimmer_media::platform::home_dir()
 }
 
 /// The effective value of a tool now.
@@ -667,6 +667,10 @@ pub fn status() -> Vec<ToolStatus> {
         hint: (!endpoint.credential_present).then(|| crate::api_key::NO_KEY_MESSAGE.to_string()),
     });
 
+    // `say` is macOS's own narrator: Windows has none, so it is not listed there at all.
+    if cfg!(windows) {
+        return out;
+    }
     let say = crate::render::find_in_path("say", &path);
     out.push(ToolStatus {
         id: "say",

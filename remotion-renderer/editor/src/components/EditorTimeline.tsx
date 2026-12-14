@@ -17,6 +17,7 @@ import { audioOffsetAfter, cueChanged, cueEdges, dragCue, snapDelta, type CueOp 
 import type { TimelineMedia } from "../timelineMedia";
 import { FileTiles, FileWave, SceneStrip } from "./TimelineMediaViews";
 import { ALL, inRange, rulerTicks, visibleRange, type XRange } from "../timelineWindow";
+import { forPlatform } from "../platform";
 
 // The track-label column: resizable, remembered like the studio's dividers.
 const LABEL_W = 116;
@@ -589,7 +590,7 @@ export const EditorTimeline = ({
         {map.beatsPending && <span className="warn" data-beats-pending title="Beats not detected yet: cuts are not snapped to the beat and may move when rendered">Beats pending</span>}
         <span className="spacer" />
         {onSplit && (
-          <button className="btn ghost small" onClick={onSplit} title="Split the scene at the playhead (S or ⌘B)" data-split>
+          <button className="btn ghost small" onClick={onSplit} title={forPlatform("Split the scene at the playhead (S or ⌘B)")} data-split>
             ✂ Split
           </button>
         )}
@@ -618,11 +619,11 @@ export const EditorTimeline = ({
             + Scene
           </button>
         )}
-        <label className="zoom" title="Zoom: ⌘+ / ⌘−, ⇧Z to fit the window">
+        <label className="zoom" title={forPlatform("Zoom: ⌘+ / ⌘−, ⇧Z to fit the window")}>
           <span className="dim">Zoom</span>
           <input type="range" min={PPS_MIN} max={PPS_MAX} step={1} value={pps} onChange={(e) => setPps(Number(e.target.value))} data-zoom />
         </label>
-        <button className="btn ghost small" onClick={() => api?.current?.fit()} title="Zoom to fit the window (⇧Z)" data-zoom-fit>
+        <button className="btn ghost small" onClick={() => api?.current?.fit()} title={forPlatform("Zoom to fit the window (⇧Z)")} data-zoom-fit>
           Fit
         </button>
         {onHelp && (

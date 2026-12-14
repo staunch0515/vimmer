@@ -264,7 +264,7 @@ pub async fn understand(args: &UnderstandArgs) -> Result<(), String> {
     let helper = LlmHelper::locate(args.llm_python.as_deref())?;
     helper.install_files().map_err(|e| format!("cannot write the helper files: {e}"))?;
     if !vimmer_storyboard::generate::api_key_present() {
-        return Err("ANTHROPIC_API_KEY is not set (export it in ~/.zshrc, then open a new shell)".into());
+        return Err(format!("ANTHROPIC_API_KEY is not set ({})", vimmer_media::platform::set_it_hint()));
     }
     let public = public_dir(c)?;
     let language = project_language(&c.project).unwrap_or_else(|| "zh".into());

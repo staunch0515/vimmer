@@ -425,8 +425,15 @@ pub fn system_identity() -> String {
         PathBuf::from("/System/Library/Fonts"),
         PathBuf::from("/Library/Fonts"),
     ];
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join("Library/Fonts"));
+    if let Some(home) = vimmer_media::platform::home_dir() {
+        dirs.push(home.join("Library/Fonts"));
+    }
+    // Windows: the system's fonts and those installed for this user only.
+    if let Some(windir) = std::env::var_os("WINDIR") {
+        dirs.push(PathBuf::from(windir).join("Fonts"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(local).join("Microsoft/Windows/Fonts"));
     }
     for dir in dirs {
         let mut files = Vec::new();

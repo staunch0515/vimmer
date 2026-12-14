@@ -127,7 +127,10 @@ pub fn find_chrome() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("VIMMER_CHROME").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    if cfg!(windows) {
+        return windows_chrome();
+    }
+    let home = vimmer_media::platform::home_dir().unwrap_or_default();
     let apps = ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Brave Browser.app/Contents/MacOS/Brave Browser"];
     for dir in [PathBuf::from("/Applications"), home.join("Applications"), home.join("Desktop")] {
         for app in apps {
@@ -140,6 +143,22 @@ pub fn find_chrome() -> Option<PathBuf> {
     // Elsewhere: ask Spotlight.
     let out = Command::new("mdfind").arg("kMDItemCFBundleIdentifier == 'com.google.Chrome'").output().ok()?;
     String::from_utf8_lossy(&out.stdout).lines().map(|l| Path::new(l.trim()).join("Contents/MacOS/Google Chrome")).find(|p| p.is_file())
+}
+
+/// Chrome, Edge, Brave or Chromium where their Windows installers put them (for everyone in
+/// Program Files, or for this user in AppData\Local). Edge comes with Windows.
+fn windows_chrome() -> Option<PathBuf> {
+    let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v).map(PathBuf::from))
+        .collect();
+    let apps = [
+        "Google/Chrome/Application/chrome.exe",
+        "Chromium/Application/chrome.exe",
+        "BraveSoftware/Brave-Browser/Application/brave.exe",
+        "Microsoft/Edge/Application/msedge.exe",
+    ];
+    apps.iter().flat_map(|app| roots.iter().map(move |r| r.join(app))).find(|p| p.is_file())
 }
 
 /// A headless Chrome driven by `scripts/browser_fetch.mjs`: it opens the shop as a visitor would

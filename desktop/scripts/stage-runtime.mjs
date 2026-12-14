@@ -120,7 +120,9 @@ rmSync(node, { recursive: true, force: true });
 const unpack = join(cache, `${dist}-unpacked`);
 rmSync(unpack, { recursive: true, force: true });
 mkdirSync(unpack, { recursive: true });
-execFileSync("tar", ["-xf", archivePath, "-C", unpack], { stdio: "inherit" });
+// Windows' own tar (bsdtar) opens the .zip; Git's GNU tar, often first on a build machine's PATH, cannot.
+const tar = windows ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+execFileSync(tar, ["-xf", archivePath, "-C", unpack], { stdio: "inherit" });
 mkdirSync(windows ? node : join(node, "bin"), { recursive: true });
 if (windows) cpSync(join(unpack, dist, "node.exe"), join(node, "node.exe"));
 else cpSync(join(unpack, dist, "bin", "node"), join(node, "bin", "node"));

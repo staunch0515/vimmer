@@ -165,7 +165,7 @@ pub(crate) fn auth_message(m: &str, r: &crate::api_key::EndpointReport) -> Strin
     } else {
         String::new()
     };
-    format!("Claude rejected the API key: {m}.{doubt} Check {var} in ~/.zshrc.")
+    format!("Claude rejected the API key: {m}.{doubt} Check {var} in {}.", vimmer_media::platform::var_home())
 }
 
 /// A failure as the CLI prints it, with the desktop's kind and message.

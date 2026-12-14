@@ -18,6 +18,7 @@ import { DEFAULT_UNDERSTANDING_MODEL, UNDERSTANDING_MODELS } from "./assetInsigh
 import { Modal } from "./Modal";
 import type { StudioSettings } from "./types";
 import "./prefs.css";
+import { isWindows } from "../platform";
 
 /** The form's text of a number preference ("" = default). */
 const numText = (v: number | null | undefined, scale = 1) => (v == null ? "" : String(v / scale));
@@ -181,7 +182,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
             >
               <option value="">Not set (new projects follow $VIMMER_TTS, otherwise Kokoro)</option>
               <option value="kokoro">Kokoro</option>
-              <option value="say">say (macOS system voices)</option>
+              {!isWindows && <option value="say">say (macOS system voices)</option>}
             </select>
             <span className="dim small-text">
               Once chosen, it is written into newly created or generated projects (the timeline's settings.tts.engine) and can then be changed per project in the Render panel. Existing projects are not affected.
