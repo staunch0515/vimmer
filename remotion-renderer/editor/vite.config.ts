@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { assistantPlugin } from "./assistant-server.ts";
 
 // The editor lives beside the Remotion project so it can import the same
@@ -25,11 +25,28 @@ const sceneLibraryFiles = (): Plugin => ({
   },
 });
 
+// A build copies the public folder into dist itself, without `generated/` (this machine's render
+// cache: voices and processed pictures, gigabytes, made again by the app for each project) and
+// macOS's `._` files; Vite's own copy takes the whole folder, and dist is packed into the app.
+const PUBLIC = resolve(import.meta.dirname, "../public");
+const publicWithoutCache = (): Plugin => ({
+  name: "vimmer-public-without-cache",
+  apply: "build",
+  writeBundle(options) {
+    const out = options.dir ?? resolve(import.meta.dirname, "dist");
+    cpSync(PUBLIC, out, {
+      recursive: true,
+      filter: (src) => src !== resolve(PUBLIC, "generated") && !basename(src).startsWith("._") && basename(src) !== ".DS_Store",
+    });
+  },
+});
+
 export default defineConfig({
   root: import.meta.dirname,
   publicDir: "../public",
   esbuild: { jsx: "automatic" },
-  plugins: [sceneLibraryFiles(), assistantPlugin(resolve(import.meta.dirname, "../.."), resolve(import.meta.dirname, "../public"))],
+  build: { copyPublicDir: false },
+  plugins: [sceneLibraryFiles(), publicWithoutCache(), assistantPlugin(resolve(import.meta.dirname, "../.."), resolve(import.meta.dirname, "../public"))],
   server: {
     port: 5180,
     host: "localhost",

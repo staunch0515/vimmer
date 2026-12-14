@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
-    "icons": "tauri icon src-tauri/app-icon.png"
+    "build": "tauri build --config src-tauri/tauri.bundle.json",
+    "icons": "tauri icon src-tauri/app-icon.png",
+    "build:fast": "node scripts/stage-runtime.mjs --skip-install && tauri build --config src-tauri/tauri.bundle.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4"

@@ -87,3 +87,21 @@ export const preferencesStatus = (): Promise<ToolStatus[]> => invoke("preference
 export const endpointReport = (): Promise<EndpointReport> => invoke("endpoint_report");
 /** "测试连接": a TCP connect to the endpoint's host and port; nothing is sent. */
 export const endpointCheck = (): Promise<Reachability> => invoke("endpoint_check");
+
+/** What each tool is for, and whether a video can be made without it (the home screen's setup banner). */
+const TOOL_NEEDS: Record<string, { what: string; required: boolean }> = {
+  ffmpeg: { what: "every render", required: true },
+  kokoro: { what: "the built-in narration voices", required: true },
+  whisper: { what: "word-by-word subtitles", required: false },
+  llm: { what: "Claude features: generate, recipes, the assistant", required: false },
+  apiKey: { what: "Claude features", required: false },
+};
+
+/** The tools missing (once each), the ones a video needs first. */
+export const missingTools = (status: ToolStatus[]): { tool: ToolStatus; what: string; required: boolean }[] => {
+  const seen = new Set<string>();
+  return status
+    .filter((t) => !t.found && TOOL_NEEDS[t.id] && !seen.has(t.id) && (seen.add(t.id), true))
+    .map((tool) => ({ tool, ...TOOL_NEEDS[tool.id] }))
+    .sort((a, b) => Number(b.required) - Number(a.required));
+};

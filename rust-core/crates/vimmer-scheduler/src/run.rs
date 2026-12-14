@@ -129,6 +129,9 @@ pub struct SchedulerConfig {
     pub output: PathBuf,
     /// Remotion project root (contains `package.json` and `src/index.ts`).
     pub remotion_dir: PathBuf,
+    /// The Node that runs Remotion's command line (`node_modules/@remotion/cli/remotion-cli.js`).
+    /// `None`: `npx remotion` from the PATH (the source tree).
+    pub node: Option<PathBuf>,
     /// Remotion public dir. Image and audio sources are relative to it; normalized
     /// images are written to `<public_dir>/generated/`.
     pub public_dir: PathBuf,
@@ -202,6 +205,7 @@ impl SchedulerConfig {
             work_dir,
             output,
             remotion_dir,
+            node: None,
             public_dir,
             asset_dirs: Vec::new(),
             asset_dirs_first: false,
@@ -1498,10 +1502,23 @@ async fn run_remotion(
     out: &Path,
     ctx: &RenderContext,
 ) -> Result<(), String> {
-    let mut cmd = tokio::process::Command::new("npx");
+    // `npx remotion …`, or the given Node running Remotion's command line directly (an installed
+    // app carries its own Node and no `npx`). The arguments after `remotion` are the same.
+    let cli = cfg.remotion_dir.join("node_modules").join("@remotion").join("cli").join("remotion-cli.js");
+    let mut cmd = match cfg.node.as_ref().filter(|_| cli.is_file()) {
+        Some(node) => {
+            let mut c = tokio::process::Command::new(node);
+            c.arg(&cli).args(&crate::chunk_cache::REMOTION_ARGS[1..]);
+            c
+        }
+        None => {
+            let mut c = tokio::process::Command::new("npx");
+            c.args(crate::chunk_cache::REMOTION_ARGS);
+            c
+        }
+    };
     // The arguments are part of every chunk's cache key (chunk_cache.rs).
     cmd.current_dir(&cfg.remotion_dir)
-        .args(crate::chunk_cache::REMOTION_ARGS)
         .arg(out)
         .arg(format!("--props={}", props.display()))
         // The soundtrack is mixed once for the whole timeline (audio.rs), never per chunk:

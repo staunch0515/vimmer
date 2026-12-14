@@ -8,6 +8,7 @@ import { TemplateDialog } from "./TemplateDialog";
 import { VideoImportDialog } from "./VideoImportDialog";
 import { Modal } from "./Modal";
 import { PreferencesButton } from "./PreferencesDialog";
+import { SetupBanner } from "./SetupBanner";
 import type { TemplateValues } from "./types";
 import type { Lang, OpenedProject, Orientation, ProjectSummary, StudioSettings } from "./types";
 
@@ -323,6 +324,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
       </header>
 
       <main className="st-home-body">
+        <SetupBanner />
         {error && (
           <div className="st-banner bad" role="alert">
             <span style={{ whiteSpace: "pre-line" }}>{error}</span>

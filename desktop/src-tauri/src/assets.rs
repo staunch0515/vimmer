@@ -10,6 +10,9 @@ use crate::project_assets::{import_converted, same_content};
 
 /// The Remotion public folder: where timeline assets live.
 pub fn public_dir() -> PathBuf {
+    if let Some(renderer) = crate::runtime::renderer() {
+        return renderer.join("public");
+    }
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../remotion-renderer/public");
     here.canonicalize().unwrap_or(here)
 }

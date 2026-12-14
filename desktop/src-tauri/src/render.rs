@@ -178,6 +178,8 @@ pub fn scheduler_config(
     remotion_dir: PathBuf,
 ) -> Result<SchedulerConfig, String> {
     let mut cfg = render_options(panel, env)?.config(settings, env, work_dir, output, remotion_dir);
+    // An installed app renders with its own Node.
+    cfg.node = crate::runtime::node();
     // Azure's key, when the environment above did not give it (the app started from Finder).
     if cfg.tts.azure.is_none() {
         cfg.tts.azure = crate::paid_voices::azure_key();
@@ -659,8 +661,11 @@ fn clear_current(app: &AppHandle) {
     }
 }
 
-/// The Remotion project next to this repository. Only valid when running from the source tree.
+/// The Remotion project: the installed app's copy, else the one next to this repository.
 pub(crate) fn default_remotion_dir() -> PathBuf {
+    if let Some(renderer) = crate::runtime::renderer() {
+        return renderer;
+    }
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../remotion-renderer");
     here.canonicalize().unwrap_or(here)
 }

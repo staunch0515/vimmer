@@ -19,6 +19,9 @@ pub fn templates_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("VIMMER_TEMPLATES").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
+    if let Some(dir) = crate::runtime::bundled("templates") {
+        return dir;
+    }
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
     here.canonicalize().unwrap_or(here)
 }

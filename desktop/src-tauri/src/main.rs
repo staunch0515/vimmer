@@ -24,6 +24,7 @@ mod recording;
 mod render;
 mod renders;
 mod resolve;
+mod runtime;
 mod studio;
 mod synth;
 mod template_ai;
@@ -52,6 +53,12 @@ fn main() {
             // 偏好设置 first: everything below may read a tool path.
             if let Ok(dir) = app.path().app_config_dir() {
                 prefs::init(dir.join(prefs::FILE_NAME));
+            }
+            // An installed app's own files (templates, renderer, Node); none from the source tree.
+            if let Ok(data) = app.path().app_data_dir() {
+                if let Err(e) = runtime::init(app.path().resource_dir().ok().as_deref(), &data) {
+                    eprintln!("vimmer: {e}");
+                }
             }
             assets::allow_public_dir(app);
             media::setup(app);

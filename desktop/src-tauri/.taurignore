@@ -2,3 +2,5 @@
 # rebuild the app (tauri dev reads this file like .gitignore).
 ._*
 .DS_Store
+# The staged runtime (installer builds only).
+runtime/

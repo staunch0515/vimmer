@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "npm --prefix ../remotion-renderer run editor:build && node scripts/stage-runtime.mjs"
+  },
+  "bundle": {
+    "resources": {
+      "resources/vimmer-ocr": "resources/vimmer-ocr",
+      "runtime": "runtime"
+    }
+  }
+}

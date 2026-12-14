@@ -23,6 +23,9 @@ pub fn library_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("VIMMER_SCENE_TEMPLATES").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
+    if let Some(dir) = crate::runtime::bundled("scene-templates") {
+        return dir;
+    }
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scene-templates");
     here.canonicalize().unwrap_or(here)
 }

@@ -78,6 +78,9 @@ pub fn shipped_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("VIMMER_RECIPES").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
+    if let Some(dir) = crate::runtime::bundled("recipes") {
+        return dir;
+    }
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../recipes");
     here.canonicalize().unwrap_or(here)
 }
@@ -95,7 +98,7 @@ fn tools() -> Tools {
         curl: "/usr/bin/curl".into(),
         ffprobe: if beside.is_file() { beside } else { crate::render::find_in_path("ffprobe", &path) },
         ffmpeg,
-        node: std::env::var_os("VIMMER_NODE").map(PathBuf::from).unwrap_or_else(|| crate::render::find_in_path("node", &path)),
+        node: std::env::var_os("VIMMER_NODE").map(PathBuf::from).or_else(crate::runtime::node).unwrap_or_else(|| crate::render::find_in_path("node", &path)),
         chrome: None,
     }
 }
