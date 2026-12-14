@@ -1,0 +1,61 @@
+# Builds the Mac installer of Vimmer Studio (a .dmg for Apple silicon Macs) on a Mac of GitHub's,
+# and keeps it as a download of the run (Actions › this run › Artifacts).
+#
+# Start it from the Actions tab (Run workflow), or push a tag like v0.2.0. The app carries its
+# runtime (desktop/scripts/stage-runtime.mjs): templates, recipes, the scene library, the Remotion
+# renderer with its headless browser, and Node from nodejs.org; build.rs compiles the text
+# recognition helper of "Import a video…" with the runner's Xcode. It is not signed or notarized
+# yet, so a Mac that downloads it asks once (right-click › Open, or System Settings › Privacy &
+# Security › Open Anyway).
+name: Mac installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  mac:
+    # Apple silicon (arm64).
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # The version staged into the app (stage-runtime.mjs copies this Node's own version).
+          node-version: "22.21.1"
+          cache: npm
+          cache-dependency-path: |
+            remotion-renderer/package-lock.json
+            desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install the renderer and editor packages
+        working-directory: remotion-renderer
+        run: npm ci --no-audit --no-fund
+
+      - name: Install the desktop packages
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      # `npm run build` builds the editor, stages the runtime, compiles the app and makes the
+      # installer (tauri.bundle.json). CI=true (set by GitHub) makes Tauri skip the Finder
+      # window styling of the .dmg, which needs a logged-in desktop.
+      - name: Build the installer
+        working-directory: desktop
+        run: npm run build -- --bundles dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vimmer-studio-mac
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          # A .dmg is already compressed.
+          compression-level: 0
