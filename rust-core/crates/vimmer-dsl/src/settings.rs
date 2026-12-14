@@ -38,6 +38,9 @@ pub enum EngineName {
     Kokoro,
     /// macOS `say`.
     Say,
+    /// Azure neural voices (paid): every scene that names no voice speaks its language's Azure
+    /// voice (`voices`, else Azure's default for the language).
+    Azure,
 }
 
 impl EngineName {
@@ -45,6 +48,7 @@ impl EngineName {
         match self {
             Self::Kokoro => "kokoro",
             Self::Say => "say",
+            Self::Azure => "azure",
         }
     }
 }
@@ -59,6 +63,10 @@ pub struct TtsSettings {
     /// `narration.voice` always wins. Absent (or a language left out): the built-in voice.
     #[serde(default, skip_serializing_if = "Voices::is_empty")]
     pub voices: Voices,
+    /// Azure voices only: percent faster (10 = +10%), negative slower; absent or 0: the voice's
+    /// own pace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<i32>,
 }
 
 /// Default voices by language (`zh`, `en`, `ja`: the languages narration tells apart). A voice
@@ -101,6 +109,12 @@ impl Voices {
         (azure_shaped(voice) || kokoro_shaped(voice) == kokoro).then_some(voice)
     }
 
+    /// The voice for a scene that names none and speaks `lang` under the Azure engine: the
+    /// language's voice when it is an Azure voice.
+    pub fn for_azure(&self, lang: &str) -> Option<&str> {
+        self.get(lang).filter(|v| azure_shaped(v))
+    }
+
     /// `(language, voice)` for every voice set.
     pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
         [("zh", &self.zh), ("en", &self.en), ("ja", &self.ja)]
@@ -139,6 +153,8 @@ pub struct SubtitleSettings {
 /// True for a name shaped like an Azure voice (`ja-JP-NanamiNeural`): see
 /// `vimmer_media::azure_tts::looks_like_azure_voice`, which this mirrors.
 pub fn azure_shaped(voice: &str) -> bool {
+    // A speaking style may follow a colon (`zh-CN-YunxiNeural:narration-relaxed`).
+    let voice = voice.trim().split(':').next().unwrap_or("");
     let mut parts = voice.trim().splitn(3, '-');
     let (Some(lang), Some(region), Some(name)) = (parts.next(), parts.next(), parts.next()) else { return false };
     (2..=3).contains(&lang.len())
@@ -282,7 +298,7 @@ mod tests {
     fn an_azure_default_voice_speaks_under_any_engine() {
         let v = Voices { ja: Some("ja-JP-NanamiNeural".into()), zh: Some("ja-JP-KeitaNeural".into()), en: None };
         assert_eq!((v.for_engine("ja", true), v.for_engine("ja", false)), (Some("ja-JP-NanamiNeural"), Some("ja-JP-NanamiNeural")));
-        let s = Settings { tts: Some(TtsSettings { engine: None, voices: v }), ..Settings::default() };
+        let s = Settings { tts: Some(TtsSettings { engine: None, voices: v, rate: None }), ..Settings::default() };
         assert_eq!(s.problems(), ["settings.tts.voices.zh is `ja-JP-KeitaNeural`, an Azure voice of another language"]);
         assert!(azure_shaped("zh-CN-XiaoxiaoNeural") && !azure_shaped("zf_001") && !azure_shaped("Kyoko"));
     }

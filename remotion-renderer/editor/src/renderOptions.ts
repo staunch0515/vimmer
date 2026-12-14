@@ -3,7 +3,7 @@
 import type { TimelineSettings, VideoTimeline } from "../../src/types/timeline";
 import type { Selection } from "./model";
 
-export type TtsName = "say" | "kokoro";
+export type TtsName = "say" | "kokoro" | "azure";
 export type AutoSubtitlesMode = "off" | "on" | "all";
 
 /**
@@ -48,6 +48,7 @@ export const AUTO_SUBTITLE_MODES: { value: AutoSubtitlesMode; label: string; hel
 export const TTS_ENGINES: { value: TtsName; label: string }[] = [
   { value: "kokoro", label: "Kokoro (on-device neural network, default)" },
   { value: "say", label: "say (older macOS voices, used for all scenes)" },
+  { value: "azure", label: "Azure (paid neural voices with speaking styles; asks before it spends)" },
 ];
 
 /**
@@ -193,6 +194,8 @@ export type SettingsView = {
   /** Whether the engine is set in the timeline (else: the machine's default). */
   engineSet: boolean;
   voices: { zh?: string; en?: string; ja?: string };
+  /** Azure voices' pace, percent (0: their own). */
+  rate: number;
   autoSubtitles: AutoSubtitlesMode;
   wordSubtitles: boolean;
   whisperLanguage: string;
@@ -202,6 +205,7 @@ export const settingsView = (s: TimelineSettings | undefined, d: RenderDefaults)
   engine: engineInUse(s, d),
   engineSet: !!s?.tts?.engine,
   voices: { ...(s?.tts?.voices ?? {}) },
+  rate: s?.tts?.rate ?? 0,
   autoSubtitles: s?.subtitles?.auto ?? "off",
   wordSubtitles: s?.subtitles?.word_timing ?? true,
   whisperLanguage: s?.subtitles?.language ?? "",
@@ -211,6 +215,8 @@ export const settingsView = (s: TimelineSettings | undefined, d: RenderDefaults)
 export type SettingsPatch = {
   engine?: TtsName | null;
   voice?: { lang: "zh" | "en" | "ja"; voice: string | null };
+  /** Azure voices' pace, percent; 0 or null: their own. */
+  rate?: number | null;
   autoSubtitles?: AutoSubtitlesMode;
   wordSubtitles?: boolean;
   whisperLanguage?: string;
@@ -228,6 +234,10 @@ export const patchSettings = (base: TimelineSettings | undefined, patch: Setting
   if (patch.engine !== undefined) {
     if (patch.engine) tts.engine = patch.engine;
     else delete tts.engine;
+  }
+  if (patch.rate !== undefined) {
+    if (patch.rate) tts.rate = patch.rate;
+    else delete tts.rate;
   }
   if (patch.voice) {
     const v = patch.voice.voice?.trim();

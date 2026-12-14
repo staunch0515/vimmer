@@ -566,10 +566,13 @@ export type SceneOverrides = Record<string, unknown> & { layers?: Record<string,
 // out means the default. Precedence: CLI flag > these settings > `$VIMMER_TTS` > built-in default.
 export type TimelineSettings = {
   tts?: {
-    engine?: "kokoro" | "say"; // absent: $VIMMER_TTS, else Kokoro
+    engine?: "kokoro" | "say" | "azure"; // absent: $VIMMER_TTS, else Kokoro
     // The voice of scenes that name none, by the language of what they say. A Kokoro voice is
-    // used under Kokoro, a `say` voice under `say`; a scene's own `narration.voice` wins.
+    // used under Kokoro, a `say` voice under `say`, an Azure voice (optionally `:style`) under
+    // any engine; a scene's own `narration.voice` wins.
     voices?: { zh?: string; en?: string; ja?: string };
+    // Azure voices only: percent faster (negative: slower); absent or 0: their own pace.
+    rate?: number;
   };
   subtitles?: {
     auto?: "off" | "on" | "all"; // absent: off

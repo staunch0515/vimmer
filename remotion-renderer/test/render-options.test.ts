@@ -18,6 +18,7 @@ import {
   saveOptions,
   settingsInUse,
   settingsView,
+  TTS_ENGINES,
   sortFindings,
   summaryText,
   toPanelArgs,
@@ -170,6 +171,7 @@ test("migration: offered while the timeline has none, written on the first chang
     engine: "say",
     engineSet: true,
     voices: {},
+    rate: 0,
     autoSubtitles: "on",
     wordSubtitles: true,
     whisperLanguage: "",
@@ -208,6 +210,7 @@ test("panel changes write settings; clearing everything removes them", () => {
     engine: "say",
     engineSet: false,
     voices: {},
+    rate: 0,
     autoSubtitles: "off",
     wordSubtitles: true,
     whisperLanguage: "",
@@ -223,4 +226,13 @@ test("the settings are one undoable edit, and removing them leaves no key", () =
   st = reducer(st, { type: "redo" });
   st = reducer(st, { type: "setSettings", settings: undefined });
   assert.equal("settings" in st.timeline, false);
+});
+
+test("the Azure engine and pace are settings like the others", () => {
+  let s = patchSettings(undefined, { engine: "azure", rate: 10, voice: { lang: "zh", voice: "zh-CN-YunxiNeural:narration-relaxed" } });
+  assert.deepEqual(s, { tts: { engine: "azure", rate: 10, voices: { zh: "zh-CN-YunxiNeural:narration-relaxed" } } });
+  assert.equal(settingsView(s, FALLBACK_DEFAULTS).rate, 10);
+  s = patchSettings(s, { rate: 0 });
+  assert.deepEqual(s, { tts: { engine: "azure", voices: { zh: "zh-CN-YunxiNeural:narration-relaxed" } } });
+  assert.ok(TTS_ENGINES.some((e) => e.value === "azure"));
 });

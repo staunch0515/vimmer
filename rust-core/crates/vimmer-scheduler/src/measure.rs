@@ -364,13 +364,15 @@ pub fn speech_key(engine: TtsEngine, voice: &str, text: &str) -> String {
 }
 
 /// The voice that speaks `job` with `engine` (the job's own engine, see `job_engine`), as the
-/// render picks it. Pure: also when Kokoro cannot be located.
-fn job_voice(engine: TtsEngine, scene_id: &str, job: &Job) -> String {
+/// render picks it (an Azure voice with its pace, `rate`, when not its own). Pure: also when
+/// Kokoro cannot be located.
+fn job_voice(engine: TtsEngine, scene_id: &str, job: &Job, rate: i32) -> String {
     match engine {
         TtsEngine::Say => say_voice(scene_id, job).0,
         TtsEngine::Kokoro => {
             resolve_kokoro_voice(job.voice.as_deref(), KokoroLang::from_text(&job.text)).0
         }
+        TtsEngine::Azure if rate != 0 => format!("{}@{rate}", job.voice.as_deref().unwrap_or_default()),
         TtsEngine::Azure => job.voice.clone().unwrap_or_default(),
     }
 }
@@ -556,7 +558,7 @@ async fn measure_speech(
     for (job, file) in jobs.iter().zip(files) {
         let scene = &timeline.scenes[job.index];
         let spoken_by = job_engine(engine, job);
-        let voice = job_voice(spoken_by, &scene.id, job);
+        let voice = job_voice(spoken_by, &scene.id, job, env.cfg.tts.rate);
         let key = speech_key(spoken_by, &voice, &job.text);
         let measured = match file.filter(|f| mode == MeasureMode::Strict || f.cached) {
             Some(f) => {
@@ -645,7 +647,7 @@ pub fn narration_files(
         .map(|(job, file)| {
             let scene = &timeline.scenes[job.index];
             let spoken_by = job_engine(engine, job);
-            let voice = job_voice(spoken_by, &scene.id, job);
+            let voice = job_voice(spoken_by, &scene.id, job, env.cfg.tts.rate);
             let cached = file.as_ref().is_some_and(|f| f.cached);
             // Paid clips are never made in the background.
             let paid_pending = spoken_by == TtsEngine::Azure && !cached;
@@ -722,7 +724,7 @@ fn fast_files(
     // Azure: its cache file (a paid clip is never made here).
     for job in jobs.iter().filter(|j| job_engine(engine, j) == TtsEngine::Azure) {
         let scene = &timeline.scenes[job.index];
-        let file = crate::narrate::azure_file_name(&scene.id, job.voice.as_deref().unwrap_or(""), &job.text);
+        let file = crate::narrate::azure_file_name(&scene.id, job.voice.as_deref().unwrap_or(""), &job.text, env.cfg.tts.rate);
         let path = dir.join(&file);
         by_index.insert(job.index, Narrated { index: job.index, public_rel: format!("generated/tts/{file}"), cached: path.exists(), path });
     }

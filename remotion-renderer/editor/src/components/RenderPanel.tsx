@@ -35,7 +35,8 @@ import {
   type TtsName,
 } from "../renderOptions";
 import type { TimelineSettings } from "../../../src/types/timeline";
-import { AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeAzureVoice, looksLikeKokoroVoice, type VoiceLang } from "../voices";
+import { AZURE_RATES, AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeAzureVoice, looksLikeKokoroVoice, splitAzure, type VoiceLang } from "../voices";
+import { AzureStyleSelect, keepStyle } from "./AzureStyle";
 import { CORNER_LABELS, overTextFix, type AvatarRenderWarning } from "../avatarUi";
 
 type Props = {
@@ -242,22 +243,28 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
     <div className="render-grid">
       {LANGS.map((lang) => {
         const v = voices[lang] ?? "";
+        const azure = looksLikeAzureVoice(v);
+        const base = splitAzure(v).name;
         // An Azure voice (paid) speaks under either engine.
-        const other = v !== "" && !looksLikeAzureVoice(v) && looksLikeKokoroVoice(v) !== (engine === "kokoro");
+        const other = v !== "" && !azure && (engine === "azure" || looksLikeKokoroVoice(v) !== (engine === "kokoro"));
+        const azureOptions = AZURE_VOICES.filter((k) => k.lang === lang).map((k) => (
+          <option key={k.id} value={k.id}>{k.label} · Azure</option>
+        ));
         return (
           <label className="field" key={lang}>
             <span className="field-label">{LANG_LABELS[lang]}</span>
-            {engine === "kokoro" && !other ? (
-              <select value={v} data-voice-lang={lang} onChange={(e) => onVoice(lang, e.target.value || null)}>
+            {engine === "azure" && !other ? (
+              <select value={base} data-voice-lang={lang} onChange={(e) => onVoice(lang, e.target.value ? keepStyle(v, e.target.value) : null)}>
+                <option value="">Azure default ({AZURE_VOICES.find((k) => k.lang === lang)?.label ?? "Azure"})</option>
+                {azureOptions}
+              </select>
+            ) : engine === "kokoro" && !other ? (
+              <select value={azure ? base : v} data-voice-lang={lang} onChange={(e) => onVoice(lang, e.target.value ? keepStyle(v, e.target.value) : null)}>
                 <option value="">Built-in ({DEFAULT_KOKORO[lang]})</option>
                 {KOKORO_VOICES.filter((k) => k.lang === lang).map((k) => (
                   <option key={k.id} value={k.id}>{k.label} · {k.id}</option>
                 ))}
-                <optgroup label="Azure (paid)">
-                  {AZURE_VOICES.filter((k) => k.lang === lang).map((k) => (
-                    <option key={k.id} value={k.id}>{k.label} · Azure</option>
-                  ))}
-                </optgroup>
+                <optgroup label="Azure (paid)">{azureOptions}</optgroup>
               </select>
             ) : (
               <input
@@ -267,12 +274,27 @@ const DefaultVoices = ({ engine, voices, onVoice }: {
                 onChange={(e) => onVoice(lang, e.target.value || null)}
               />
             )}
-            {other && <span className="hint dim">{engine === "kokoro" ? "say" : "Kokoro"} voice; the current engine does not use it</span>}
+            {azure && <AzureStyleSelect voice={v} onChange={(next) => onVoice(lang, next)} />}
+            {other && <span className="hint dim">{looksLikeKokoroVoice(v) ? "Kokoro" : "say"} voice; the current engine does not use it</span>}
           </label>
         );
       })}
     </div>
   </div>
+);
+
+/** The pace of Azure voices (`settings.tts.rate`), shown when Azure speaks. */
+const AzureRate = ({ rate, onRate }: { rate: number; onRate: (rate: number | null) => void }) => (
+  <label className="field" data-azure-rate>
+    <span className="field-label">Azure voices' pace</span>
+    <select value={String(rate)} onChange={(e) => onRate(Number(e.target.value) || null)}>
+      {AZURE_RATES.map((r) => (
+        <option key={r} value={String(r)}>{r === 0 ? "The voice's own pace" : `${r > 0 ? "+" : ""}${r}%`}</option>
+      ))}
+      {!AZURE_RATES.includes(rate) && <option value={String(rate)}>{`${rate > 0 ? "+" : ""}${rate}%`}</option>}
+    </select>
+    <span className="hint dim">A new pace makes new clips (paid); clips made at a pace stay in the cache.</span>
+  </label>
 );
 
 const Setup = (p: Props) => {
@@ -315,6 +337,9 @@ const Setup = (p: Props) => {
         </label>
 
         <DefaultVoices engine={engine} voices={v.voices} onVoice={(lang, voice) => setting({ voice: { lang, voice } })} />
+        {(engine === "azure" || Object.values(v.voices).some((x) => looksLikeAzureVoice(x)) || v.rate !== 0) && (
+          <AzureRate rate={v.rate} onRate={(rate) => setting({ rate })} />
+        )}
 
         <div className="field">
           <span className="field-label">Auto-subtitles</span>

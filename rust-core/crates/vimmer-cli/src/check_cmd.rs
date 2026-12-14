@@ -22,6 +22,8 @@ use vimmer_scheduler::{
 enum Tts {
     Say,
     Kokoro,
+    /// Azure neural voices (paid; the render asks first, or --allow-paid-voices).
+    Azure,
 }
 
 /// Find quality problems in a timeline before (or after) rendering: text that overflows,
@@ -107,6 +109,7 @@ pub async fn main(mut args: Vec<OsString>) -> ExitCode {
         tts: cli.tts.map(|t| match t {
             Tts::Say => TtsEngine::Say,
             Tts::Kokoro => TtsEngine::Kokoro,
+            Tts::Azure => TtsEngine::Azure,
         }),
         ..RenderOptions::default()
     };

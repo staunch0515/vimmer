@@ -297,12 +297,15 @@ pub(crate) struct RenderArgs {
 enum Tts {
     Say,
     Kokoro,
+    /// Azure neural voices (paid; the render asks first, or --allow-paid-voices).
+    Azure,
 }
 
 fn engine_of(t: Tts) -> TtsEngine {
     match t {
         Tts::Say => TtsEngine::Say,
         Tts::Kokoro => TtsEngine::Kokoro,
+        Tts::Azure => TtsEngine::Azure,
     }
 }
 

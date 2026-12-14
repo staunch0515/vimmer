@@ -84,3 +84,18 @@ test("Azure voices are told apart, never taken for old say voices, and billed as
   assert.match(g.paidQuestion({ scenes: ["a"], chars: 11, usd: 0.000165, voices: ["x"], missingKey: false }), /less than \$0\.01/);
   assert.match(g.missingKeyMessage({ scenes: ["a"], chars: 1, usd: 0, voices: [], missingKey: true }), /AZURE_SPEECH_KEY/);
 });
+
+test("an Azure voice carries its speaking style", () => {
+  assert.deepEqual(v.splitAzure("zh-CN-YunxiNeural:narration-relaxed"), { name: "zh-CN-YunxiNeural", style: "narration-relaxed" });
+  assert.deepEqual(v.splitAzure("ja-JP-NanamiNeural"), { name: "ja-JP-NanamiNeural", style: null });
+  assert.equal(v.withAzureStyle("ja-JP-NanamiNeural", "cheerful"), "ja-JP-NanamiNeural:cheerful");
+  assert.equal(v.withAzureStyle("ja-JP-NanamiNeural", null), "ja-JP-NanamiNeural");
+  assert.ok(v.looksLikeAzureVoice("zh-CN-YunxiNeural:narration-relaxed"));
+  assert.ok(!v.looksLikeAzureVoice("zh-CN-YunxiNeural:Not A Style"));
+  assert.ok(!v.isSayVoice("zh-CN-YunxiNeural:cheerful"), "not taken for a say voice");
+  assert.equal(v.azureStyles("zh-CN-YunjianNeural:cheerful")[0], "documentary-narration");
+  assert.deepEqual(v.azureStyles("ja-JP-KeitaNeural"), []);
+  for (const id of Object.keys(v.AZURE_STYLES)) assert.ok(v.AZURE_VOICES.some((x) => x.id === id), id);
+  assert.equal(v.styleLabel("narration-relaxed"), "Narration, relaxed");
+  assert.equal(v.styleLabel("cheerful"), "Cheerful");
+});

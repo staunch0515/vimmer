@@ -2122,6 +2122,7 @@ fn edit_warnings(
                 let engine = match after.settings.as_ref().and_then(|x| x.tts.as_ref()?.engine) {
                     Some(vimmer_dsl::EngineName::Say) => TtsEngine::Say,
                     Some(vimmer_dsl::EngineName::Kokoro) => TtsEngine::Kokoro,
+                    Some(vimmer_dsl::EngineName::Azure) => TtsEngine::Azure,
                     None => TtsEngine::from_env(),
                 };
                 let need = estimate_duration_ms(text, guess_language(text), engine);

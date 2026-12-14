@@ -102,6 +102,8 @@ pub struct EffectiveOptions {
     pub tts_from: Source,
     /// Default voices by language (from the timeline; empty: the built-in ones).
     pub voices: Voices,
+    /// Azure voices' pace, percent (from the timeline; 0: their own).
+    pub rate: i32,
     pub word_subtitles: bool,
     pub word_subtitles_from: Source,
     pub auto_subtitles: AutoSubtitles,
@@ -123,6 +125,7 @@ fn engine_of(name: EngineName) -> TtsEngine {
     match name {
         EngineName::Kokoro => TtsEngine::Kokoro,
         EngineName::Say => TtsEngine::Say,
+        EngineName::Azure => TtsEngine::Azure,
     }
 }
 
@@ -195,6 +198,7 @@ impl RenderOptions {
             tts,
             tts_from,
             voices: tts_set.map(|t| t.voices.clone()).unwrap_or_default(),
+            rate: tts_set.and_then(|t| t.rate).unwrap_or(0),
             word_subtitles,
             word_subtitles_from,
             auto_subtitles,
@@ -234,6 +238,7 @@ impl RenderOptions {
         cfg.tts.engine = (e.tts_from != Source::Default).then_some(e.tts);
         cfg.tts.source = e.tts_from;
         cfg.tts.voices = e.voices;
+        cfg.tts.rate = e.rate;
         cfg.tts.kokoro_python = self.kokoro_python;
         cfg.tts.kokoro_models = self.kokoro_models;
         cfg.tts.azure = crate::narrate::AzureKey::from_env(env);

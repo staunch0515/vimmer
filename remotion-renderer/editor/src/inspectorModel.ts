@@ -153,7 +153,7 @@ export type SummaryContext = {
   /** A media reference's current path (to tell a recording by its folder). */
   pathOf?: (ref: string) => string;
   /** The engine the render uses for a scene without its own voice. */
-  engine?: "kokoro" | "say";
+  engine?: "kokoro" | "say" | "azure";
   /** The length the render plays (resolved), when known. */
   shownMs?: number;
   /** The template's label. */
@@ -189,7 +189,9 @@ export const voiceSummary = (s: Scene, c: SummaryContext = {}): string => {
   switch (source) {
     case "tts": {
       const voice = s.narration?.voice ?? null;
-      const engine = voice ? (looksKokoro(voice) ? "Kokoro" : "say") : c.engine === "say" ? "say" : "Kokoro";
+      const engine = voice
+        ? /Neural(:|$)/.test(voice) ? "Azure" : looksKokoro(voice) ? "Kokoro" : "say"
+        : c.engine === "say" ? "say" : c.engine === "azure" ? "Azure" : "Kokoro";
       main = join([`Narration · ${engine} ${voice ?? "default voice"}`, s.narration?.text?.trim() ? "script" : null]);
       break;
     }

@@ -34,10 +34,24 @@ pub const FREE_CHARS_PER_MONTH: u64 = 500_000;
 /// scene's line is far shorter).
 pub const MAX_TEXT_CHARS: usize = 3000;
 
+/// A voice and its speaking style: `zh-CN-XiaoxiaoNeural:cheerful` → (`zh-CN-XiaoxiaoNeural`,
+/// `Some("cheerful")`). Without `:style`, the voice's own default way of speaking.
+pub fn split_style(voice: &str) -> (&str, Option<&str>) {
+    match voice.trim().split_once(':') {
+        Some((name, style)) if !style.trim().is_empty() => (name.trim(), Some(style.trim())),
+        Some((name, _)) => (name.trim(), None),
+        None => (voice.trim(), None),
+    }
+}
+
 /// Whether `voice` is an Azure voice name: `<language>-<REGION>-<Name>Neural`, as
-/// `ja-JP-NanamiNeural`, `zh-CN-XiaoxiaoNeural`, `en-US-JennyMultilingualNeural`.
+/// `ja-JP-NanamiNeural`, `zh-CN-XiaoxiaoNeural`, `en-US-JennyMultilingualNeural`, with an
+/// optional speaking style after a colon (`zh-CN-YunxiNeural:narration-relaxed`).
 pub fn looks_like_azure_voice(voice: &str) -> bool {
-    let v = voice.trim();
+    let (v, style) = split_style(voice);
+    if style.is_some_and(|s| s.len() > 40 || !s.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c == '_')) {
+        return false;
+    }
     let mut parts = v.splitn(3, '-');
     let (Some(lang), Some(region), Some(name)) = (parts.next(), parts.next(), parts.next()) else { return false };
     (2..=3).contains(&lang.len())
@@ -51,7 +65,7 @@ pub fn looks_like_azure_voice(voice: &str) -> bool {
 
 /// The locale a voice speaks (`ja-JP` for `ja-JP-NanamiNeural`).
 pub fn locale_of(voice: &str) -> String {
-    voice.trim().splitn(3, '-').take(2).collect::<Vec<_>>().join("-")
+    split_style(voice).0.splitn(3, '-').take(2).collect::<Vec<_>>().join("-")
 }
 
 /// An Azure voice offered in the editor.
@@ -81,6 +95,27 @@ pub const VOICES: &[AzureVoice] = &[
     AzureVoice { id: "en-US-AriaNeural", lang: "en", label: "Aria", gender: "female" },
     AzureVoice { id: "en-GB-RyanNeural", lang: "en", label: "Ryan (British)", gender: "male" },
 ];
+
+/// The speaking styles of the offered voices (Azure's voice list, 2026-11), the ones that suit a
+/// video's narration first. A voice not here speaks in its one way; Azure ignores a style a
+/// voice does not have.
+pub const STYLES: &[(&str, &[&str])] = &[
+    ("ja-JP-NanamiNeural", &["cheerful", "chat", "customerservice"]),
+    ("zh-CN-XiaoxiaoNeural", &["newscast", "cheerful", "friendly", "gentle", "affectionate", "calm", "excited", "lyrical", "poetry-reading", "assistant", "chat", "chat-casual", "customerservice", "serious", "sorry", "sad", "angry", "disgruntled", "fearful", "whispering"]),
+    ("zh-CN-YunxiNeural", &["narration-relaxed", "newscast", "cheerful", "assistant", "chat", "serious", "embarrassed", "sad", "depressed", "angry", "disgruntled", "fearful"]),
+    ("zh-CN-XiaoyiNeural", &["cheerful", "gentle", "affectionate", "serious", "embarrassed", "sad", "angry", "disgruntled", "fearful"]),
+    ("zh-CN-YunjianNeural", &["documentary-narration", "narration-relaxed", "sports-commentary", "sports-commentary-excited", "cheerful", "serious", "sad", "depressed", "angry", "disgruntled"]),
+    ("en-US-JennyNeural", &["newscast", "cheerful", "friendly", "excited", "hopeful", "assistant", "chat", "customerservice", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"]),
+    ("en-US-GuyNeural", &["newscast", "cheerful", "friendly", "excited", "hopeful", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"]),
+    ("en-US-AriaNeural", &["narration-professional", "newscast-formal", "newscast-casual", "cheerful", "friendly", "empathetic", "excited", "hopeful", "chat", "customerservice", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"]),
+    ("en-GB-RyanNeural", &["cheerful", "chat"]),
+];
+
+/// The speaking styles of `voice` (its name, with or without a style); empty: unknown or none.
+pub fn styles_of(voice: &str) -> &'static [&'static str] {
+    let name = split_style(voice).0;
+    STYLES.iter().find(|(v, _)| *v == name).map_or(&[], |(_, s)| s)
+}
 
 /// The default Azure voice of a language (`ja`, `zh`, `en`).
 pub fn default_voice(lang: &str) -> &'static str {
@@ -113,15 +148,27 @@ fn escape_xml(s: &str) -> String {
         .collect()
 }
 
-/// The SSML for `text` in `voice` (only the text inside `<voice>` is billed).
-pub fn ssml(text: &str, voice: &str) -> String {
+/// The SSML for `text` in `voice` (with its style, if any) at `rate` percent faster (negative:
+/// slower; 0: the voice's own pace).
+pub fn ssml(text: &str, voice: &str, rate: i32) -> String {
+    let (name, style) = split_style(voice);
+    let mut inner = escape_xml(text.trim());
+    if rate != 0 {
+        inner = format!("<prosody rate=\"{}{rate}%\">{inner}</prosody>", if rate > 0 { "+" } else { "" });
+    }
+    if let Some(style) = style {
+        inner = format!("<mstts:express-as style=\"{}\">{inner}</mstts:express-as>", escape_xml(style));
+    }
     format!(
-        "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"{}\"><voice name=\"{}\">{}</voice></speak>",
+        "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xmlns:mstts=\"https://www.w3.org/2001/mstts\" xml:lang=\"{}\"><voice name=\"{}\">{inner}</voice></speak>",
         escape_xml(&locale_of(voice)),
-        escape_xml(voice.trim()),
-        escape_xml(text.trim())
+        escape_xml(name),
     )
 }
+
+/// The slowest and fastest `rate` (percent).
+pub const MIN_RATE: i32 = -50;
+pub const MAX_RATE: i32 = 100;
 
 /// Whether `region` is shaped like an Azure region name (`japaneast`, `eastus2`).
 pub fn valid_region(region: &str) -> bool {
@@ -129,7 +176,7 @@ pub fn valid_region(region: &str) -> bool {
 }
 
 /// The output Azure is asked for: a WAV the rest of the pipeline reads as is.
-pub const OUTPUT_FORMAT: &str = "riff-24khz-16bit-mono-pcm";
+pub const OUTPUT_FORMAT: &str = "riff-48khz-16bit-mono-pcm";
 
 /// The curl config for one synthesis: URL and headers (the key among them), quoted for curl.
 pub fn curl_config(region: &str, key: &str) -> String {
@@ -151,6 +198,8 @@ pub struct AzureSpeech {
     pub key: String,
     pub region: String,
     pub curl: PathBuf,
+    /// Percent faster (negative: slower); 0: the voice's own pace.
+    pub rate: i32,
 }
 
 impl std::fmt::Debug for AzureSpeech {
@@ -161,7 +210,7 @@ impl std::fmt::Debug for AzureSpeech {
 
 impl AzureSpeech {
     pub fn new(key: impl Into<String>, region: impl Into<String>) -> Self {
-        Self { key: key.into(), region: region.into(), curl: PathBuf::from("curl") }
+        Self { key: key.into(), region: region.into(), curl: PathBuf::from("curl"), rate: 0 }
     }
 
     /// `key` replaced in `text` (every message that leaves this module goes through here).
@@ -202,7 +251,7 @@ impl Speech for AzureSpeech {
             return Err(MediaError::Speech(format!("a spoken line longer than {MAX_TEXT_CHARS} characters")));
         }
         let body = out_wav.with_extension("ssml");
-        std::fs::write(&body, ssml(text, voice))?;
+        std::fs::write(&body, ssml(text, voice, self.rate.clamp(MIN_RATE, MAX_RATE)))?;
         let part = out_wav.with_extension("part.wav");
         let mut tries = 0;
         let result = loop {
@@ -246,6 +295,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_style_and_a_pace_go_into_the_request() {
+        assert_eq!(split_style("zh-CN-YunxiNeural:narration-relaxed"), ("zh-CN-YunxiNeural", Some("narration-relaxed")));
+        assert_eq!(split_style(" ja-JP-NanamiNeural "), ("ja-JP-NanamiNeural", None));
+        assert_eq!(split_style("ja-JP-NanamiNeural:"), ("ja-JP-NanamiNeural", None));
+        assert!(looks_like_azure_voice("zh-CN-YunxiNeural:narration-relaxed") && looks_like_azure_voice("en-US-AriaNeural:newscast-formal"));
+        assert!(!looks_like_azure_voice("zh-CN-YunxiNeural:Bad Style") && !looks_like_azure_voice("Kyoko:cheerful"));
+        assert_eq!(locale_of("zh-CN-XiaoxiaoNeural:cheerful"), "zh-CN");
+        let x = ssml("你好", "zh-CN-XiaoxiaoNeural:cheerful", 10);
+        assert!(x.contains("<voice name=\"zh-CN-XiaoxiaoNeural\"><mstts:express-as style=\"cheerful\"><prosody rate=\"+10%\">你好</prosody></mstts:express-as></voice>"), "{x}");
+        assert!(ssml("hi", "en-US-GuyNeural", -20).contains("<prosody rate=\"-20%\">hi</prosody>"));
+        assert_eq!(styles_of("zh-CN-YunjianNeural:cheerful")[0], "documentary-narration");
+        assert!(styles_of("ja-JP-KeitaNeural").is_empty());
+        for (voice, _) in STYLES {
+            assert!(VOICES.iter().any(|v| v.id == *voice), "{voice} is offered");
+        }
+    }
+
+    #[test]
     fn azure_voice_names_are_told_apart() {
         for v in ["ja-JP-NanamiNeural", "zh-CN-XiaoxiaoNeural", "en-US-JennyMultilingualNeural", "zh-HK-HiuMaanNeural"] {
             assert!(looks_like_azure_voice(v), "{v}");
@@ -269,12 +336,12 @@ mod tests {
     #[test]
     fn the_request_is_ssml_and_the_key_only_in_the_curl_config() {
         assert_eq!(
-            ssml(" 礼金 & <ナシ> ", "ja-JP-NanamiNeural"),
-            "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"ja-JP\"><voice name=\"ja-JP-NanamiNeural\">礼金 &amp; &lt;ナシ&gt;</voice></speak>"
+            ssml(" 礼金 & <ナシ> ", "ja-JP-NanamiNeural", 0),
+            "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xmlns:mstts=\"https://www.w3.org/2001/mstts\" xml:lang=\"ja-JP\"><voice name=\"ja-JP-NanamiNeural\">礼金 &amp; &lt;ナシ&gt;</voice></speak>"
         );
         let c = curl_config("japaneast", "k\"1");
         assert!(c.starts_with("url = \"https://japaneast.tts.speech.microsoft.com/cognitiveservices/v1\"\n"));
-        assert!(c.contains("header = \"Ocp-Apim-Subscription-Key: k\\\"1\"\n") && c.contains("riff-24khz-16bit-mono-pcm"));
+        assert!(c.contains("header = \"Ocp-Apim-Subscription-Key: k\\\"1\"\n") && c.contains("riff-48khz-16bit-mono-pcm"));
         assert!(valid_region("japaneast") && !valid_region("japan east") && !valid_region("x.evil.test/"));
         let s = AzureSpeech::new("secret-key-123", "japaneast");
         assert!(!format!("{s:?}").contains("secret"));

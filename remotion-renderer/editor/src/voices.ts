@@ -46,9 +46,23 @@ export const DEFAULT_KOKORO: Record<VoiceLang, string> = { zh: "zf_001", en: "af
 /** A language letter, `f` or `m`, `_`, then lowercase letters or digits (`zf_001`, `af_heart`). */
 export const looksLikeKokoroVoice = (v: string): boolean => /^[a-z][fm]_[a-z0-9]+$/.test(v);
 
-/** An Azure voice name (`ja-JP-NanamiNeural`): mirrors `looks_like_azure_voice` in vimmer-media/src/azure_tts.rs. */
+/** An Azure voice and its speaking style: `zh-CN-XiaoxiaoNeural:cheerful` (azure_tts.rs `split_style`). */
+export const splitAzure = (v: string | null | undefined): { name: string; style: string | null } => {
+  const t = (v ?? "").trim();
+  const i = t.indexOf(":");
+  if (i < 0) return { name: t, style: null };
+  const style = t.slice(i + 1).trim();
+  return { name: t.slice(0, i).trim(), style: style || null };
+};
+
+/** `name` with `style` (none: the voice's own way of speaking). */
+export const withAzureStyle = (name: string, style: string | null): string => (style ? `${name}:${style}` : name);
+
+/** An Azure voice name (`ja-JP-NanamiNeural`, optionally `:style`): mirrors `looks_like_azure_voice` in vimmer-media/src/azure_tts.rs. */
 export const looksLikeAzureVoice = (v: string | null | undefined): boolean => {
-  const parts = (v ?? "").trim().split("-");
+  const { name: base, style } = splitAzure(v);
+  if (style !== null && !/^[a-z_-]{1,40}$/.test(style)) return false;
+  const parts = base.split("-");
   if (parts.length < 3) return false;
   const [lang, region, ...rest] = parts;
   const name = rest.join("-");
@@ -74,6 +88,42 @@ export const AZURE_VOICES: AzureVoice[] = [
   { id: "en-US-AriaNeural", lang: "en", gender: "f", label: "Aria" },
   { id: "en-GB-RyanNeural", lang: "en", gender: "m", label: "Ryan (British)" },
 ];
+
+/** The speaking styles of the offered Azure voices (mirrors `STYLES` in azure_tts.rs: Azure's voice list, 2026-11), the ones that suit narration first. */
+export const AZURE_STYLES: Record<string, string[]> = {
+  "ja-JP-NanamiNeural": ["cheerful", "chat", "customerservice"],
+  "zh-CN-XiaoxiaoNeural": ["newscast", "cheerful", "friendly", "gentle", "affectionate", "calm", "excited", "lyrical", "poetry-reading", "assistant", "chat", "chat-casual", "customerservice", "serious", "sorry", "sad", "angry", "disgruntled", "fearful", "whispering"],
+  "zh-CN-YunxiNeural": ["narration-relaxed", "newscast", "cheerful", "assistant", "chat", "serious", "embarrassed", "sad", "depressed", "angry", "disgruntled", "fearful"],
+  "zh-CN-XiaoyiNeural": ["cheerful", "gentle", "affectionate", "serious", "embarrassed", "sad", "angry", "disgruntled", "fearful"],
+  "zh-CN-YunjianNeural": ["documentary-narration", "narration-relaxed", "sports-commentary", "sports-commentary-excited", "cheerful", "serious", "sad", "depressed", "angry", "disgruntled"],
+  "en-US-JennyNeural": ["newscast", "cheerful", "friendly", "excited", "hopeful", "assistant", "chat", "customerservice", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"],
+  "en-US-GuyNeural": ["newscast", "cheerful", "friendly", "excited", "hopeful", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"],
+  "en-US-AriaNeural": ["narration-professional", "newscast-formal", "newscast-casual", "cheerful", "friendly", "empathetic", "excited", "hopeful", "chat", "customerservice", "sad", "angry", "terrified", "shouting", "unfriendly", "whispering"],
+  "en-GB-RyanNeural": ["cheerful", "chat"],
+};
+
+/** The styles of `voice` (with or without its style); empty: none known. */
+export const azureStyles = (voice: string | null | undefined): string[] => AZURE_STYLES[splitAzure(voice).name] ?? [];
+
+const STYLE_WORDS: Record<string, string> = {
+  "narration-relaxed": "Narration, relaxed",
+  "narration-professional": "Narration, professional",
+  "documentary-narration": "Documentary narration",
+  newscast: "Newscast",
+  "newscast-formal": "Newscast, formal",
+  "newscast-casual": "Newscast, casual",
+  customerservice: "Customer service",
+  "chat-casual": "Chat, casual",
+  "poetry-reading": "Poetry reading",
+  "sports-commentary": "Sports commentary",
+  "sports-commentary-excited": "Sports commentary, excited",
+};
+
+/** A style as people read it (`narration-relaxed` → "Narration, relaxed", `cheerful` → "Cheerful"). */
+export const styleLabel = (style: string): string => STYLE_WORDS[style] ?? style.charAt(0).toUpperCase() + style.slice(1).replace(/[-_]/g, " ");
+
+/** The paces offered for Azure voices (percent; 0: the voice's own). */
+export const AZURE_RATES = [-20, -10, 0, 10, 20, 30];
 
 /** The characters Azure bills: every code point, a Chinese character (kanji) counting as two (azure_tts.rs `billable_chars`). */
 export const billableChars = (text: string): number =>

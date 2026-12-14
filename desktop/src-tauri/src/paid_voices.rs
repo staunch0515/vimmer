@@ -107,7 +107,8 @@ mod tests {
         let work = std::env::temp_dir().join(format!("vimmer-paid-{}", std::process::id()));
         let p = estimate(&t.to_string(), None, None, work.clone(), &|_| None).unwrap();
         assert_eq!((p.scenes.clone(), p.chars, p.voices.clone()), (vec!["a".to_string()], 11, vec!["ja-JP-NanamiNeural".to_string()]));
-        assert_eq!(serde_json::to_value(&p).unwrap()["missingKey"], true);
+        // The app also reads the key from the login shell: missing only where this machine has none.
+        assert_eq!(serde_json::to_value(&p).unwrap()["missingKey"], azure_key().is_none());
         let only_b = estimate(&t.to_string(), Some(&["b".to_string()]), None, work, &|_| None).unwrap();
         assert_eq!(only_b.chars, 0);
     }

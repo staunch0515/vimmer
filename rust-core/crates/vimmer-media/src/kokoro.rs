@@ -47,17 +47,19 @@ pub enum TtsEngine {
     Say,
     /// Kokoro through the Python helper (the default).
     Kokoro,
-    /// Azure neural voices (paid): a scene whose voice is an Azure voice name, under any engine
-    /// ([`crate::azure_tts`]). Never a render's default.
+    /// Azure neural voices (paid, [`crate::azure_tts`]): chosen as the engine, every scene that
+    /// names no voice speaks its language's Azure voice; under any engine, a scene whose voice is
+    /// an Azure voice name.
     Azure,
 }
 
 impl TtsEngine {
-    /// Parses `say` or `kokoro`, ignoring case and surrounding space.
+    /// Parses `say`, `kokoro` or `azure`, ignoring case and surrounding space.
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "say" => Some(Self::Say),
             "kokoro" => Some(Self::Kokoro),
+            "azure" => Some(Self::Azure),
             _ => None,
         }
     }
@@ -162,6 +164,9 @@ pub fn engine_for_voice(engine: TtsEngine, voice: Option<&str>) -> TtsEngine {
     }
     match engine {
         TtsEngine::Kokoro if is_say_voice(voice) => TtsEngine::Say,
+        // Under Azure, a scene that names a `say` or Kokoro voice keeps it.
+        TtsEngine::Azure if is_say_voice(voice) => TtsEngine::Say,
+        TtsEngine::Azure if voice.is_some_and(|v| !v.trim().is_empty()) => TtsEngine::Kokoro,
         e => e,
     }
 }

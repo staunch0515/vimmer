@@ -32,6 +32,8 @@ enum Mode {
 enum Tts {
     Say,
     Kokoro,
+    /// Azure neural voices (paid; the render asks first, or --allow-paid-voices).
+    Azure,
 }
 
 /// Resolve a timeline's time as the render will: narration stretching scenes, cuts on the
@@ -136,6 +138,7 @@ async fn run(cli: &ResolveCli) -> Result<(Resolution, String), (String, bool)> {
         tts: cli.tts.map(|t| match t {
             Tts::Say => TtsEngine::Say,
             Tts::Kokoro => TtsEngine::Kokoro,
+            Tts::Azure => TtsEngine::Azure,
         }),
         kokoro_python: cli.kokoro_python.clone(),
         kokoro_models: cli.kokoro_models.clone(),

@@ -30,7 +30,7 @@ struct TtsCli {
     /// The Remotion public dir; clips go to <public-dir>/generated/tts, as in a render.
     #[arg(long, default_value = "remotion-renderer/public")]
     public_dir: PathBuf,
-    /// Narration engine: `say` or `kokoro`, overriding the timeline's `settings.tts.engine`.
+    /// Narration engine: `say`, `kokoro` or `azure`, overriding the timeline's `settings.tts.engine`.
     /// Default (as a render): the timeline's setting, else $VIMMER_TTS, else Kokoro.
     #[arg(long)]
     tts: Option<String>,
@@ -40,6 +40,10 @@ struct TtsCli {
     /// Kokoro model directory (default as for a render).
     #[arg(long)]
     kokoro_models: Option<PathBuf>,
+    /// Make clips with paid (Azure) voices that are not in the cache yet (the cost is the
+    /// characters spoken; clips already made are used either way).
+    #[arg(long)]
+    allow_paid_voices: bool,
     /// Print JSON.
     #[arg(long)]
     json: bool,
@@ -103,7 +107,7 @@ async fn run(cli: TtsCli) -> Result<serde_json::Value, String> {
     let tts = match cli.tts.as_deref() {
         Some(name) => Some(
             TtsEngine::parse(name)
-                .ok_or_else(|| format!("unknown narration engine `{name}` (say or kokoro)"))?,
+                .ok_or_else(|| format!("unknown narration engine `{name}` (say, kokoro or azure)"))?,
         ),
         None => None,
     };
@@ -112,6 +116,7 @@ async fn run(cli: TtsCli) -> Result<serde_json::Value, String> {
         tts,
         kokoro_python: cli.kokoro_python,
         kokoro_models: cli.kokoro_models,
+        allow_paid_voices: cli.allow_paid_voices,
         ..RenderOptions::default()
     };
     let mut cfg = opts.config(

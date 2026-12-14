@@ -2640,6 +2640,19 @@ keeps Kokoro or `say` (`vimmer_media::azure_tts`, `vimmer-scheduler/src/narrate.
   e.g. `japaneast`), from the environment or `~/.zshrc` (the desktop app reads them like the
   Anthropic key). The key is given to `curl` on its standard input, never on a command line, and
   never appears in a message.
+- **As the engine.** Choose "Azure" as the render panel's voice engine (`settings.tts.engine:
+  "azure"`, `--tts azure`): every scene that names no voice speaks its language's Azure voice
+  (the panel's default voice for the language, else Azure's default: Xiaoxiao, Nanami, Jenny); a
+  scene that names a Kokoro or `say` voice keeps it. The cost is asked first as before.
+- **Speaking styles.** A voice may carry a style after a colon:
+  `zh-CN-YunxiNeural:narration-relaxed`, `zh-CN-YunjianNeural:documentary-narration`,
+  `ja-JP-NanamiNeural:cheerful`, `en-US-AriaNeural:narration-professional`. The pickers show the
+  styles each offered voice has (`STYLES` in `vimmer-media/src/azure_tts.rs`, from Azure's voice
+  list; Keita, Aoi and Daichi have none). Sent as `<mstts:express-as>`.
+- **Pace.** `settings.tts.rate`: percent faster (negative: slower), for Azure voices; the render
+  panel offers −20% to +30%. A style or a pace is part of the clip's cache name (a new one makes
+  a new clip); at the voice's own pace with no style the name is as before, so earlier clips are
+  still used. Clips are now 48 kHz (`riff-48khz-16bit-mono-pcm`); those made at 24 kHz stay.
 - **Picking one.** The scene's voice picker lists a few Azure voices per language under
   "… · Azure (paid)" and shows what the line will cost; the render panel's default voices list
   them too (they speak under either engine). Any other Azure voice name works when typed into a

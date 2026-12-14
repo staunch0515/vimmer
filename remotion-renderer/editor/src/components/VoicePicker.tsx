@@ -7,8 +7,9 @@ import { listenNarration } from "../listen";
 import { withVoice } from "../narration";
 import {
   AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, billableChars, isSayVoice, kokoroVoice,
-  looksLikeAzureVoice, sampleTimeline, sayToKokoro, textLang, type VoiceLang,
+  looksLikeAzureVoice, sampleTimeline, sayToKokoro, splitAzure, textLang, type VoiceLang,
 } from "../voices";
+import { AzureStyleSelect, keepStyle } from "./AzureStyle";
 import { AudioClip } from "../audioClip";
 import { AZURE_USD_PER_MILLION } from "../paidText";
 
@@ -63,7 +64,7 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
   return (
     <div className="voice-picker" data-voice-picker>
       <div className="voice-row">
-        <select value={voice} onChange={(e) => onChange(withVoice(narration, e.target.value || null))} data-voice-select>
+        <select value={paid ? splitAzure(voice).name : voice} onChange={(e) => onChange(withVoice(narration, e.target.value ? keepStyle(voice, e.target.value) : null))} data-voice-select>
           <option value="">Auto (by text language · Kokoro {DEFAULT_KOKORO[lang]})</option>
           {(Object.keys(LANG_LABELS) as VoiceLang[]).map((l) => (
             <optgroup key={l} label={LANG_LABELS[l]}>
@@ -79,7 +80,7 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
               ))}
             </optgroup>
           ))}
-          {voice && !kokoroVoice(voice) && !AZURE_VOICES.some((v) => v.id === voice) && (
+          {voice && !kokoroVoice(voice) && !AZURE_VOICES.some((v) => v.id === splitAzure(voice).name) && (
             <option value={voice}>{voice}{old ? " (old macOS say voice)" : ""}</option>
           )}
         </select>
@@ -96,6 +97,7 @@ export const VoicePicker = ({ narration, spoken, onChange, audioUrl }: Props) =>
           </button>
         )}
       </div>
+      {paid && <AzureStyleSelect voice={voice} onChange={(next) => onChange(withVoice(narration, next))} />}
       {paid && (
         <div className="voice-paid dim" role="status" data-voice-paid>
           Paid voice (Azure, {AZURE_USD_PER_MILLION} US dollars per million characters

@@ -54,6 +54,8 @@ pub struct TtsConfig {
     /// Paid narration may be made (the user agreed to its cost). Clips already in the cache are
     /// used either way.
     pub allow_paid: bool,
+    /// Azure voices' pace: percent faster, negative slower; 0: their own (`settings.tts.rate`).
+    pub rate: i32,
 }
 
 /// Azure Speech's key and region (the key never printed).
@@ -133,7 +135,7 @@ pub(crate) fn collect_jobs(
     only: Option<&[String]>,
     tts: &TtsConfig,
 ) -> Vec<Job> {
-    let engine = (!tts.voices.is_empty()).then(|| tts.resolve_engine(&mut Vec::new()));
+    let engine = tts.resolve_engine(&mut Vec::new());
     let mut jobs = Vec::new();
     for (index, scene) in timeline.scenes.iter().enumerate() {
         if only.is_some_and(|ids| !ids.contains(&scene.id)) {
@@ -154,8 +156,11 @@ pub(crate) fn collect_jobs(
             .filter(|v| !v.trim().is_empty())
             .or_else(|| {
                 let lang = KokoroLang::from_text(&text).code();
-                let kokoro = engine? == TtsEngine::Kokoro;
-                tts.voices.for_engine(lang, kokoro).map(String::from)
+                match engine {
+                    // Under Azure every scene speaks an Azure voice: the language's, else Azure's.
+                    TtsEngine::Azure => Some(tts.voices.for_azure(lang).unwrap_or_else(|| vimmer_media::azure_tts::default_voice(lang)).to_string()),
+                    e => tts.voices.for_engine(lang, e == TtsEngine::Kokoro).map(String::from),
+                }
             });
         jobs.push(Job { index, text, voice });
     }
@@ -196,9 +201,12 @@ pub(crate) async fn synthesize(
     Ok((files, engine))
 }
 
-/// The Azure cache file name of a scene's clip (in `generated/tts/`), by voice and text.
-pub fn azure_file_name(scene_id: &str, voice: &str, text: &str) -> String {
-    format!("{}-azure-{:016x}.wav", sanitize(scene_id), fnv1a(&format!("{}\n{text}", voice.trim())))
+/// The Azure cache file name of a scene's clip (in `generated/tts/`), by voice (with its style),
+/// pace and text. At the voice's own pace (`rate` 0) the name is what it always was, so clips
+/// made before keep being used.
+pub fn azure_file_name(scene_id: &str, voice: &str, text: &str, rate: i32) -> String {
+    let key = if rate == 0 { voice.trim().to_string() } else { format!("{}@{rate}", voice.trim()) };
+    format!("{}-azure-{:016x}.wav", sanitize(scene_id), fnv1a(&format!("{key}\n{text}")))
 }
 
 /// What paid narration a render (or a preview of `only`) would have to make: the scenes whose
@@ -222,7 +230,7 @@ pub fn paid_narration(timeline: &VideoTimeline, only: Option<&[String]>, cfg: &S
     for job in collect_jobs(timeline, only, &cfg.tts) {
         let Some(voice) = job.voice.as_deref().filter(|v| vimmer_media::azure_tts::looks_like_azure_voice(v)) else { continue };
         let scene = &timeline.scenes[job.index];
-        if dir.join(azure_file_name(&scene.id, voice, &job.text)).exists() {
+        if dir.join(azure_file_name(&scene.id, voice, &job.text, cfg.tts.rate)).exists() {
             continue;
         }
         out.scenes.push(scene.id.clone());
@@ -251,7 +259,7 @@ async fn narrate_azure(
     for job in jobs {
         let scene = &timeline.scenes[job.index];
         let voice = job.voice.clone().unwrap_or_default();
-        let file = azure_file_name(&scene.id, &voice, &job.text);
+        let file = azure_file_name(&scene.id, &voice, &job.text, cfg.tts.rate);
         let dst = tts_dir.join(&file);
         let cached = dst.exists();
         if !cached {
@@ -278,11 +286,12 @@ async fn narrate_azure(
             vimmer_media::azure_tts::ENV_AZURE_REGION
         )));
     };
-    let speech = vimmer_media::azure_tts::AzureSpeech::new(key.key, key.region);
+    let mut speech = vimmer_media::azure_tts::AzureSpeech::new(key.key, key.region);
+    speech.rate = cfg.tts.rate;
     for (scene_id, text, voice) in missing {
         ctx.check()?;
         ctx.emit(Progress::Stage { name: format!("Narrating {scene_id} (Azure)") });
-        let dst = tts_dir.join(azure_file_name(&scene_id, &voice, &text));
+        let dst = tts_dir.join(azure_file_name(&scene_id, &voice, &text, cfg.tts.rate));
         let speech = speech.clone();
         tokio::task::spawn_blocking(move || speech.synthesize(&text, &voice, &dst))
             .await
@@ -923,7 +932,7 @@ mod tests {
         cfg.tts.allow_paid = false;
         let tts = dir.join("generated").join("tts");
         std::fs::create_dir_all(&tts).unwrap();
-        std::fs::write(tts.join(azure_file_name("a", "ja-JP-NanamiNeural", "家賃は九万円")), b"wav").unwrap();
+        std::fs::write(tts.join(azure_file_name("a", "ja-JP-NanamiNeural", "家賃は九万円", 0)), b"wav").unwrap();
         assert_eq!(paid_narration(&t, None, &cfg), PaidNarration::default());
         let mut done = t.clone();
         let (r, _) = narrate(&mut done, &cfg, &speech, &ctx).await;
@@ -937,6 +946,38 @@ mod tests {
         d.scenes[0].narration = Some(Narration { voice: Some("Kyoko".into()), text: None });
         assert_eq!(paid_narration(&d, None, &cfg).chars, 0, "its own voice wins");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Azure engine: a scene that names no voice speaks its language's Azure voice (the
+    /// timeline's, with its style, else Azure's default); one that names a Kokoro or `say` voice
+    /// keeps it; the pace is part of a clip's name, except at the voice's own pace.
+    #[test]
+    fn under_the_azure_engine_every_unvoiced_scene_speaks_azure() {
+        let mut cfg = cfg(std::env::temp_dir().join(format!("vimmer-narrate-azure-engine-{}", std::process::id())));
+        cfg.tts.engine = Some(TtsEngine::Azure);
+        let mut t = timeline(vec![
+            scene("zh", 1_000, Some("你好，欢迎。"), true),
+            scene("ja", 1_000, Some("こんにちは"), true),
+            scene("en", 1_000, Some("Hello there"), true),
+            scene("kokoro", 1_000, Some("你好"), true),
+            scene("say", 1_000, Some("Hi"), true),
+        ]);
+        t.scenes[3].narration = Some(Narration { voice: Some("zf_001".into()), text: None });
+        t.scenes[4].narration = Some(Narration { voice: Some("Samantha".into()), text: None });
+        cfg.tts.voices = Voices { zh: Some("zh-CN-YunxiNeural:narration-relaxed".into()), ja: Some("jf_alpha".into()), en: None };
+        let jobs = collect_jobs(&t, None, &cfg.tts);
+        let voices: Vec<Option<&str>> = jobs.iter().map(|j| j.voice.as_deref()).collect();
+        assert_eq!(voices, [Some("zh-CN-YunxiNeural:narration-relaxed"), Some("ja-JP-NanamiNeural"), Some("en-US-JennyNeural"), Some("zf_001"), Some("Samantha")]);
+        let engines: Vec<TtsEngine> = jobs.iter().map(|j| job_engine(TtsEngine::Azure, j)).collect();
+        assert_eq!(engines, [TtsEngine::Azure, TtsEngine::Azure, TtsEngine::Azure, TtsEngine::Kokoro, TtsEngine::Say]);
+        let paid = paid_narration(&t, None, &cfg);
+        assert_eq!(paid.scenes, ["zh", "ja", "en"]);
+        assert_eq!(paid.voices, ["zh-CN-YunxiNeural:narration-relaxed", "ja-JP-NanamiNeural", "en-US-JennyNeural"]);
+        // The pace and the style are in the clip's name; the own pace keeps the old name.
+        let plain = azure_file_name("a", "zh-CN-YunxiNeural", "你好", 0);
+        assert_eq!(plain, format!("a-azure-{:016x}.wav", fnv1a("zh-CN-YunxiNeural\n你好")));
+        assert_ne!(azure_file_name("a", "zh-CN-YunxiNeural", "你好", 10), plain);
+        assert_ne!(azure_file_name("a", "zh-CN-YunxiNeural:cheerful", "你好", 0), plain);
     }
 
     #[tokio::test]
