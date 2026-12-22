@@ -35,7 +35,7 @@ use vimmer_storyboard::template_ai::MODELS;
 use vimmer_storyboard::template_batch;
 use vimmer_storyboard::Language;
 
-use crate::api_key::{helper_key, scrub, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, no_key_message};
 use crate::studio::{ProjectSummary, Studio};
 
 pub const PROGRESS_EVENT: &str = "recipe-progress";
@@ -656,7 +656,7 @@ pub fn run_make(env: &Env, studio: &Studio, read: &ReadSources, templates: &Path
                 return f;
             }
             let Some(helper) = env.helper.as_ref() else {
-                f.problems.push(format!("{}: not translated: Claude is not set up", label(l)));
+                f.problems.push(format!("{}: not translated: the AI is not set up", label(l)));
                 continue;
             };
             emit("translate", k, Some(l), &format!("{display}: translating into {}", language_label(l)));
@@ -730,7 +730,7 @@ pub fn recipe_make_start(app: AppHandle, state: State<'_, RecipeState>, args: Ma
         let key = helper_key();
         let helper = if wants_claude { Some(crate::prefs::llm_helper()) } else { None };
         let finished = match (wants_claude, &key, helper) {
-            (true, None, _) => Finished { error: Some(NO_KEY_MESSAGE.into()), error_kind: Some("no_api_key".into()), ..Finished::default() },
+            (true, None, _) => Finished { error: Some(no_key_message()), error_kind: Some("no_api_key".into()), ..Finished::default() },
             (true, _, Some(Err(e))) => Finished { error: Some(e), error_kind: Some("helper_missing".into()), ..Finished::default() },
             (_, key, helper) => {
                 let helper = helper.and_then(Result::ok).map(|mut h| {

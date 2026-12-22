@@ -543,3 +543,16 @@ fn a_removed_variable_does_not_reach_a_real_child() {
     assert!(!names.contains(&"VIMMER_TEST_INHERITED") && !names.contains(&"PATH"), "{names:?}");
     assert!(names.contains(&"HOME") || std::env::var_os("HOME").is_none());
 }
+
+#[test]
+fn another_ai_service_is_seen_in_the_helpers_environment_only_when_it_is_there() {
+    let fx = Fixture::new("other-ai");
+    let mut helper = fx.helper.clone();
+    helper.install_files().unwrap();
+    assert!(helper.dir.join("openai_compat.py").is_file(), "every script imports it");
+    helper.env.set(ENV_AI_MODEL, "some-model");
+    helper.env.remove(ENV_AI_BASE_URL);
+    assert_eq!(helper.other_model(), None, "a model without an address changes nothing");
+    helper.env.set(ENV_AI_BASE_URL, "http://localhost:11434/v1");
+    assert_eq!(helper.other_model().as_deref(), Some("some-model"));
+}

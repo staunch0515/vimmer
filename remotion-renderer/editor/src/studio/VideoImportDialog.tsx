@@ -4,6 +4,7 @@
 // they come from; a layout's scenes as one group; change scene, text, narration; drop; part) →
 // name → the project opens. "Ask Claude to map the scenes" shows the exact text and its cost
 // first; Cancel is the default and nothing is sent without Send.
+import { chargedBy, useOtherAi } from "../otherAi";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { formatUsd } from "./format";
@@ -419,7 +420,7 @@ export const VideoImportDialog = ({ onClose, onOpenProject }: Props) => {
               data-import-ask
               title="Shows the exact text that would be sent, and its cost, before anything is sent"
             >
-              {busy === "preview" ? "Preparing…" : busy === "model" ? "Claude is mapping…" : "Ask Claude to map the scenes…"}
+              {busy === "preview" ? "Preparing…" : busy === "model" ? "The AI is mapping…" : "Ask the AI to map the scenes…"}
             </button>
             {busy === "model" && (
               <button className="btn ghost small" onClick={() => void cancel()}>
@@ -860,6 +861,7 @@ const GroupDetail = ({ review, layout, scenes, draft, libOf, busy, open, onScene
 
 const ModelConfirm = ({ preview, onAnswer }: { preview: ImportModelPreview; onAnswer: (yes: boolean) => void }) => {
   // Cancel is the default: focused (Enter answers it) and Escape means it too.
+  const other = useOtherAi();
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     cancel.current?.focus();
@@ -875,21 +877,21 @@ const ModelConfirm = ({ preview, onAnswer }: { preview: ImportModelPreview; onAn
   return (
     <div className="st-form st-import-confirm" data-import-confirm>
       <div className="st-confirm">
-        <div className="st-confirm-cost">{formatUsd(preview.usd)}</div>
+        {!other && <div className="st-confirm-cost">{formatUsd(preview.usd)}</div>}
         <div>
-          <div className="st-confirm-title">Send this text to Claude ({preview.model})?</div>
+          <div className="st-confirm-title">Send this text to {other ? `${other.model} (${other.service})` : `Claude (${preview.model})`}?</div>
           <div className="dim">
-            Claude suggests a library scene and the text of its fields for {preview.units} part{preview.units === 1 ? "" : "s"} of the video ({preview.scenes} scenes). Only the
+            The AI suggests a library scene and the text of its fields for {preview.units} part{preview.units === 1 ? "" : "s"} of the video ({preview.scenes} scenes). Only the
             text below is sent, with Vimmer’s fixed instructions: no pictures, no files, no paths. About {preview.inputTokens.toLocaleString()} input +{" "}
-            {preview.outputTokens.toLocaleString()} output tokens, about {formatUsd(preview.usd)} (a second try for turned-down suggestions costs about as much again), paid with
-            your Anthropic API key. Suggestions that do not fit are turned down; the rest of the mapping stays as it is.
+            {preview.outputTokens.toLocaleString()} output tokens{other ? "" : `, about ${formatUsd(preview.usd)}, paid with your Anthropic API key`} (a second try for turned-down suggestions costs about as
+            much again).{other ? ` ${chargedBy(other)}.` : ""} Suggestions that do not fit are turned down; the rest of the mapping stays as it is.
           </div>
         </div>
       </div>
       {!preview.keyPresent && (
         <div className="st-result bad" role="alert" data-import-no-key>
           <div>{preview.noKeyMessage ?? "No Anthropic API key is set."}</div>
-          <div className="dim">{NO_KEY_HELP}</div>
+          {!other && <div className="dim">{NO_KEY_HELP}</div>}
         </div>
       )}
       <pre className="st-import-message" data-import-message tabIndex={0}>
@@ -899,7 +901,7 @@ const ModelConfirm = ({ preview, onAnswer }: { preview: ImportModelPreview; onAn
         <span className="dim">Nothing has been sent.</span>
         <span className="spacer" />
         <button className="btn" disabled={!preview.keyPresent} onClick={() => onAnswer(true)} data-import-send>
-          Send for about {formatUsd(preview.usd)}
+          {other ? "Send" : `Send for about ${formatUsd(preview.usd)}`}
         </button>
         <button ref={cancel} className="btn primary" data-autofocus onClick={() => onAnswer(false)} data-import-confirm-cancel>
           Cancel
@@ -914,8 +916,8 @@ const ModelOutcome = ({ result, onDismiss }: { result: ImportModelResult; onDism
     <div className="st-row">
       <strong>
         {result.ok
-          ? `Claude mapped the scenes: ${result.changed.length} changed to another library scene, ${result.refilled.length} refilled. Actual cost ${formatUsd(result.usd)}.`
-          : `Claude’s mapping did not work: ${result.error ?? "no usable answer"}. The mapping you had is kept.`}
+          ? `The AI mapped the scenes: ${result.changed.length} changed to another library scene, ${result.refilled.length} refilled.${result.usd > 0 ? ` Actual cost ${formatUsd(result.usd)}.` : ""}`
+          : `The AI’s mapping did not work: ${result.error ?? "no usable answer"}. The mapping you had is kept.`}
       </strong>
       <span className="spacer" />
       <button className="btn ghost small" onClick={onDismiss}>
@@ -931,6 +933,6 @@ const ModelOutcome = ({ result, onDismiss }: { result: ImportModelResult; onDism
       </ul>
     )}
     {result.missing.length > 0 && <div className="dim">Not answered, kept as they were: {result.missing.join(", ")}</div>}
-    {result.errorKind === "no_api_key" && <div className="dim">{NO_KEY_HELP}</div>}
+    {result.errorKind === "no_api_key" && !result.error && <div className="dim">{NO_KEY_HELP}</div>}
   </div>
 );

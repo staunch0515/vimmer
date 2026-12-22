@@ -22,3 +22,5 @@
 .prefs-tool { font-weight: 500; }
 .prefs-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prefs-hint { white-space: pre-line; overflow-wrap: anywhere; }
+
+.prefs-ai { display: flex; flex-direction: column; gap: 10px; margin-left: 24px; }

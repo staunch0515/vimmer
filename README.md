@@ -989,6 +989,31 @@ export ANTHROPIC_API_KEY='sk-ant-...'
 Vimmer never prints the key, passes it on the command line, or writes it to a file; the
 Python helper inherits it from the environment. Keep it out of the repository.
 
+### Another AI than Claude
+
+Every AI feature can use another service, with a model you name: OpenAI, Gemini, DeepSeek, Qwen,
+OpenRouter, a local Ollama, or any other with an OpenAI-compatible address.
+
+- **Desktop app:** Preferences → AI service → Another AI service. Choose the service, paste its
+  key, name the model (List models asks the service) and press Test. The key is kept in the
+  system keychain (macOS Keychain, Windows Credential Manager), per service, never in the
+  settings file.
+- **Command line:** set these variables. While the address is set, `--model` has no effect.
+
+```bash
+export VIMMER_AI_BASE_URL='https://api.deepseek.com/v1'   # Ollama: http://localhost:11434/v1
+export VIMMER_AI_MODEL='...'                              # the model's name at that service
+export VIMMER_AI_API_KEY='...'                            # not needed for Ollama
+```
+
+The connection is `scripts/openai_compat.py` (it needs the helper venv above, but no Anthropic
+key). It adapts to services that refuse a JSON schema, an output limit or a usage report; the
+answer goes through the same checks and corrections as Claude's. Prices of other services are not
+known: the app shows no cost estimate, only token counts, and estimates on the command line are
+always Claude's. Describing
+media, and the look-and-revise round of rich illustrations, need a model that can see pictures.
+How good the result is depends on the model: small ones often fail the checks.
+
 ### Usage
 
 Run from `rust-core/` (or use the built `vimmer` binary anywhere; paths below are examples):
@@ -3048,7 +3073,8 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
 - **口播剪辑 (local).** For a video with speech: its recognized words as editable text. Deleting
   words removes that span from the cut; one click removes long silences or filler words; repeated
   takes are marked for you to choose. The kept spans become scenes over the same file.
-- **Where requests go.** The desktop app sends its model requests to Anthropic with
+- **Where requests go** (with Claude; for others see "Another AI than Claude"). The desktop app
+  sends its model requests to Anthropic with
   `ANTHROPIC_API_KEY`: by default (偏好设置 → 接口地址 → Anthropic) it starts its helpers
   without `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, so a shell that routes other tools
   elsewhere does not affect it, however the app was launched. "跟随环境" keeps the SDK's own

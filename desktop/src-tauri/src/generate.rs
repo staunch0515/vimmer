@@ -26,7 +26,7 @@ use vimmer_storyboard::generate::{
 use vimmer_storyboard::illustrate::{self, illustrate_with_key_check, Detail, IllustrateOptions, IllustrationReport, PRICES};
 use vimmer_storyboard::{Language, Orientation};
 
-use crate::api_key::{helper_key, scrub, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, no_key_message};
 use crate::studio::{ProjectSummary, Studio, SOURCE_DIR, TIMELINE_FILE};
 
 pub const PROGRESS_EVENT: &str = "generate-progress";
@@ -497,7 +497,7 @@ pub fn start_generate(app: AppHandle, state: State<'_, GenerateState>, args: Gen
         let finished = (|| {
             // The key: inherited when this process has it, else from the shell, to the helper only.
             let Some(key) = helper_key() else {
-                return GenerateFinished::failed("no_api_key", NO_KEY_MESSAGE, &none);
+                return GenerateFinished::failed("no_api_key", no_key_message(), &none);
             };
             let secret = key.secret().map(str::to_string);
             let mut helper = match crate::prefs::llm_helper() {

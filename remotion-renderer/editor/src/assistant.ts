@@ -87,6 +87,11 @@ export const failureHint = (
   f: EditFailure,
   endpoint?: { custom: boolean; endpoint: string | null; credentialVar: string; mode?: string; ignored?: string[]; keyLooksWrong?: boolean } | null,
 ): string | null => {
+  if (endpoint?.mode === "other") {
+    if (f.error.kind === "auth") return "Check the key in Preferences, under AI service.";
+    if (f.error.kind === "not_found") return "Check the address and the model name in Preferences, under AI service.";
+    if (f.error.kind === "no_api_key" || f.error.kind === "connection") return null;
+  }
   // A custom ANTHROPIC_BASE_URL (endpoint report): say which address and credential, not Anthropic.
   if (endpoint?.custom && (f.error.kind === "no_api_key" || f.error.kind === "auth" || f.error.kind === "connection")) {
     const where = `${endpoint.endpoint ?? "unparseable address"} (ANTHROPIC_BASE_URL)`;
@@ -103,17 +108,18 @@ export const failureHint = (
     case "no_api_key":
       return forPlatform("Set ANTHROPIC_API_KEY in ~/.zshrc, then restart the editor. The rest of the editor works without it.");
     case "helper_missing":
-      return "Install the Claude helper: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
+      return "Install the AI helper: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
     case "auth":
       return forPlatform("Check ANTHROPIC_API_KEY in ~/.zshrc: Claude did not accept it.");
     case "no_binary":
       return "Build the CLI first: cd rust-core && cargo build -p vimmer-cli (or set VIMMER_BIN).";
     case "invalid":
-      return "Claude's patch kept failing the checks. Rephrase the request or make it smaller.";
+      return "The AI's changes kept failing the checks. Rephrase the request or make it smaller.";
     default:
       return null;
   }
 };
 
 export const formatCost = (u: EditUsage | null | undefined): string =>
-  u ? `$${u.cost_usd.toFixed(4)} · ${u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens} in / ${u.output_tokens} out tokens` : "";
+  // No cost: another AI service answered, whose prices are not known.
+  u ? `${u.cost_usd > 0 ? `$${u.cost_usd.toFixed(4)} · ` : ""}${u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens} in / ${u.output_tokens} out tokens` : "";

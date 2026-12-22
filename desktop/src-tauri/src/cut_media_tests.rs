@@ -148,6 +148,6 @@ fn the_estimate_says_what_is_sent_and_what_stops_a_start() {
     assert!(none.problem.unwrap().contains("None of the selected files can be used"));
     let nothing_analyzed = estimate_view(&entries()[1..], &args(None), Language::Zh, None).unwrap();
     assert!(nothing_analyzed.problem.unwrap().contains("have been analyzed yet"));
-    let no_key = estimate_view(&entries(), &args(None), Language::Zh, Some(NO_KEY_MESSAGE.into())).unwrap();
-    assert_eq!(no_key.problem.as_deref(), Some(NO_KEY_MESSAGE));
+    let no_key = estimate_view(&entries(), &args(None), Language::Zh, Some("no key".into())).unwrap();
+    assert_eq!(no_key.problem.as_deref(), Some("no key"));
 }

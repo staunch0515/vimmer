@@ -31,9 +31,9 @@ const environment: EndpointReport = {
 };
 const fail = (kind: string): EditFailure => ({ ok: false, error: { kind, message: "x" } } as EditFailure);
 
-test("the preference offers anthropic (default) and environment, each with one line", () => {
+test("the preference offers anthropic (default), environment and another service, each with one line", () => {
   assert.equal(DEFAULT_ENDPOINT_MODE, "anthropic");
-  assert.deepEqual(ENDPOINT_MODES.map((m) => m.value), ["anthropic", "environment"]);
+  assert.deepEqual(ENDPOINT_MODES.map((m) => m.value), ["anthropic", "environment", "other"]);
   for (const m of ENDPOINT_MODES) assert.ok(m.hint.length > 0 && !m.hint.includes("\n"), m.value);
   assert.match(ENDPOINT_MODES[0].hint, /api\.anthropic\.com/);
 });
@@ -81,4 +81,48 @@ test("the assistant's failure hints follow the mode", () => {
   for (const kind of ["no_api_key", "auth", "connection"]) {
     assert.match(failureHint(fail(kind), environment)!, /^Using a custom endpoint localhost:11434 \(ANTHROPIC_BASE_URL\) with credential ANTHROPIC_AUTH_TOKEN/);
   }
+});
+
+// ---- Another AI service -------------------------------------------------------------------------
+
+const { AI_SERVICES, keyStateText, otherAiOf, serviceOf } = await import("../editor/src/otherAi.ts");
+const { formatCost } = await import("../editor/src/assistant.ts");
+const other: EndpointReport = {
+  mode: "other", custom: true, endpoint: "api.deepseek.com:443", malformed: false, baseUrlOrigin: "preference", credentialVar: "VIMMER_AI_API_KEY",
+  credentialPresent: true, credentialOrigin: "preference", apiKeyPresent: true, shellOnly: [], ignored: [], note: null, keyLooksWrong: false, model: "deepseek-chat",
+};
+
+test("with another AI service the words name it and its model, never Claude, a dollar cost or an Anthropic variable", () => {
+  const args = { intent: "x", ids: null, targetSeconds: null, orientation: null, model: "claude-sonnet-5-5" as const };
+  const texts = [
+    endpointStatusText(other, "Preferences"),
+    ...endpointNotes(other),
+    confirmFacts({ model: "claude-haiku-5-5", items: [{ id: "a", images: 2, transcript: false }], totalUsd: 0.12, skipped: [], endpoint: other } as unknown as UnderstandingEstimate, {}).statement,
+    cf.confirmStatement(fakeCutEstimate([], args, false, other)),
+    failureHint(fail("auth"), other)!,
+    failureHint(fail("not_found"), other)!,
+  ];
+  for (const t of texts) assert.doesNotMatch(t, /Claude|ANTHROPIC|Anthropic|\$/, t);
+  for (const t of [texts[0], texts[1], texts[2]]) assert.match(t, /api\.deepseek\.com.*deepseek-chat/, t);
+  assert.equal(failureHint(fail("no_api_key"), other), null, "the message itself says what to do");
+  assert.deepEqual(otherAiOf(other), { model: "deepseek-chat", service: "api.deepseek.com" });
+  assert.equal(otherAiOf(anthropic()), null);
+  assert.equal(otherAiOf(environment), null);
+});
+
+test("an answer without a known cost shows its tokens only", () => {
+  const u = { input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cost_usd: 0 };
+  assert.equal(formatCost(u), "100 in / 20 out tokens");
+  assert.match(formatCost({ ...u, cost_usd: 0.01 }), /^\$0\.0100 · 100 in/);
+});
+
+test("services are recognised by address, and the key line says where the key is", () => {
+  for (const s of AI_SERVICES) assert.equal(serviceOf(`${s.baseUrl}/`)?.id, s.id);
+  assert.equal(serviceOf("https://api.example.com/v1"), undefined);
+  assert.equal(serviceOf(null), undefined);
+  const state = { endpoint: "h:443", present: false, origin: "default" as const, needed: true, problem: null };
+  assert.match(keyStateText(state), /No key yet/);
+  assert.match(keyStateText({ ...state, needed: false }), /No key needed/);
+  assert.match(keyStateText({ ...state, present: true, origin: "preference" }), /keychain/);
+  assert.match(keyStateText({ ...state, present: true, origin: "environment" }), /VIMMER_AI_API_KEY/);
 });

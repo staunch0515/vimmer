@@ -28,6 +28,8 @@ import { requestAnalysis } from "../analysisRequest";
 import { MediaThumb } from "./MediaThumb";
 import "./mediaChoice.css";
 import { forPlatform } from "../platform";
+import { useOtherAi } from "../otherAi";
+import { OtherModel } from "./OtherModel";
 
 type Props = {
   timeline: VideoTimeline;
@@ -90,6 +92,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
   /** Why the last Send did not go out (a scene is needed / none ticked). */
   const [scopeError, setScopeError] = useState<ResolveError | null>(null);
   const model = chat.model;
+  const other = useOtherAi();
   const scene = selectedScene(timeline, selection);
   const options = sceneOptions(timeline.scenes);
   const chosen = pruneChosen(chosenIds, timeline.scenes);
@@ -181,7 +184,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
       ...m,
       [id]: { raw, mode: r.value.mode, line: r.value.line, scopeIds: r.value.scopeIds, knownIds: timeline.scenes.map((s) => s.id) },
     }));
-    chatDispatch({ type: "send", instruction: text, sceneId: sceneForRequest, base: current });
+    chatDispatch({ type: "send", instruction: text, sceneId: sceneForRequest, base: current, otherModel: other?.model });
     if (!saved) setInstruction("");
     // The open project's folder (desktop studio): its own media is listed for Claude first.
     const projectDir = openProjectDir();
@@ -217,7 +220,7 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
   return (
     <div className="form assistant">
       <div className="assistant-row">
-        <div className="section-title assistant-title">Chat with Claude</div>
+        <div className="section-title assistant-title">Chat with the AI</div>
         <button
           className="btn"
           onClick={() => chatDispatch({ type: "clear" })}
@@ -230,22 +233,22 @@ export const AssistantPanel = ({ timeline, selection, dispatch, docKey }: Props)
       <div className="assistant-row chat-header">
         <label className="chat-model" title="Used for your next message. Each answer shows the model that wrote it.">
           <span className="dim small">Model</span>
-          <select value={model} onChange={(e) => chatDispatch({ type: "setModel", model: e.target.value as AssistantModel })} disabled={busy} aria-label="Model">
+          {other ? <OtherModel ai={other} /> : <select value={model} onChange={(e) => chatDispatch({ type: "setModel", model: e.target.value as AssistantModel })} disabled={busy} aria-label="Model">
             {ASSISTANT_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          </select>}
         </label>
       </div>
 
       <div className="chat-log" aria-live="polite">
         {chat.exchanges.length === 0 && (
           <div className="dim small">
-            Ask for a change, then follow up: “a bit faster”, “do the same for scene 3”, “undo that last one”. Claude remembers this chat
+            Ask for a change, then follow up: “a bit faster”, “do the same for scene 3”, “undo that last one”. The AI remembers this chat
             (not saved; cleared when you open another file).
           </div>
         )}
         {conversation.dropped > 0 && (
           <div className="dim small chat-note">
-            {conversation.dropped} older message{conversation.dropped > 1 ? "s are" : " is"} no longer sent to Claude ·
+            {conversation.dropped} older message{conversation.dropped > 1 ? "s are" : " is"} no longer sent to the AI ·
             {conversation.dropped} earlier messages are no longer sent
           </div>
         )}
@@ -387,7 +390,7 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope,
           <div>{failure.error.message}</div>
           {failureHint(failure, endpoint) && <div className="dim">{failureHint(failure, endpoint)}</div>}
           <div className="dim mono small">
-            {shortModel(e.model)}
+            {e.otherModel ?? shortModel(e.model)}
             {failure.usage && failure.usage.cost_usd > 0 ? ` · ${formatCost(failure.usage)}` : ""}
           </div>
         </div>
@@ -419,8 +422,8 @@ const ExchangeView = ({ exchange: e, current, onAccept, onReject, onSave, scope,
             </ul>
           )}
           {e.result.outcome.warnings.map((w) => <div key={w} className="assistant-warning">⚠ {w}</div>)}
-          <div className="dim mono small" title={e.model}>
-            {shortModel(e.model)} · {formatCost(e.result.usage)}
+          <div className="dim mono small" title={e.otherModel ?? e.model}>
+            {e.otherModel ?? shortModel(e.model)} · {formatCost(e.result.usage)}
             {e.result.retries > 0 ? ` · ${e.result.retries} correction${e.result.retries > 1 ? "s" : ""}` : ""}
           </div>
           {outside.length > 0 && e.decision === "pending" && (

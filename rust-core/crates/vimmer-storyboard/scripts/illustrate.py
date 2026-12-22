@@ -491,7 +491,7 @@ def interpret(message, req):
         details = message.get("stop_details") or {}
         what = details.get("category") or "unspecified"
         raise gs.Failure(
-            "refusal", f"Claude declined the request (refusal, category {what})", usage, model, stop
+            "refusal", f"The AI declined the request (refusal, category {what})", usage, model, stop
         )
     texts = [b.get("text", "") for b in message.get("content") or [] if b.get("type") == "text"]
     text = "".join(texts).strip()
@@ -575,11 +575,7 @@ def load_request(path):
 
 
 def run(req, client_factory=gs.make_client, record=None):
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        raise gs.Failure(
-            "no_api_key",
-            "ANTHROPIC_API_KEY is not set (export it in ~/.zshrc, then open a new shell)",
-        )
+    gs.require_key()
     params = request_params(req)
     client = client_factory(float(req.get("timeout_secs") or 300))
     what = {"style": "a style", "scene": "an illustration", "review": "a review of an illustration"}[

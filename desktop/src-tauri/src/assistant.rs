@@ -28,7 +28,7 @@ use vimmer_storyboard::edit_claude::{
 };
 use vimmer_storyboard::generate::{FailureKind, GenerateFailure, LlmHelper, ENV_API_KEY};
 
-use crate::api_key::{helper_key, scrub, HelperKey, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, HelperKey, no_key_message};
 
 const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 /// The whole proposal, retries included, may take this long.
@@ -133,13 +133,13 @@ fn edit_options(a: &ProposeArgs, public_dir: Option<&Path>) -> EditOptions {
 fn classify(f: &GenerateFailure) -> (String, String) {
     let m = f.message.trim();
     match &f.kind {
-        FailureKind::NoApiKey => ("no_api_key".into(), NO_KEY_MESSAGE.into()),
+        FailureKind::NoApiKey => ("no_api_key".into(), no_key_message()),
         // Our helper names install_llm.sh only when its Python or the anthropic SDK is missing.
         FailureKind::Helper if m.contains("install_llm.sh") => (
             "helper_missing".into(),
-            format!("The Claude helper is not installed ({m}). Install it: {INSTALL_HINT}"),
+            format!("The AI helper is not installed ({m}). Install it: {INSTALL_HINT}"),
         ),
-        FailureKind::Helper => ("helper".into(), format!("The Claude helper failed: {m}")),
+        FailureKind::Helper => ("helper".into(), format!("The AI helper failed: {m}")),
         FailureKind::Api(k) if k == "auth" => (
             k.clone(),
             auth_message(m, &crate::api_key::endpoint_report()),
@@ -148,9 +148,9 @@ fn classify(f: &GenerateFailure) -> (String, String) {
         // A connection failure names the endpoint when a custom one is configured.
         FailureKind::Api(k) if k == "connection" => (
             k.clone(),
-            crate::api_key::with_endpoint_note(&format!("The Claude API call failed: {m}"), &crate::api_key::endpoint_report()),
+            crate::api_key::with_endpoint_note(&format!("The AI request failed: {m}"), &crate::api_key::endpoint_report()),
         ),
-        FailureKind::Api(k) => (k.clone(), format!("The Claude API call failed: {m}")),
+        FailureKind::Api(k) => (k.clone(), format!("The AI request failed: {m}")),
         FailureKind::Invalid => ("invalid".into(), m.to_string()),
         FailureKind::TimedOut => ("timed_out".into(), m.to_string()),
         FailureKind::Cancelled => ("cancelled".into(), m.to_string()),
@@ -159,6 +159,9 @@ fn classify(f: &GenerateFailure) -> (String, String) {
 
 /// The `auth` message; says so when the key does not look like an Anthropic key (prefix only).
 pub(crate) fn auth_message(m: &str, r: &crate::api_key::EndpointReport) -> String {
+    if r.mode == crate::api_key::EndpointMode::Other {
+        return format!("{m}. Check the key in Preferences, under AI service.");
+    }
     let var = r.credential_var;
     let doubt = if r.key_looks_wrong {
         format!(" The key in {var} does not look like an Anthropic API key (those start with sk-ant-); it may belong to another service.")
@@ -225,7 +228,7 @@ fn run(env: &AssistantEnv, args: &ProposeArgs, secrets: &mut Vec<String>) -> Val
     }
 
     let Some(key) = (env.key)() else {
-        return failure("no_api_key", NO_KEY_MESSAGE);
+        return failure("no_api_key", no_key_message());
     };
     secrets.extend(key.secret().map(str::to_string));
     let mut helper = match (env.helper)() {
@@ -233,7 +236,7 @@ fn run(env: &AssistantEnv, args: &ProposeArgs, secrets: &mut Vec<String>) -> Val
         Err(e) => {
             return failure(
                 "helper_missing",
-                format!("The Claude helper is not installed ({e}). Install it: {INSTALL_HINT}"),
+                format!("The AI helper is not installed ({e}). Install it: {INSTALL_HINT}"),
             )
         }
     };

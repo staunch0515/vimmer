@@ -25,7 +25,7 @@ use vimmer_storyboard::generate::{FailureKind, LlmHelper};
 use vimmer_storyboard::template_ai::{self, FillOptions, DEFAULT_MODEL, MAX_DESCRIPTION_CHARS, MODELS};
 use vimmer_storyboard::Language;
 
-use crate::api_key::{helper_key, scrub, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, no_key_message};
 
 /// The running fills (each with its cancel flag).
 #[derive(Default)]
@@ -193,7 +193,7 @@ pub async fn template_fill(
     state.jobs.lock().unwrap_or_else(|e| e.into_inner()).insert(job, cancelled.clone());
     let result = tauri::async_runtime::spawn_blocking(move || {
         let Some(key) = helper_key() else {
-            return Err(FillError::new("no_api_key", NO_KEY_MESSAGE));
+            return Err(FillError::new("no_api_key", no_key_message()));
         };
         let mut helper = crate::prefs::llm_helper().map_err(|e| FillError::new("helper_missing", e))?;
         crate::api_key::prepare_helper(&key, &mut helper);

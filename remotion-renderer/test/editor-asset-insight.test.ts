@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
+import "./support/tsx.mjs";
+import type { AssetInfo, UnderstandingEstimate } from "../editor/src/studio/types.ts";
+// After the resolver hooks: it imports extension-less modules.
+const {
   confirmFacts, describable, formatUsd, matchesQuery, searchAssets, summaryLine, transcriptExcerpt, transcriptLabel,
   understandingLabel, understandingStateOf, unanalyzed,
-} from "../editor/src/studio/assetInsight.ts";
-import type { AssetInfo, UnderstandingEstimate } from "../editor/src/studio/types.ts";
+} = await import("../editor/src/studio/assetInsight.ts");
 
 const asset = (name: string, extra: Partial<AssetInfo> = {}): AssetInfo => ({
   path: `assets/${name}`,

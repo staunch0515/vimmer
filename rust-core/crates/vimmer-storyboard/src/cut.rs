@@ -798,7 +798,7 @@ pub fn generate_from_media(
             usage,
         ));
     }
-    let setup = |e: std::io::Error| fail(FailureKind::Helper, format!("cannot prepare the Claude helper: {e}"), &[], Usage::default());
+    let setup = |e: std::io::Error| fail(FailureKind::Helper, format!("cannot prepare the AI helper: {e}"), &[], Usage::default());
     helper.install_files().map_err(setup)?;
     fs::create_dir_all(work_dir).map_err(setup)?;
     if let Some(dir) = &opts.record_dir {
@@ -837,7 +837,7 @@ pub fn generate_from_media(
                 ))
             }
             Err(MediaError::TimedOut { secs }) => {
-                return Err(fail(FailureKind::TimedOut, format!("Claude did not answer within {secs} s (attempt {number})"), &attempts, usage))
+                return Err(fail(FailureKind::TimedOut, format!("The AI did not answer within {secs} s (attempt {number})"), &attempts, usage))
             }
             Err(e) => return Err(fail(FailureKind::Helper, format!("cannot run {}: {e}", helper.python.display()), &attempts, usage)),
         };
@@ -848,7 +848,7 @@ pub fn generate_from_media(
             return Err(fail(
                 FailureKind::Helper,
                 format!(
-                    "the Claude helper exited with {} and printed no result: {}",
+                    "the AI helper exited with {} and printed no result: {}",
                     output.status,
                     tail(&String::from_utf8_lossy(&output.stderr), 3)
                 ),
@@ -869,7 +869,7 @@ pub fn generate_from_media(
         if !reply.ok {
             let (kind, message) = reply
                 .error
-                .map_or_else(|| ("unknown".to_string(), "the Claude helper reported a failure".to_string()), |e| (e.kind, e.message));
+                .map_or_else(|| ("unknown".to_string(), "the AI helper reported a failure".to_string()), |e| (e.kind, e.message));
             attempt.error = Some(message.clone());
             attempts.push(attempt);
             let kind = match kind.as_str() {
@@ -928,7 +928,7 @@ pub fn generate_from_media(
     let last = attempts.last().and_then(|a| a.error.clone()).unwrap_or_default();
     Err(fail(
         FailureKind::Invalid,
-        format!("Claude's cut still failed the checks after {} attempt(s): {last}", attempts.len()),
+        format!("The AI's cut still failed the checks after {} attempt(s): {last}", attempts.len()),
         &attempts,
         usage,
     ))

@@ -26,7 +26,7 @@ use vimmer_storyboard::edit_claude::failure_json;
 use vimmer_storyboard::generate::{FailureKind, LlmHelper};
 use vimmer_storyboard::{Language, Orientation};
 
-use crate::api_key::{helper_key, scrub, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, no_key_message};
 
 pub const PROGRESS_EVENT: &str = "cut-from-media-progress";
 pub const FINISHED_EVENT: &str = "cut-from-media-finished";
@@ -195,7 +195,7 @@ pub async fn cut_from_media_estimate(app: AppHandle, dir: String, args: CutArgs)
         let (project, entries) = project_entries(&app, &dir)?;
         let problem = match crate::prefs::llm_helper() {
             Err(e) => Some(e),
-            Ok(_) if helper_key().is_none() => Some(NO_KEY_MESSAGE.to_string()),
+            Ok(_) if helper_key().is_none() => Some(no_key_message()),
             Ok(_) => None,
         };
         let mut view = estimate_view(&entries, &args, language_of(&project), problem)?;
@@ -215,7 +215,7 @@ pub struct Started {
 #[tauri::command]
 pub fn cut_from_media_start(app: AppHandle, state: State<'_, CutState>, dir: String, args: CutArgs) -> Result<Started, String> {
     if !args.confirmed {
-        return Err("This sends the files' descriptions to Claude and costs money: confirm the estimate first.".into());
+        return Err("This sends the files' descriptions to the AI and costs money: confirm the estimate first.".into());
     }
     check_args(&args)?;
     let (project, entries) = project_entries(&app, &dir)?;
@@ -227,7 +227,7 @@ pub fn cut_from_media_start(app: AppHandle, state: State<'_, CutState>, dir: Str
     std::thread::spawn(move || {
         let finished = (|| {
             let Some(key) = helper_key() else {
-                return json!({"ok": false, "error": {"kind": "no_api_key", "message": NO_KEY_MESSAGE}});
+                return json!({"ok": false, "error": {"kind": "no_api_key", "message": no_key_message()}});
             };
             let mut helper = match crate::prefs::llm_helper() {
                 Ok(h) => h,

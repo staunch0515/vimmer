@@ -471,7 +471,7 @@ pub fn describe(helper: &LlmHelper, request: &Value, work_dir: &Path, limits: &L
     let output = match output {
         Ok(o) => o,
         Err(MediaError::Cancelled) => return Err(Failed::new("cancelled", CANCELLED)),
-        Err(MediaError::TimedOut { secs }) => return Err(Failed::new("timeout", format!("Claude did not answer within {secs} s"))),
+        Err(MediaError::TimedOut { secs }) => return Err(Failed::new("timeout", format!("The AI did not answer within {secs} s"))),
         Err(e) => return Err(Failed::new("helper", format!("cannot run {}: {e}", helper.python.display()))),
     };
     parse_reply(&String::from_utf8_lossy(&output.stdout)).map_err(|mut f| {

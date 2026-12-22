@@ -24,6 +24,12 @@ use crate::model::{Language, Orientation, Storyboard, StoryboardMusic};
 
 /// Environment variable holding the Anthropic API key (read by the helper only).
 pub const ENV_API_KEY: &str = "ANTHROPIC_API_KEY";
+/// Another AI than Claude, spoken to over the OpenAI-compatible chat API
+/// (`scripts/openai_compat.py`). On when this address is set; every AI feature then uses
+/// [`ENV_AI_MODEL`] with [`ENV_AI_KEY`] and no Anthropic key is needed.
+pub const ENV_AI_BASE_URL: &str = "VIMMER_AI_BASE_URL";
+pub const ENV_AI_MODEL: &str = "VIMMER_AI_MODEL";
+pub const ENV_AI_KEY: &str = "VIMMER_AI_API_KEY";
 /// Python interpreter that has the `anthropic` SDK installed.
 pub const ENV_LLM_PYTHON: &str = "VIMMER_LLM_PYTHON";
 /// Default interpreter: the venv made by `scripts/install_llm.sh`.
@@ -43,6 +49,8 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(900);
 pub const HELPER_SCRIPT: &str = include_str!("../scripts/generate_storyboard.py");
 /// Illustration helper (style guide and per-scene SVG); imports the storyboard helper.
 pub const ILLUSTRATE_SCRIPT: &str = include_str!("../scripts/illustrate.py");
+/// The connection to other AI services (`openai_compat.py`), which every script imports.
+pub const COMPAT_SCRIPT: &str = include_str!("../scripts/openai_compat.py");
 pub const PROMPT_TEMPLATE: &str = include_str!("../prompts/storyboard.md");
 /// Timeline editing helper (JSON Patch from an instruction); imports the storyboard helper.
 pub const EDIT_SCRIPT: &str = include_str!("../scripts/edit_timeline.py");
@@ -132,11 +140,16 @@ impl fmt::Display for Usage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} input + {} output tokens, ${:.4}",
+            "{} input + {} output tokens, ",
             self.input_tokens + self.cache_creation_input_tokens + self.cache_read_input_tokens,
             self.output_tokens,
-            self.cost_usd
-        )
+        )?;
+        // Tokens without a cost: another AI service, whose prices are not known.
+        if self.cost_usd == 0.0 && self.output_tokens > 0 {
+            f.write_str("cost not known")
+        } else {
+            write!(f, "${:.4}", self.cost_usd)
+        }
     }
 }
 
@@ -203,9 +216,15 @@ impl fmt::Display for GenerateFailure {
 
 impl std::error::Error for GenerateFailure {}
 
-/// True when `ANTHROPIC_API_KEY` is set to something other than blanks. The value is not kept.
+fn env_set(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| !v.to_string_lossy().trim().is_empty())
+}
+
+/// True when the AI can be asked: `ANTHROPIC_API_KEY` is set to something other than blanks, or
+/// another service is ([`ENV_AI_BASE_URL`]; whether it needs a key is its own matter). The value
+/// is not kept.
 pub fn api_key_present() -> bool {
-    std::env::var_os(ENV_API_KEY).is_some_and(|v| !v.to_string_lossy().trim().is_empty())
+    env_set(ENV_API_KEY) || env_set(ENV_AI_BASE_URL)
 }
 
 /// The Python helper and where its files are written.
@@ -248,6 +267,15 @@ impl HelperEnv {
             self.removed.push(name);
         }
     }
+    /// What the child will see for `name`: the value set here, else this process's.
+    fn seen(&self, name: &str) -> Option<String> {
+        let value = match self.set.iter().find(|(n, _)| n == name) {
+            Some((_, v)) => Some(v.clone()),
+            None if self.removed.iter().any(|n| n == name) => None,
+            None => std::env::var(name).ok(),
+        };
+        value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    }
     /// No variable set and none removed: the child inherits exactly this process's environment.
     pub fn is_empty(&self) -> bool {
         self.set.is_empty() && self.removed.is_empty()
@@ -284,6 +312,12 @@ impl fmt::Debug for HelperEnv {
 }
 
 impl LlmHelper {
+    /// The model of another AI service, when this helper will use one instead of Claude.
+    pub fn other_model(&self) -> Option<String> {
+        self.env.seen(ENV_AI_BASE_URL)?;
+        self.env.seen(ENV_AI_MODEL)
+    }
+
     /// The interpreter from `python`, else `$VIMMER_LLM_PYTHON`, else the default venv.
     pub fn locate(python: Option<&Path>) -> Result<Self, String> {
         let name = python
@@ -303,7 +337,7 @@ impl LlmHelper {
             .unwrap_or_else(|| "python3".into());
         let python = find_executable(&name, None).ok_or_else(|| {
             format!(
-                "Python `{name}` for Claude generation was not found (run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh, or pass --llm-python / set {ENV_LLM_PYTHON})"
+                "Python `{name}` for the AI features was not found (run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh, or pass --llm-python / set {ENV_LLM_PYTHON})"
             )
         })?;
         Ok(Self {
@@ -358,6 +392,7 @@ impl LlmHelper {
         fs::create_dir_all(&self.dir)?;
         for (path, body) in [
             (self.script_path(), HELPER_SCRIPT),
+            (self.dir.join("openai_compat.py"), COMPAT_SCRIPT),
             (self.prompt_path(), PROMPT_TEMPLATE),
             (self.schema_path(), STORYBOARD_SCHEMA),
             (self.illustrate_script_path(), ILLUSTRATE_SCRIPT),
@@ -379,6 +414,15 @@ impl LlmHelper {
             fs::rename(&tmp, &path)?;
         }
         Ok(())
+    }
+
+    /// `openai_compat.py` on its own: `--check` or `--models` ([`ENV_AI_BASE_URL`] and the
+    /// others come from [`LlmHelper::env`] or the environment).
+    pub fn compat_command(&self, what: &str) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("openai_compat.py")).arg(what);
+        self.env.apply(&mut cmd);
+        cmd
     }
 
     /// The helper invocation. `-I` keeps the current directory off `sys.path`. The key is not
@@ -481,7 +525,7 @@ impl LlmHelper {
 
 fn default_helper_dir() -> PathBuf {
     let key = format!(
-        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}\0{CUT_SCRIPT}\0{CUT_PROMPT}\0{FILL_SCRIPT}\0{FILL_PROMPT}"
+        "{HELPER_SCRIPT}\0{PROMPT_TEMPLATE}\0{STORYBOARD_SCHEMA}\0{ILLUSTRATE_SCRIPT}\0{EDIT_SCRIPT}\0{EDIT_PROMPT}\0{UNDERSTAND_SCRIPT}\0{CUT_SCRIPT}\0{CUT_PROMPT}\0{FILL_SCRIPT}\0{FILL_PROMPT}\0{REMAKE_SCRIPT}\0{REMAKE_PROMPT}\0{COMPAT_SCRIPT}"
     );
     std::env::temp_dir().join(format!("vimmer-llm-{:016x}", fnv1a(&key)))
 }
@@ -699,7 +743,7 @@ pub fn generate_with_key_check(
     let setup = |e: std::io::Error| {
         fail(
             FailureKind::Helper,
-            format!("cannot prepare the Claude helper: {e}"),
+            format!("cannot prepare the AI helper: {e}"),
             &[],
             Usage::default(),
         )
@@ -761,7 +805,7 @@ pub fn generate_with_key_check(
                 return Err(fail(
                     FailureKind::TimedOut,
                     format!(
-                    "Claude did not answer within {secs} s (attempt {number}; raise --llm-timeout)"
+                    "The AI did not answer within {secs} s (attempt {number}; raise --llm-timeout)"
                 ),
                     &attempts,
                     usage,
@@ -786,7 +830,7 @@ pub fn generate_with_key_check(
             return Err(fail(
                 FailureKind::Helper,
                 format!(
-                    "the Claude helper exited with {} and printed no result: {}",
+                    "the AI helper exited with {} and printed no result: {}",
                     output.status,
                     tail(&String::from_utf8_lossy(&output.stderr), 3)
                 ),
@@ -809,7 +853,7 @@ pub fn generate_with_key_check(
                 || {
                     (
                         "unknown".to_string(),
-                        "the Claude helper reported a failure".to_string(),
+                        "the AI helper reported a failure".to_string(),
                     )
                 },
                 |e| (e.kind, e.message),
@@ -860,7 +904,7 @@ pub fn generate_with_key_check(
     Err(fail(
         FailureKind::Invalid,
         format!(
-            "Claude's storyboard still failed validation after {} attempt(s): {last}",
+            "The AI's storyboard still failed validation after {} attempt(s): {last}",
             attempts.len()
         ),
         &attempts,

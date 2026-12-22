@@ -322,7 +322,7 @@ impl Service {
         let needs_claude = first.calls + tr.calls > 0;
         if needs_claude {
             match request["max_usd"].as_f64() {
-                None => return Err(("budget".into(), format!("This job needs Claude (about ${total_usd:.3}); send max_usd to allow it."))),
+                None => return Err(("budget".into(), format!("This job needs the AI (about ${total_usd:.3}); send max_usd to allow it."))),
                 Some(max) if total_usd > max => return Err(("budget".into(), format!("This job would cost about ${total_usd:.3}, over max_usd ${max:.3}. Nothing was sent."))),
                 _ => {}
             }

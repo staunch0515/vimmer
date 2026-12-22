@@ -1,3 +1,5 @@
+import { chargedBy, useOtherAi } from "../otherAi";
+import { OtherModel } from "../components/OtherModel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { formatUsd } from "./format";
@@ -45,6 +47,7 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
   const [chosen, setChosen] = useState<number[]>([]);
   const [standard, setStandard] = useState<Lang>("zh");
   const [also, setAlso] = useState<Lang[]>([]);
+  const other = useOtherAi();
   const [model, setModel] = useState<GenerateModel>("claude-sonnet-5-5");
   const [pictures, setPictures] = useState(true);
   const [estimate, setEstimate] = useState<RecipeEstimate | null>(null);
@@ -244,7 +247,7 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
                     <span className="dim">{r.description}</span>
                     <span className="st-recipe-tags">
                       <span>{r.kind === "url" ? "Web page" : r.kind === "table" ? "Table (CSV, Excel)" : "JSON"}</span>
-                      <span>{r.claude ? "Claude writes part of it" : "Free (no Claude)"}</span>
+                      <span>{r.claude ? "The AI writes part of it" : "Free (no AI)"}</span>
                       {r.offer.length > 0 && <span>{r.offer.map(label).join(" · ")}</span>}
                       {r.imported && <span>Imported</span>}
                       {r.problems.length > 0 && <span className="bad">{r.problems.length} problem(s)</span>}
@@ -305,7 +308,7 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
             </div>
           )}
           <div className="st-modal-foot">
-            <span className="dim">Reading is free; nothing is sent to Claude yet.</span>
+            <span className="dim">Reading is free; nothing is sent to the AI yet.</span>
             <span className="spacer" />
             <button type="button" className="btn ghost" onClick={() => setStep("choose")}>
               Back
@@ -412,20 +415,20 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
             <div className="st-row top">
               <div className="field">
                 <span className="field-label">Model</span>
-                <div className="segmented">
+                {other ? <OtherModel ai={other} /> : <><div className="segmented">
                   {MODELS.map((m) => (
                     <button key={m.value} className={`seg${model === m.value ? " active" : ""}`} onClick={() => setModel(m.value)} title={m.note}>
                       {m.label}
                     </button>
                   ))}
                 </div>
-                <span className="dim st-hint">{MODELS.find((m) => m.value === model)!.note}</span>
+                <span className="dim st-hint">{MODELS.find((m) => m.value === model)!.note}</span></>}
               </div>
               {recipe.seePictures && (
                 <label className="st-check">
                   <input type="checkbox" checked={pictures} onChange={(e) => setPictures(e.target.checked)} />
                   <span>
-                    Let Claude see the pictures <span className="dim">— it picks the right ones; costs a little more</span>
+                    Let the AI see the pictures <span className="dim">— it picks the right ones; costs a little more</span>
                   </span>
                 </label>
               )}
@@ -441,30 +444,30 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
               <span className="dim">Estimating…</span>
             ) : free ? (
               <span className="st-estimate-main">
-                {videos} video{videos === 1 ? "" : "s"} · free (no Claude)
+                {videos} video{videos === 1 ? "" : "s"} · free (no AI)
               </span>
             ) : (
               <>
                 <span className="st-estimate-main">
-                  {videos} video{videos === 1 ? "" : "s"} · estimated cost about {formatUsd(estimate.total.usd)}
+                  {videos} video{videos === 1 ? "" : "s"} · {other ? `${chargedBy(other)}` : `estimated cost about ${formatUsd(estimate.total.usd)}`}
                 </span>
                 <span className="dim">
-                  {label(standard)} {estimate.standard.calls === 0 ? "free" : formatUsd(estimate.standard.usd)}
+                  {other ? `${estimate.total.calls} calls` : <>{label(standard)} {estimate.standard.calls === 0 ? "free" : formatUsd(estimate.standard.usd)}
                   {others.length > 0 ? ` + ${others.map(label).join(" and ")} ${formatUsd(estimate.translations.usd)}` : ""} · {estimate.total.calls} calls · paid with your
-                  Anthropic API key
+                  Anthropic API key</>}
                 </span>
               </>
             )}
           </div>
 
           <div className="st-modal-foot">
-            <span className="dim">{free ? "" : "Nothing is sent until you confirm the cost."}</span>
+            <span className="dim">{free ? "" : "Nothing is sent until you confirm."}</span>
             <span className="spacer" />
             <button className="btn ghost" onClick={() => setStep("input")}>
               Back
             </button>
             <button className="btn primary" disabled={!estimate || chosen.length === 0} onClick={() => (free ? void start() : setStep("confirm"))} data-recipe-next>
-              {free ? `Make ${videos} video${videos === 1 ? "" : "s"}` : "Review cost…"}
+              {free ? `Make ${videos} video${videos === 1 ? "" : "s"}` : other ? "Continue…" : "Review cost…"}
             </button>
           </div>
         </div>
@@ -473,14 +476,14 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
       {step === "confirm" && estimate && recipe && (
         <div className="st-form">
           <div className="st-confirm">
-            <div className="st-confirm-cost">{formatUsd(estimate.total.usd)}</div>
+            {!other && <div className="st-confirm-cost">{formatUsd(estimate.total.usd)}</div>}
             <div>
               <div className="st-confirm-title">
-                {videos} video{videos === 1 ? "" : "s"} ({[standard, ...others].map(label).join(", ")}) cost about {formatUsd(estimate.total.usd)}.
+                {videos} video{videos === 1 ? "" : "s"} ({[standard, ...others].map(label).join(", ")}) {other ? `take ${estimate.total.calls} calls to ${other.model} (${other.service})` : `cost about ${formatUsd(estimate.total.usd)}`}.
               </div>
               <div className="dim">
-                Facts from the source are filled in as they are; Claude writes the rest{others.length ? ` and translates it into ${others.map(label).join(" and ")}` : ""}. Each
-                video becomes a project you can edit and render. The amount is charged to your Anthropic API key; the actual cost shows when it is done.
+                Facts from the source are filled in as they are; the AI writes the rest{others.length ? ` and translates it into ${others.map(label).join(" and ")}` : ""}. Each
+                video becomes a project you can edit and render. {other ? `${chargedBy(other)}.` : "The amount is charged to your Anthropic API key; the actual cost shows when it is done."}
               </div>
             </div>
           </div>
@@ -490,7 +493,7 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
               Back
             </button>
             <button className="btn primary" data-autofocus data-recipe-go onClick={() => void start()}>
-              Make for about {formatUsd(estimate.total.usd)}
+              {other ? "Make" : `Make for about ${formatUsd(estimate.total.usd)}`}
             </button>
           </div>
         </div>
@@ -553,7 +556,7 @@ export const RecipeDialog = ({ onClose, onOpenProject }: Props) => {
           <div className="st-result bad" role="alert">
             <div className="st-result-title">{result?.cancelled ? "Stopped" : "The video was not made"}</div>
             <div>{error ?? result?.error ?? "Something went wrong."}</div>
-            {result?.errorKind === "no_api_key" && <div className="dim">{NO_KEY_HELP}</div>}
+            {result?.errorKind === "no_api_key" && !other && <div className="dim">{NO_KEY_HELP}</div>}
             <div className="dim">{result && result.costUsd > 0 ? `The calls made before this cost ${formatUsd(result.costUsd)}.` : "No cost was reported."}</div>
           </div>
           {result && result.problems.length > 0 && (

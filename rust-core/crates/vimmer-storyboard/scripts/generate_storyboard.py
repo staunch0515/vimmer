@@ -9,7 +9,8 @@ One run makes one Messages API call and prints one JSON object on stdout:
     {"ok": false, "error": {"kind": "...", "message": "..."}, "usage": {...} | null, ...}
 
 and exits 0 when ok, 1 otherwise. Progress goes to stderr. The API key is read from
-ANTHROPIC_API_KEY only and is never printed or written anywhere.
+ANTHROPIC_API_KEY only and is never printed or written anywhere. With VIMMER_AI_BASE_URL set,
+another AI service answers instead of Claude (openai_compat.py).
 
 Input comes either from flags (standalone use) or from a request JSON written by the Rust
 side (`--request FILE`), which may also carry `history`: earlier replies with the validation
@@ -58,6 +59,11 @@ HAIKU_LONG_PROMPT = 100_000
 HAIKU_LONG_PRICES = (0.50, 2.50, 0.05)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    # `python -I` leaves the script's folder off the path.
+    sys.path.insert(0, HERE)
+
+import openai_compat  # noqa: E402
 DEFAULT_PROMPT_FILE = os.path.join(HERE, "..", "prompts", "storyboard.md")
 DEFAULT_SCHEMA_FILE = os.path.join(HERE, "..", "schema", "storyboard.schema.json")
 
@@ -242,7 +248,8 @@ def summarize_usage(message, requested_model):
         total["output_tokens"] += out
         total["cache_creation_input_tokens"] += cw
         total["cache_read_input_tokens"] += cr
-        cost = _cost(model, inp, out, cw, cr)
+        # Another service's prices are not known here: its cost stays 0 and the app says so.
+        cost = 0.0 if openai_compat.active() else _cost(model, inp, out, cw, cr)
         if cost is None:
             warnings.append(f"no price known for model {model}; its cost is not counted")
         else:
@@ -262,7 +269,7 @@ def interpret(message, requested_model):
         details = message.get("stop_details") or {}
         what = details.get("category") or "unspecified"
         explanation = details.get("explanation")
-        text = f"Claude declined the request (refusal, category {what})"
+        text = f"The AI declined the request (refusal, category {what})"
         if explanation:
             text += f": {explanation}"
         raise Failure("refusal", text, usage, model, stop)
@@ -293,7 +300,27 @@ def interpret(message, requested_model):
 # API call
 
 
+def require_key():
+    """Stops when there is no key for the AI in use."""
+    if openai_compat.active():
+        return
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        raise Failure(
+            "no_api_key",
+            "ANTHROPIC_API_KEY is not set (export it in ~/.zshrc, then open a new shell)",
+        )
+
+
 def make_client(timeout_secs):
+    if openai_compat.active():
+        try:
+            return openai_compat.Client(timeout_secs)
+        except ImportError as e:
+            raise Failure(
+                "sdk_missing",
+                f"the AI helper's Python packages are not installed for {sys.executable} ({e}); run "
+                "rust-core/crates/vimmer-storyboard/scripts/install_llm.sh",
+            )
     try:
         import anthropic
     except ImportError as e:
@@ -311,6 +338,12 @@ def make_client(timeout_secs):
 
 
 def call_api(client, params):
+    if isinstance(client, openai_compat.Client):
+        try:
+            return client.complete(params)
+        except openai_compat.CompatError as e:
+            raise Failure(e.kind, e.message)
+
     import anthropic
 
     try:
@@ -347,11 +380,7 @@ def call_api(client, params):
 
 
 def generate(req, prompt_file, schema_file, client_factory=make_client, record=None):
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        raise Failure(
-            "no_api_key",
-            "ANTHROPIC_API_KEY is not set (export it in ~/.zshrc, then open a new shell)",
-        )
+    require_key()
     with open(prompt_file, encoding="utf-8") as f:
         template = f.read()
     with open(schema_file, encoding="utf-8") as f:

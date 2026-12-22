@@ -248,7 +248,7 @@ const AnalyzeDialog = ({
             disabled={!estimate || !!estimate.problem || estimate.items.length === 0 || starting}
             onClick={() => void start()}
           >
-            {starting ? "Starting…" : `Send and analyze (about ${facts?.cost ?? "…"})`}
+            {starting ? "Starting…" : facts && facts.cost === null ? "Send and analyze" : `Send and analyze (about ${facts?.cost ?? "…"})`}
           </button>
         </div>
       </div>
@@ -354,7 +354,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         if (p.state === "finished") {
           setRun(null);
           setRunNote(
-            `Analysis finished: ${p.done} succeeded${p.failed ? `, ${p.failed} failed` : ""}${p.cancelled ? `, ${p.cancelled} cancelled` : ""}. Actual cost ${formatUsd(p.usd)}.`,
+            `Analysis finished: ${p.done} succeeded${p.failed ? `, ${p.failed} failed` : ""}${p.cancelled ? `, ${p.cancelled} cancelled` : ""}.${p.usd > 0 ? ` Actual cost ${formatUsd(p.usd)}.` : ""}`,
           );
           void load();
           return;
@@ -515,7 +515,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             <button
               className="btn small"
               data-analyze-all
-              title={`Analyze ${pendingAnalysis.length} unanalyzed file${pendingAnalysis.length === 1 ? "" : "s"}: send frame screenshots and transcripts to Claude to generate descriptions (shows what will be sent and the cost first)`}
+              title={`Analyze ${pendingAnalysis.length} unanalyzed file${pendingAnalysis.length === 1 ? "" : "s"}: send frame screenshots and transcripts to the AI to generate descriptions (shows what will be sent and the cost first)`}
               onClick={() => setAnalyzing(pendingAnalysis)}
             >
               <span aria-hidden>✦</span>
@@ -540,7 +540,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       {run && (
         <div className="st-inline st-analyze-progress" data-analyze-progress>
           Analyzing {run.done + run.failed}/{run.ids.length}
-          {run.failed ? `(${run.failed} failed)` : ""}, {formatUsd(run.usd)} spent
+          {run.failed ? `(${run.failed} failed)` : ""}{run.usd > 0 ? `, ${formatUsd(run.usd)} spent` : ""}
           <button className="btn small ghost" data-analyze-cancel onClick={() => void api.understandingCancel(run.job)}>
             Cancel
           </button>
@@ -657,7 +657,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               <button
                 className="btn small"
                 data-analyze-one
-                title="Send this file's frame screenshots and transcript to Claude to generate a description (shows what will be sent and the cost first)"
+                title="Send this file's frame screenshots and transcript to the AI to generate a description (shows what will be sent and the cost first)"
                 onClick={() => setAnalyzing([current])}
               >
                 {understandingStateOf(current) === "done" ? "Re-analyze…" : "Analyze media…"}

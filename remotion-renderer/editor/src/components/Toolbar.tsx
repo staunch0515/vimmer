@@ -49,7 +49,7 @@ export const Toolbar = (p: Props) => {
         <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Save as (⇧⌘S)")}>Save as</button>
       )}
       {p.onSaveAsTemplate && (
-        <button className="btn ghost" onClick={p.onSaveAsTemplate} title="Turn this project into a template of your own: next time, fill in new words and pictures (or let Claude write them) and get a video like this one" data-save-as-template>
+        <button className="btn ghost" onClick={p.onSaveAsTemplate} title="Turn this project into a template of your own: next time, fill in new words and pictures (or let the AI write them) and get a video like this one" data-save-as-template>
           Save as template…
         </button>
       )}

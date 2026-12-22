@@ -196,9 +196,9 @@ fn run(cli: ProductCli) -> Result<(), Box<dyn std::error::Error>> {
             }
             if !yes {
                 if !std::io::stdin().is_terminal() {
-                    return Err(format!("Claude writes the video's words: {cost}. Add --yes to go ahead").into());
+                    return Err(format!("The AI writes the video's words: {cost}. Add --yes to go ahead").into());
                 }
-                print!("Claude writes the video's words: {cost}. Go ahead? [y/N] ");
+                print!("The AI writes the video's words: {cost}. Go ahead? [y/N] ");
                 std::io::stdout().flush()?;
                 let mut answer = String::new();
                 std::io::stdin().read_line(&mut answer)?;

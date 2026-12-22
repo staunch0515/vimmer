@@ -63,11 +63,17 @@ pub struct Preferences {
     /// `vimmer_storyboard::understand::MODELS`. Missing: `claude-haiku-5-5`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub understanding_model: Option<String>,
-    /// "接口地址 API endpoint": `anthropic` or `environment` ([`crate::api_key::EndpointMode`]).
+    /// "接口地址 API endpoint": `anthropic`, `environment` or `other` ([`crate::api_key::EndpointMode`]).
     /// Missing: `anthropic`, i.e. the helpers never see `ANTHROPIC_BASE_URL` or
     /// `ANTHROPIC_AUTH_TOKEN`, however the app was started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_endpoint: Option<String>,
+    /// With `apiEndpoint: other` (`ai_service.rs`): the service's address and the model every AI
+    /// feature uses. Kept when another endpoint is chosen. The key is in the system keychain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_model: Option<String>,
     /// Keys of a newer version, kept when this one saves.
     #[serde(flatten)]
     pub other: Map<String, Value>,
@@ -93,6 +99,8 @@ impl Default for Preferences {
             render_jobs: None,
             understanding_model: None,
             api_endpoint: None,
+            ai_base_url: None,
+            ai_model: None,
             other: Map::new(),
         }
     }
@@ -272,13 +280,21 @@ pub fn validated(mut next: Preferences, stored: &Preferences) -> Result<Preferen
         &mut next.new_project_engine,
         &mut next.understanding_model,
         &mut next.api_endpoint,
+        &mut next.ai_base_url,
+        &mut next.ai_model,
     ] {
         *slot = clean(slot.as_deref());
     }
     if let Some(m) = &next.api_endpoint {
         match crate::api_key::EndpointMode::parse(m) {
             Some(mode) => next.api_endpoint = Some(mode.as_str().into()),
-            None => return Err(format!("Unknown API endpoint `{m}` (anthropic or environment).")),
+            None => return Err(format!("Unknown API endpoint `{m}` (anthropic, environment or other).")),
+        }
+    }
+    if next.api_endpoint.as_deref() == Some("other") {
+        next.ai_base_url = Some(crate::ai_service::clean_base_url(next.ai_base_url.as_deref().unwrap_or_default())?);
+        if next.ai_model.is_none() {
+            return Err("Enter the name of the AI model to use.".into());
         }
     }
     if let Some(m) = &next.understanding_model {
@@ -636,7 +652,7 @@ pub fn status() -> Vec<ToolStatus> {
     out.push(match llm_helper() {
         Ok(h) => ToolStatus {
             id: "llm",
-            label: "Claude helper (Python)",
+            label: "AI helper (Python)",
             found: true,
             path: Some(h.python.display().to_string()),
             version: version_of(&h.python, "--version"),
@@ -645,7 +661,7 @@ pub fn status() -> Vec<ToolStatus> {
         },
         Err(e) => ToolStatus {
             id: "llm",
-            label: "Claude helper (Python)",
+            label: "AI helper (Python)",
             found: false,
             path: None,
             version: None,
@@ -664,7 +680,7 @@ pub fn status() -> Vec<ToolStatus> {
         path: None,
         version: None,
         origin: endpoint.credential_origin,
-        hint: (!endpoint.credential_present).then(|| crate::api_key::NO_KEY_MESSAGE.to_string()),
+        hint: (!endpoint.credential_present).then(|| crate::api_key::no_key_message()),
     });
 
     // `say` is macOS's own narrator: Windows has none, so it is not listed there at all.
@@ -943,6 +959,21 @@ mod tests {
     }
 
     /// "接口地址": `anthropic` unless the file says `environment`; saved, read back, unset again.
+    #[test]
+    fn another_ai_service_needs_an_address_and_a_model() {
+        let other = |url: Option<&str>, model: Option<&str>| {
+            let p = Preferences { api_endpoint: Some("other".into()), ai_base_url: url.map(Into::into), ai_model: model.map(Into::into), ..Preferences::default() };
+            validated(p, &Preferences::default())
+        };
+        let ok = other(Some("https://api.deepseek.com/v1/"), Some(" deepseek-chat ")).unwrap();
+        assert_eq!((ok.ai_base_url.as_deref(), ok.ai_model.as_deref()), (Some("https://api.deepseek.com/v1"), Some("deepseek-chat")));
+        assert!(other(None, Some("m")).is_err());
+        assert!(other(Some("https://api.deepseek.com/v1"), Some(" ")).is_err());
+        // Switching back to Claude keeps both for the next time.
+        let back = validated(Preferences { api_endpoint: None, ..ok }, &Preferences::default()).unwrap();
+        assert_eq!(back.ai_model.as_deref(), Some("deepseek-chat"));
+    }
+
     #[test]
     fn the_api_endpoint_preference_defaults_to_anthropic_and_persists() {
         use crate::api_key::EndpointMode;

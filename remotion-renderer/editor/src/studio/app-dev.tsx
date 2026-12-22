@@ -55,7 +55,33 @@ const noMedia = query.has("noMedia");
 const customEndpoint = query.has("customEndpoint");
 const customAddress = query.get("customEndpoint") || "localhost:11434";
 const keyLooksWrong = query.has("keyNotAnthropic") && !query.has("noApiKey");
+// Another AI service (Preferences → AI service): keys by host, in memory. A key "bad" is refused.
+const aiKeys = new Map<string, string>();
+const aiHost = (url: string) => {
+  const u = new URL(url);
+  return `${u.hostname}:${u.port || (u.protocol === "https:" ? 443 : 80)}`;
+};
+const aiKeyState = (url: string) => {
+  const endpoint = aiHost(url);
+  const present = aiKeys.has(endpoint);
+  return { endpoint, present, origin: present ? "preference" : "default", needed: !endpoint.startsWith("localhost"), problem: null } as const;
+};
+const fakeAsk = async (url: string) => {
+  await new Promise((r) => window.setTimeout(r, 300));
+  const s = aiKeyState(url);
+  if (s.needed && !s.present) throw new Error(`There is no API key for ${s.endpoint}. Enter it in Preferences, under AI service.`);
+  if (aiKeys.get(s.endpoint) === "bad") throw new Error(`${s.endpoint}: the API key was rejected (401)`);
+};
 const fakeEndpoint = (): EndpointReport => {
+  const stored = prefs.get().stored;
+  if (stored.apiEndpoint === "other") {
+    const s = aiKeyState(String(stored.aiBaseUrl));
+    return {
+      mode: "other", custom: true, endpoint: s.endpoint, malformed: false, baseUrlOrigin: "preference", credentialVar: "VIMMER_AI_API_KEY",
+      credentialPresent: s.present || !s.needed, credentialOrigin: s.origin, apiKeyPresent: s.present, shellOnly: [], ignored: [], note: null,
+      keyLooksWrong: false, model: String(stored.aiModel),
+    };
+  }
   const mode = prefs.get().stored.apiEndpoint === "environment" ? "environment" : "anthropic";
   const key = {
     credentialPresent: !query.has("noApiKey"),
@@ -352,6 +378,14 @@ const handlers: Record<string, (a: Args) => unknown> = {
           );
         },
         endpoint_report: () => fakeEndpoint(),
+        ai_key_state: (a: Args) => aiKeyState(a.baseUrl),
+        ai_set_key: (a: Args) => {
+          if (a.key.trim()) aiKeys.set(aiHost(a.baseUrl), a.key.trim());
+          else aiKeys.delete(aiHost(a.baseUrl));
+          return aiKeyState(a.baseUrl);
+        },
+        ai_models: async (a: Args) => (await fakeAsk(a.baseUrl), ["fake-large", "fake-small"]),
+        ai_test: async (a: Args) => (await fakeAsk(a.baseUrl), a.model),
         endpoint_check: async () => {
           await new Promise((r) => window.setTimeout(r, 400));
           const state = query.get("endpointState") ?? "reachable";

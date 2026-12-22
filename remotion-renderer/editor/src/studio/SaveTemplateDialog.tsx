@@ -97,7 +97,7 @@ export const SaveTemplateDialog = ({ dir, timeline, assetRoot, durations, onClos
       <div className="st-savetpl" data-save-template>
         <div className="st-savetpl-main">
           <p className="dim st-savetpl-intro">
-            Vimmer has picked what you would change next time: each ticked row becomes a field to fill in (or for Claude to write). Untick what should stay as it is. The project’s own
+            Vimmer has picked what you would change next time: each ticked row becomes a field to fill in (or for the AI to write). Untick what should stay as it is. The project’s own
             content is kept as the example, so the template starts as this video.
           </p>
           <Sections p={p} review={review} onReview={setReview} timeline={timeline ?? null} assetRoot={assetRoot ?? null} />

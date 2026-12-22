@@ -1,3 +1,5 @@
+import { chargedBy, useOtherAi } from "../otherAi";
+import { OtherModel } from "../components/OtherModel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { formatCost, formatUsd } from "./format";
@@ -44,6 +46,8 @@ const NO_KEY_HELP = forPlatform("Add  export ANTHROPIC_API_KEY=…  to ~/.zshrc,
 
 export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
   const api = useStudioApi();
+  // Another AI service: its model instead of the Claude ones, and no prices.
+  const other = useOtherAi();
   const [step, setStep] = useState<Step>("form");
   const [text, setText] = useState("");
   const [lang, setLang] = useState<Lang | null>(null);
@@ -154,7 +158,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
 
   const optionsSummary = (
     <div className="st-summary">
-      <span>{MODELS.find((m) => m.value === model)!.label}</span>
+      <span>{other?.model ?? MODELS.find((m) => m.value === model)!.label}</span>
       <span>{{ zh: "Chinese", ja: "Japanese", en: "English" }[usedLang]}</span>
       <span>{orientation === "portrait" ? "Portrait 9:16" : "Landscape 16:9"}</span>
       <span>{targetSeconds && !targetBad ? `about ${targetSeconds} s` : "length from the text"}</span>
@@ -184,7 +188,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
             <button className="btn small" onClick={() => void openTextFile()}>
               Open a .txt file…
             </button>
-            <span className="dim">Claude writes the storyboard: scenes, narration, camera moves and music mood.</span>
+            <span className="dim">The AI writes the storyboard: scenes, narration, camera moves and music mood.</span>
           </div>
 
           <div className="st-row top">
@@ -224,14 +228,14 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
           <div className="st-row top">
             <div className="field">
               <span className="field-label">Model</span>
-              <div className="segmented">
+              {other ? <OtherModel ai={other} /> : <><div className="segmented">
                 {MODELS.map((m) => (
                   <button key={m.value} className={`seg${model === m.value ? " active" : ""}`} onClick={() => setModel(m.value)} title={m.note}>
                     {m.label}
                   </button>
                 ))}
               </div>
-              <span className="dim st-hint">{MODELS.find((m) => m.value === model)!.note}</span>
+              <span className="dim st-hint">{MODELS.find((m) => m.value === model)!.note}</span></>}
             </div>
             <label className="field">
               <span className="field-label">Project name</span>
@@ -246,8 +250,8 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
               <span className="dim">
                 {" "}
                 {estimate?.illustrate
-                  ? `— adds ${formatCost(estimate.illustrate)} for about ${estimate.scenes} scenes`
-                  : `— costs far more than the storyboard (about ${detail === "rich" ? "$0.25" : "$0.08"} a scene with Opus)`}
+                  ? other ? `— for about ${estimate.scenes} scenes` : `— adds ${formatCost(estimate.illustrate)} for about ${estimate.scenes} scenes`
+                  : other ? "— costs far more than the storyboard" : `— costs far more than the storyboard (about ${detail === "rich" ? "$0.25" : "$0.08"} a scene with Opus)`}
               </span>
             </span>
           </label>
@@ -276,23 +280,23 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
               <span>{estimate.problem}</span>
             ) : (
               <>
-                <span className="st-estimate-main">Estimated cost: {formatCost(estimate.total)}</span>
+                <span className="st-estimate-main">{other ? `${chargedBy(other)}.` : `Estimated cost: ${formatCost(estimate.total)}`}</span>
                 <span className="dim">
                   about {estimate.scenes} scenes · {estimate.inputTokens.toLocaleString()} input + {estimate.outputTokens.toLocaleString()} output tokens
-                  for the storyboard · paid with your Anthropic API key
+                  for the storyboard{other ? "" : " · paid with your Anthropic API key"}
                 </span>
               </>
             )}
           </div>
 
           <div className="st-modal-foot">
-            <span className="dim">Nothing is sent until you confirm the cost.</span>
+            <span className="dim">Nothing is sent until you confirm.</span>
             <span className="spacer" />
             <button className="btn ghost" onClick={onClose}>
               Cancel
             </button>
             <button className="btn primary" disabled={!canContinue} onClick={() => setStep("confirm")}>
-              Review cost…
+              {other ? "Continue…" : "Review cost…"}
             </button>
           </div>
         </div>
@@ -301,15 +305,18 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
       {step === "confirm" && estimate && (
         <div className="st-form">
           <div className="st-confirm">
-            <div className="st-confirm-cost">{formatUsd(estimate.total.typical)}</div>
+            {!other && <div className="st-confirm-cost">{formatUsd(estimate.total.typical)}</div>}
             <div>
-              <div className="st-confirm-title">This generation costs {formatCost(estimate.total)}.</div>
-              <div className="dim">
+              <div className="st-confirm-title">{other ? `Send this text to ${other.model} (${other.service})?` : `This generation costs ${formatCost(estimate.total)}.`}</div>
+              {other ? <div className="dim">
+                {chargedBy(other)}. The storyboard takes about {estimate.inputTokens.toLocaleString()} input + {estimate.outputTokens.toLocaleString()} output tokens
+                {estimate.illustrate ? `; illustrations for about ${estimate.scenes} scenes take many times that` : ""}. The tokens really used show when it is done.
+              </div> : <div className="dim">
                 Storyboard {formatUsd(estimate.storyboard.typical)}
                 {estimate.illustrate ? ` + illustrations ${formatUsd(estimate.illustrate.typical)} for about ${estimate.scenes} scenes` : ""}. The higher
                 figure applies when Claude has to correct its answers. The amount is charged to your Anthropic API key; the actual cost shows when
                 it is done.
-              </div>
+              </div>}
             </div>
           </div>
           {optionsSummary}
@@ -319,7 +326,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
               Back
             </button>
             <button className="btn primary" data-autofocus onClick={() => void start()}>
-              Generate for about {formatUsd(estimate.total.typical)}
+              {other ? "Generate" : `Generate for about ${formatUsd(estimate.total.typical)}`}
             </button>
           </div>
         </div>
@@ -363,7 +370,7 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
             <div className="st-result-title">“{result.project.name}” is ready</div>
             <div className="dim">
               {result.scenes} scenes
-              {result.illustrated > 0 ? `, ${result.illustrated} illustrated` : ""} · actual cost {formatUsd(result.costUsd)} (
+              {result.illustrated > 0 ? `, ${result.illustrated} illustrated` : ""} · {result.costUsd > 0 ? `actual cost ${formatUsd(result.costUsd)} ` : ""}(
               {result.inputTokens.toLocaleString()} input + {result.outputTokens.toLocaleString()} output tokens)
             </div>
           </div>
@@ -392,13 +399,13 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
           <div className="st-result bad" role="alert">
             <div className="st-result-title">{result?.cancelled ? "Cancelled" : "The video was not generated"}</div>
             <div>{startError ?? result?.error ?? "Something went wrong."}</div>
-            {result?.errorKind === "no_api_key" && <div className="dim">{NO_KEY_HELP}</div>}
-            {result?.errorKind === "auth" && <div className="dim">{REJECTED_KEY_HELP}</div>}
+            {result?.errorKind === "no_api_key" && !other && <div className="dim">{NO_KEY_HELP}</div>}
+            {result?.errorKind === "auth" && <div className="dim">{other ? "Check the key in Preferences, under AI service." : REJECTED_KEY_HELP}</div>}
             <div className="dim">
               {result && result.costUsd > 0
                 ? `The calls made before this cost ${formatUsd(result.costUsd)}.`
                 : result?.cancelled
-                  ? "A call that was running when you cancelled may still be billed by Anthropic; its tokens are not known here."
+                  ? "A call that was running when you cancelled may still be billed; its tokens are not known here."
                   : "No cost was reported."}{" "}
               No project was created.
             </div>

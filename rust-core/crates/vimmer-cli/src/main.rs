@@ -636,7 +636,7 @@ async fn run_generate(cli: GenerateCli) -> Result<(), Box<dyn std::error::Error>
     eprintln!(
         "generating a {} storyboard with {} (effort {}) ...",
         lang_name(cli.lang),
-        opts.model,
+        helper.other_model().unwrap_or_else(|| opts.model.clone()),
         opts.effort
     );
     let helper_for_illustrations = helper.clone();

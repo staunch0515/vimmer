@@ -368,7 +368,7 @@ fn describe_for_real(studio: &Studio, dir: &str, id: &str, limits: &Limits) -> R
     let plan = understand::plan(&entry).map_err(fail)?;
     let model = crate::prefs::understanding_model();
     let mut helper = crate::prefs::llm_helper().map_err(|e| (e, 0.0, true))?;
-    let key = crate::api_key::helper_key().ok_or_else(|| (crate::api_key::NO_KEY_MESSAGE.to_string(), 0.0, true))?;
+    let key = crate::api_key::helper_key().ok_or_else(|| (crate::api_key::no_key_message(), 0.0, true))?;
     crate::api_key::prepare_helper(&key, &mut helper);
     let work = std::env::temp_dir().join(format!("vimmer-understand-{}", std::process::id()));
     let ffmpeg = crate::prefs::ffmpeg();
@@ -706,7 +706,7 @@ pub async fn understanding_estimate(app: AppHandle, dir: String, ids: Vec<String
         let (estimate, _) = understand::estimate(&manifest.assets, &ids, &crate::prefs::understanding_model())?;
         let problem = match crate::prefs::llm_helper() {
             Err(e) => Some(e),
-            Ok(_) if crate::api_key::helper_key().is_none() => Some(crate::api_key::NO_KEY_MESSAGE.to_string()),
+            Ok(_) if crate::api_key::helper_key().is_none() => Some(crate::api_key::no_key_message()),
             Ok(_) => None,
         };
         Ok(EstimateView { estimate, problem, endpoint: crate::api_key::endpoint_report() })
@@ -728,7 +728,7 @@ pub async fn understanding_start(app: AppHandle, dir: String, ids: Vec<String>) 
         let project = studio.project(&dir)?;
         crate::prefs::llm_helper()?;
         if crate::api_key::helper_key().is_none() {
-            return Err(crate::api_key::NO_KEY_MESSAGE.to_string());
+            return Err(crate::api_key::no_key_message());
         }
         let manifest = studio.project_manifest(&project)?;
         let (_, plans) = understand::estimate(&manifest.assets, &ids, &crate::prefs::understanding_model())?;

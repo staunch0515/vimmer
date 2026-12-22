@@ -380,11 +380,7 @@ def load_request(path):
 
 
 def run(req, prompt_file, client_factory=gs.make_client, record=None):
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        raise gs.Failure(
-            "no_api_key",
-            "ANTHROPIC_API_KEY is not set (export it in ~/.zshrc, then open a new shell)",
-        )
+    gs.require_key()
     with open(prompt_file, encoding="utf-8") as f:
         system = build_system_prompt(f.read())
     params = request_params(req, system)

@@ -23,8 +23,11 @@ export type Preferences = {
   renderJobs?: number | null;
   /** The model "分析素材" uses (P3); missing: claude-haiku-5-5. */
   understandingModel?: string | null;
-  /** 接口地址: `anthropic` (missing) or `environment` (desktop/src-tauri/src/api_key.rs `EndpointMode`). */
+  /** 接口地址: `anthropic` (missing), `environment` or `other` (desktop/src-tauri/src/api_key.rs `EndpointMode`). */
   apiEndpoint?: EndpointMode | null;
+  /** With `other`: the service's address and model. Its key is in the system keychain, never here. */
+  aiBaseUrl?: string | null;
+  aiModel?: string | null;
 };
 
 export type ToolKey = "ffmpeg" | "whisperCli" | "whisperModel" | "kokoroPython" | "kokoroModels" | "llmPython";
@@ -65,7 +68,7 @@ export const TOOL_FIELDS: { key: ToolKey; label: string; kind: "program" | "file
   { key: "whisperModel", label: "Whisper model file", kind: "file", hint: "ggml-*.bin" },
   { key: "kokoroPython", label: "Kokoro Python", kind: "program", hint: "Narration synthesis (Kokoro engine)" },
   { key: "kokoroModels", label: "Kokoro models folder", kind: "folder", hint: "Contains models such as kokoro-v1.0" },
-  { key: "llmPython", label: "Claude assistant Python", kind: "program", hint: "Script generation, editing assistant (with the anthropic SDK installed)" },
+  { key: "llmPython", label: "AI helper Python", kind: "program", hint: "Script generation, editing assistant (with the anthropic SDK installed)" },
 ];
 
 export const ORIGIN_LABEL: Record<Origin, string> = {
@@ -93,8 +96,8 @@ const TOOL_NEEDS: Record<string, { what: string; required: boolean }> = {
   ffmpeg: { what: "every render", required: true },
   kokoro: { what: "the built-in narration voices", required: true },
   whisper: { what: "word-by-word subtitles", required: false },
-  llm: { what: "Claude features: generate, recipes, the assistant", required: false },
-  apiKey: { what: "Claude features", required: false },
+  llm: { what: "the AI features: generate, recipes, the assistant", required: false },
+  apiKey: { what: "the AI features", required: false },
 };
 
 /** The tools missing (once each), the ones a video needs first. */

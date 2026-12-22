@@ -1404,8 +1404,12 @@ export const createFakePreferences = (shell: Record<string, string> = { VIMMER_K
         throw new Error(`Unknown voice engine \`${clean.newProjectEngine}\` (kokoro or say).`);
       }
       if (typeof clean.chunkMs === "number" && clean.chunkMs < 1000) throw new Error("The chunk length must be at least 1000 ms.");
-      if (clean.apiEndpoint && !["anthropic", "environment"].includes(String(clean.apiEndpoint))) {
-        throw new Error(`Unknown API endpoint \`${clean.apiEndpoint}\` (anthropic or environment).`);
+      if (clean.apiEndpoint && !["anthropic", "environment", "other"].includes(String(clean.apiEndpoint))) {
+        throw new Error(`Unknown API endpoint \`${clean.apiEndpoint}\` (anthropic, environment or other).`);
+      }
+      if (clean.apiEndpoint === "other") {
+        if (!clean.aiBaseUrl) throw new Error("The AI service's address must look like https://api.example.com/v1.");
+        if (!clean.aiModel) throw new Error("Enter the name of the AI model to use.");
       }
       if (clean.understandingModel && !["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"].includes(String(clean.understandingModel))) {
         throw new Error(`Unknown model \`${clean.understandingModel}\` for describing media.`);
@@ -1430,8 +1434,8 @@ export const createFakePreferences = (shell: Record<string, string> = { VIMMER_K
           : { id: "whisper", label: "whisper-cli", found: false, path: null, version: null, origin: "default", hint: "transcription error: `whisper-cli` was not found (install whisper.cpp so `whisper-cli` is on PATH, or pass --whisper-cli / set VIMMER_WHISPER_CLI)" },
         { id: "kokoro", label: "Kokoro", found: true, path: eff.kokoroPython.value, version: `Python 3.11.9 · models ${eff.kokoroModels.value}`, origin: eff.kokoroPython.origin, hint: "speech error: Kokoro model file `…/kokoro/ja/…` is missing (needed for ja; install it with `rust-core/crates/vimmer-media/scripts/install_kokoro.sh` …)" },
         set("llmPython")
-          ? { id: "llm", label: "Claude helper (Python)", found: true, path: eff.llmPython.value, version: "Python 3.12.4", origin: eff.llmPython.origin, hint: null }
-          : { id: "llm", label: "Claude helper (Python)", found: false, path: null, version: null, origin: "default", hint: "Python `/Users/you/.local/share/vimmer/llm-venv/bin/python` for Claude generation was not found (run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh, or pass --llm-python / set VIMMER_LLM_PYTHON)" },
+          ? { id: "llm", label: "AI helper (Python)", found: true, path: eff.llmPython.value, version: "Python 3.12.4", origin: eff.llmPython.origin, hint: null }
+          : { id: "llm", label: "AI helper (Python)", found: false, path: null, version: null, origin: "default", hint: "Python `/Users/you/.local/share/vimmer/llm-venv/bin/python` for Claude generation was not found (run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh, or pass --llm-python / set VIMMER_LLM_PYTHON)" },
         { id: "apiKey", label: "ANTHROPIC_API_KEY", found: false, path: null, version: null, origin: "default", hint: "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in ~/.zshrc (export ANTHROPIC_API_KEY=...), then try again." },
         { id: "say", label: "say (macOS)", found: true, path: "/usr/bin/say", version: null, origin: "default", hint: null },
       ];

@@ -512,9 +512,9 @@ fn run(cli: TemplateCli) -> Result<(), Box<dyn std::error::Error>> {
             if !yes {
                 use std::io::{IsTerminal, Write};
                 if !std::io::stdin().is_terminal() {
-                    return Err(format!("Claude translates the videos: {cost}. Add --yes to go ahead").into());
+                    return Err(format!("The AI translates the videos: {cost}. Add --yes to go ahead").into());
                 }
-                print!("Claude translates the videos: {cost}. Go ahead? [y/N] ");
+                print!("The AI translates the videos: {cost}. Go ahead? [y/N] ");
                 std::io::stdout().flush()?;
                 let mut answer = String::new();
                 std::io::stdin().read_line(&mut answer)?;

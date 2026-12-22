@@ -4,6 +4,7 @@
 // (`vimmer_storyboard::cut`), which checks the model's answer and builds the timeline.
 import type { Scene, VideoTimeline } from "../../src/types/timeline";
 import type { EndpointReport } from "./endpoint";
+import { chargedBy, otherAiOf } from "./otherAi";
 import { destinationText, formatUsd, understandingStateOf } from "./studio/assetInsight";
 import type { AssetInfo } from "./studio/types";
 import { MAX_DURATION_S } from "./limits";
@@ -127,8 +128,9 @@ export const parseSeconds = (text: string): number | null => {
 export const confirmStatement = (e: CutEstimate): string => {
   const model = CUT_MODELS.find((m) => m.id === e.model)?.label ?? e.model;
   const cost = e.worstUsd > e.typicalUsd * 1.05 ? `${formatUsd(e.typicalUsd)} (up to ${formatUsd(e.worstUsd)} if a correction is needed)` : formatUsd(e.typicalUsd);
+  const other = otherAiOf(e.endpoint);
   return (
-    `This will send the file names, durations, sizes, saved text descriptions and on-device transcripts of ${e.files} files to ${destinationText(e.endpoint)} (${model}). Estimated cost ${cost}.` +
+    `This will send the file names, durations, sizes, saved text descriptions and on-device transcripts of ${e.files} files to ${destinationText(e.endpoint)} (${other?.model ?? model}). ${other ? `${chargedBy(other)}.` : `Estimated cost ${cost}.`}` +
     " Only text is sent: no frames or images, and no file paths or project name."
   );
 };
@@ -243,7 +245,7 @@ export const cutFailureHint = (f: CutFailure): string | null => {
     case "no_api_key":
       return forPlatform("Set ANTHROPIC_API_KEY in ~/.zshrc and restart the app.");
     case "helper_missing":
-      return "Install the Claude assistant first: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
+      return "Install the AI helper first: sh rust-core/crates/vimmer-storyboard/scripts/install_llm.sh";
     case "invalid":
       return "The edit the model proposed repeatedly failed validation. Rephrase the request, or select fewer files and try again.";
     case "cancelled":

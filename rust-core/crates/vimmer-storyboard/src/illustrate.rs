@@ -480,7 +480,7 @@ impl Runner<'_> {
             Err(MediaError::Cancelled) => return Call::Cancelled,
             Err(MediaError::TimedOut { secs }) => {
                 return Call::Failed {
-                    message: format!("Claude did not answer within {secs} s"),
+                    message: format!("The AI did not answer within {secs} s"),
                     fatal: false,
                     usage: Usage::default(),
                 }
@@ -588,6 +588,13 @@ pub fn illustrate_with_key_check(
     on_event: &(dyn Fn(String) + Sync),
     key_present: bool,
 ) -> IllustrationReport {
+    // With another AI service, its model draws whatever Claude model was named; the cached
+    // pictures and the report go by the model that really drew.
+    let mut opts = opts.clone();
+    if let Some(model) = helper.other_model() {
+        opts.model = model;
+    }
+    let opts = &opts;
     let mut report = IllustrationReport {
         model: opts.model.clone(),
         effort: opts.effort.clone(),

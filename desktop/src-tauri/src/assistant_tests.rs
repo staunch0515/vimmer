@@ -165,15 +165,15 @@ fn clarify_and_refused_are_answers_not_errors() {
 fn each_failure_names_its_cause() {
     let cases: [(&str, Option<Value>, &str, &[&str]); 7] = [
         ("ratelimit", Some(api_error("rate_limit", "rate limited (429) after retries: busy")), "rate_limit",
-         &["The Claude API call failed", "429"]),
+         &["The AI request failed", "429"]),
         ("connection", Some(api_error("connection", "could not reach the API: dns")), "connection",
-         &["The Claude API call failed", "could not reach"]),
+         &["The AI request failed", "could not reach"]),
         ("auth", Some(api_error("auth", "the API key in ANTHROPIC_API_KEY was rejected (401): bad")), "auth",
          &["rejected", "~/.zshrc"]),
         ("sdk", Some(api_error("sdk_missing",
             "the anthropic Python SDK is not installed for /x (No module named 'anthropic'); run rust-core/crates/vimmer-storyboard/scripts/install_llm.sh")),
          "helper_missing", &["not installed", "install_llm.sh"]),
-        ("crash", None, "helper", &["The Claude helper failed", "printed no result"]),
+        ("crash", None, "helper", &["The AI helper failed", "printed no result"]),
         ("helperkey", Some(api_error("no_api_key", "ANTHROPIC_API_KEY is not set")), "no_api_key", &["~/.zshrc"]),
         ("invalid", Some(reply("edited", json!([{"op": "replace", "path": "/nope", "from": "", "value_json": "1"}]))),
          "invalid", &["still failed the checks"]),

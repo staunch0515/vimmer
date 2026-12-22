@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-use vimmer_storyboard::generate::{LlmHelper, ENV_API_KEY};
+use vimmer_storyboard::generate::{LlmHelper, ENV_AI_BASE_URL, ENV_AI_KEY, ENV_AI_MODEL, ENV_API_KEY};
 
 #[cfg(not(windows))]
 pub const NO_KEY_MESSAGE: &str =
@@ -20,6 +20,16 @@ pub const NO_KEY_MESSAGE: &str =
 #[cfg(windows)]
 pub const NO_KEY_MESSAGE: &str =
     "ANTHROPIC_API_KEY was not found. Set ANTHROPIC_API_KEY in Windows' environment variables (or run `setx ANTHROPIC_API_KEY ...` in a terminal), then try again.";
+
+/// Why no AI can be asked, for the service in the preferences.
+pub fn no_key_message() -> String {
+    if crate::prefs::api_endpoint() == EndpointMode::Other {
+        if let Err(why) = crate::ai_service::access(&crate::prefs::current()) {
+            return why;
+        }
+    }
+    NO_KEY_MESSAGE.to_string()
+}
 
 /// The key as read from the user's shell. Memory only; only a found key is remembered, so
 /// adding it to ~/.zshrc works without restarting the app.
@@ -32,6 +42,8 @@ pub enum HelperKey {
     Inherited,
     /// Read from the login shell; give it to the helper with [`HelperKey::give_to`].
     FromShell(String),
+    /// Another AI service, with its address and model (see `ai_service.rs`).
+    Other(crate::ai_service::Access),
 }
 
 impl HelperKey {
@@ -41,14 +53,17 @@ impl HelperKey {
         match self {
             HelperKey::Inherited => None,
             HelperKey::FromShell(k) => Some(k),
+            HelperKey::Other(a) => a.key.as_deref(),
         }
     }
 
     /// Hands the key to the helper process only. Launch sites call [`prepare_helper`], which
     /// also applies the endpoint preference.
     fn give_to(&self, helper: &mut LlmHelper) {
-        if let HelperKey::FromShell(key) = self {
-            helper.env.set(ENV_API_KEY, key.clone());
+        match self {
+            HelperKey::Inherited => {}
+            HelperKey::FromShell(key) => helper.env.set(ENV_API_KEY, key.clone()),
+            HelperKey::Other(access) => access.give_to(helper),
         }
     }
 }
@@ -59,6 +74,7 @@ impl std::fmt::Debug for HelperKey {
         f.write_str(match self {
             HelperKey::Inherited => "Inherited",
             HelperKey::FromShell(_) => "FromShell(..)",
+            HelperKey::Other(_) => "Other(..)",
         })
     }
 }
@@ -70,7 +86,11 @@ impl std::fmt::Debug for HelperKey {
 /// opened before `~/.zshrc` was edited (and the app started from it) still carries the old value;
 /// without this the app would keep sending it until that terminal is closed.
 pub fn helper_key() -> Option<HelperKey> {
-    let to_anthropic = crate::prefs::api_endpoint() == EndpointMode::Anthropic;
+    let mode = crate::prefs::api_endpoint();
+    if mode == EndpointMode::Other {
+        return crate::ai_service::access(&crate::prefs::current()).ok().map(HelperKey::Other);
+    }
+    let to_anthropic = mode == EndpointMode::Anthropic;
     let env_key = std::env::var(ENV_API_KEY).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     if let Some(k) = &env_key {
         if !to_anthropic || looks_like_anthropic(k) {
@@ -161,15 +181,18 @@ pub enum EndpointMode {
     Anthropic,
     /// Whatever the app's environment says (the behaviour before the preference existed).
     Environment,
+    /// Another AI service with a model of the user's choice (`ai_service.rs`).
+    Other,
 }
 
 impl EndpointMode {
-    pub const ALL: [EndpointMode; 2] = [EndpointMode::Anthropic, EndpointMode::Environment];
+    pub const ALL: [EndpointMode; 3] = [EndpointMode::Anthropic, EndpointMode::Environment, EndpointMode::Other];
 
     pub fn as_str(self) -> &'static str {
         match self {
             EndpointMode::Anthropic => "anthropic",
             EndpointMode::Environment => "environment",
+            EndpointMode::Other => "other",
         }
     }
 
@@ -178,10 +201,20 @@ impl EndpointMode {
     }
 }
 
+const AI_VARS: [&str; 3] = [ENV_AI_BASE_URL, ENV_AI_MODEL, ENV_AI_KEY];
+
 /// Applies the endpoint preference to a helper: with `anthropic`, `ANTHROPIC_BASE_URL` and
 /// `ANTHROPIC_AUTH_TOKEN` are removed from the child's environment (inherited values included);
-/// with `environment`, nothing changes.
+/// with `environment`, they stay. In both, Claude answers: the variables that choose another
+/// service are for the command line, the app has its preference. With `other`, the key brought
+/// everything ([`crate::ai_service::Access::give_to`]).
 pub fn apply_endpoint(helper: &mut LlmHelper, mode: EndpointMode) {
+    if mode == EndpointMode::Other {
+        return;
+    }
+    for name in AI_VARS {
+        helper.env.remove(name);
+    }
     if mode == EndpointMode::Anthropic {
         helper.env.remove(ENV_BASE_URL);
         helper.env.remove(ENV_AUTH_TOKEN);
@@ -240,6 +273,30 @@ pub struct EndpointReport {
     /// The endpoint is Anthropic's and the credential that will be used does not start with
     /// `sk-ant-`: it probably belongs to another service. Only the prefix was compared.
     pub key_looks_wrong: bool,
+    /// With `other`: the model every AI feature uses.
+    pub model: Option<String>,
+}
+
+/// The report with `other`: the service in the preferences and whether its key is there.
+fn other_report(p: &crate::prefs::Preferences) -> EndpointReport {
+    let state = p.ai_base_url.as_deref().and_then(|u| crate::ai_service::key_state(u).ok());
+    let present = state.as_ref().is_some_and(|s| s.present || !s.needed);
+    EndpointReport {
+        mode: EndpointMode::Other,
+        custom: true,
+        malformed: state.is_none(),
+        base_url_origin: crate::prefs::Origin::Preference,
+        credential_var: ENV_AI_KEY,
+        credential_present: present,
+        credential_origin: state.as_ref().map_or(crate::prefs::Origin::Default, |s| s.origin),
+        api_key_present: present,
+        shell_only: Vec::new(),
+        ignored: Vec::new(),
+        note: state.as_ref().and_then(|s| s.problem.clone()),
+        key_looks_wrong: false,
+        model: crate::ai_service::Service::of(p).map(|s| s.model),
+        endpoint: state.map(|s| s.endpoint),
+    }
 }
 
 /// Host and port of a base URL, or `None` when it is not an http(s) URL with a host.
@@ -342,6 +399,7 @@ pub fn endpoint_report_with(
         credential_origin,
         api_key_present: key_env || key_shell,
         shell_only,
+        model: None,
     }
 }
 
@@ -394,6 +452,7 @@ fn anthropic_report(env: &dyn Fn(&str) -> Option<String>, shell: &dyn Fn(&str) -
         ignored,
         note,
         key_looks_wrong: key.as_deref().is_some_and(|k| !k.trim().starts_with(ANTHROPIC_KEY_PREFIX)),
+        model: None,
     }
 }
 
@@ -440,6 +499,9 @@ pub fn endpoint_report() -> EndpointReport {
 }
 
 pub fn endpoint_report_for(mode: EndpointMode) -> EndpointReport {
+    if mode == EndpointMode::Other {
+        return other_report(&crate::prefs::current());
+    }
     // The key the helper will really get: when this process's key is passed over for the login
     // shell's (see `helper_key`), the report must describe the shell's, not the stale one.
     let from_shell = matches!(helper_key(), Some(HelperKey::FromShell(_)));
@@ -464,7 +526,7 @@ pub fn endpoint_report_for(mode: EndpointMode) -> EndpointReport {
             ENV_API_KEY => match helper_key() {
                 Some(HelperKey::FromShell(k)) => Some(credential_marker(&k)),
                 Some(HelperKey::Inherited) => key,
-                None => None,
+                _ => None,
             },
             _ => None,
         }
@@ -489,6 +551,9 @@ fn describe(r: &EndpointReport) -> String {
 pub fn with_endpoint_note(message: &str, r: &EndpointReport) -> String {
     if !r.custom {
         return message.to_string();
+    }
+    if r.mode == EndpointMode::Other {
+        return format!("{message}\nThe AI service in Preferences could not be reached ({}). Check its address, or that the program is running if it is on this computer.", r.endpoint.as_deref().unwrap_or("no valid address"));
     }
     format!("{message}\nConnection failed: a custom endpoint is in use ({}). Make sure that service is running, or unset {ENV_BASE_URL} to use Anthropic's own endpoint.", describe(r))
 }
@@ -558,7 +623,8 @@ pub fn check_reachability(r: &EndpointReport, timeout: std::time::Duration) -> R
 /// The host and port the check tries: the effective endpoint (Anthropic's with `anthropic`).
 fn reachability_target(r: &EndpointReport) -> Result<(String, u16), Reachability> {
     if r.malformed {
-        return Err(Reachability { state: "unusable", endpoint: None, detail: format!("{ENV_BASE_URL} is not a valid http(s) address") });
+        let what = if r.mode == EndpointMode::Other { "The AI service's address" } else { ENV_BASE_URL };
+        return Err(Reachability { state: "unusable", endpoint: None, detail: format!("{what} is not a valid http(s) address") });
     }
     match &r.endpoint {
         Some(e) => match e.rsplit_once(':').and_then(|(h, p)| Some((h, p.parse::<u16>().ok()?))) {
@@ -688,12 +754,13 @@ mod tests {
         assert!(!format!("{helper:?}").contains("sk-fake"));
         let mut inherited = LlmHelper::locate(Some(Path::new("/bin/sh"))).unwrap();
         prepare_helper_with(&HelperKey::Inherited, &mut inherited, EndpointMode::Environment);
-        assert!(inherited.env.is_empty() && HelperKey::Inherited.secret().is_none());
+        assert!(inherited.env.names().is_empty() && HelperKey::Inherited.secret().is_none());
+        assert_eq!(inherited.env.removed(), AI_VARS, "the app chooses the service, not its environment");
         // With `anthropic` (the default) the two variables are removed, the key still given.
         let mut official = LlmHelper::locate(Some(Path::new("/bin/sh"))).unwrap();
         prepare_helper_with(&key, &mut official, EndpointMode::Anthropic);
         assert_eq!(official.env.names(), [ENV_API_KEY]);
-        assert_eq!(official.env.removed(), [ENV_BASE_URL, ENV_AUTH_TOKEN]);
+        assert_eq!(official.env.removed(), [&AI_VARS[..], &[ENV_BASE_URL, ENV_AUTH_TOKEN]].concat());
         assert!(!format!("{official:?}").contains("sk-fake"));
     }
 
@@ -889,7 +956,7 @@ mod tests {
         // The preference's default (no preferences file in tests) is `anthropic`.
         let mut default = LlmHelper::locate(Some(&script)).unwrap();
         prepare_helper(&HelperKey::Inherited, &mut default);
-        assert_eq!(default.env.removed(), [ENV_BASE_URL, ENV_AUTH_TOKEN]);
+        assert_eq!(default.env.removed(), [&AI_VARS[..], &[ENV_BASE_URL, ENV_AUTH_TOKEN]].concat());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

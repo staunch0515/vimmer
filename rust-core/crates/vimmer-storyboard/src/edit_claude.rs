@@ -860,7 +860,7 @@ pub fn propose_edit_with_key_check(
     let setup = |e: std::io::Error| {
         fail(
             FailureKind::Helper,
-            format!("cannot prepare the Claude helper: {e}"),
+            format!("cannot prepare the AI helper: {e}"),
             &[],
             Usage::default(),
         )
@@ -967,7 +967,7 @@ pub fn propose_edit_with_key_check(
             Err(MediaError::TimedOut { secs }) => {
                 return Err(fail(
                     FailureKind::TimedOut,
-                    format!("Claude did not answer within {secs} s (attempt {number})"),
+                    format!("The AI did not answer within {secs} s (attempt {number})"),
                     &attempts,
                     usage,
                 ))
@@ -991,7 +991,7 @@ pub fn propose_edit_with_key_check(
             return Err(fail(
                 FailureKind::Helper,
                 format!(
-                    "the Claude helper exited with {} and printed no result: {}",
+                    "the AI helper exited with {} and printed no result: {}",
                     output.status,
                     tail(&String::from_utf8_lossy(&output.stderr), 3)
                 ),
@@ -1014,7 +1014,7 @@ pub fn propose_edit_with_key_check(
                 || {
                     (
                         "unknown".to_string(),
-                        "the Claude helper reported a failure".to_string(),
+                        "the AI helper reported a failure".to_string(),
                     )
                 },
                 |e| (e.kind, e.message),
@@ -1059,7 +1059,7 @@ pub fn propose_edit_with_key_check(
     Err(fail(
         FailureKind::Invalid,
         format!(
-            "Claude's edit still failed the checks after {} attempt(s): {last}",
+            "The AI's edit still failed the checks after {} attempt(s): {last}",
             attempts.len()
         ),
         &attempts,

@@ -17,6 +17,8 @@
 // each item's fields, Remove and Add within the template's range. Picture and clip fields start as
 // the template's placeholders; a file on this computer can be chosen for them (imported when the
 // project is made), or swapped afterwards in Assets (Replace file…).
+import { chargedBy, useOtherAi } from "../otherAi";
+import { OtherModel } from "../components/OtherModel";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { Modal } from "./Modal";
@@ -395,6 +397,7 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Writing with a model.
+  const other = useOtherAi();
   const [language, setLanguage] = useState<Lang>("en");
   const [model, setModel] = useState(MODELS[0][0]);
   const [estimate, setEstimate] = useState<TemplateFillEstimate | null>(null);
@@ -463,7 +466,7 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
       // a group gets the number of items it wrote.
       onDraft(withModelValues(chosen, draft, got.values));
       const filledCount = Object.keys(got.values).filter((k) => !groups.some((g) => g.id === k)).length;
-      setAi({ state: "idle", note: `Filled ${filledCount} fields for $${got.usd.toFixed(3)}. Read them before you create the project.${got.note ? ` ${got.note}` : ""}`, rejected: got.rejected, problem: null });
+      setAi({ state: "idle", note: `Filled ${filledCount} fields${got.usd > 0 ? ` for $${got.usd.toFixed(3)}` : ""}. Read them before you create the project.${got.note ? ` ${got.note}` : ""}`, rejected: got.rejected, problem: null });
       setEstimate(null);
     } catch (e) {
       setAi({ state: "idle", note: null, rejected: [], problem: errorText(e) });
@@ -515,20 +518,20 @@ const TemplateForm = ({ template: chosen, draft, onDraft, onBack, onClose, onCre
             </label>
             <label className="field st-narrow">
               <span className="field-label">Model</span>
-              <select value={model} onChange={(e) => setModel(e.target.value)}>
+              {other ? <OtherModel ai={other} /> : <select value={model} onChange={(e) => setModel(e.target.value)}>
                 {MODELS.map(([id, label]) => (
                   <option key={id} value={id}>{label}</option>
                 ))}
-              </select>
+              </select>}
             </label>
             <span className="spacer" />
             {estimate ? (
               <button type="button" className="btn primary" disabled={ai.state !== "idle"} onClick={() => void write()} data-template-write>
-                {ai.state === "writing" ? "Writing…" : `Write for ${usd(estimate.usd)}`}
+                {ai.state === "writing" ? "Writing…" : other ? `Send to ${other.service}` : `Write for ${usd(estimate.usd)}`}
               </button>
             ) : (
-              <button type="button" className="btn" disabled={ai.state !== "idle" || description.trim().length < 10} onClick={() => void askEstimate()} data-template-estimate title="Shows the cost; nothing is sent yet">
-                {ai.state === "estimating" ? "Estimating…" : "Review cost…"}
+              <button type="button" className="btn" disabled={ai.state !== "idle" || description.trim().length < 10} onClick={() => void askEstimate()} data-template-estimate title={other ? `Nothing is sent yet. ${chargedBy(other)}.` : "Shows the cost; nothing is sent yet"}>
+                {ai.state === "estimating" ? "Checking…" : other ? "Continue…" : "Review cost…"}
               </button>
             )}
           </div>

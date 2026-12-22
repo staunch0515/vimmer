@@ -114,7 +114,7 @@ impl RecipePlan {
         let Some(mut opts) = self.opts.clone() else {
             return Ok((self.preview(), Usage::default()));
         };
-        let helper = helper.ok_or_else(|| fail("the Claude helper is not set up (install_llm.sh)".into()))?;
+        let helper = helper.ok_or_else(|| fail("the AI helper is not set up (install_llm.sh)".into()))?;
         let result = (|| {
             make_thumbnails(&self.source, &self.thumbs, ffmpeg).map_err(fail)?;
             let seen = self.assignment.claude.clone().expect("asked");

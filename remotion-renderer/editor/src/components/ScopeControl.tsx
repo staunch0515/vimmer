@@ -41,7 +41,7 @@ export const ScopeControl = ({ mode, onMode, current, options, chosen, onChosen,
             }}
             disabled={disabled || (m === "one" && !current)}
             title={
-              m === "all" ? "Claude may change any scene"
+              m === "all" ? "The AI may change any scene"
                 : m === "selected" ? "Only the ticked scenes"
                   : current ? `Only the selected scene (${current.id})` : "Select a scene on the timeline first"
             }

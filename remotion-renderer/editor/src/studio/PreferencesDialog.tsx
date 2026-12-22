@@ -4,7 +4,7 @@
 // its environment variable, which stays the fallback; each row says where the value in use comes
 // from. Saved changes take effect at once (no restart).
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   TOOL_FIELDS, endpointCheck, endpointReport, getPreferences, originText, preferencesStatus, setPreferences,
@@ -13,6 +13,8 @@ import {
 import {
   DEFAULT_ENDPOINT_MODE, ENDPOINT_MODES, endpointNotes, endpointStatusText, reachabilityText, type EndpointReport,
 } from "../endpoint";
+import { aiChanged } from "../otherAi";
+import { AiServiceForm, type AiServiceHandle } from "./AiServiceForm";
 import { errorText, useStudioApi } from "./api";
 import { DEFAULT_UNDERSTANDING_MODEL, UNDERSTANDING_MODELS } from "./assetInsight";
 import { Modal } from "./Modal";
@@ -34,6 +36,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
+  const aiForm = useRef<AiServiceHandle>(null);
   const [endpoint, setEndpoint] = useState<EndpointReport | null>(null);
   const [probe, setProbe] = useState<{ busy: boolean; text: string | null; ok: boolean }>({ busy: false, text: null, ok: false });
   const testConnection = async () => {
@@ -91,7 +94,9 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
     setSaving(true);
     setError(null);
     try {
+      await aiForm.current?.saveKey();
       const v = await setPreferences(draft);
+      aiChanged();
       setView(v);
       setDraft(v.stored);
       setSaved(true);
@@ -215,14 +220,14 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               ))}
             </select>
             <span className="dim small-text">
-              "Analyze media…" in the Media panel only sends frame screenshots and on-device transcripts to the endpoint chosen under API endpoint below after you confirm; the cost estimate uses the model chosen here. On-device transcription always stays on this machine.
+              "Analyze media…" in the Media panel only sends frame screenshots and on-device transcripts to the endpoint chosen under AI service below after you confirm. This choice is for Claude; another AI service uses its own model for everything. On-device transcription always stays on this machine.
             </span>
           </label>
         </section>
 
         <section className="prefs-group" data-prefs-group="endpoint">
-          <div className="prefs-title">API endpoint</div>
-          <p className="dim small-text">Where requests for script generation, images, the editing assistant, media analysis and cut-from-media are sent. The vimmer command line is not affected by this and still follows the environment variables.</p>
+          <div className="prefs-title">AI service</div>
+          <p className="dim small-text">Which AI writes scripts, draws pictures, edits, describes media and cuts from media. The vimmer command line does not use this; it follows the environment variables.</p>
           {ENDPOINT_MODES.map((m) => (
             <label key={m.value} className="check" data-endpoint-mode={m.value}>
               <input
@@ -238,6 +243,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               </span>
             </label>
           ))}
+          {draft.apiEndpoint === "other" && <AiServiceForm ref={aiForm} draft={draft} set={set} />}
           {(draft.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) !== (view.stored.apiEndpoint ?? DEFAULT_ENDPOINT_MODE) ? (
             <span className="dim small-text">Takes effect after saving.</span>
           ) : endpoint ? (

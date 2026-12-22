@@ -372,7 +372,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
           ) : projects.length === 0 ? (
             <div className="st-empty">
               <p className="st-empty-title">No projects yet</p>
-              <p className="dim">Paste a text and let Claude turn it into a video, or start from an empty project.</p>
+              <p className="dim">Paste a text and let the AI turn it into a video, or start from an empty project.</p>
               <div className="st-empty-actions">
                 <button className="btn primary" onClick={() => setDialog("generate")}>
                   Generate from text

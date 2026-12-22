@@ -34,7 +34,7 @@ use vimmer_storyboard::remake_ai::{self, MapOptions};
 use vimmer_storyboard::scene_template::{self, Format, SceneTemplate};
 use vimmer_storyboard::template::SlotKind;
 
-use crate::api_key::{helper_key, scrub, NO_KEY_MESSAGE};
+use crate::api_key::{helper_key, scrub, no_key_message};
 use crate::studio::{ProjectSummary, Studio};
 
 pub const PROGRESS_EVENT: &str = "video-import-progress";
@@ -575,7 +575,7 @@ pub fn model_preview(r: &Review, edits: &[SceneEdit], model: &str, key_present: 
         usd: e.usd,
         model: e.model,
         key_present,
-        no_key_message: (!key_present).then(|| NO_KEY_MESSAGE.to_string()),
+        no_key_message: (!key_present).then(|| no_key_message()),
     })
 }
 
@@ -637,10 +637,10 @@ pub fn run_model(r: &Review, a: &ModelArgs, helper: Option<&LlmHelper>, work_dir
         return fail("changed", "Nothing was sent: the scenes changed since you looked at the request. Look at it again.".into());
     }
     if !key_present {
-        return fail("no_api_key", NO_KEY_MESSAGE.into());
+        return fail("no_api_key", no_key_message());
     }
     let Some(helper) = helper else {
-        return fail("helper_missing", "The Claude helper is not set up.".into());
+        return fail("helper_missing", "The AI helper is not set up.".into());
     };
     let opts = MapOptions { model: model.clone(), ..MapOptions::default() };
     let result = remake_ai::map_with_model(helper, &o, &maps, &r.library, &opts, work_dir, limits, key_present);
@@ -960,7 +960,7 @@ pub async fn video_import_model_map(app: AppHandle, args: ModelArgs) -> Result<M
         let state = app.state::<ImportState>();
         let mut model = state.model.lock().unwrap_or_else(|e| e.into_inner());
         if model.is_some() {
-            return Err("Claude is already mapping the scenes.".into());
+            return Err("The AI is already mapping the scenes.".into());
         }
         *model = Some(flag.clone());
     }

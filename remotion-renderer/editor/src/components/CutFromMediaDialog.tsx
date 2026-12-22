@@ -1,3 +1,5 @@
+import { chargedBy, useOtherAi } from "../otherAi";
+import { OtherModel } from "./OtherModel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VideoTimeline } from "../../../src/types/timeline";
 import { serialize } from "../project";
@@ -40,6 +42,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
   const [intent, setIntent] = useState("");
   const [seconds, setSeconds] = useState("");
   const [orientation, setOrientation] = useState<CutArgs["orientation"]>(null);
+  const other = useOtherAi();
   const [model, setModel] = useState<CutModel>("claude-opus-5-5");
   const [step, setStep] = useState<Step>("form");
   const [estimate, setEstimate] = useState<CutEstimate | null>(null);
@@ -210,13 +213,13 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
               </div>
               <label className="field">
                 <span className="field-label">Model</span>
-                <select value={model} onChange={(e) => setModel(e.target.value as CutModel)} aria-label="Model">
+                {other ? <OtherModel ai={other} /> : <select value={model} onChange={(e) => setModel(e.target.value as CutModel)} aria-label="Model">
                   {CUT_MODELS.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
                     </option>
                   ))}
-                </select>
+                </select>}
               </label>
             </div>
 
@@ -231,7 +234,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
                 <span>{estimate.problem}</span>
               ) : (
                 <>
-                  <span className="st-estimate-main">Estimated cost {formatUsd(estimate.typicalUsd)}</span>
+                  <span className="st-estimate-main">{other ? `${chargedBy(other)}.` : `Estimated cost ${formatUsd(estimate.typicalUsd)}`}</span>
                   <span className="dim">
                     {estimate.files} files · about {estimate.inputTokens.toLocaleString()} input + {estimate.outputTokens.toLocaleString()} output tokens · only text descriptions and transcripts are sent
                     {estimate.shortened ? ` · descriptions of ${estimate.shortened} files were shortened` : ""}
@@ -241,7 +244,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
             </div>
             {unanalyzedNote(notAnalyzed) && <div className="cut-warning">{unanalyzedNote(notAnalyzed)}</div>}
             <div className="st-modal-foot">
-              <span className="dim">{missing ?? "Nothing is sent until you confirm the cost."}</span>
+              <span className="dim">{missing ?? "Nothing is sent until you confirm."}</span>
               <span className="spacer" />
               <button className="btn ghost" onClick={onClose}>
                 Cancel
@@ -252,7 +255,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
                 disabled={!!missing || targetBad || !estimate || !!estimate.problem}
                 onClick={() => setStep("confirm")}
               >
-                Review cost…
+                {other ? "Continue…" : "Review cost…"}
               </button>
             </div>
           </>
@@ -261,7 +264,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
         {step === "confirm" && estimate && (
           <>
             <div className="st-confirm">
-              <div className="st-confirm-cost">{formatUsd(estimate.typicalUsd)}</div>
+              {!other && <div className="st-confirm-cost">{formatUsd(estimate.typicalUsd)}</div>}
               <div className="cut-statement" data-cut-statement>
                 {confirmStatement(estimate)}
               </div>
@@ -282,7 +285,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
                 Back
               </button>
               <button className="btn primary" data-autofocus data-cut-confirm onClick={() => void start()}>
-                Send (about {formatUsd(estimate.typicalUsd)})
+                {other ? "Send" : `Send (about ${formatUsd(estimate.typicalUsd)})`}
               </button>
             </div>
           </>
@@ -370,7 +373,7 @@ export const CutFromMediaDialog = ({ request, timeline, onApply, onClose }: Prop
               </>
             )}
             <div className="dim mono small">
-              {formatUsd(proposal.usage.cost_usd)}
+              {proposal.usage.cost_usd > 0 ? formatUsd(proposal.usage.cost_usd) : `${proposal.usage.output_tokens.toLocaleString()} output tokens`}
               {proposal.retries > 0 ? ` · ${proposal.retries} ${proposal.retries === 1 ? "correction" : "corrections"}` : ""}
             </div>
             <div className="st-modal-foot">

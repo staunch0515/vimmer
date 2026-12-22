@@ -366,7 +366,7 @@ fn run(cli: RecipeCli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             }
             let needs_claude = plans.iter().any(RecipePlan::asks_claude) || !others.is_empty();
             let helper = if needs_claude {
-                ask(&format!("Claude writes {} video(s)", plans.len()), &total, &model_used, yes)?;
+                ask(&format!("The AI writes {} video(s)", plans.len()), &total, &model_used, yes)?;
                 Some(LlmHelper::locate(llm_python.as_deref())?)
             } else {
                 None
@@ -375,7 +375,7 @@ fn run(cli: RecipeCli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             let mut made_rows: Vec<Value> = Vec::new();
             let mut failed = Vec::new();
             for (k, p) in plans.iter_mut().enumerate() {
-                eprintln!("{}: {}", p.name, if p.asks_claude() { "asking Claude" } else { "filling" });
+                eprintln!("{}: {}", p.name, if p.asks_claude() { "asking the AI" } else { "filling" });
                 match p.run(helper.as_ref(), Path::new("ffmpeg"), &work.join(format!("{k}")), &Limits::none(), key, &mut log) {
                     Ok((made, usage)) => {
                         for pr in &made.problems {

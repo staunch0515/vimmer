@@ -1,6 +1,7 @@
 // What the asset panel shows of P3 (docs/P3-接口约定.md): state labels, the search over names,
 // summaries, tags and transcripts, which files "分析素材" covers, and the confirmation text that
 // says plainly what is sent. Pure functions (tested in test/editor-asset-insight.test.ts).
+import { chargedBy, otherAiOf } from "../otherAi";
 import type { EndpointReport } from "../endpoint";
 import type { AssetInfo, TranscriptState, UnderstandingEstimate, UnderstandingModel, UnderstandingState } from "./types";
 
@@ -99,6 +100,7 @@ export const formatUsd = (usd: number): string => {
 /** Where the confirmation says the frames go: Anthropic's API (always, with the preference
  * `anthropic`), or the custom address the environment configures (preference `environment`). */
 export const destinationText = (r: EndpointReport | null | undefined): string => {
+  if (r?.mode === "other") return `the AI service you chose, ${r.endpoint ?? "(no valid address)"}`;
   if (!r || !r.custom) return "the Anthropic endpoint";
   const source = r.baseUrlOrigin === "loginShell" ? "ANTHROPIC_BASE_URL from the login shell" : "ANTHROPIC_BASE_URL";
   return `the endpoint you configured, ${r.endpoint ?? "(address cannot be parsed)"} (from ${source}; not official Anthropic)`;
@@ -106,21 +108,24 @@ export const destinationText = (r: EndpointReport | null | undefined): string =>
 
 /** The confirmation's facts, from an estimate (`names`: id → file name). */
 export const confirmFacts = (e: UnderstandingEstimate, names: Record<string, string>) => {
+  const other = otherAiOf(e.endpoint);
+  const model = other?.model ?? modelLabel(e.model);
   const images = e.items.reduce((n, i) => n + i.images, 0);
   const withTranscript = e.items.filter((i) => i.transcript).length;
   return {
     files: e.items.length,
     images,
     withTranscript,
-    model: modelLabel(e.model),
-    cost: formatUsd(e.totalUsd),
+    model,
+    /** Null: another AI service, whose prices are not known. */
+    cost: other ? null : formatUsd(e.totalUsd),
     lines: e.items.map((i) => `${names[i.id] ?? i.id}: ${i.images ? `${i.images} ${i.images === 1 ? "image" : "images"}` : "no images sent"}${i.transcript ? " + transcript text" : ""}`),
     skipped: e.skipped.map((s) => `${names[s.id] ?? s.id}: ${s.reason}`),
     /** The plain statement, shown above the button. */
     statement:
       `This will send ${images} frame ${images === 1 ? "screenshot" : "screenshots"} from ${e.items.length} ${e.items.length === 1 ? "file" : "files"}` +
       (withTranscript ? `, ${withTranscript} on-device ${withTranscript === 1 ? "transcript" : "transcripts"}` : "") +
-      `, plus file names, durations and sizes, to ${destinationText(e.endpoint)} (${modelLabel(e.model)}). Estimated cost ${formatUsd(e.totalUsd)}.` +
+      `, plus file names, durations and sizes, to ${destinationText(e.endpoint)} (${model}). ${other ? `${chargedBy(other)}. The model must be able to see pictures.` : `Estimated cost ${formatUsd(e.totalUsd)}.`}` +
       " Original files, file paths, the project name and other media are not sent.",
   };
 };

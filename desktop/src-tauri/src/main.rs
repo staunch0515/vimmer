@@ -3,6 +3,7 @@
 
 use tauri::Manager;
 
+mod ai_service;
 mod align;
 mod api_key;
 mod assets;
@@ -79,6 +80,10 @@ fn main() {
             prefs::preferences_status,
             prefs::endpoint_report,
             prefs::endpoint_check,
+            ai_service::ai_key_state,
+            ai_service::ai_set_key,
+            ai_service::ai_test,
+            ai_service::ai_models,
             beats::detect_beats,
             music::music_library,
             music::music_pick,

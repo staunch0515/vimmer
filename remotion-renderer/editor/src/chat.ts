@@ -30,6 +30,8 @@ export type Exchange = {
   decision: Decision;
   /** The model that answered (the chat's model when the message was sent). */
   model: AssistantModel;
+  /** Another AI service's model, when that answered instead of Claude. */
+  otherModel?: string;
 };
 
 export type ChatState = {
@@ -44,7 +46,7 @@ export type ChatState = {
 };
 
 export type ChatAction =
-  | { type: "send"; instruction: string; sceneId: string | null; base: string }
+  | { type: "send"; instruction: string; sceneId: string | null; base: string; otherModel?: string }
   | { type: "answer"; id: number; generation: number; result: EditResult }
   | { type: "accept"; id: number }
   | { type: "reject"; id: number }
@@ -75,7 +77,7 @@ export const chatReducer = (s: ChatState, a: ChatAction): ChatState => {
       if (busy(s)) return s;
       // Moving on without deciding: an open proposal is no longer offered.
       const exchanges = s.exchanges.map((e) => (isEdit(e) && e.decision === "pending" ? { ...e, decision: "superseded" as const } : e));
-      const added: Exchange = { id: s.nextId, instruction: a.instruction, sceneId: a.sceneId, result: null, base: a.base, decision: "pending", model: s.model };
+      const added: Exchange = { id: s.nextId, instruction: a.instruction, sceneId: a.sceneId, result: null, base: a.base, decision: "pending", model: s.model, ...(a.otherModel ? { otherModel: a.otherModel } : {}) };
       return { ...s, nextId: s.nextId + 1, exchanges: [...exchanges, added] };
     }
     case "answer":

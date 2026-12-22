@@ -423,7 +423,7 @@ pub fn map_with_model(
     if !key_present {
         return Err(fail(FailureKind::NoApiKey, format!("{ENV_API_KEY} is not set; {}", vimmer_media::platform::set_it_hint()), &attempts, usage));
     }
-    let setup = |e: std::io::Error| fail(FailureKind::Helper, format!("cannot prepare the Claude helper: {e}"), &[], Usage::default());
+    let setup = |e: std::io::Error| fail(FailureKind::Helper, format!("cannot prepare the AI helper: {e}"), &[], Usage::default());
     helper.install_files().map_err(setup)?;
     fs::create_dir_all(work_dir).map_err(setup)?;
     if let Some(d) = &opts.record_dir {
