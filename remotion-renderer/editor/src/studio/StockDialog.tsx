@@ -1,12 +1,14 @@
-// "Stock…" in the Assets panel: search Pexels or Pixabay for free pictures and clips and bring one
+// "Stock…" in the Assets panel: the photos that come with the app (BuiltInPhotos.tsx, when there
+// are any), or search Pexels or Pixabay for free pictures and clips and bring one
 // into the project (the shell downloads it, imports it and keeps its credit: desktop stock.rs).
 // The libraries ask for a visible link to them wherever results are shown, and for the author's
 // credit: both are always on screen here. Results are only shown; a file is fetched when it is
 // added.
 import { useEffect, useState } from "react";
 import { errorText, useStudioApi } from "./api";
+import { BuiltInPhotos } from "./BuiltInPhotos";
 import { Modal } from "./Modal";
-import type { StockItem, StockKind, StockOrientation, StockProvider, StockStatus } from "./types";
+import type { LibraryPhoto, StockItem, StockKind, StockOrientation, StockProvider, StockStatus } from "./types";
 import { creditLine, orientationOf } from "./stockFormat";
 import "./stock.css";
 
@@ -29,6 +31,9 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
   const api = useStudioApi();
   const own = orientationOf(timelineJson);
   const [status, setStatus] = useState<StockStatus | null>(null);
+  // The app's own photos: shown first when there are any.
+  const [photos, setPhotos] = useState<LibraryPhoto[]>([]);
+  const [builtIn, setBuiltIn] = useState(false);
   const [provider, setProvider] = useState<StockProvider>("pexels");
   const [kind, setKind] = useState<StockKind>("image");
   const [shape, setShape] = useState<StockOrientation | "any">(own ?? "any");
@@ -42,6 +47,13 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
   const [added, setAdded] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    void api.libraryPhotos().then(
+      (p) => {
+        setPhotos(p);
+        setBuiltIn(p.length > 0);
+      },
+      (e) => setError(errorText(e)),
+    );
     void api.stockStatus().then(
       (s) => {
         setStatus(s);
@@ -92,12 +104,18 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
       <div className="st-stock" data-stock>
         <div className="st-stock-bar">
           <div className="segmented" role="radiogroup" aria-label="Library">
+            {photos.length > 0 && (
+              <button role="radio" aria-checked={builtIn} className={builtIn ? "seg active" : "seg"} onClick={() => setBuiltIn(true)} data-stock-builtin>
+                Built in
+              </button>
+            )}
             {(["pexels", "pixabay"] as StockProvider[]).map((p) => (
-              <button key={p} role="radio" aria-checked={provider === p} className={provider === p ? "seg active" : "seg"} onClick={() => setProvider(p)} data-stock-provider={p}>
+              <button key={p} role="radio" aria-checked={!builtIn && provider === p} className={!builtIn && provider === p ? "seg active" : "seg"} onClick={() => { setBuiltIn(false); setProvider(p); }} data-stock-provider={p}>
                 {NAMES[p]}
               </button>
             ))}
           </div>
+          {!builtIn && (<>
           <div className="segmented" role="radiogroup" aria-label="Kind">
             {(["image", "video"] as StockKind[]).map((k) => (
               <button key={k} role="radio" aria-checked={kind === k} className={kind === k ? "seg active" : "seg"} onClick={() => setKind(k)} data-stock-kind={k}>
@@ -111,7 +129,9 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
             <option value="portrait">Portrait{own === "portrait" ? " (like the video)" : ""}</option>
             <option value="square">Square{own === "square" ? " (like the video)" : ""}</option>
           </select>
+          </>)}
         </div>
+        {builtIn ? <BuiltInPhotos dir={dir} photos={photos} onAdded={onAdded} /> : (<>
         {status && !keyed ? (
           <div className="st-stock-nokey" data-stock-nokey>
             <p>
@@ -176,6 +196,7 @@ export const StockDialog = ({ dir, timelineJson, onClose, onAdded }: Props) => {
         <p className="dim st-stock-note">
           Stock pictures show other places and people: for a listing or a product, use your own photos.
         </p>
+        </>)}
       </div>
     </Modal>
   );

@@ -463,7 +463,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         <span className="section-label">Assets</span>
         <span className="dim">{assets ? counts.all : ""}</span>
         <span className="spacer" />
-        <button className="btn small" disabled={busy} onClick={() => setStock(true)} title="Free pictures and clips from Pexels and Pixabay" data-stock-open>
+        <button className="btn small" disabled={busy} onClick={() => setStock(true)} title="Free pictures and clips: built-in photos, Pexels and Pixabay" data-stock-open>
           Stock…
         </button>
         <button className="btn small" disabled={busy} onClick={() => void api.pickMediaFiles().then(importFiles, (e) => setError(errorText(e)))}>

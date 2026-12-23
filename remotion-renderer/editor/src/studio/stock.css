@@ -1,5 +1,5 @@
 /* The Stock dialog (StockDialog.tsx). */
-.st-stock { display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
+.st-stock { display: flex; flex-direction: column; gap: 10px; min-height: 420px; padding: 14px 16px; }
 .st-stock-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .st-stock-search { display: flex; gap: 8px; }
 .st-stock-search input { flex: 1; }
@@ -17,3 +17,9 @@
 .st-stock-more { align-self: center; }
 .st-stock-note { font-size: 12px; margin: 0; }
 .st-asset-credit { font-size: 11px; }
+
+/* The app's own photos (BuiltInPhotos.tsx). */
+.st-photo-text { width: 100%; box-sizing: border-box; }
+.st-photo-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-photo-cat { border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
+.st-photo-cat.active { background: var(--accent-soft); color: var(--text); }

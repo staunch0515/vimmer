@@ -2,7 +2,8 @@
 // desktop/src-tauri/src/runtime.rs). Run before `tauri build` (tauri.conf.json's
 // beforeBuildCommand); works on macOS and Windows.
 //
-//   templates/ recipes/ scene-templates/   copies of the repository's folders
+//   templates/ recipes/ scene-templates/ photo-library/
+//                                          copies of the repository's folders
 //   renderer/                              the Remotion project: src/, public/ (without the render
 //                                          cache, generated/), package files, production packages
 //                                          and Remotion's headless browser; VERSION
@@ -48,7 +49,7 @@ function npx(args, cwd) {
 mkdirSync(out, { recursive: true });
 
 // 1. Folders read where they are.
-for (const name of ["templates", "recipes", "scene-templates"]) {
+for (const name of ["templates", "recipes", "scene-templates", "photo-library"]) {
   step(name);
   copy(join(repo, name), join(out, name));
 }

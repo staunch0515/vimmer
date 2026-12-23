@@ -2,7 +2,7 @@
 //! resources), else this repository (running from the source tree, `tauri dev`).
 //!
 //! An installer's `runtime/` (made by `desktop/scripts/stage-runtime.mjs`) holds:
-//! - `templates/`, `recipes/`, `scene-templates/`: read where they are;
+//! - `templates/`, `recipes/`, `scene-templates/`, `photo-library/`: read where they are;
 //! - `renderer/`: the Remotion project with its production packages and Remotion's headless
 //!   browser. A render writes into its `public/` (narration clips, prepared pictures), so the app
 //!   uses a copy in its data folder (`runtime/renderer`), made on the first launch and again when
@@ -31,7 +31,7 @@ pub fn get() -> Option<&'static Runtime> {
     RUNTIME.get().and_then(Option::as_ref)
 }
 
-/// A folder of the bundled runtime (`templates`, `recipes`, `scene-templates`).
+/// A folder of the bundled runtime (`templates`, `recipes`, `scene-templates`, `photo-library`).
 pub fn bundled(name: &str) -> Option<PathBuf> {
     get().map(|r| r.bundled.join(name)).filter(|p| p.is_dir())
 }

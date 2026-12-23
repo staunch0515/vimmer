@@ -1534,6 +1534,16 @@ folder. Each library needs a free key, read like the Anthropic key from the app'
 `~/.zshrc`: `export PEXELS_API_KEY=…`, `export PIXABAY_API_KEY=…`. Keys stay in memory, go to
 `curl` on its standard input (never on a command line) and never appear in a message.
 
+**Built-in photos.** The same dialog opens on **Built in**: photos that come with the app, by
+category or searched in English, Chinese or Japanese, with no key and no network
+(`desktop/src-tauri/src/photo_library.rs`). They are CC0, so **Add** copies one into `assets/`
+without a credit to keep. They live in `photo-library/` (`library.json`, `photos/`, `thumbs/`;
+`VIMMER_PHOTO_LIBRARY` points elsewhere) and go into the installers; while the library is empty the
+dialog does not show it. To add photos: download them by hand from the pages listed in
+`scripts/photos/catalog.tsv` (StockSnap's terms do not allow programs), keep the file names, then
+run `python3 scripts/photos/build_photo_library.py <folder>` (needs ffmpeg; it can be run again
+with more photos).
+
 **Media list and preview files.** Every media file of a project is registered in
 `<project>/media.json` with a stable id (`m_` + 8 hex digits, kept when a file is renamed or its
 content replaced), its length, upright size, rotation, frame rate, and whether it has sound or is

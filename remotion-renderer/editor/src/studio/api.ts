@@ -30,6 +30,7 @@ import type {
   ImportSceneEdit,
   ImportStarted,
   ImportedAsset,
+  LibraryPhoto,
   ImportedProject,
   ExportedTimeline,
   FilledScene,
@@ -135,6 +136,10 @@ export interface StudioApi {
   /** The project's media, with who uses each file in `timelineJson` (the editor's document). */
   listAssets(dir: string, timelineJson: string): Promise<AssetInfo[]>;
   importAssets(dir: string, sources: string[]): Promise<ImportedAsset[]>;
+  /** The photos that come with the app (none: the library is not offered). */
+  libraryPhotos(): Promise<LibraryPhoto[]>;
+  /** Copies one of them into the project (as an import). */
+  addLibraryPhoto(dir: string, id: string): Promise<ImportedAsset>;
   /** Which stock libraries have a key. */
   stockStatus(): Promise<StockStatus>;
   /** A page of stock results (cached for a day by the shell). */
@@ -281,6 +286,8 @@ export const tauriApi: StudioApi = {
 
   listAssets: (dir, timelineJson) => invoke("list_assets", { dir, timelineJson }),
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
+  libraryPhotos: () => invoke("photo_library"),
+  addLibraryPhoto: (dir, id) => invoke("photo_library_add", { dir, id }),
   stockStatus: () => invoke("stock_status"),
   stockSearch: (query) => invoke("stock_search", { query }),
   stockImport: (dir, item) => invoke("stock_import", { dir, item }),

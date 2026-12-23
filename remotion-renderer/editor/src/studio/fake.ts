@@ -30,7 +30,7 @@ import type {
   ProjectSummary,
   RenderRecord,
   UnderstandingEstimate,
-  UnderstandingProgress, StockItem, StockPage, StockQuery } from "./types";
+  UnderstandingProgress, LibraryPhoto, StockItem, StockPage, StockQuery } from "./types";
 import beforeAfterMeta from "../../../../templates/before-after/template.json";
 import beforeAfterTimeline from "../../../../templates/before-after/timeline.json";
 import byTheNumbersMeta from "../../../../templates/by-the-numbers/template.json";
@@ -218,6 +218,15 @@ const fakeId = (path: string): string =>
 
 /** The mock's stock library: the listing template's placeholder pictures, by sample authors. */
 const STOCK_PICTURES = [1, 2, 3, 4, 5, 6].map((n) => new URL(`../../../../templates/property-listing/assets/photo-${n}.jpg`, import.meta.url).href);
+/** The mock's built-in photos: the same placeholders, under made-up names. */
+const LIBRARY_PHOTOS: LibraryPhoto[] = ([
+  ["study", "Open books", "books reading study 书 学习 本 勉強"],
+  ["study", "Writing by hand", "writing pen paper 写字 笔记 書く ノート"],
+  ["tech", "Holding a phone", "smartphone hand app 手机 スマホ"],
+  ["work", "Team around a table", "team meeting 团队 会议 チーム 会議"],
+  ["japan", "Cherry trees in bloom", "cherry blossom spring 日本 樱花 桜 春"],
+  ["background", "Wooden boards", "wood texture 木板 背景 木目"],
+] as const).map(([category, title, words], i) => ({ id: `photo-00${i + 1}`, category, title, words: words.split(" "), width: 2560, height: 1707, thumb: STOCK_PICTURES[i] }));
 const fakeStock = (q: StockQuery): StockPage => {
   const words = q.text.trim();
   if (!words) throw new Error("Type what to look for.");
@@ -849,6 +858,18 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     listAssets: async (dir, timelineJson) => withUsage(find(dir), timelineJson),
     // Stock: both libraries "have a key"; results are the template placeholders, credited to
     // sample authors; nothing leaves the machine.
+    libraryPhotos: async () => LIBRARY_PHOTOS,
+    addLibraryPhoto: async (dir, id) => {
+      const p = find(dir);
+      const photo = LIBRARY_PHOTOS.find((x) => x.id === id);
+      if (!photo) throw new Error(`\`${id}\` is not in the photo library`);
+      const path = `assets/${id}.jpg`;
+      const existing = p.assets.find((a) => a.path === path);
+      if (existing) return { source: photo.thumb, path, id: existing.id, reused: true };
+      const added = asset(path, 420_000, { file: photo.thumb, modifiedMs: Date.now(), width: photo.width, height: photo.height });
+      p.assets = [...p.assets, added];
+      return { source: photo.thumb, path, id: added.id, reused: false };
+    },
     stockStatus: async () => ({ pexels: true, pixabay: true }),
     stockSearch: async (q) => fakeStock(q),
     stockImport: async (dir, item) => {

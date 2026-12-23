@@ -25,6 +25,7 @@ mod recording;
 mod render;
 mod renders;
 mod resolve;
+mod photo_library;
 mod platform;
 mod runtime;
 mod studio;
@@ -141,6 +142,8 @@ fn main() {
             my_scenes::rename_my_scene,
             my_scenes::trash_my_scene,
             my_scenes::reveal_my_scenes,
+            photo_library::photo_library,
+            photo_library::photo_library_add,
             stock::stock_status,
             stock::stock_search,
             stock::stock_import,

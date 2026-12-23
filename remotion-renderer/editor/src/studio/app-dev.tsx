@@ -302,6 +302,8 @@ const handlers: Record<string, (a: Args) => unknown> = {
   reveal_path: () => null,
   list_assets: (a) => fake.listAssets(a.dir, a.timelineJson),
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
+  photo_library: () => fake.libraryPhotos(),
+  photo_library_add: (a) => fake.addLibraryPhoto(a.dir, a.id),
   stock_status: () => fake.stockStatus(),
   stock_search: (a) => fake.stockSearch(a.query as never),
   stock_import: (a) => fake.stockImport(a.dir, a.item as never),
@@ -501,7 +503,8 @@ mockIPC(
 // Files are served by the dev server from the renderer's public folder.
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string } }).__TAURI_INTERNALS__;
 // (A scene template's own files, `assets/scene-library/…`, are served there from the library: vite.config.ts.)
-internals.convertFileSrc = (path) => path.replace(/^.*?\/(assets|generated)\//, "/$1/");
+// A picture that is already a URL (the mock's stock and built-in photos) stays as it is.
+internals.convertFileSrc = (path) => /^https?:/.test(path) ? path : path.replace(/^.*?\/(assets|generated)\//, "/$1/");
 
 // The fake reports a generation through its own listeners; the app listens to Tauri events.
 void fake.onGenerate(

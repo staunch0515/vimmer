@@ -131,6 +131,9 @@ export type StockPage = { items: StockItem[]; total: number; more: boolean };
 /** Which libraries have a key (PEXELS_API_KEY, PIXABAY_API_KEY). */
 export type StockStatus = { pexels: boolean; pixabay: boolean };
 
+/** A photo that comes with the app (desktop photo_library.rs); `thumb` is a path for `fileUrl`. */
+export type LibraryPhoto = { id: string; category: string; title: string; words: string[]; width: number; height: number; thumb: string };
+
 // ---- P3: what the AI knows about a file (docs/P3-接口约定.md) ----
 
 /** A shot of a video, or a transcript segment; times in the file's own milliseconds. */
