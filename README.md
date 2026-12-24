@@ -1955,6 +1955,71 @@ cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
    Dryer (English)"), pictures copied in, ready to edit and render. An item or a language that
    fails is reported and the others go on. Cancel stops between steps (and during a call).
 
+**A video from a storyboard.** The box on the home screen ("What do you want people to remember?",
+`studio/PlanBox.tsx`) takes any text and "Plan the video" makes a project whose video is a list of
+shots. For every shot two things are chosen, freely mixed in one video:
+- **what is seen**: filmed by AI (Kling or Seedance, through one fal.ai account), a drawn picture
+  that moves slowly, your own photo, clip or screenshot (also from the free photos), or text;
+- **who speaks**: a person of the story, the narrator, or nobody.
+
+The project has three pages, switched in the toolbar: **Storyboard** (`studio/DramaPage.tsx`,
+`desktop/src-tauri/src/drama.rs`, `scripts/write_drama.py`, `scripts/drama_shots.py`,
+`scripts/change_drama.py`, `scripts/check_drama.py`, `prompts/drama*.md`; "drama" in the names is
+from its first version), **Sample** and **Timeline** (the usual editor). Projects made as a "short
+drama" before are such projects too: every shot of theirs is filmed.
+1. The text is material the AI writes from, in the length you choose, or your own script: then
+   every line is kept, and the page names spoken words no shot has (checked in code, `left_out`).
+   The language is guessed from the text; upright or wide. The text is kept in the project
+   (`drama/source.json`), which takes the storyboard's title as its name.
+2. The storyboard: a strip whose widths are time, a card for each shot; a click on one opens what it
+   shows, who speaks, its words and the rest. "People and voices" has each person's looks and
+   free voice (Kokoro), the narrator's, and the props.
+   **How much is filmed** (None, Key shots, All it can) shows what each choice still costs; the
+   key shots are remembered. A shot keeps its picture when it changes between drawn and filmed.
+   Pictures and filming are paid for in stages, each with its own price to confirm: the people and props
+   (one picture each), a picture for each filmed or drawn shot, drawn from those, then filming from the
+   pictures. Words in double quotes in the look of a prop or a place are drawn as writing on it;
+   without them pictures have none. One of them can be made again by itself, and some shots can be
+   filmed first (`--only`).
+   **The sample** is the whole video from what is made by now: pictures in place of what is not
+   filmed yet, all lines in the free voices, subtitles. From it you film two shots to try, or all.
+   It can be watched at any time, also before anything is drawn.
+   **Changes in words**: "Say what to change" takes a wish ("shot 8 is too long", in any language), for all or for the open shot; the
+   AI answers with only what changes (`changed` applies it and checks the script), the page shows
+   which shots change and what making them again costs, and nothing is saved before you agree;
+   "Undo last change" goes back (`drama/earlier/`). About $0.10 of Claude credit each.
+   **Checks** (`--check`, a box in the price question, on by default; about $0.02 each): the AI
+   compares each finished picture with what was asked and with its references, and six moments of
+   each shot with its still; the words of a shot are recognised on this computer and its end is
+   measured for a voice that is cut off. A wrong picture is drawn again with what was wrong, at
+   most twice and only from the reserve the price question names; a wrong shot is only marked.
+   Shots are as long as their line takes to say (`shot_seconds`, from filmed shots).
+   **Your own pictures**, such as phone screens, can be laid over a shot ("Add a picture…"): large, in a
+   phone's frame, each from the words you choose on ("More" of a shot). They are layers of the video, sent nowhere.
+3. The timeline has one scene per shot: a filmed one with its own sound (cut half a second after its
+   last word; one without words can be shown for a moment only) and subtitles placed by the
+   pauses in the speech; the others with narration, whose subtitles the editor makes from the
+   voice; titles, a fade where time jumps, music from the library under it. It is edited and
+   exported like any project; exporting costs nothing. When it is made again after you edited it,
+   what the storyboard changed comes in and what you changed stays (`drama_merge.rs`: a three-way
+   merge by scene and layer against `drama/built.json`).
+
+**Texts sent to an AI are kept.** Before any AI feature of the app sends a text, it writes it to a
+file of its own in the app's data folder (`sent-to-ai/`, by date and helper), and adds the reply
+when it comes; a text that cannot be saved is not sent. Home → "My texts sent to the AI" opens the
+folder. (`keep_sent` in `generate_storyboard.py`; the command line keeps them when
+`VIMMER_SENT_DIR` names a folder.) The text boxes of the home screen and of Generate from text also keep what is
+being typed.
+
+Pictures (Nano Banana 2) and shots go through one [fal.ai](https://fal.ai) account, whose key is
+entered on the Drama page and kept in the system keychain. List prices of 2026-12-24, in
+`drama_shots.py`: a picture $0.08; Kling 3.0 Pro $0.168/s (default; speaks Chinese and English);
+Seedance 2.5 $0.473/s (also Japanese). 30 s with Kling and two characters is about $5.70. The
+money rules: nothing beyond the confirmed price is sent; every job is written to the project's
+`drama/state.json` before it is sent and never sent twice by itself (after a stop or a restart its
+request is picked up again); one whose sending ended unclearly waits for you; an empty balance
+stops the run. Tests use a local stand-in (`VIMMER_FAL_BASE`), never the service.
+
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the
 render) and writes into its folder:
@@ -2938,8 +3003,9 @@ Where things live:
     - `all` creates cues for every narrated scene, even when its text is on screen (the old
       `on`; captions for accessibility).
     - Cues already in the timeline are never removed and get word timing in every mode.
-- When `whisper-cli` or the model is missing, the render prints one warning and the subtitles
-  stay exactly as they were. Recognition stops when the render is cancelled, and gives up after
+- When `whisper-cli` or the model is missing, narration that `on` or `all` would subtitle still
+  gets its cues, timed by the length of the text; subtitles already there stay exactly as they
+  were (the render prints one warning). Recognition stops when the render is cancelled, and gives up after
   180 s plus 30× the audio length (then plain subtitles are kept and later clips are skipped).
 - **Engine**: `whisper-cli` from PATH, or `--whisper-cli` / `$VIMMER_WHISPER_CLI`. Model:
   `--whisper-model` / `$VIMMER_WHISPER_MODEL`, default

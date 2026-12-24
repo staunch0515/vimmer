@@ -22,6 +22,8 @@ export type ProjectSummary = {
   /** Absolute path of thumb.jpg, when there is one. */
   thumb: string | null;
   thumbVersion: number;
+  /** Made from a storyboard, written or still to be: the editor has its page. */
+  drama?: boolean;
 };
 
 export type RenderRecord = {

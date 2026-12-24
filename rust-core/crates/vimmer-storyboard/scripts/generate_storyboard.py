@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
@@ -337,7 +338,57 @@ def make_client(timeout_secs):
     )
 
 
+# Where every text sent to an AI is kept (the desktop app sets it); unset: not kept.
+ENV_SENT_DIR = "VIMMER_SENT_DIR"
+
+
+def _message_text(message):
+    """The words of a request's or reply's message; a picture is only named."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    return "\n".join(b["text"] if b.get("type") == "text" else f"[{b.get('type')}]" for b in content or [] if b.get("type") != "thinking")
+
+
+def keep_sent(params):
+    """Writes what is about to be sent into a text file of its own and returns the file, None when
+    no folder is set. It may be the only copy of what someone wrote: when it cannot be kept, a
+    Failure, and nothing is sent."""
+    folder = os.environ.get(ENV_SENT_DIR, "").strip()
+    if not folder:
+        return None
+    what = os.path.splitext(os.path.basename(sys.argv[0] or "request"))[0]
+    text = "\n\n".join(_message_text(m) for m in params.get("messages") or [])
+    try:
+        os.makedirs(folder, exist_ok=True)
+        stem, n = os.path.join(folder, time.strftime("%Y-%m-%d %H.%M.%S ") + what), 1
+        while True:
+            path = stem + (f" {n}" if n > 1 else "") + ".txt"
+            try:
+                # "x": never over an earlier one.
+                with open(path, "x", encoding="utf-8") as f:
+                    f.write(text + "\n")
+                return path
+            except FileExistsError:
+                n += 1
+    except OSError as e:
+        raise Failure("input", f"your text could not be saved in {folder} ({e}), so it was not sent")
+
+
 def call_api(client, params):
+    """Sends one request. The text sent is kept first (`keep_sent`), the reply is added to it."""
+    kept = keep_sent(params)
+    message = _send(client, params)
+    if kept:
+        try:
+            with open(kept, "a", encoding="utf-8") as f:
+                f.write(f"\n===== {message.get('model') or params.get('model')} =====\n{_message_text(message)}\n")
+        except OSError:
+            pass  # The user's text is safe; the reply is being returned.
+    return message
+
+
+def _send(client, params):
     if isinstance(client, openai_compat.Client):
         try:
             return client.complete(params)

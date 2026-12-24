@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 import { Split, useMediaQuery } from "./Split";
 
 type Props = {
+  /** Another page of the editor is in front. */
+  hidden?: boolean;
+  /** Only the preview is shown (the sample of a storyboard). */
+  only?: boolean;
   /** Left sidebar content (the project's assets). Empty: a placeholder. */
   left?: ReactNode;
   /** The preview. */
@@ -26,13 +30,13 @@ const SidebarPlaceholder = () => (
  * The studio shell: sidebar | preview | inspector on top, the timeline below, every divider
  * draggable. The narrow layout has its own split ids, so its sizes do not overwrite the wide ones.
  */
-export const StudioLayout = ({ left, center, right, bottom }: Props) => {
+export const StudioLayout = ({ hidden, only, left, center, right, bottom }: Props) => {
   const narrow = useMediaQuery(NARROW_QUERY);
   const n = narrow ? "-narrow" : "";
   return (
     <Split
       id={`timeline${n}`}
-      className="studio-shell"
+      className={`studio-shell${hidden ? " away" : ""}${only ? " only" : ""}`}
       direction="column"
       side="end"
       defaultSize={narrow ? 200 : 260}

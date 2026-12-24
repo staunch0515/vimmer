@@ -7,7 +7,7 @@
 //! source: `assets/.converted.json` remembers which source became which file. Removing means
 //! moving to the Trash, and only files the timeline does not use can be removed.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -213,6 +213,40 @@ fn read_full(file: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(filled)
 }
 
+/// What uses each file: the timeline, and in a short drama its people, props, pictures, shots and
+/// screenshots. Those are paid for and needed for the next picture or shot, in the timeline or not.
+fn users_in(dir: &Path, timeline_json: &str, index: Option<&MediaIndex>) -> BTreeMap<String, Vec<String>> {
+    let mut users = usage(timeline_json, index);
+    for rel in drama_files(dir) {
+        users.entry(rel).or_default().push("Storyboard".into());
+    }
+    users
+}
+
+/// The files the drama in `dir` names: the current result of every item, and the screenshots of
+/// its script and of the versions Undo goes back to. With a state that cannot be read, every
+/// file of the drama counts.
+fn drama_files(dir: &Path) -> BTreeSet<String> {
+    let folder = dir.join("drama");
+    let read = |file: &Path| fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let mut out = BTreeSet::new();
+    let state = folder.join("state.json");
+    if state.exists() {
+        match read(&state).as_ref().and_then(|s| s["jobs"].as_object()) {
+            Some(jobs) => out.extend(jobs.values().filter_map(|j| j["file"].as_str()).map(|f| format!("assets/drama/{f}"))),
+            None => out.extend(media_files(dir).into_iter().filter(|rel| rel.starts_with("assets/drama/"))),
+        }
+    }
+    let earlier = fs::read_dir(folder.join("earlier")).into_iter().flatten().flatten().map(|e| e.path());
+    for script in earlier.chain([folder.join("drama.json")]) {
+        let Some(script) = read(&script) else { continue };
+        out.extend(script["shots"].as_array().into_iter().flatten().filter_map(|s| s["own"].as_str()).filter(|f| !f.is_empty()).map(String::from));
+        let screens = script["shots"].as_array().into_iter().flatten().filter_map(|s| s["screens"].as_array()).flatten();
+        out.extend(screens.filter_map(|x| x["file"].as_str()).map(String::from));
+    }
+    out
+}
+
 /// A project-relative path the webview names must stay inside the project.
 fn inside(rel: &str) -> bool {
     !rel.is_empty() && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_)))
@@ -225,7 +259,7 @@ impl Studio {
         let dir = self.project(dir)?;
         let manifest = self.project_manifest(&dir).ok();
         let index = manifest.as_ref().map(|m| m.index(Some(&dir)));
-        let users = usage(timeline_json, index.as_ref());
+        let users = users_in(&dir, timeline_json, index.as_ref());
         let id_of = |rel: &str| index.as_ref().and_then(|i| i.id_of(rel)).map(String::from);
         Ok(media_files(&dir)
             .into_iter()
@@ -312,20 +346,20 @@ impl Studio {
             return Err(format!("{path} is not a media file of this project."));
         }
         let index = crate::paths::project_index(&dir);
-        if let Some(users) = usage(timeline_json, index.as_ref()).get(path) {
+        if let Some(users) = users_in(&dir, timeline_json, index.as_ref()).get(path) {
             return Err(format!("{path} is used by {}.", users.join(", ")));
         }
         (self.trash)(&dir.join(path))
     }
 
-    /// Moves every media file the timeline does not use to the Trash; returns their paths.
+    /// Moves every media file neither the timeline nor the drama uses to the Trash; returns their paths.
     pub fn trash_unused_assets(&self, dir: &str, timeline_json: &str) -> Result<Vec<String>, String> {
         let dir = self.project(dir)?;
         if serde_json::from_str::<Value>(timeline_json).is_err() {
             return Err("The timeline is not valid JSON, so what it uses is unknown.".into());
         }
         let index = self.project_manifest(&dir).ok().map(|m| m.index(Some(&dir)));
-        let users = usage(timeline_json, index.as_ref());
+        let users = users_in(&dir, timeline_json, index.as_ref());
         let mut removed = Vec::new();
         for rel in media_files(&dir) {
             if !users.contains_key(&rel) {
@@ -640,6 +674,35 @@ mod tests {
         assert_eq!(fx.trashed(), ["old.png", "spare.mp3"]);
         assert!(dir.join("assets/pic.png").is_file() && dir.join("assets/pop.wav").is_file());
         assert!(dir.join(TIMELINE_FILE).is_file() && dir.join(PROJECT_FILE).is_file());
+    }
+
+    #[test]
+    fn a_dramas_pictures_are_used_though_no_scene_shows_them() {
+        let fx = Fixture::new("assets-drama");
+        let made = fx.studio.create("P", None, "portrait").unwrap();
+        let dir = PathBuf::from(&made.dir);
+        fs::create_dir_all(dir.join("assets/drama")).unwrap();
+        fs::create_dir_all(dir.join("drama/earlier")).unwrap();
+        for name in ["drama/character-a-1.png", "drama/character-a-2.png", "phone.png", "own-phone.png", "before.png", "spare.png"] {
+            fs::write(dir.join("assets").join(name), name.as_bytes()).unwrap();
+        }
+        let screens = |f: &str| format!(r#"{{"shots":[{{"id":"shot-1","own":"assets/own-{f}"}},{{"id":"shot-2","screens":[{{"file":"assets/{f}"}}]}}]}}"#);
+        fs::write(dir.join("drama/drama.json"), screens("phone.png")).unwrap();
+        fs::write(dir.join("drama/earlier/0001.json"), screens("before.png")).unwrap();
+        fs::write(dir.join("drama/state.json"), "{").unwrap();
+        // A state that cannot be read: none of the drama's files is thrown away.
+        assert!(fx.studio.trash_asset(&made.dir, "assets/drama/character-a-1.png", TIMELINE).is_err());
+
+        fs::write(dir.join("drama/state.json"), r#"{"jobs":{"character-a":{"status":"done","file":"character-a-2.png"},"shot-1":{"status":"sent"}}}"#).unwrap();
+        let listed = fx.studio.assets(&made.dir, TIMELINE).unwrap();
+        let used = |p: &str| listed.iter().find(|a| a.path == p).unwrap().used_by.clone();
+        assert_eq!(used("assets/drama/character-a-2.png"), ["Storyboard"]);
+        assert!(fx.studio.trash_asset(&made.dir, "assets/phone.png", TIMELINE).unwrap_err().contains("used by Storyboard"));
+        // An earlier take and a file nothing names still go.
+        let mut removed = fx.studio.trash_unused_assets(&made.dir, TIMELINE).unwrap();
+        removed.sort();
+        assert_eq!(removed, ["assets/drama/character-a-1.png", "assets/spare.png"]);
+        assert!(dir.join("assets/before.png").is_file());
     }
 
     #[test]

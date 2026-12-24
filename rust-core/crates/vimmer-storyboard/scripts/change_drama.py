@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Ask the AI to change a short drama as the user says, in their own words.
+
+    change_drama.py --request FILE    {"drama": {…}, "change": "…", "used": ["shot-3", …],
+                                       "model": .., "effort": .., "timeout_secs": ..}
+
+One JSON object on stdout as from write_drama.py; `reply_json` holds only what changes and an
+answer for the user (`drama_shots.py change` applies it). The reply is tried here: when it does not
+make a usable script, the AI is told why, once.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import drama_shots as ds  # noqa: E402
+import generate_storyboard as gs  # noqa: E402
+import write_drama as wd  # noqa: E402
+
+MAX_CHANGE_CHARS = 2000
+MAX_TOKENS = 32000
+ID = {"type": "string"}
+
+
+def _with_id(schema, **more):
+    return wd._obj({"id": ID, **more, **{k: v for k, v in schema.items() if k != "id"}})
+
+
+_CAST = wd.SCHEMA["properties"]
+_SHOT = {**wd.SHOT, "see": {"type": "string", "enum": ["film", "draw", "text", "own"], "description": "\"own\": the user's own picture or clip, which only the user puts in"}}
+SCHEMA = wd._obj(
+    {
+        "answer": {"type": "string", "description": "to the user, in the language they wrote in"},
+        "title": wd.TEXT,
+        "mood": wd.TEXT,
+        "narrator": {"type": "string", "enum": ["", "female", "male"]},
+        "characters": _CAST["characters"],
+        "props": _CAST["props"],
+        "places": _CAST["places"],
+        "shots": {"type": "array", "items": _with_id(_SHOT, after={"type": "string", "description": "the id of the shot it follows, \"start\", or \"\" to leave it where it is"})},
+        "move": {"type": "array", "items": wd._obj({"id": ID, "after": {"type": "string"}})},
+        "remove": {"type": "array", "items": ID},
+    }
+)
+
+
+def rules(name):
+    with open(name, encoding="utf-8") as f:
+        return f.read().split("\n---\n", 1)[-1].strip() + "\n"
+
+
+def shown(d):
+    """The drama as the AI sees it: each shot with the number the user sees."""
+    out = {k: v for k, v in d.items() if k not in ("schema", "model", "shots")}
+    sex = {"f": "female", "m": "male"}
+    if d.get("narrator"):
+        out["narrator"] = sex.get(d["narrator"][1:2], "female")
+    out["characters"] = [{**c, "voice": sex.get(str(c.get("voice"))[1:2], "female")} if c.get("voice") else c for c in d["characters"]]
+    out["shots"] = [{"number": n, **{k: v for k, v in s.items() if k not in ("screens", "own", "phone", "key")}} for n, s in enumerate(d["shots"], 1)]
+    return json.dumps(out, ensure_ascii=False)
+
+
+def run(req, writer_prompt, change_prompt, client_factory=gs.make_client):
+    d, change = req.get("drama"), str(req.get("change") or "").strip()
+    if not isinstance(d, dict) or not d.get("shots"):
+        raise gs.Failure("usage", "there is no drama to change")
+    if not change:
+        raise gs.Failure("usage", "say what should change")
+    if len(change) > MAX_CHANGE_CHARS:
+        raise gs.Failure("usage", f"the wish is longer than {MAX_CHANGE_CHARS} characters")
+    gs.require_key()
+    said = f"<drama>\n{shown(d)}\n</drama>\n\nWhat the user wants changed:\n{change}"
+    client, spent = client_factory(float(req.get("timeout_secs") or 600)), None
+    for attempt in range(2):
+        params = {
+            "model": req["model"],
+            "max_tokens": MAX_TOKENS,
+            "system": [{"type": "text", "text": rules(writer_prompt) + "\n" + rules(change_prompt), "cache_control": {"type": "ephemeral"}}],
+            "messages": [{"role": "user", "content": said}],
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": req.get("effort") or "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+        }
+        if req["model"] in gs.FALLBACK_MODELS:
+            params["betas"] = [gs.FALLBACK_BETA]
+            params["fallbacks"] = "default"
+        result = gs.interpret(gs.call_api(client, params), req["model"])
+        if spent:
+            result["usage"] = {k: v + (spent.get(k) or 0) if isinstance(v, (int, float)) else v for k, v in result["usage"].items()}
+        spent = result["usage"]
+        text = result.pop("storyboard_json")
+        try:
+            ds.changed(d, json.loads(text), req.get("used") or [])
+            result["reply_json"] = text
+            return result
+        except (ds.Problem, ValueError, TypeError, AttributeError, KeyError) as e:
+            why = str(e) or type(e).__name__
+            said += f"\n\nYour last reply could not be used: {why} Reply again, complete and corrected. It was:\n{text}"
+    raise gs.Failure("invalid", f"The change could not be used: {why}", spent, req["model"], None)
+
+
+def main(argv=None, client_factory=gs.make_client, out=None):
+    out = out or sys.stdout
+    p = argparse.ArgumentParser(description="Ask the AI to change a short drama.")
+    p.add_argument("--request", required=True)
+    p.add_argument("--writer-prompt", default=wd.DEFAULT_PROMPT_FILE)
+    p.add_argument("--change-prompt", default=os.path.join(HERE, "..", "prompts", "drama_change.md"))
+    args = p.parse_args(argv)
+    try:
+        with open(args.request, encoding="utf-8") as f:
+            result, code = run(json.load(f), args.writer_prompt, args.change_prompt, client_factory), 0
+    except gs.Failure as f:
+        result, code = {"ok": False, "error": {"kind": f.kind, "message": f.message}, "usage": f.usage, "model": f.model, "stop_reason": f.stop_reason}, 1
+    except (OSError, ValueError, KeyError) as e:
+        result, code = {"ok": False, "error": {"kind": "input", "message": str(e)}, "usage": None}, 1
+    out.write(json.dumps(result) + "\n")  # ASCII: a Windows pipe is not UTF-8
+    out.flush()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

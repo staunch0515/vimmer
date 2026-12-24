@@ -169,6 +169,7 @@ type FakeProject = {
   renders: RenderRecord[];
 };
 
+let versionCount = 0;
 /** What history.rs does on a save, enough for the mock: a version per save, unchanged text skipped, automatic ones merged within 2 minutes. */
 const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   const versions = (p.versions ??= []);
@@ -181,7 +182,7 @@ const recordVersion = (p: FakeProject, text: string, kind: SaveKind): void => {
   } catch {
     /* not JSON: no facts */
   }
-  versions.unshift({ id: `${now}-${kind}`, savedMs: now, kind, bytes: text.length, scenes, durationMs: durationOf(text) || null, text });
+  versions.unshift({ id: `${now}-${++versionCount}-${kind}`, savedMs: now, kind, bytes: text.length, scenes, durationMs: durationOf(text) || null, text });
 };
 
 const ROOT = "/Users/you/Documents/Vimmer";
@@ -854,6 +855,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       return { path, filesDir: path.replace(/\.json$/, "") + "-files", copied: ["assets/sample.jpeg"], missing: [] };
     },
     reveal: async () => undefined,
+    revealSentTexts: async () => undefined,
 
     listAssets: async (dir, timelineJson) => withUsage(find(dir), timelineJson),
     // Stock: both libraries "have a key"; results are the template placeholders, credited to

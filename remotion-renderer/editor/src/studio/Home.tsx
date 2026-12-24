@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useStudioApi } from "./api";
 import { cardHue, filterProjects, formatDuration, formatWhen, importSummary } from "./format";
 import { GenerateDialog } from "./GenerateDialog";
+import { dramaApi, planLater, type PlanRequest } from "./drama";
+import { PlanBox } from "./PlanBox";
 import { RecipeDialog } from "./RecipeDialog";
 import { openCutFromMedia } from "../cutOpen";
 import { TemplateDialog } from "./TemplateDialog";
@@ -219,6 +221,18 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
   };
 
   const open = (dir: string) => act(dir, async () => void (await onOpen(await api.openProject(dir))));
+  /** The storyboard is written, looked at and changed on its page in the editor. */
+  const plan = async (request: PlanRequest) => {
+    setBusy("new");
+    try {
+      const { dir } = await dramaApi.create(request.format);
+      planLater(dir, request);
+      await onOpen(await api.openProject(dir));
+    } finally {
+      setBusy(null);
+    }
+    void refresh();
+  };
   /** "Open folder…": a project folder anywhere, opened where it is. */
   const openFolder = () =>
     act(null, async () => {
@@ -319,7 +333,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
         <button className="btn" onClick={() => setDialog("video")} title="Import a finished video: Vimmer rebuilds its structure (shots, layouts, text, pacing, narration) with its own scenes; the video's pictures and sound are not copied" data-home-video>
           Import a video…
         </button>
-        <button className="btn primary" onClick={() => setDialog("generate")}>
+        <button className="btn" onClick={() => setDialog("generate")}>
           Generate from text
         </button>
       </header>
@@ -342,6 +356,8 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
             </button>
           </div>
         )}
+
+        <PlanBox busy={busy === "new"} onPlan={plan} />
 
         {recent.length > 0 && (
           <section>
@@ -372,11 +388,8 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
           ) : projects.length === 0 ? (
             <div className="st-empty">
               <p className="st-empty-title">No projects yet</p>
-              <p className="dim">Paste a text and let the AI turn it into a video, or start from an empty project.</p>
+              <p className="dim">Say above what your video is about, or start from an empty project.</p>
               <div className="st-empty-actions">
-                <button className="btn primary" onClick={() => setDialog("generate")}>
-                  Generate from text
-                </button>
                 <button className="btn" onClick={() => setDialog("new")}>
                   New project
                 </button>
@@ -422,6 +435,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
                     <div className="st-card-meta dim">
                       <span>{formatWhen(p.updatedMs, now)}</span>
                       {p.dir === currentDir && <span className="st-tag ok">Open in editor</span>}
+                      {p.drama && <span className="st-tag">Storyboard</span>}
                       {ORIGIN_LABEL[p.origin] && <span className="st-tag">{ORIGIN_LABEL[p.origin]}</span>}
                       {p.renders > 0 && (
                         <span className="st-tag ok">
@@ -476,6 +490,10 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
           )}
           <button className="btn ghost small" onClick={() => void act(null, () => api.reveal(settings.root))}>
             {forPlatform("Show in Finder")}
+          </button>
+          <span className="spacer" />
+          <button className="btn ghost small" onClick={() => void act(null, () => api.revealSentTexts())} title="Everything you wrote that was sent to an AI is kept here as text files, with the replies" data-home-sent>
+            My texts sent to the AI
           </button>
         </footer>
       )}

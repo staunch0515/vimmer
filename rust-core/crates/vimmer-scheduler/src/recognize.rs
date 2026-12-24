@@ -31,7 +31,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use vimmer_dsl::resolve::{resolve, ClipFit, SpeechFacts, Word};
 use vimmer_dsl::subtitles_auto::{
-    heard_clips, recorded_scenes, sources_to_recognize, speech_sources, SourceKind, SpeechSource,
+    heard_clips, may_generate, recorded_scenes, sources_to_recognize, speech_sources, SourceKind, SpeechSource,
     SubtitlePolicy,
 };
 use vimmer_dsl::units::is_key_char;
@@ -103,6 +103,8 @@ struct Item {
     cache: Option<PathBuf>,
     tokens: Option<Vec<RecognizedToken>>,
     audio_ms: Option<u64>,
+    /// No recognizer here: its words are spread over the audio by the length of the script.
+    estimated: bool,
 }
 
 /// The timeline `resolve` should see for the subtitle settings `env.cfg` holds (the render's
@@ -233,6 +235,7 @@ pub(crate) async fn measure_words(
                 cache: None,
                 tokens: None,
                 audio_ms: None,
+                estimated: false,
             });
         }
     }
@@ -265,6 +268,32 @@ pub(crate) async fn measure_words(
         }
     }
 
+    // Without a recognizer, narration that should get cues and has none still gets them: what it
+    // says is known. Nothing of it is cached, and cues already there are left alone.
+    if engine.is_err() {
+        for item in &mut items {
+            let s = &item.source;
+            let covered = prelim
+                .timeline
+                .subtitles
+                .iter()
+                .any(|c| c.start_ms < s.scene_end_ms && c.end_ms > s.start_ms);
+            if s.kind != SourceKind::Narration
+                || s.unscripted()
+                || item.file.is_none()
+                || covered
+                || !may_generate(&prelim.timeline, &policy, s)
+            {
+                continue;
+            }
+            if let Some(ms) = assets.length_ms(&s.audio).await {
+                item.audio_ms = Some(ms);
+                item.tokens = Some(Vec::new());
+                item.estimated = true;
+            }
+        }
+    }
+
     if recognize == MeasureMode::Strict {
         for (g, (sources, for_subtitles)) in groups.iter().enumerate() {
             if sources.is_empty() {
@@ -274,7 +303,13 @@ pub(crate) async fn measure_words(
                 Err(e) => {
                     let report = &mut out.recognition;
                     if g == 0 {
-                        if *for_subtitles > 0 {
+                        let estimated = items.iter().filter(|it| it.estimated).count();
+                        if estimated > 0 {
+                            report.speech_notes.push(format!(
+                                "subtitles of {estimated} narration(s) are timed by text length, not word by word: {e}"
+                            ));
+                        }
+                        if *for_subtitles > estimated {
                             report.speech_warnings.push(format!(
                                 "word-by-word subtitles skipped, subtitles stay as they are: {e}"
                             ));
@@ -336,7 +371,7 @@ pub(crate) async fn measure_words(
             })
             .collect();
         if let Some(f) = out.measurements.speech_sources.get_mut(&item.source.key) {
-            f.heard_nothing = tokens.is_empty();
+            f.heard_nothing = tokens.is_empty() && !item.estimated;
         }
         out.measurements.words.insert(item.source.key.clone(), words);
     }
@@ -821,5 +856,28 @@ mod tests {
         let env = MeasureEnv::new(cfg, sb.probe.clone(), Arc::new(FakeSpeech(BTreeMap::new())));
         let m = measure(&t, &env, MeasureMode::Strict).await.unwrap();
         assert!(m.recognition.speech_warnings.is_empty(), "disabled: not even a warning");
+    }
+
+    /// Without a recognizer, narration that should get subtitles gets them, timed by the length
+    /// of its text; a scene with a hand-written cue is left alone, and nothing is cached.
+    #[tokio::test]
+    async fn without_an_engine_narration_still_gets_subtitles() {
+        let sb = Sandbox::new("recognize-estimate");
+        let mut t = timeline(&[("a", "Hello."), ("b", "One two three.")]);
+        let mut cfg = sb.cfg.clone();
+        cfg.word_subtitles.auto_subtitles = vimmer_dsl::subtitles_auto::AutoSubtitles::All;
+        cfg.word_subtitles.whisper_cli = Some(sb.root.join("no-whisper-cli"));
+        let env = MeasureEnv::new(cfg.clone(), sb.probe.clone(), Arc::new(FakeSpeech(BTreeMap::new())));
+        t = with_subtitle_settings(&t, &env);
+        for mode in [MeasureMode::Strict, MeasureMode::Fast] {
+            let m = measure(&t, &env, mode).await.unwrap();
+            assert_eq!(m.measurements.words.len(), 1, "{mode:?}");
+            let done = resolve(&t, &m.measurements);
+            let cues: Vec<_> = done.timeline.subtitles.iter().map(|c| (c.text.as_str(), c.auto.is_some())).collect();
+            assert_eq!(cues, [("Hello.", false), ("One two three.", true)], "{mode:?}");
+            assert!(done.timeline.subtitles[1].start_ms >= 2000);
+            assert!(m.measurements.speech_sources.values().all(|f| !f.heard_nothing));
+        }
+        assert!(!cfg.public_dir.join(RECOGNITION_DIR).exists());
     }
 }

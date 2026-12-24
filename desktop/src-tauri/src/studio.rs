@@ -114,6 +114,8 @@ pub struct ProjectSummary {
     /// picture in the webview).
     pub thumb: Option<String>,
     pub thumb_version: u64,
+    /// A short drama (drama.rs), written or still to be: the editor has its page.
+    pub drama: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -301,6 +303,7 @@ pub fn summary(dir: &Path, meta: &ProjectMeta) -> ProjectSummary {
         renders: meta.renders.len(),
         thumb: thumb_version.map(|_| thumb.display().to_string()),
         thumb_version: thumb_version.unwrap_or(0),
+        drama: dir.join("drama").is_dir(),
     }
 }
 

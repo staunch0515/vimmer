@@ -39,6 +39,9 @@ import { RenderPanel } from "./components/RenderPanel";
 import { useAvatar } from "./components/AvatarFields";
 import { anySceneAvatar, avatarRenderWarning, overTextFix } from "./avatarUi";
 import { StudioLayout } from "./components/layout/StudioLayout";
+import { dramaApi } from "./studio/drama";
+import { looksLikeAzureVoice } from "./voices";
+import { DramaPage, type EditorPage } from "./studio/DramaPage";
 import {
   applyProgress,
   cancelRender,
@@ -171,6 +174,14 @@ export const App = () => {
   // null for a plain timeline file (`path`) outside any project.
   const [screen, setScreen] = useState<"home" | "editor">(inTauri() && !draft ? "home" : "editor");
   const [project, setProject] = useState<ProjectSummary | null>(null);
+  // A video made from a storyboard has three pages in the editor: its shots (DramaPage.tsx), the
+  // sample (only the preview) and the timeline, both once there are shots (`dramaReady`).
+  const [page, setPage] = useState<EditorPage>("timeline");
+  const [dramaReady, setDramaReady] = useState(false);
+  const dramaFlush = useRef<(() => Promise<boolean>) | null>(null);
+  const dramaGo = useRef<((page: EditorPage) => void) | null>(null);
+  const onDramaPage = !!project?.drama && page === "drama";
+  const onSample = !!project?.drama && page === "sample";
   const [assetsKey, setAssetsKey] = useState(0);
   const [rendersKey, setRendersKey] = useState(0);
   // Bumped when the open project's file list changes, so previews resolve the new files.
@@ -299,7 +310,7 @@ export const App = () => {
 
   useEffect(() => {
     let off: (() => void) | undefined;
-    void guardClose(() => dirtyRef.current, "You have unsaved changes. Close anyway?", () => autoSaveNow()).then((f) => (off = f));
+    void guardClose(() => dirtyRef.current || dramaFlush.current !== null, "You have unsaved changes. Close anyway?", async () => (!dramaFlush.current || (await dramaFlush.current())) && (await autoSaveNow())).then((f) => (off = f));
     return () => off?.();
   }, []);
 
@@ -498,6 +509,27 @@ export const App = () => {
       playerRef.current?.play();
     }, 50);
   }, [playFromStart, resolved.current, resolved.pending, resolved.error]);
+  // Over the sample only Space works: nothing there is edited.
+  useEffect(() => {
+    if (!onSample || screen !== "editor") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.defaultPrevented || (e.target instanceof HTMLElement && e.target.closest("button, input, textarea, select"))) return;
+      e.preventDefault();
+      playerRef.current?.toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onSample, screen]);
+  // The sample is opened to be heard: its voices are made at once, then it plays from the start.
+  // Paid voices, which only the timeline can give a scene, wait for the button.
+  const [sampleOpened, setSampleOpened] = useState(false);
+  useEffect(() => {
+    if (!sampleOpened || listenAll.busy || !(resolved.current || (resolved.pending === null && resolved.error))) return;
+    setSampleOpened(false);
+    if (timeline.scenes.some((s) => looksLikeAzureVoice(s.narration?.voice))) return;
+    if (narratable) void doListenAll();
+    else setPlayFromStart(true);
+  }, [sampleOpened, listenAll.busy, resolved.current, resolved.pending, resolved.error]);
   const doListenAll = async () => {
     setListenAll({ busy: true, error: null, warnings: [] });
     const engine = renderEngine;
@@ -746,8 +778,9 @@ export const App = () => {
     setEditNote({ text: forPlatform(`Restored the version of ${clockLabel(v.savedMs)}. Undo (⌘Z) goes back.`), warn: false });
   };
 
-  /** Shows a project in the editor. Throws when its timeline cannot be read. */
-  const showProject = async (opened: OpenedProject) => {
+  /** Shows a project in the editor. Throws when its timeline cannot be read. `again`: the open one,
+   *  whose files were changed by its drama; what is in front stays there. */
+  const showProject = async (opened: OpenedProject, again = false) => {
     const t = parseTimeline(opened.timelineJson);
     const dir = opened.project.dir;
     // Known before the timeline loads, so the preview finds the project's files at once.
@@ -760,6 +793,8 @@ export const App = () => {
     setSaved(serialize(t));
     setError(null);
     setRender((r) => (r.status === "running" ? r : { status: "idle" }));
+    if (again) return;
+    setPage(opened.project.drama ? "drama" : "timeline");
     setScreen("editor");
   };
 
@@ -769,10 +804,61 @@ export const App = () => {
       setScreen("editor");
       return;
     }
+    if (dramaFlush.current && !(await dramaFlush.current())) {
+      // What was changed by hand could not be saved: its page says why.
+      setPage("drama");
+      setScreen("editor");
+      return;
+    }
     if (!dirtyRef.current) return showProject(opened);
     // A project that saves by itself is saved now, without asking.
     if (await autoSaveNow()) return showProject(opened);
     setLeave({ action: `Open “${opened.project.name}”`, then: () => void showProject(opened).catch((e) => setError(errorText(e))) });
+  };
+
+  /** Saves the timeline before the drama's helpers read or write it. */
+  const saveBeforeDrama = async () => {
+    if (dirtyRef.current && !(await doSaveRef.current(false, "auto"))) throw new Error("The timeline could not be saved first, so nothing was started.");
+  };
+  /** The written script gives the project its name; its folder follows (a taken name gets a number). */
+  const onDramaWritten = async (title: string) => {
+    let dir = projectRef.current?.dir;
+    if (!dir) return;
+    for (let n = 1; n < 10; n++) {
+      try {
+        dir = (await tauriApi.renameProject(dir, n > 1 ? `${title} ${n}` : title)).dir;
+        break;
+      } catch {
+        // Taken: the next number.
+      }
+    }
+    await showProject(await tauriApi.openProject(dir), true);
+  };
+  /** New shots are in the timeline file: the editor shows it. */
+  const onDramaBuilt = async () => {
+    const dir = projectRef.current?.dir;
+    if (!dir) return;
+    const before = serialize(stateRef.current.timeline);
+    await saveBeforeDrama();
+    let opened = await tauriApi.openProject(dir);
+    // The editor saved over it meanwhile: the shots go into what it saved.
+    if (serialize(parseTimeline(opened.timelineJson)) === before) {
+      await dramaApi.build(dir);
+      opened = await tauriApi.openProject(dir);
+    }
+    if (projectRef.current?.dir === dir) await showProject(opened, true);
+  };
+  const showDramaPage = async (to: EditorPage, build: boolean) => {
+    playerRef.current?.pause();
+    const dir = projectRef.current?.dir;
+    if (build && dir) {
+      await saveBeforeDrama();
+      const { keptEdits } = await dramaApi.build(dir);
+      await showProject(await tauriApi.openProject(dir), true);
+      if (keptEdits) setEditNote({ text: "The changes are in. What you edited on the timeline is kept.", warn: false });
+    }
+    setPage(to);
+    if (to === "sample") setSampleOpened(true);
   };
 
   const onProjectAssets = (dir: string, assets: AssetInfo[]) => {
@@ -1392,7 +1478,7 @@ export const App = () => {
         return;
     }
   };
-  actions.current = { run: runCommand, covered: prompter || leave !== null || talk !== null || (cut !== null && screen === "editor"), copyText, cutSelected, pasteText: (t) => void pasteText(t) };
+  actions.current = { run: runCommand, covered: onDramaPage || onSample || prompter || leave !== null || talk !== null || (cut !== null && screen === "editor"), copyText, cutSelected, pasteText: (t) => void pasteText(t) };
 
   const onAssetDrag = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return;
@@ -1414,7 +1500,8 @@ export const App = () => {
     <>
     <div className="studio" inert={screen === "home"}>
       <Toolbar
-        onHome={inTauri() ? () => (void autoSaveNow(), setScreen("home")) : undefined}
+        onHome={inTauri() ? () => (void dramaFlush.current?.(), void autoSaveNow(), setScreen("home")) : undefined}
+        page={project?.drama ? { shown: page, ready: dramaReady, onShow: (to) => dramaGo.current?.(to) } : undefined}
         fileName={docName}
         dirty={dirty}
         saveState={project ? saveStateLabel({ saving: savingNow, dirty, savedAt, auto: autosave }) : null}
@@ -1425,7 +1512,7 @@ export const App = () => {
         canRedo={state.future.length > 0}
         onNew={() => void doNew()}
         onOpen={() => void doOpen()}
-        onSave={() => void doSave(false)}
+        onSave={() => void (onDramaPage ? dramaFlush.current?.() : doSave(false))}
         onSaveAs={() => void doSave(true)}
         onSaveAsTemplate={inTauri() && project ? () => void saveAsTemplate() : undefined}
         onUndo={() => dispatch({ type: "undo" })}
@@ -1467,7 +1554,26 @@ export const App = () => {
         onReveal={(p) => void revealInFinder(p).catch((e) => setError(String(e)))}
         onDismiss={() => setRender({ status: "idle" })}
       />
+      {project?.drama && (
+        <DramaPage
+          key={project.dir}
+          dir={project.dir}
+          page={page}
+          at={onSample ? timeline.scenes[currentSceneIndex()]?.id ?? null : null}
+          beforeWork={saveBeforeDrama}
+          onWritten={onDramaWritten}
+          onBuilt={onDramaBuilt}
+          onPage={showDramaPage}
+          onReady={setDramaReady}
+          onFiles={() => setAssetsKey((k) => k + 1)}
+          flush={dramaFlush}
+          go={dramaGo}
+          audioUrl={(path) => resolveAsset(path, assetRoot ? assetUrlFor(assetRoot) : null)}
+        />
+      )}
       <StudioLayout
+        hidden={onDramaPage}
+        only={onSample}
         left={
           !inTauri() ? undefined : project ? (
             <ProjectSidebar
@@ -1574,7 +1680,7 @@ export const App = () => {
             ) : null}
             <span className="spacer" />
             <ProxyToggle />
-            <span className="dim">{forPlatform("Space play · S split · ⌘S save · ⌘Z undo · ")}<button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
+            <span className="dim" data-keys-hint>{forPlatform("Space play · S split · ⌘S save · ⌘Z undo · ")}<button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
           </div>
           <NarrationBar
             counts={good ? speechCounts(good.json) : null}

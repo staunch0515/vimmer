@@ -69,6 +69,16 @@ pub const FILL_PROMPT: &str = include_str!("../prompts/template_fill.md");
 /// The remake mapping helper and its system prompt (see [`crate::remake_ai`]).
 pub const REMAKE_SCRIPT: &str = include_str!("../scripts/remake_map.py");
 pub const REMAKE_PROMPT: &str = include_str!("../prompts/remake_map.md");
+/// The short drama's helpers: the script writer with its system prompt, and the one that has the
+/// pictures and shots made (see the desktop app's `drama.rs`).
+pub const DRAMA_WRITE_SCRIPT: &str = include_str!("../scripts/write_drama.py");
+pub const DRAMA_SHOTS_SCRIPT: &str = include_str!("../scripts/drama_shots.py");
+pub const DRAMA_PROMPT: &str = include_str!("../prompts/drama.md");
+/// Changing a drama in the user's own words, and looking at what was made of it.
+pub const DRAMA_CHANGE_SCRIPT: &str = include_str!("../scripts/change_drama.py");
+pub const DRAMA_CHANGE_PROMPT: &str = include_str!("../prompts/drama_change.md");
+pub const DRAMA_CHECK_SCRIPT: &str = include_str!("../scripts/check_drama.py");
+pub const DRAMA_CHECK_PROMPT: &str = include_str!("../prompts/drama_check.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
 /// (`music`, `voice`, `image`), which this flow never fills.
 pub const STORYBOARD_SCHEMA: &str = include_str!("../schema/storyboard.schema.json");
@@ -405,6 +415,13 @@ impl LlmHelper {
             (self.fill_prompt_path(), FILL_PROMPT),
             (self.remake_script_path(), REMAKE_SCRIPT),
             (self.remake_prompt_path(), REMAKE_PROMPT),
+            (self.dir.join("write_drama.py"), DRAMA_WRITE_SCRIPT),
+            (self.dir.join("drama_shots.py"), DRAMA_SHOTS_SCRIPT),
+            (self.dir.join("drama.md"), DRAMA_PROMPT),
+            (self.dir.join("change_drama.py"), DRAMA_CHANGE_SCRIPT),
+            (self.dir.join("drama_change.md"), DRAMA_CHANGE_PROMPT),
+            (self.dir.join("check_drama.py"), DRAMA_CHECK_SCRIPT),
+            (self.dir.join("drama_check.md"), DRAMA_CHECK_PROMPT),
         ] {
             if fs::read_to_string(&path).is_ok_and(|s| s == body) {
                 continue;
@@ -414,6 +431,41 @@ impl LlmHelper {
             fs::rename(&tmp, &path)?;
         }
         Ok(())
+    }
+
+    /// The short drama's writer for `request`.
+    pub fn drama_write_command(&self, request: &Path) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("write_drama.py")).arg("--request").arg(request).arg("--prompt-file").arg(self.dir.join("drama.md"));
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
+    /// The short drama's editor for `request`: the user's words → what changes.
+    pub fn drama_change_command(&self, request: &Path) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("change_drama.py")).arg("--request").arg(request);
+        cmd.arg("--writer-prompt").arg(self.dir.join("drama.md")).arg("--change-prompt").arg(self.dir.join("drama_change.md"));
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
+    /// [`Self::drama_command`] for a run that has the AI look at what is made: with its key.
+    pub fn drama_checked_command(&self, what: &str, project: &Path) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("drama_shots.py")).arg(what).arg("--dir").arg(project);
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
+    /// `drama_shots.py WHAT --dir PROJECT`. It needs no AI key and gets none.
+    pub fn drama_command(&self, what: &str, project: &Path) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("drama_shots.py")).arg(what).arg("--dir").arg(project);
+        for name in [ENV_API_KEY, "ANTHROPIC_AUTH_TOKEN", ENV_AI_KEY] {
+            cmd.env_remove(name);
+        }
+        cmd
     }
 
     /// `openai_compat.py` on its own: `--check` or `--models` ([`ENV_AI_BASE_URL`] and the

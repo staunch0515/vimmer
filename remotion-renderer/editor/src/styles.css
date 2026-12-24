@@ -163,6 +163,9 @@ body.split-dragging iframe, body.split-dragging video { pointer-events: none; }
 .toolbar > .file-name, .toolbar > .status { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .toolbar > .spacer { flex: 1 1 0; }
 .toolbar .btn { white-space: nowrap; }
+.toolbar .segmented { align-self: center; }
+/* Rendering stays in reach when the bar is wider than the window. */
+.toolbar > .btn.primary { position: sticky; right: 0; z-index: 1; }
 .field-inline { display: flex; align-items: center; gap: 8px; }
 .field-inline select { width: 160px; }
 
@@ -569,6 +572,7 @@ input.ref-name.missing { color: var(--bad, #f87171); }
 .segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow: hidden; align-self: flex-start; }
 .segmented .seg { background: transparent; color: var(--text-2); border: 0; padding: 4px 12px; font: inherit; font-size: 12px; cursor: pointer; }
 .segmented .seg + .seg { border-left: 1px solid var(--border-strong); }
+.segmented .seg:disabled { opacity: 0.45; cursor: default; }
 .segmented .seg.active { background: var(--accent-soft); color: var(--text); }
 .picked-track { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--elevated); }
 .picked-track .picked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

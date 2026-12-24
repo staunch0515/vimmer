@@ -1,0 +1,184 @@
+use super::*;
+
+fn helper_here() -> Option<LlmHelper> {
+    let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].iter().map(PathBuf::from).find(|p| p.is_file())?;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("vimmer-drama-helper-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let h = LlmHelper { python, dir, env: Default::default() };
+    h.install_files().unwrap();
+    Some(h)
+}
+
+fn studio_in(dir: &Path) -> Studio {
+    Studio { settings_file: dir.join("studio.json"), public_dir: dir.join("public"), ffmpeg: "ffmpeg".into(), home: dir.to_path_buf(), trash: Arc::new(|_: &Path| Ok(())) }
+}
+
+const SCRIPT: &str = r#"{"title":"小面馆","mood":"warm","characters":[{"id":"owner","name":"老板娘","look":"woman, 38"}],"places":[{"id":"shop","look":"noodle shop"}],
+"shots":[{"seconds":5,"place":"shop","characters":["owner"],"picture":"at a table","action":"She sighs.","speaker":"owner","line":"没有客人。","sound":"","caption":"","cut":"cut"},
+{"seconds":4,"place":"shop","characters":["owner"],"picture":"at the door","action":"She smiles.","speaker":"","line":"","sound":"","caption":"第二天","cut":"fade"}]}"#;
+
+#[test]
+fn a_script_fills_the_empty_project_and_a_bad_one_changes_nothing() {
+    let Some(h) = helper_here() else { return };
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-a", std::process::id()));
+    let studio = studio_in(&tmp);
+    let made = new_project(&studio, None, "portrait").unwrap();
+    let dir = PathBuf::from(&made.dir);
+    assert!(made.drama);
+    // One that is still empty is used again, but not while its script is being written.
+    assert_eq!(new_project(&studio, None, "portrait").unwrap().dir, made.dir);
+    assert_ne!(new_project(&studio, Some(&dir), "portrait").unwrap().dir, made.dir);
+    let before = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
+    assert!(create(&h, &dir, &tmp.join("work"), r#"{"title":"x"}"#, "zh", "kling", &json!({})).unwrap_err().contains("no shots"));
+    assert!(create(&h, &dir, &tmp.join("work"), "no json", "zh", "kling", &json!({})).is_err());
+    assert!(!dir.join("drama/drama.json").exists() && !dir.join("drama/source.json").exists());
+    assert_eq!(std::fs::read_to_string(dir.join("timeline.json")).unwrap(), before);
+    let v = create(&h, &dir, &tmp.join("work"), SCRIPT, "zh", "kling", &json!({"material": "老板娘：没有客人。关门吧。", "follow": true})).unwrap();
+    assert_eq!(v["drama"]["shots"].as_array().unwrap().len(), 2);
+    assert_eq!((v["built"].clone(), v["price"]["shots"].as_f64()), (json!(false), Some(1.52)));
+    // The user's text is kept, and what no shot says is told.
+    assert_eq!((&v["follow"], &v["leftOut"]), (&json!(true), &json!(["关门吧"])));
+    assert_eq!((&v["timeline"], v["material"].as_str()), (&json!(false), Some("老板娘：没有客人。关门吧。")));
+    let opened = studio.open(&made.dir).unwrap();
+    assert_eq!((opened.project.name.as_str(), opened.project.lang.as_deref()), ("小面馆", Some("zh")));
+    assert!(opened.timeline_json.contains("小面馆"));
+    assert_ne!(new_project(&studio, None, "portrait").unwrap().dir, made.dir);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_timeline_saved_by_the_editor_is_read_by_paths() {
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-i", std::process::id()));
+    let studio = studio_in(&tmp);
+    let dir = PathBuf::from(new_project(&studio, None, "portrait").unwrap().dir);
+    std::fs::create_dir_all(dir.join("assets/drama")).unwrap();
+    std::fs::write(dir.join("assets/drama/shot-1-1.mp4"), b"x").unwrap();
+    let t = json!({"fps": 30, "resolution": {"width": 1080, "height": 1920}, "subtitles": [], "scenes": [{"id": "shot-1", "duration_ms": 3000, "text": "", "highlights": [], "image": null, "motion": "static", "audio": null, "video": {"src": "assets/drama/shot-1-1.mp4"}}]});
+    let saved = studio.save_with_ids(&dir.display().to_string(), &t.to_string()).unwrap().timeline_json;
+    assert!(saved.contains("asset:"), "{saved}");
+    assert_eq!(with_paths(&saved, &dir).unwrap(), t);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// One script of everything is a valid timeline before anything is made, is made anew when it is
+/// untouched, and keeps the user's edits when it is not.
+#[test]
+fn the_sample_is_a_timeline_and_keeps_edits() {
+    let Some(h) = helper_here() else { return };
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-s", std::process::id()));
+    for format in ["portrait", "landscape"] {
+        let studio = studio_in(&tmp);
+        let dir = PathBuf::from(new_project(&studio, None, format).unwrap().dir);
+        let mut script: Value = serde_json::from_str(SCRIPT).unwrap();
+        let shots = script["shots"].as_array_mut().unwrap();
+        shots.push(json!({"see": "text", "seconds": 5, "big": "满300 送100", "points": ["一", "二", "三", "四", "五"], "caption": "活动", "speaker": "narrator", "line": "满三百送一百。"}));
+        shots.push(json!({"see": "own", "own": "assets/phone.png", "phone": true, "seconds": 3, "about": "手机截图"}));
+        shots.push(json!({"see": "own", "own": "assets/a.mp4", "seconds": 3, "speaker": "narrator", "line": "自己拍的。", "caption": "店里"}));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        for f in ["phone.png", "a.mp4"] {
+            std::fs::write(dir.join("assets").join(f), b"x").unwrap();
+        }
+        let v = create(&h, &dir, &tmp.join("work"), &script.to_string(), "zh", "kling", &json!({"material": "", "follow": false, "format": format})).unwrap();
+        assert_eq!(v["drama"]["format"], json!(format));
+        assert!(!build(&h, Path::new("ffmpeg"), &dir).unwrap());
+        assert!(!build(&h, Path::new("ffmpeg"), &dir).unwrap());
+        let file = dir.join("timeline.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(crate::studio::read_meta(&dir).unwrap().duration_ms, crate::studio::timeline_facts(&text).unwrap().0);
+        std::fs::write(&file, text.replace("\"volume\": 0.25", "\"volume\": 0.1")).unwrap();
+        let mut d = v["drama"].clone();
+        d["shots"][2]["big"] = json!("买一送一");
+        d["shots"].as_array_mut().unwrap().remove(1);
+        take(&h, &dir, &d.to_string(), "zh", "kling").unwrap();
+        for _ in 0..2 {
+            assert!(build(&h, Path::new("ffmpeg"), &dir).unwrap());
+            let t: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!((t["music"]["volume"].as_f64().map(|v| (v * 10.0).round()), t["scenes"].as_array().unwrap().len()), (Some(1.0), 4));
+            assert!(t.to_string().contains("买一送一") && !t.to_string().contains("满300"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_saved_change_makes_the_video_stale_and_can_be_undone() {
+    let Some(h) = helper_here() else { return };
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-u", std::process::id()));
+    let dir = PathBuf::from(new_project(&studio_in(&tmp), None, "portrait").unwrap().dir);
+    let v = create(&h, &dir, &tmp.join("work"), SCRIPT, "zh", "kling", &json!({"material": "", "follow": false})).unwrap();
+    std::fs::write(dir.join("drama/built.json"), "").unwrap();
+    assert_eq!((view(&h, &dir).unwrap()["built"].clone(), &v["canUndo"]), (json!(true), &json!(false)));
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let changed = ask(&h, "change", &dir, &[], Some(r#"{"answer":"好了","shots":[{"id":"shot-1","line":"今天没有客人。"}]}"#)).unwrap();
+    assert_eq!((&changed["answer"], &changed["changes"]["changed"]), (&json!("好了"), &json!(["shot-1"])));
+    assert_eq!(view(&h, &dir).unwrap()["drama"], v["drama"]);
+    let saved = take(&h, &dir, &changed["drama"].to_string(), "zh", "kling").unwrap();
+    assert_eq!((&saved["built"], &saved["canUndo"]), (&json!(false), &json!(true)));
+    let back = with_dir(ask(&h, "undo", &dir, &[], None).unwrap(), &dir);
+    assert_eq!((&back["drama"], &back["canUndo"], &back["built"]), (&v["drama"], &json!(false), &json!(false)));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn replies_are_read_in_words() {
+    assert_eq!(reply(br#"{"ok": true, "x": 1}"#, b"").unwrap()["x"], 1);
+    assert_eq!(reply(br#"{"ok": false, "error": "Why."}"#, b"").unwrap_err(), "Why.");
+    assert_eq!(reply(br#"{"ok": false, "error": {"kind": "auth", "message": "Bad key."}}"#, b"").unwrap_err(), "Bad key.");
+    assert!(reply(b"", b"Traceback\nBoom").unwrap_err().contains("Boom"));
+}
+
+#[test]
+fn the_fal_key_is_its_own() {
+    crate::ai_service::set_fal_key("fal-key-123456").unwrap();
+    assert_eq!(crate::ai_service::fal_key().unwrap().as_deref(), Some("fal-key-123456"));
+    crate::ai_service::set_fal_key("").unwrap();
+    assert_eq!(crate::ai_service::fal_key().unwrap(), None);
+}
+
+/// The whole way against a stand-in for fal.ai (`VIMMER_FAL_BASE`, never the real one), into a
+/// project in `VIMMER_DRAMA_OUT`. Run by hand: `cargo test drama_whole_way -- --ignored`.
+#[test]
+#[ignore]
+fn drama_whole_way() {
+    let base = std::env::var("VIMMER_FAL_BASE").unwrap();
+    assert!(base.starts_with("http://127.0.0.1:"), "only a local stand-in");
+    let out = PathBuf::from(std::env::var("VIMMER_DRAMA_OUT").unwrap());
+    let script = std::fs::read_to_string(std::env::var("VIMMER_DRAMA_SCRIPT").unwrap()).unwrap();
+    let h = helper_here().unwrap();
+    let dir = PathBuf::from(new_project(&studio_in(&out), None, "portrait").unwrap().dir);
+    create(&h, &dir, &out.join("work"), &script, "zh", "kling", &json!({"material": "老板娘：没有客人。关门吧。", "follow": true})).unwrap();
+    let args = |stage: &str, limit_usd: f64, again: Option<&str>| RunArgs { dir: String::new(), stage: stage.into(), limit_usd, again: again.map(String::from), only: vec![], check: false };
+    let mut events = 0;
+    for stage in ["cast", "pictures", "shots"] {
+        let price = view(&h, &dir).unwrap()["price"][stage].as_f64().unwrap();
+        let end = run(&h, &dir, &args(stage, price, None), &[], "test", None, &mut |_| events += 1).unwrap();
+        assert_eq!(end["ok"], json!(true), "{end}");
+        if stage == "pictures" {
+            // The sample: stills and the free voices.
+            assert!(!build(&h, &crate::prefs::ffmpeg(), &dir).unwrap());
+            let sample = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
+            assert!(sample.contains("picture-shot-2-1.png") && sample.contains("zf_002") && !sample.contains(".mp4"));
+            std::fs::write(dir.join("timeline.json"), sample.replace("\"volume\": 0.25", "\"volume\": 0.1")).unwrap();
+        }
+    }
+    // Filmed shots take the stills' places in a sample the user changed.
+    assert!(build(&h, &crate::prefs::ffmpeg(), &dir).unwrap());
+    let text = std::fs::read_to_string(dir.join("timeline.json")).unwrap();
+    assert!(text.contains("shot-2-1.mp4") && !text.contains("picture-shot") && !text.contains("zf_") && text.contains("\"volume\": 0.1"), "{text}");
+    std::fs::write(dir.join("timeline.json"), text.replace("\"volume\": 0.1", "\"volume\": 0.25")).unwrap();
+    let v = view(&h, &dir).unwrap();
+    assert_eq!((v["price"]["shots"].as_f64(), v["built"].clone()), (Some(0.0), json!(true)));
+    // One shot again: the untouched project is made anew with the new take.
+    run(&h, &dir, &args("shots", 2.0, Some("shot-2")), &[], "test", None, &mut |_| ()).unwrap();
+    assert!(!build(&h, &crate::prefs::ffmpeg(), &dir).unwrap());
+    let file = dir.join("timeline.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("shot-2-2.mp4"));
+    // The user's own edit survives the next take.
+    std::fs::write(&file, text.replace("\"volume\": 0.25", "\"volume\": 0.1")).unwrap();
+    run(&h, &dir, &args("shots", 2.0, Some("shot-2")), &[], "test", None, &mut |_| ()).unwrap();
+    assert!(build(&h, &crate::prefs::ffmpeg(), &dir).unwrap());
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("shot-2-3.mp4") && text.contains("\"volume\": 0.1"));
+    println!("project: {} events: {events}", dir.display());
+}

@@ -7,6 +7,7 @@ import { Modal } from "./Modal";
 import { MAX_DURATION_S } from "../limits";
 import type { Estimate, GenerateArgs, GenerateFinished, GenerateModel, GenerateProgress, IllustrationDetail, Lang, Orientation } from "./types";
 import { forPlatform } from "../platform";
+import { keepText, keptText } from "./draft";
 
 type Props = {
   onClose: () => void;
@@ -49,7 +50,11 @@ export const GenerateDialog = ({ onClose, onOpenProject }: Props) => {
   // Another AI service: its model instead of the Claude ones, and no prices.
   const other = useOtherAi();
   const [step, setStep] = useState<Step>("form");
-  const [text, setText] = useState("");
+  const [text, write] = useState(() => keptText("generate"));
+  const setText = (t: string) => {
+    write(t);
+    keepText("generate", t);
+  };
   const [lang, setLang] = useState<Lang | null>(null);
   const [orientation, setOrientation] = useState<Orientation>("landscape");
   const [target, setTarget] = useState("");

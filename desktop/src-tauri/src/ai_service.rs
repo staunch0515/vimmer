@@ -144,6 +144,41 @@ fn store_key(base_url: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder of every text sent to an AI, each kept by the helper before it goes
+/// (`keep_sent` in generate_storyboard.py): it may be the only copy of what someone wrote.
+fn sent_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    Ok(app.path().app_data_dir().map_err(|e| format!("No data folder: {e}"))?.join("sent-to-ai"))
+}
+
+pub fn keep_sent_texts(app: &tauri::AppHandle) {
+    if let Ok(dir) = sent_dir(app) {
+        std::env::set_var("VIMMER_SENT_DIR", dir);
+    }
+}
+
+/// Shows that folder in the Finder or Explorer.
+#[tauri::command]
+pub fn reveal_sent_texts(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = sent_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    // The newest one, so that the folder opens on it; the folder itself while it is empty.
+    let newest = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "txt")).max();
+    crate::platform::reveal(&newest.unwrap_or(dir))
+}
+
+/// fal.ai (Kling, Seedance, pictures: `drama.rs`). Not an AI service of the preferences, and only
+/// the key entered for it is ever used: never `VIMMER_AI_API_KEY`, which is another service's.
+const FAL_URL: &str = "https://queue.fal.run";
+
+pub fn fal_key() -> Result<Option<String>, String> {
+    stored_key(&endpoint_of(FAL_URL).unwrap_or_default())
+}
+
+pub fn set_fal_key(key: &str) -> Result<(), String> {
+    store_key(FAL_URL, key)
+}
+
 /// The key for a service and where it is from ([`Origin::Preference`]: entered in the app).
 fn key_for(endpoint: &str) -> Result<Option<(String, Origin)>, String> {
     let nonblank = |v: Option<String>| v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());

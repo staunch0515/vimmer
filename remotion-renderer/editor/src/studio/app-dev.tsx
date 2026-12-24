@@ -11,6 +11,7 @@ import { FAKE_CLI_FOLDER, createFakeApi, createFakePreferences, fakeCompareSeen,
 import { PROJECT_FOLDER_TITLE, REFERENCE_VIDEO_TITLE } from "./api";
 import { FAKE_LONG_VIDEO, FAKE_SHORT_VIDEO } from "./fakeImport";
 import type { GenerateArgs, RecipeMakeArgs } from "./types";
+import { createFakeDrama } from "./fakeDrama";
 import { fakeCutEstimate, fakeCutRunner, fakeProposeEdit } from "./fakeCut";
 import { AZURE_VOICES, billableChars, looksLikeAzureVoice, textLang } from "../voices";
 import { AZURE_FREE_CHARS, AZURE_USD_PER_MILLION } from "../paidText";
@@ -105,6 +106,8 @@ const fakeEndpoint = (): EndpointReport => {
     keyLooksWrong,
   };
 };
+/** The storyboard's commands (fakeDrama.ts); its projects are the fake's. */
+const drama = createFakeDrama(async (format) => Object.assign(await fake.createProject("New video", null, format), { drama: true }), (dir, timelineJson) => fake.saveProject(dir, timelineJson, "auto"));
 const fake = createFakeApi({
   mediaFail: names("mediaFail"),
   mediaPending: names("mediaPending"),
@@ -294,12 +297,17 @@ const handlers: Record<string, (a: Args) => unknown> = {
   save_project: (a) => fake.saveProject(a.dir, a.timelineJson, a.kind),
   project_history: (a) => fake.projectHistory(a.dir),
   read_version: (a) => fake.readVersion(a.dir, a.id),
-  rename_project: (a) => fake.renameProject(a.dir, a.name),
+  rename_project: async (a) => {
+    const p = await fake.renameProject(a.dir, a.name);
+    drama.moved(a.dir, p.dir);
+    return p;
+  },
   duplicate_project: (a) => fake.duplicateProject(a.dir),
   trash_project: (a) => fake.trashProject(a.dir),
   import_timeline: (a) => fake.importTimeline(a.path),
   export_timeline: (a) => fake.exportTimeline(a.dir, a.path, a.contents),
   reveal_path: () => null,
+  reveal_sent_texts: () => null,
   list_assets: (a) => fake.listAssets(a.dir, a.timelineJson),
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
   photo_library: () => fake.libraryPhotos(),
@@ -336,6 +344,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
     return fake.startGenerate(a.args as GenerateArgs);
   },
   cancel_generate: () => fake.cancelGenerate(),
+  ...drama.commands,
   list_recipes: () => fake.listRecipes(),
   import_recipe: (a) => fake.importRecipe(a.path),
   recipe_read_start: (a) => fake.recipeRead(a.recipe, a.input),

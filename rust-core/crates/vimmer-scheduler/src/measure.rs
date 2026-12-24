@@ -843,6 +843,11 @@ impl<'a> Assets<'a> {
             .cloned()
     }
 
+    /// The length of an audio file, if it can be read.
+    pub(crate) async fn length_ms(&mut self, rel: &str) -> Option<u64> {
+        self.audio_ms(rel).await.ok()
+    }
+
     async fn audio_ms(&mut self, rel: &str) -> Result<u64, Problem> {
         let file = self.locate(rel);
         let Some(s) = stamp(&file) else {

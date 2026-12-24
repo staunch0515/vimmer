@@ -11,6 +11,8 @@ mod assistant;
 mod avatar;
 mod beats;
 mod cut_media;
+mod drama;
+mod drama_merge;
 mod generate;
 mod media;
 mod music;
@@ -50,6 +52,7 @@ fn main() {
         .manage(avatar::AvatarState::default())
         .manage(cut_media::CutState::default())
         .manage(recipes::RecipeState::default())
+        .manage(drama::DramaState::default())
         .manage(template_ai::FillState::default())
         .manage(video_import::ImportState::default())
         .setup(|app| {
@@ -63,6 +66,8 @@ fn main() {
                     eprintln!("vimmer: {e}");
                 }
             }
+            // Before any helper is started: they inherit it.
+            ai_service::keep_sent_texts(app.handle());
             assets::allow_public_dir(app);
             media::setup(app);
             understanding::setup(app);
@@ -106,6 +111,21 @@ fn main() {
             cut_media::cut_from_media_estimate,
             cut_media::cut_from_media_start,
             cut_media::cut_from_media_cancel,
+            ai_service::reveal_sent_texts,
+            drama::drama_key_state,
+            drama::drama_set_key,
+            drama::drama_write_estimate,
+            drama::drama_write,
+            drama::drama_new,
+            drama::drama_view,
+            drama::drama_save,
+            drama::drama_change,
+            drama::drama_undo,
+            drama::drama_check,
+            drama::drama_ai_estimate,
+            drama::drama_run,
+            drama::drama_cancel,
+            drama::drama_build,
             recipes::list_recipes,
             recipes::import_recipe,
             recipes::recipe_read_start,

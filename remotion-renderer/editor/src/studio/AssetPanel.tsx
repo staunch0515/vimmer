@@ -410,7 +410,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const removeUnused = () =>
     run_(async () => {
       const yes = await api.confirm(
-        `Move ${counts.unused} unused file${counts.unused === 1 ? "" : "s"} to the Trash?\n\nOnly files no scene, music or brand setting uses are moved. You can put them back from the Trash.`,
+        `Move ${counts.unused} unused file${counts.unused === 1 ? "" : "s"} to the Trash?\n\nOnly files no scene, music, brand setting or short drama uses are moved. You can put them back from the Trash.`,
         "Move to Trash",
       );
       if (!yes) return;
@@ -704,7 +704,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             <button
               className="btn small danger"
               disabled={busy || current.usedBy.length > 0}
-              title={current.usedBy.length ? "In use: remove it from the timeline first" : "Move to the Trash"}
+              title={current.usedBy.length ? "In use: remove it from the timeline or the drama first" : "Move to the Trash"}
               onClick={() => void removeOne(current)}
             >
               Remove
