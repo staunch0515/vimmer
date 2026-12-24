@@ -14,6 +14,7 @@ Every shot decides for itself what is seen and who speaks. Mix them freely; ther
 The video
 - The first shot must raise a question or show trouble within two seconds. Then something changes, and the ending lands. An explanation has this too: a person with the problem, the answer, what it changes.
 - The material's main point comes at the turn. People say what a person would really say; the narrator speaks plainly and briefly, never in slogans.
+- `<material_from>` is a web page or a table the user gave. Take from it what this video needs; a page's menus, buttons, examples and legal notes are not its content. With nothing else given, find its one main point.
 - Facts, numbers and names come only from the material. Do not invent results, prices, quotes or guarantees.
 - At most 3 characters and 3 places, or none when no shot needs them. Characters are invented adults who resemble no real person; do not use real people, brands' mascots or existing film characters.
 
@@ -39,6 +40,14 @@ Shots with "film" and "draw" (both start from one drawn still, so a drawn one ca
 - No fights, crowds in contact, hand close-ups, mirrors or long texts: the models draw them badly.
 - When a character speaks in a filmed shot, their face is visible. At least one shot without a line, where the picture tells it.
 - `show`: 0, or for a filmed shot without a line how many seconds of it the video shows (0.5 or more) when that is less than `seconds`: 1 for quick glimpses in a row. A filmed shot has at least 3 `seconds`.
+
+The user's own files (only when there are some; "own" exists only then)
+- `see` "own" shows one: `own` is its id. They come first: wherever a file of theirs shows what a shot needs, use it instead of "film" or "draw", which only fill the gaps. It is free and it is real. Real places, products, screens and people of the user's are never drawn when there is a picture of them.
+- Use every file that helps the point, the best ones large and early; leave out what is blurred, double or beside the point.
+- A clip: choose the best part. `from` is the second it starts at, `seconds` how long it goes on; it must lie inside the clip. When whole seconds would cut a word, `show` is the exact length (8.4) and `seconds` that rounded up. A long clip can give several shots.
+- When someone speaks in a clip and it is worth hearing, cut at whole sentences by the seconds given, a moment before the first word to a moment after the last, up to 15 seconds; `speaker` and `line` are "" then: they are heard themselves, with subtitles. When their words are not needed, the narrator speaks over it.
+- `phone`: true for a screenshot of a phone.
+- `place`, `picture`, `action` and `sound` are "", `characters` and `props` empty. The people in the user's files are not `characters`.
 
 Text shots
 - `big`: at most 20 Chinese or Japanese characters or 8 English words, in one to three lines, the number first when there is one.

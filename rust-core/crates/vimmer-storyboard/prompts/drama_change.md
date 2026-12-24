@@ -9,7 +9,7 @@ Reply with only what changes:
 - `move`: shots that only change their place in the order, with the id they come after or "start".
 - `remove`: ids of characters, props, places and shots that go. A shot that still names a removed character, prop or place must be changed or removed too.
 - `title`, `mood`, `narrator`: "" unless they change.
-- `see` "own" is a shot with the user's own picture or clip. Only the user puts one in: keep it as it is, or change the shot to another kind when asked; when the user wants a file of theirs in a shot, say in `answer` that they choose it under "What we see" of that shot.
+- `see` "own" is a shot with the user's own picture or clip, `own` the id of the file. Use only files listed above the storyboard. A shot of another file has no `own` there: leave it "" and the shot keeps its file. When the user wants a file that is not listed, say in `answer` that they add it under "Your files" or choose it under "What we see" of the shot.
 - `answer`: to the user, in the language they wrote in: in one to three plain sentences what you changed, naming shots by the numbers the user sees, without ids or field names. When the wish is unclear or cannot be done, change nothing and say in `answer` what you need to know, as one question with your suggestion.
 
 Every changed picture or filmed shot is paid for again; words of the narrator, words of a shot that is not filmed, and text shots cost nothing:

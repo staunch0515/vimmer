@@ -39,7 +39,7 @@ import { RenderPanel } from "./components/RenderPanel";
 import { useAvatar } from "./components/AvatarFields";
 import { anySceneAvatar, avatarRenderWarning, overTextFix } from "./avatarUi";
 import { StudioLayout } from "./components/layout/StudioLayout";
-import { dramaApi } from "./studio/drama";
+import { adviseLater, dramaApi } from "./studio/drama";
 import { looksLikeAzureVoice } from "./voices";
 import { DramaPage, type EditorPage } from "./studio/DramaPage";
 import {
@@ -832,6 +832,7 @@ export const App = () => {
         // Taken: the next number.
       }
     }
+    adviseLater(dir);
     await showProject(await tauriApi.openProject(dir), true);
   };
   /** New shots are in the timeline file: the editor shows it. */

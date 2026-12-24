@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { createContext, useContext } from "react";
-import { MEDIA_EXTENSIONS } from "./format";
+import { MATERIAL_EXTENSIONS, MEDIA_EXTENSIONS } from "./format";
 import type {
   AssetInfo,
   ChangedAsset,
@@ -232,6 +232,8 @@ export interface StudioApi {
   fileUrl(path: string, version?: number): string;
   pickTimelineFile(): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
+  /** Anything a video can be made from: pictures, clips, texts and tables. */
+  pickMaterialFiles(): Promise<string[]>;
   pickVideoFile(): Promise<string | null>;
   pickTextFile(): Promise<{ name: string; text: string } | null>;
   pickFolder(): Promise<string | null>;
@@ -368,6 +370,10 @@ export const tauriApi: StudioApi = {
   pickTimelineFile: () => pickOne("Timeline JSON", ["json"]),
   pickMediaFiles: async () => {
     const picked = await open({ multiple: true, directory: false, filters: [{ name: "Media", extensions: MEDIA_EXTENSIONS }] });
+    return Array.isArray(picked) ? picked : picked ? [picked] : [];
+  },
+  pickMaterialFiles: async () => {
+    const picked = await open({ multiple: true, directory: false, filters: [{ name: "Pictures, clips, texts, tables", extensions: MATERIAL_EXTENSIONS }] });
     return Array.isArray(picked) ? picked : picked ? [picked] : [];
   },
   pickVideoFile: () => pickOne("Video", ["mp4", "mov", "m4v", "webm"]),

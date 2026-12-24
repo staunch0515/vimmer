@@ -12,6 +12,7 @@ mod avatar;
 mod beats;
 mod cut_media;
 mod drama;
+mod drama_material;
 mod drama_merge;
 mod generate;
 mod media;
@@ -120,6 +121,13 @@ fn main() {
             drama::drama_view,
             drama::drama_save,
             drama::drama_change,
+            drama::drama_advise,
+            drama::drama_tip,
+            drama_material::drama_material_look,
+            drama_material::drama_files_add,
+            drama_material::drama_styles,
+            drama_material::drama_style_save,
+            drama_material::drama_style_remove,
             drama::drama_undo,
             drama::drama_check,
             drama::drama_ai_estimate,

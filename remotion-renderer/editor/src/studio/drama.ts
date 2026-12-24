@@ -20,6 +20,8 @@ export type DramaShot = {
   own: string;
   /** It is a phone's screen, shown in a phone's frame. */
   phone: boolean;
+  /** The second of the user's clip the shot starts at. */
+  from?: number;
   /** The large words of a text shot, and up to five short lines under them. */
   big: string;
   points: string[];
@@ -95,7 +97,48 @@ export type DramaView = {
   material?: string | null;
   /** There is an earlier script to go back to. */
   canUndo?: boolean;
+  /** The names of what was in the box beside the text. */
+  from?: string[];
+  /** The user's own files given for it; `used`: in how many shots. */
+  files?: OwnFile[];
+  advice?: Advice;
+  /** The AI is looking the storyboard over just now. */
+  advising?: boolean;
 };
+export type OwnFile = { id: string; file: string; name: string; kind: "image" | "video"; seconds: number | null; about: string | null; used: number };
+/** What Vimmer would change. In `text`, "{shot-3}" stands for that shot's number. `usd`: what the
+ *  change adds to (or takes off) what is still to pay; null when it is a wish for the AI (`words`). */
+export type Tip = { id: string; text: string; shots: string[]; usd: number | null; words: string | null; ai: boolean };
+/** `looked`: the AI has looked it over, and `good` is what it liked. */
+export type Advice = { good: string; looked: boolean; tips: Tip[] };
+/** Something in the box a video starts from. `learn`: a finished video whose build is learned. */
+export type Material = { kind: "image" | "video" | "table" | "page"; source: string; name: string; learn: boolean };
+/** What was found in a file or behind an address (drama_material.rs). */
+export type Looked = { kind: Material["kind"] | "text"; source: string; name: string; seconds: number | null; thumb: string | null; note: string; text: string | null; tokens: number };
+export type BoxItem = Omit<Looked, "text" | "kind"> & Material;
+/** A finished video to learn from: its contact sheet and its shots in words. */
+const LEARN_TOKENS = 3500;
+export const boxTokens = (items: BoxItem[]): number => items.reduce((n, i) => n + (i.learn ? LEARN_TOKENS : i.tokens), 0);
+/** The web addresses in a text, each once. */
+export const addresses = (text: string): string[] => [...new Set((text.match(/https?:\/\/[^\s<>"'“”‘’（）()，。、；！？]+/g) ?? []).map((u) => u.replace(/[.,;:!?]+$/, "")))];
+/** An address as people type it: with or without https://. null: it is none. */
+export const asAddress = (typed: string): string | null => {
+  const t = typed.trim();
+  if (/^https?:\/\/[^\s/]+\S*$/.test(t)) return t;
+  return /^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(t) ? `https://${t}` : null;
+};
+/** A tip with the numbers the user sees: "{shot-3}" is "shot 4", or "4" after "shots", "to"… */
+export const tipText = (d: DramaScript, text: string): string =>
+  text.replace(/\{([\w-]+)\}/g, (_, id: string, at: number) => {
+    const n = String(d.shots.findIndex((s) => s.id === id) + 1 || "?");
+    const before = text.slice(0, at);
+    if (/\bshots?\s+$/i.test(before) || /\}\s*(,|and|or|to|-|–)\s*$/.test(before)) return n;
+    return `${/(^|[.!?:]\s+)$/.test(before) ? "Shot" : "shot"} ${n}`;
+  });
+/** The two questions under a short text, as a wish for the AI. */
+export const wishOf = (who: string, remember: string): string => [who.trim() && `It is for: ${who.trim()}`, remember.trim() && `What people should remember: ${remember.trim()}`].filter(Boolean).join("\n");
+/** One of the user's own styles: how an earlier storyboard was mixed. */
+export type OwnStyle = { id: string; name: string; shots: [Seen, number][]; seconds: number; format: Format; text: string };
 /** How much of the video is filmed. */
 export type Much = "none" | "key" | "all";
 /** A new one: its script is still to be written, or `writing` just now. */
@@ -107,7 +150,7 @@ export type DramaChange = DramaView & {
   changes: { changed: string[]; added: string[]; removed: string[]; moved: boolean };
   usd: number | null;
 };
-export type DramaWriteArgs = { dir: string; material: string; follow: boolean; language: Lang; seconds: number; format: Format; wish: string; model: VideoModel };
+export type DramaWriteArgs = { dir: string; material: string; follow: boolean; language: Lang; seconds: number; format: Format; wish: string; model: VideoModel; materials?: Material[]; style?: string };
 export type PlanRequest = Omit<DramaWriteArgs, "dir">;
 /** One after the other, each looked at before the next is paid for: the characters and props,
  *  the scenes' stills drawn from them, the shots filmed from the stills. */
@@ -119,7 +162,18 @@ export const dramaApi = {
   keyState: (): Promise<boolean> => invoke("drama_key_state"),
   /** Saves the fal.ai key in the system keychain; blank removes it. */
   setKey: (key: string): Promise<boolean> => invoke("drama_set_key", { key }),
-  writeEstimate: (material: string, follow: boolean): Promise<number> => invoke("drama_write_estimate", { material, follow }),
+  /** Planning, with one look over the storyboard; `tokens`: what is in the box beside the text. */
+  writeEstimate: (material: string, follow: boolean, tokens = 0): Promise<number> => invoke("drama_write_estimate", { material, follow, tokens }),
+  /** What a file or a web address is; a page is read. Nothing goes to the AI. */
+  look: (source: string): Promise<Looked> => invoke("drama_material_look", { source }),
+  addFiles: (dir: string, sources: string[]): Promise<DramaView> => invoke("drama_files_add", { dir, sources }),
+  styles: (): Promise<OwnStyle[]> => invoke("drama_styles"),
+  saveStyle: (dir: string, name: string): Promise<OwnStyle[]> => invoke("drama_style_save", { dir, name }),
+  removeStyle: (id: string): Promise<OwnStyle[]> => invoke("drama_style_remove", { id }),
+  /** Has the AI look the storyboard over. The first look is part of planning's price. */
+  advise: (dir: string): Promise<DramaView> => invoke("drama_advise", { dir }),
+  /** Makes a tip's change, or puts the tip away. */
+  tip: (dir: string, tip: string, drop: boolean): Promise<DramaView> => invoke("drama_tip", { dir, tip, drop }),
   /** The empty project a new one is written in. */
   create: (format: Format): Promise<ProjectSummary> => invoke("drama_new", { format }),
   /** Asks the AI for the script. Call only after the user saw the price. */
@@ -127,7 +181,7 @@ export const dramaApi = {
   view: (dir: string): Promise<DramaView | DramaEmpty> => invoke("drama_view", { dir }),
   save: (dir: string, drama: DramaScript): Promise<DramaView> => invoke("drama_save", { dir, drama }),
   /** What a change and one look cost, about. Nothing is sent. */
-  aiEstimate: (chars: number): Promise<{ changeUsd: number; checkUsd: number }> => invoke("drama_ai_estimate", { chars }),
+  aiEstimate: (chars: number): Promise<{ changeUsd: number; checkUsd: number; adviceUsd: number }> => invoke("drama_ai_estimate", { chars }),
   /** Asks the AI to change the drama; saves nothing. Call only after the user saw the price. */
   change: (dir: string, change: string): Promise<DramaChange> => invoke("drama_change", { dir, change }),
   undo: (dir: string): Promise<DramaView> => invoke("drama_undo", { dir }),
@@ -137,8 +191,9 @@ export const dramaApi = {
   run: (args: DramaRunArgs): Promise<void> => invoke("drama_run", { args }),
   cancel: (): Promise<boolean> => invoke("drama_cancel"),
   build: (dir: string): Promise<{ keptEdits: boolean }> => invoke("drama_build", { dir }),
-  onEvents: async (on: { progress: (dir: string) => void; finished: (f: DramaFinished) => void }): Promise<() => void> => {
+  onEvents: async (on: { planning?: (dir: string, message: string) => void; progress: (dir: string) => void; finished: (f: DramaFinished) => void }): Promise<() => void> => {
     const off = await Promise.all([
+      listen<{ dir: string; message: string }>("drama-planning", (e) => on.planning?.(e.payload.dir, e.payload.message)),
       listen<{ dir: string }>("drama-progress", (e) => on.progress(e.payload.dir)),
       listen<DramaFinished>("drama-finished", (e) => on.finished(e.payload)),
     ]);
@@ -247,6 +302,12 @@ export const takePlan = (dir: string): PlanRequest | null => {
   asked.delete(dir);
   return r;
 };
+
+/** Storyboards just written, still to be looked over (part of planning's price). The project takes
+ *  its title as its folder's name first: the look starts on the page that shows it then. */
+const unseen = new Set<string>();
+export const adviseLater = (dir: string) => void unseen.add(dir);
+export const takeAdvise = (dir: string): boolean => unseen.delete(dir);
 
 /** About how long the user's own script plays: Chinese and Japanese about 4 characters a second
  *  with the actions between, English 2 words. Only to choose with; the shots decide. */

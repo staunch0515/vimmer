@@ -525,6 +525,16 @@ impl Transcriber {
     }
 }
 
+/// What is said in one file of a project, now (recognised on this computer, kept in its media
+/// list): the sentences with their times, ms. Empty: nobody speaks.
+pub fn sentences(studio: &Studio, dir: &str, id: &str) -> Result<Vec<(u64, u64, String)>, TranscribeError> {
+    transcribe_for_real(studio, dir, id)?;
+    let project = studio.project(dir).map_err(TranscribeError::Failed)?;
+    let manifest = studio.project_manifest(&project).map_err(TranscribeError::Failed)?;
+    let spans = manifest.entry(id).and_then(|e| e.transcript.as_ref()).map(|t| t.segments.clone()).unwrap_or_default();
+    Ok(spans.into_iter().map(|s| (s.start_ms, s.end_ms, s.text)).collect())
+}
+
 /// Transcribes one file for real (see the module docs) and writes the transcript.
 fn transcribe_for_real(studio: &Studio, dir: &str, id: &str) -> Result<(), TranscribeError> {
     let failed = |e: String| TranscribeError::Failed(e);

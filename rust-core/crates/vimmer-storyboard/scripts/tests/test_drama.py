@@ -832,5 +832,176 @@ class Screens(unittest.TestCase):
             self.assertEqual((layers[1]["start_ms"], layers[1]["end_ms"]), (800, 3300))
             self.assertLessEqual(layers[1]["width"], 0.861)
 
+
+FILES = [
+    {"id": "file-1", "file": "assets/shop.jpg", "name": "店面.jpg", "kind": "image", "width": 1200, "height": 1600, "frames": [{"at": 0, "file": "drama/files/file-1-1.jpg"}]},
+    {"id": "file-2", "file": "assets/talk.mp4", "name": "talk.mp4", "kind": "video", "seconds": 12.4, "width": 1920, "height": 1080, "frames": [{"at": 1.5, "file": "drama/files/file-2-1.jpg"}, {"at": 7, "file": "drama/files/file-2-2.jpg"}],
+     "said": [{"from": 0.5, "to": 3.5, "text": "大家好，我是老板。"}, {"from": 4.0, "to": 8.0, "text": "这家店开了二十年，从没涨过价。"}]},
+]
+
+
+class OwnFiles(unittest.TestCase):
+    """The user's own pictures and clips, pages and tables in the box a video starts from."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.dr = ds.Drama(tmp.name)
+        self.dr.write("files.json", FILES)
+        (self.dir / "drama/files").mkdir()
+        for f in FILES:
+            for x in f["frames"]:
+                (self.dir / x["file"]).write_bytes(b"jpeg")
+
+    def raw(self):
+        s = script()
+        own = {"see": "own", "seconds": 4, "speaker": "", "line": "", "characters": [], "place": "", "picture": "", "action": "", "about": "老板说话"}
+        s["shots"] = [{**s["shots"][0], "see": "film"}, {**own, "own": "file-2", "from": 3.8, "seconds": 5, "show": 4.4, "phone": True}, {**own, "own": "file-1", "from": 3}, {**own, "own": "file-9"}]
+        s["files"] = [{"id": "file-1", "about": "店面的门口"}, {"id": "file-2", "about": "老板对着镜头说话"}]
+        return s
+
+    def test_the_writer_sees_the_files_and_no_path(self):
+        req = {"material": "", "files": FILES, "dir": str(self.dir), "texts": [{"name": "example.com", "text": "满300送100"}], "learn": [{"name": "a.mp4", "text": "12 shots, 1.8 s each"}], "language": "zh", "seconds": 30, "model": "claude-opus-5-5"}
+        (self.dir / "r.json").write_text(json.dumps(req))
+        p = wd.request_params(wd.load_request(self.dir / "r.json"), "s")
+        blocks = p["messages"][0]["content"]
+        self.assertEqual([b["type"] for b in blocks], ["text", "text", "image", "text", "text", "image", "text", "image", "text"])
+        told = "\n".join(b["text"] for b in blocks if b["type"] == "text")
+        for part in ("file-2 (clip, 12.4 s, wide): talk.mp4", "[4-8] 这家店开了二十年", "file-1 (picture, upright)", "满300送100", "12 shots, 1.8 s each", "wrote no text"):
+            self.assertIn(part, told)
+        self.assertNotIn("assets/", told)
+        self.assertNotIn(str(self.dir), told)
+        shot = p["output_config"]["format"]["schema"]["properties"]["shots"]["items"]
+        self.assertIn("own", shot["properties"]["see"]["enum"])
+        # Without files there is no such kind of shot, and the message is plain text.
+        p = wd.request_params({"material": "x", "language": "zh", "seconds": 30, "model": "m", "style": "tips"}, "s")
+        self.assertNotIn("own", p["output_config"]["format"]["schema"]["properties"]["shots"]["items"]["properties"])
+        self.assertIn(wd.STYLES["tips"], p["messages"][0]["content"])
+        for bad in ({"style": "x"}, {"texts": [{"text": "x" * 40001}]}):
+            (self.dir / "r.json").write_text(json.dumps({**req, **bad}))
+            with self.assertRaises(gs.Failure):
+                wd.load_request(self.dir / "r.json")
+
+    def test_ids_become_files_inside_the_clip(self):
+        d = ds.tidy(self.dr.take(self.raw()), "zh", "kling")
+        self.assertEqual([(s["own"], s["from"], s["seconds"], s["show"], s["phone"]) for s in d["shots"][1:]], [("assets/talk.mp4", 3.8, 5, 4.4, False), ("assets/shop.jpg", 0, 4, 0, False), ("", 0, 4, 0, False)])
+        self.assertEqual([f["about"] for f in self.dr.user_files()], ["店面的门口", "老板对着镜头说话"])
+        self.assertEqual(ds.inside({"from": 10, "seconds": 5}, 12.4), {"from": 10, "seconds": 3, "show": 2.4})
+        self.assertEqual(ds.inside({"from": 30, "seconds": 5}, 12.4), {"from": 0, "seconds": 5, "show": 0})
+        with self.assertRaises(ds.Problem):
+            ds.named({"shots": [{"own": "file-9"}]}, FILES, True)
+
+    def test_a_clip_is_heard_with_subtitles_and_plays_from_its_place(self):
+        for f in ("shop.jpg", "talk.mp4"):
+            (self.dir / "assets" / f).parent.mkdir(exist_ok=True)
+            (self.dir / "assets" / f).write_bytes(b"x")
+        d = ds.tidy(self.dr.take(self.raw()), "zh", "kling")
+        self.dr.write("drama.json", d)
+        t = ds.timeline(self.dr, "ffmpeg")
+        self.assertEqual((t["scenes"][1]["video"], t["scenes"][1]["duration_ms"]), ({"src": "assets/talk.mp4", "volume": 1, "trim_start_ms": 3800}, 4400))
+        begin = t["scenes"][0]["duration_ms"]
+        self.assertEqual("".join(c["text"] for c in t["subtitles"]), "这家店开了二十年从没涨过价")
+        self.assertEqual(t["subtitles"][0]["start_ms"], begin + 200)
+        self.assertLessEqual(t["subtitles"][-1]["end_ms"], begin + 4400)
+        v = ds.view(self.dr)
+        self.assertEqual([(f["id"], f["used"]) for f in v["files"]], [("file-1", 1), ("file-2", 1)])
+        # The narrator over it: no subtitles of the clip.
+        d["shots"][1].update(line="老板自己说。", speaker="narrator")
+        self.dr.write("drama.json", ds.tidy(d, "zh", "kling"))
+        self.assertEqual((ds.timeline(self.dr, "ffmpeg")["subtitles"], ds.timeline(self.dr, "ffmpeg")["scenes"][1]["video"]["volume"]), ([], 0.2))
+
+    def test_a_change_in_words_can_use_them(self):
+        import change_drama as cd
+
+        d = ds.tidy(self.dr.take(self.raw()), "zh", "kling")
+        told = cd.told(d, FILES, str(self.dir), "x")
+        # Nobody has said what they show: they are looked at.
+        self.assertEqual(sum(b["type"] == "image" for b in told), 3)
+        self.assertEqual(sum(b["type"] == "image" for b in cd.told(d, self.dr.user_files(), str(self.dir), "x")), 0)
+        shown = json.loads(cd.shown(d, FILES))["shots"]
+        self.assertEqual([s.get("own") for s in shown], [None, "file-2", "file-1", None])
+        new = ds.changed(d, ds.named({"shots": [{**shown[0], "see": "own", "own": "file-1"}, {**shown[3], "own": "", "about": "新的"}]}, FILES, True))
+        self.assertEqual((new["shots"][0]["own"], new["shots"][3]["own"], new["shots"][3]["about"]), ("assets/shop.jpg", "", "新的"))
+
+
+class Advice(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dr = ds.Drama(tmp.name)
+        self.d = ds.tidy(mixed(), "zh", "kling")
+        self.dr.write("drama.json", self.d)
+
+    def tips(self):
+        return ds.view(self.dr)["advice"]["tips"]
+
+    def test_what_is_told_without_asking_anybody(self):
+        self.assertEqual(self.tips(), [])
+        s = self.d["shots"]
+        s[2].update(line="", speaker="", seconds=9)
+        s.insert(1, {**s[5], "id": "shot-9", "seconds": 5})
+        s[-1].update(line="", speaker="", see="draw")
+        s[4].update(see="draw", picture="x", caption="")
+        self.dr.write("drama.json", ds.tidy(self.d, "zh", "kling"))
+        self.dr.write("files.json", FILES)
+        tips = self.tips()
+        self.assertEqual([x["id"] for x in tips], ["long-shot-3", "film-shot-9", "remember", "files-1-2"])
+        self.assertIn("{shot-3} stays on one picture for 9 seconds", tips[0]["text"])
+        self.assertEqual((tips[0]["usd"], tips[1]["usd"], tips[3]["usd"]), (0, -0.84, None))
+        self.assertIn("file-1, file-2", tips[3]["words"])
+        # A page's picture is not missed.
+        self.dr.write("files.json", [FILES[0], {**FILES[1], "page": True}])
+        self.assertEqual(self.tips()[3]["id"], "files-1")
+        self.dr.write("files.json", FILES)
+        ds.tip(self.dr, "long-shot-3", False)
+        self.assertEqual(shot_of(self.dr.script(), "shot-3")["seconds"], 4)
+        ds.tip(self.dr, "remember", True)
+        self.assertEqual([x["id"] for x in self.tips()], ["film-shot-9", "files-1-2"])
+        self.assertFalse(ds.view(self.dr)["advice"]["looked"])
+        self.dr.undo()
+        self.assertIn("long-shot-3", [x["id"] for x in self.tips()])
+
+    def test_the_ais_tips_are_made_with_one_click_while_they_fit(self):
+        text = {**{k: v for k, v in shot_of(self.d, "shot-4").items() if k not in ("own", "phone", "from", "key", "screens")}, "id": "new", "after": "shot-6", "big": "周三 八折"}
+        reply = {"good": "好开头", "tips": [
+            {"text": "{shot-2} is long.", "change": {"shots": [{"id": "shot-2", "line": "花钱让人答题。", "after": ""}]}},
+            {"text": "Say it again.", "change": {"shots": [text]}},
+            {"text": "No such person.", "change": {"shots": [{"id": "shot-1", "characters": ["ghost"], "after": ""}]}},
+            {"text": "Nothing.", "change": {"shots": []}},
+        ]}
+        ds.keep_advice(self.dr, reply, self.d)
+        v = ds.view(self.dr)["advice"]
+        self.assertEqual((v["good"], v["looked"], [x["id"] for x in v["tips"]]), ("好开头", True, ["ai-1", "ai-2"]))
+        # Another shot was changed meanwhile: both still fit. Its own shot was: that one is gone.
+        d = self.dr.script()
+        d["shots"][0]["sound"] = "wind"
+        self.dr.save_script(d)
+        self.assertEqual(len(self.tips()), 2)
+        ds.tip(self.dr, "ai-2", False)
+        self.assertEqual(self.dr.script()["shots"][-1]["big"], "周三 八折")
+        self.dr.undo()
+        d["shots"][1]["line"] = "朋友说了别的。"
+        self.dr.save_script(d)
+        self.assertEqual([x["id"] for x in self.tips()], ["ai-2"])
+        with self.assertRaises(ds.Problem):
+            ds.tip(self.dr, "ai-1", False)
+
+    def test_the_reviewer_gets_lengths_prices_and_the_text(self):
+        import advise_drama as ad
+
+        sent = []
+        os.environ["ANTHROPIC_API_KEY"] = "test"
+        self.addCleanup(os.environ.pop, "ANTHROPIC_API_KEY", None)
+        old = gs.call_api
+        gs.call_api = lambda client, params: sent.append(params) or {"model": params["model"], "stop_reason": "end_turn", "content": [{"type": "text", "text": '{"good":"x","tips":[]}'}], "usage": {"input_tokens": 1, "output_tokens": 1}}
+        self.addCleanup(setattr, gs, "call_api", old)
+        here = HERE.parent.parent / "prompts"
+        r = ad.run({"drama": self.d, "lengths": {"shot-1": 4.2}, "usd": {"shot-1": 0.84}, "material": "周三八折", "model": "claude-opus-5-5"}, str(here / "drama.md"), str(here / "drama_advice.md"), lambda t: None)
+        self.assertEqual(json.loads(r["reply_json"])["good"], "x")
+        told = sent[0]["messages"][0]["content"]
+        for part in ('"lasts": 4.2, "usd": 0.84', "周三八折", '"number": 2'):
+            self.assertIn(part, told)
+
 if __name__ == "__main__":
     unittest.main()

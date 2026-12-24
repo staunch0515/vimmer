@@ -153,6 +153,9 @@ const EXTENSIONS: Record<AssetKind, string[]> = {
 /** Every extension a project can hold, for the import dialog. */
 export const MEDIA_EXTENSIONS: string[] = Object.values(EXTENSIONS).flat();
 
+/** Every extension the box a video starts from takes (`kind` in drama_material.rs). */
+export const MATERIAL_EXTENSIONS: string[] = [...EXTENSIONS.image, "heic", "heif", ...EXTENSIONS.video, "mkv", "avi", "mts", "m2ts", "flv", "wmv", "mpg", "mpeg", "3gp", "txt", "md", "csv", "tsv", "xlsx", "xlsm", "xls", "ods"];
+
 /** The kind of a file by its name, or null for something a timeline cannot use. */
 export const kindOfFile = (name: string): AssetKind | null => {
   const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";

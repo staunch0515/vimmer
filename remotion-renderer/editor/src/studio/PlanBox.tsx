@@ -1,13 +1,16 @@
 // The one box a video starts from, on Home and in a project whose storyboard is still to be
-// written: a text of any kind, and "Plan the video". The AI then chooses for every shot what is
-// seen and who speaks; all of it is changed on the storyboard (DramaPage.tsx).
-import { useEffect, useState } from "react";
+// written: a text of any kind, the user's own pictures and clips, web pages, tables and finished
+// videos, mixed freely, an optional style, and "Plan the video". The AI then chooses for every
+// shot what is seen and who speaks; all of it is changed on the storyboard (DramaPage.tsx).
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useOtherAi } from "../otherAi";
 import { errorText, useStudioApi } from "./api";
-import { dramaApi, scriptSeconds, type Format, type PlanRequest } from "./drama";
-import { keepText, keptText } from "./draft";
+import { addresses, asAddress, boxTokens, dramaApi, scriptSeconds, wishOf, type BoxItem, type Format, type OwnStyle, type PlanRequest } from "./drama";
+import { keepItems, keepText, keptItems, keptText } from "./draft";
+import { takeDrops } from "./drops";
 import { formatUsd } from "./format";
 import { guessLang } from "./GenerateDialog";
+import { FIRST_STYLES, STYLES, type StyleTile } from "./styles";
 import type { Lang } from "./types";
 
 const LANGS: { value: Lang; label: string }[] = [
@@ -15,6 +18,18 @@ const LANGS: { value: Lang; label: string }[] = [
   { value: "ja", label: "Japanese" },
   { value: "en", label: "English" },
 ];
+const LENGTHS = [15, 30, 45, 60, 90];
+/** `MAX_FILES` in drama_material.rs. */
+const MOST = 24;
+/** A text shorter than this leaves questions open. */
+const SHORT = 80;
+const KIND = { image: "Picture", video: "Clip", table: "Table", page: "Web page" };
+
+/** A page's host, a file's name. */
+const shortName = (source: string): string => {
+  const parts = source.replace(/^https?:\/\//, "").split(/[\\/]/).filter(Boolean);
+  return (source.startsWith("http") ? parts[0] : parts.at(-1)) ?? source;
+};
 
 type Props = {
   /** What was asked for before, when planning it did not work. */
@@ -24,69 +39,219 @@ type Props = {
   onPlan: (request: PlanRequest) => Promise<void>;
 };
 
+const Tile = ({ tile, on, busy, onPick, onRemove }: { tile: StyleTile; on: boolean; busy: boolean; onPick: () => void; onRemove?: () => void }) => (
+  <div className="plan-tile-wrap">
+    <button type="button" className="plan-tile" aria-pressed={on} disabled={busy} data-plan-style={tile.id || "auto"} onClick={onPick}>
+      <span className="plan-rhythm" aria-hidden>{tile.shots.map(([see, w], n) => <i key={n} className={see} style={{ flexGrow: w }} />)}</span>
+      <b>{tile.name}</b>
+      <span>{tile.hint}</span>
+    </button>
+    {onRemove && <button type="button" className="plan-tile-x" disabled={busy} aria-label={`Remove the style ${tile.name}`} onClick={onRemove}>×</button>}
+  </div>
+);
+
 export const PlanBox = ({ before, busy, onPlan }: Props) => {
   const api = useStudioApi();
   const other = useOtherAi();
   const [text, write] = useState(() => before?.material || keptText("drama"));
+  const [items, setItems] = useState<BoxItem[]>(keptItems);
+  const [looking, setLooking] = useState<{ source: string; name: string }[]>([]);
+  const [address, setAddress] = useState<string | null>(null);
   const [follow, setFollow] = useState(before?.follow ?? false);
   const [chosen, setChosen] = useState<Lang | null>(before?.language ?? null);
   const [seconds, setSeconds] = useState(before?.seconds ?? 45);
   const [format, setFormat] = useState<Format>(before?.format ?? "portrait");
+  const [style, setStyle] = useState(before?.style ?? "");
+  const [mine, setMine] = useState<OwnStyle[]>([]);
+  const [all, setAll] = useState(() => STYLES.findIndex((s) => s.id === before?.style) >= FIRST_STYLES);
+  const [who, setWho] = useState(() => keptText("drama-who"));
+  const [remember, setRemember] = useState(() => keptText("drama-remember"));
   const [usd, setUsd] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const language = chosen ?? (text.trim() ? guessLang(text) : "zh");
-  const setText = (t: string) => {
+  const textNow = useRef(text);
+  const setText = useCallback((t: string) => {
+    textNow.current = t;
     write(t);
     keepText("drama", t);
-  };
+  }, []);
+  const itemsNow = useRef(items);
+  const change = useCallback((next: (items: BoxItem[]) => BoxItem[]) => {
+    itemsNow.current = next(itemsNow.current);
+    setItems(itemsNow.current);
+    keepItems(itemsNow.current);
+  }, []);
+  const tokens = boxTokens(items);
   useEffect(() => {
-    const t = window.setTimeout(() => void dramaApi.writeEstimate(text, follow).then(setUsd, () => setUsd(null)), 250);
+    const t = window.setTimeout(() => void dramaApi.writeEstimate(text, follow, tokens).then(setUsd, () => setUsd(null)), 250);
     return () => window.clearTimeout(t);
-  }, [text, follow]);
+  }, [text, follow, tokens]);
+  useEffect(() => void dramaApi.styles().then(setMine, (e) => setError(errorText(e))), []);
 
-  const addFile = async () => {
+  /** What was taken out while it was still being looked at. */
+  const taken = useRef(new Set<string>());
+  const pending = useRef(new Set<string>());
+  const add = useCallback(
+    async (sources: string[]) => {
+      const fresh = [...new Set(sources)].filter((s) => !pending.current.has(s) && !itemsNow.current.some((i) => i.source === s));
+      const room = Math.max(0, MOST - itemsNow.current.length - pending.current.size);
+      setError(fresh.length > room ? `The box holds ${MOST} files and pages. The rest was left out.` : null);
+      const problems: string[] = [];
+      await Promise.all(
+        fresh.slice(0, room).map(async (source) => {
+          taken.current.delete(source);
+          pending.current.add(source);
+          setLooking((l) => [...l, { source, name: shortName(source) }]);
+          try {
+            const { text: words, ...found } = await dramaApi.look(source);
+            if (taken.current.has(source)) return;
+            if (found.kind === "text") setText((textNow.current.trim() ? `${textNow.current.trimEnd()}\n\n` : "") + (words ?? ""));
+            else change((now) => [...now, { ...found, kind: found.kind as BoxItem["kind"], learn: false }]);
+          } catch (e) {
+            if (!taken.current.has(source)) problems.push(errorText(e));
+          } finally {
+            pending.current.delete(source);
+            setLooking((l) => l.filter((x) => x.source !== source));
+          }
+        }),
+      );
+      if (problems.length) setError(problems.join("\n"));
+    },
+    [change, setText],
+  );
+  const locked = useRef(busy);
+  locked.current = busy;
+  useEffect(() => takeDrops((on) => api.onFilesDropped(on), (paths) => void (locked.current || add(paths)), true), [api, add]);
+
+  const addFiles = async () => {
     setError(null);
     try {
-      const file = await api.pickTextFile();
-      if (file) setText((text.trim() ? `${text.trimEnd()}\n\n` : "") + file.text);
+      await add(await api.pickMaterialFiles());
     } catch (e) {
       setError(errorText(e));
     }
   };
+  const addAddress = () => {
+    const url = asAddress(address ?? "");
+    if (!url) return setError("That is not a web address. It looks like example.com/page.");
+    setAddress(null);
+    void add([url]);
+  };
+  const unread = addresses(text).filter((u) => !items.some((i) => i.source === u) && !looking.some((l) => l.source === u)).slice(0, 3);
+  const used = items.filter((i) => !i.learn);
+  const something = !!text.trim() || used.length > 0;
+  const ask = !follow && something && text.trim().length < SHORT;
+  const ready = follow ? !!text.trim() : something;
   const plan = async () => {
-    if (!text.trim() || busy) return;
+    if (!ready || busy || looking.length) return;
     setError(null);
     try {
       // Kling speaks no Japanese.
-      await onPlan({ material: text, follow, language, seconds, format, wish: "", model: language === "ja" ? "seedance" : "kling" });
+      await onPlan({
+        material: text, follow, language, seconds, format, wish: ask ? wishOf(who, remember) : "", model: language === "ja" ? "seedance" : "kling",
+        materials: items.map(({ kind, source, name, learn }) => ({ kind, source, name, learn })), style: follow ? "" : style,
+      });
     } catch (e) {
       setError(errorText(e));
     }
+  };
+  const pickMine = (s: OwnStyle) => {
+    setStyle(s.id);
+    setFormat(s.format);
+    setSeconds(LENGTHS.reduce((a, b) => (Math.abs(b - s.seconds) < Math.abs(a - s.seconds) ? b : a)));
   };
 
   return (
     <form className="plan" data-plan onSubmit={(e) => (e.preventDefault(), void plan())}>
       <h1>What do you want people to remember?</h1>
       <div className="plan-box">
+        {(items.length > 0 || looking.length > 0) && (
+          <ul className="plan-items" data-plan-items={items.length} aria-label="Your material">
+            {items.map((i) => (
+              <li key={i.source} data-plan-item={i.kind} title={i.source}>
+                {i.thumb ? <img src={i.thumb} alt="" /> : <span className="plan-kind" aria-hidden>{i.kind === "table" ? "▦" : i.kind === "page" ? "◍" : "▣"}</span>}
+                <span className="plan-item-name"><b>{i.name}</b><span>{KIND[i.kind]}{i.note && `, ${i.note}`}</span></span>
+                {i.kind === "video" && (
+                  <select aria-label={`What ${i.name} is for`} value={i.learn ? "learn" : "use"} disabled={busy} data-plan-learn onChange={(e) => change((now) => now.map((x) => (x.source === i.source ? { ...x, learn: e.target.value === "learn" } : x)))}>
+                    <option value="use">Use its pictures</option>
+                    <option value="learn">Learn how it is built</option>
+                  </select>
+                )}
+                <button type="button" className="plan-x" disabled={busy} aria-label={`Take out ${i.name}`} onClick={() => change((now) => now.filter((x) => x.source !== i.source))}>×</button>
+              </li>
+            ))}
+            {looking.map((l) => (
+              <li key={l.source} data-plan-item="looking" role="status">
+                <span className="plan-kind"><span className="spinner" aria-hidden /></span>
+                <span className="plan-item-name"><b>{l.name}</b><span>{/^https?:/.test(l.source) ? "Reading the page…" : "Looking…"}</span></span>
+                <button type="button" className="plan-x" aria-label={`Take out ${l.name}`} onClick={() => (taken.current.add(l.source), pending.current.delete(l.source), setLooking((x) => x.filter((y) => y.source !== l.source)))}>×</button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
           aria-label="What the video is about"
           data-plan-text
-          placeholder={follow ? "Paste your script. Write lines as “Name: words”." : "Say what the video is about, or paste any text: an announcement, an article, notes. You can also say who it is for and what should happen in it."}
+          placeholder={follow ? "Paste your script. Write lines as “Name: words”." : items.length ? "Anything to add? What happened, what is on offer, who it is for. You can leave this empty." : "Say what the video is about, or paste any text: an announcement, an article, notes. You can also say who it is for and what should happen in it."}
           maxLength={20000}
           disabled={busy}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            // An address alone is a page to read, not a text.
+            const url = e.clipboardData.getData("text").trim();
+            if (/^https?:\/\/\S+$/.test(url) && asAddress(url)) (e.preventDefault(), void add([url]));
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), void plan());
           }}
         />
+        {address !== null && (
+          <div className="plan-row">
+            <input autoFocus className="plan-address" value={address} placeholder="example.com/page" aria-label="Web address" data-plan-address onChange={(e) => setAddress(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.preventDefault(), addAddress());
+                if (e.key === "Escape") (e.stopPropagation(), setAddress(null));
+              }} />
+            <button type="button" className="btn" disabled={!address.trim()} data-plan-read onClick={addAddress}>Read this page</button>
+            <button type="button" className="btn ghost" onClick={() => setAddress(null)}>Cancel</button>
+          </div>
+        )}
+        {unread.length > 0 && !busy && (
+          <div className="plan-row">
+            {unread.map((u) => <button key={u} type="button" className="btn small" data-plan-unread title={u} onClick={() => void add([u])}>Read {u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)} too</button>)}
+          </div>
+        )}
         <div className="plan-row">
-          <button type="button" className="btn" disabled={busy} data-plan-file onClick={() => void addFile()}>Add a text file…</button>
+          <button type="button" className="btn" disabled={busy} data-plan-file onClick={() => void addFiles()}>Add files…</button>
+          <button type="button" className="btn" disabled={busy} data-plan-page onClick={() => (setError(null), setAddress((a) => a ?? ""))}>Add a web page…</button>
+          {!items.length && <span className="dim small-text plan-hint">Photos, clips, a finished video, a table, a text. Or drop them here.</span>}
           <span className="spacer" />
-          <span className="dim small-text" data-plan-usd>{other ? `${other.model} plans it, at its own price` : `Planning uses about ${formatUsd(usd ?? 0)} of Claude credit`}</span>
-          <button type="submit" className="btn primary" disabled={!text.trim() || busy} data-plan-go>{busy ? "Planning…" : "Plan the video"}</button>
+          <button type="submit" className="btn primary" disabled={!ready || busy || looking.length > 0} data-plan-go>{busy ? "Planning…" : "Plan the video"}</button>
         </div>
       </div>
+      {ask && (
+        <div className="plan-ask" data-plan-ask>
+          <label className="field"><span className="field-label">Who is it for? <span className="dim">Optional</span></span><input value={who} maxLength={200} disabled={busy} placeholder="For example: families living nearby" data-plan-who onChange={(e) => (setWho(e.target.value), keepText("drama-who", e.target.value))} /></label>
+          <label className="field"><span className="field-label">What should they remember? <span className="dim">Optional</span></span><input value={remember} maxLength={300} disabled={busy} placeholder="For example: Wednesdays, 20% off everything" data-plan-remember onChange={(e) => (setRemember(e.target.value), keepText("drama-remember", e.target.value))} /></label>
+        </div>
+      )}
+      {!follow && (
+        <div className="plan-styles">
+          <div className="plan-styles-head"><b>Style</b> <span className="dim">Optional. It mixes the first storyboard; everything can be changed later.</span></div>
+          <div className="plan-tiles" role="group" aria-label="Style">
+            {STYLES.slice(0, all ? undefined : FIRST_STYLES).map((s) => <Tile key={s.id} tile={s} on={style === s.id} busy={busy} onPick={() => setStyle(s.id)} />)}
+            {mine.map((s) => (
+              <Tile key={s.id} tile={{ ...s, hint: `Yours, ${s.shots.length} shots in ${Math.round(s.seconds)} s` }} on={style === s.id} busy={busy} onPick={() => pickMine(s)}
+                onRemove={() => {
+                  if (style === s.id) setStyle("");
+                  void dramaApi.removeStyle(s.id).then(setMine, (e) => setError(errorText(e)));
+                }} />
+            ))}
+            {!all && <button type="button" className="plan-tile more" disabled={busy} data-plan-more-styles onClick={() => setAll(true)}><b>More styles</b><span>Photo story, a product, tips, invitation, voices</span></button>}
+          </div>
+        </div>
+      )}
       <div className="plan-row plan-options">
         <select aria-label="What your text is" value={follow ? "follow" : "free"} disabled={busy} data-plan-follow onChange={(e) => setFollow(e.target.value === "follow")}>
           <option value="free">Let Vimmer write it</option>
@@ -96,7 +261,7 @@ export const PlanBox = ({ before, busy, onPlan }: Props) => {
           <span className="dim small-text" data-plan-length>{text.trim() ? `About ${scriptSeconds(text, language)} seconds, as long as your script` : "As long as your script"}</span>
         ) : (
           <select aria-label="Length" value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>
-            {[15, 30, 45, 60, 90].map((s) => <option key={s} value={s}>About {s} seconds</option>)}
+            {LENGTHS.map((s) => <option key={s} value={s}>About {s} seconds</option>)}
           </select>
         )}
         <select aria-label="Shape" value={format} disabled={busy} data-plan-format onChange={(e) => setFormat(e.target.value as Format)}>
@@ -106,7 +271,7 @@ export const PlanBox = ({ before, busy, onPlan }: Props) => {
         <select aria-label="Language of the video" value={language} disabled={busy} data-plan-language onChange={(e) => setChosen(e.target.value as Lang)}>
           {LANGS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
         </select>
-        <span className="dim small-text">Nothing is drawn or filmed before you see the storyboard and its price.</span>
+        <span className="dim small-text" data-plan-usd>{other ? `${other.model} plans it, at its own price.` : `Planning uses about ${formatUsd(usd ?? 0)} of Claude credit.`} Nothing is drawn or filmed before you see the storyboard and its price.</span>
       </div>
       {error && <div className="st-result bad" role="alert" style={{ whiteSpace: "pre-wrap" }}><div>{error}</div></div>}
     </form>

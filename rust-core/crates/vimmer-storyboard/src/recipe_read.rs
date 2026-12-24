@@ -264,10 +264,31 @@ pub fn read_saved_page(l: &Loaded, html: &str, url: &str) -> Source {
     s
 }
 
-/// The rows of a table file (CSV; Excel and OpenDocument with `calamine`): column name → text.
-pub fn table_rows(r: &Recipe, file: &Path) -> Result<Vec<Map<String, Value>>, String> {
+/// An Excel day number as a date (`2026-12-25`, with ` 14:30` when it has a time).
+fn excel_date(serial: f64) -> String {
+    let minutes = (serial * 1440.0).round() as i64;
+    let (days, m) = (minutes.div_euclid(1440), minutes.rem_euclid(1440));
+    // Civil date from the days since 1970-01-01 (serial 25569), in 400-year eras from March 1st.
+    let z = days - 25569 + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, mo) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let date = format!("{:04}-{mo:02}-{d:02}", yoe + era * 400 + i64::from(mo <= 2));
+    match m {
+        0 => date,
+        // Before 1900: a time of day alone.
+        _ if days == 0 => format!("{:02}:{:02}", m / 60, m % 60),
+        _ => format!("{date} {:02}:{:02}", m / 60, m % 60),
+    }
+}
+
+/// The cells of a table file as text, row by row: CSV or TSV; Excel and OpenDocument (`sheet`, or
+/// the first one).
+pub fn table_grid(sheet: Option<&str>, file: &Path) -> Result<Vec<Vec<String>>, String> {
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    let grid: Vec<Vec<String>> = match ext.as_str() {
+    Ok(match ext.as_str() {
         "csv" | "txt" | "tsv" => {
             let text = std::fs::read_to_string(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
             if ext == "tsv" {
@@ -280,7 +301,7 @@ pub fn table_rows(r: &Recipe, file: &Path) -> Result<Vec<Map<String, Value>>, St
             use calamine::{open_workbook_auto, Reader};
             let mut book = open_workbook_auto(file).map_err(|e| format!("cannot open {}: {e}", file.display()))?;
             let names = book.sheet_names().to_vec();
-            let sheet = match &r.input.sheet {
+            let sheet = match sheet {
                 Some(s) => names.iter().find(|n| n.trim() == s.trim()).cloned().ok_or_else(|| format!("{} has no sheet `{s}` (it has {})", file.display(), names.join(", ")))?,
                 None => names.first().cloned().ok_or_else(|| format!("{} has no sheets", file.display()))?,
             };
@@ -290,6 +311,7 @@ pub fn table_rows(r: &Recipe, file: &Path) -> Result<Vec<Map<String, Value>>, St
                 .map(|row| {
                     row.iter()
                         .map(|c| match c {
+                            calamine::Data::DateTime(t) if t.is_datetime() => excel_date(t.as_f64()),
                             calamine::Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
                             other => other.to_string(),
                         })
@@ -298,7 +320,12 @@ pub fn table_rows(r: &Recipe, file: &Path) -> Result<Vec<Map<String, Value>>, St
                 .collect()
         }
         other => return Err(format!("{}: a .{other} file is not a table (csv, xlsx, xls, ods)", file.display())),
-    };
+    })
+}
+
+/// The rows of a table file ([`table_grid`]): column name → text.
+pub fn table_rows(r: &Recipe, file: &Path) -> Result<Vec<Map<String, Value>>, String> {
+    let grid = table_grid(r.input.sheet.as_deref(), file)?;
     let header_at = r.input.header_row.unwrap_or(1).max(1) - 1;
     let header: Vec<String> = grid.get(header_at).cloned().unwrap_or_default().iter().map(|h| h.trim().to_string()).collect();
     if header.iter().all(String::is_empty) {
@@ -716,3 +743,14 @@ fn typed(f: &Field, v: Value, dir: &Path, page_url: Option<&str>) -> Option<Valu
 #[cfg(test)]
 #[path = "recipe_read_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod table_tests {
+    #[test]
+    fn excel_days_are_dates() {
+        assert_eq!(super::excel_date(46381.0), "2026-12-25");
+        assert_eq!(super::excel_date(45351.0), "2024-02-29");
+        assert_eq!(super::excel_date(46381.604166666664), "2026-12-25 14:30");
+        assert_eq!(super::excel_date(0.75), "18:00");
+    }
+}

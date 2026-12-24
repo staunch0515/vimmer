@@ -1,8 +1,9 @@
+// Files are looked at by their name's end; an address with "broken" cannot be read.
 // The storyboard's commands for the mocked shell (app-dev.tsx): in memory, nothing is sent.
 // A character or prop called "bad" and a line with "wrong" are found wrong when checked.
 // A key "poor" has an empty balance; a line with "refuse" is refused by the content check.
 import { emit } from "@tauri-apps/api/event";
-import { NARRATOR, asFilmed, stageOf, type DramaChange, type DramaItem, type DramaRunArgs, type DramaScript, type DramaStage, type DramaView, type DramaWriteArgs, type Format, type Much } from "./drama";
+import { NARRATOR, asFilmed, stageOf, type DramaChange, type DramaItem, type DramaRunArgs, type DramaScript, type DramaStage, type DramaView, type DramaWriteArgs, type Format, type Looked, type Much, type OwnFile, type OwnStyle, type Tip } from "./drama";
 import type { ProjectSummary } from "./types";
 
 const RATE = { kling: 0.168, seedance: 0.473 };
@@ -15,7 +16,10 @@ export const createFakeDrama = (create: (format: Format) => Promise<ProjectSumma
   let running = false;
   let writing: string | null = null;
   const empty = new Map<string, ProjectSummary>();
-  const dramas = new Map<string, { project: ProjectSummary; script: DramaScript; earlier: DramaScript[]; follow: boolean; made: Map<string, { text: string; state: DramaItem["state"]; why?: string; check?: DramaItem["check"] }>; built: boolean; timeline: boolean; material: string }>();
+  const dramas = new Map<string, { project: ProjectSummary; script: DramaScript; earlier: DramaScript[]; follow: boolean; made: Map<string, { text: string; state: DramaItem["state"]; why?: string; check?: DramaItem["check"] }>; built: boolean; timeline: boolean; material: string; from: string[]; files: OwnFile[]; tips: Tip[]; good: string; looked: boolean; advising: boolean }>();
+  let styles: OwnStyle[] = [];
+  const pictureOf = (source: string): OwnFile["kind"] => (/\.(mp4|mov|m4v|webm|mkv)$/i.test(source) ? "video" : "image");
+  const own = (sources: { source: string; name: string }[], had = 0): OwnFile[] => sources.map((m, n) => ({ id: `file-${had + n + 1}`, file: pictureOf(m.source) === "video" ? "assets/clips/life-tone-4s.mp4" : "assets/sample.jpeg", name: m.name, kind: pictureOf(m.source), seconds: pictureOf(m.source) === "video" ? 4 : null, about: "The shop from the street", used: 0 }));
   const plain = (x?: DramaScript["shots"][number]) => x && [x.picture, x.characters, x.props];
   /** A clip is also made from what is done and said in it. */
   const acted = (x?: DramaScript["shots"][number]) => x && [x.action, x.speaker === NARRATOR ? "" : x.line, x.seconds];
@@ -46,6 +50,7 @@ export const createFakeDrama = (create: (format: Format) => Promise<ProjectSumma
       return { usd: up(left), filmed: f.shots.filter((x) => x.see === "film").length, on: f.shots.every((x, n) => x.see === s.shots[n].see), why: null };
     };
     return {
+      from: d.from, files: d.files.map((f) => ({ ...f, used: s.shots.filter((x) => x.see === "own" && x.own === f.file).length })), advice: { good: d.good, looked: d.looked, tips: d.tips }, advising: d.advising,
       dir, drama: s, seconds, lengths, length: s.shots.reduce((n, x) => n + x.seconds, 0), amounts: { none: amount("none"), key: amount("key"), all: amount("all") }, items, price: { cast: price("cast"), pictures: price("pictures"), shots: price("shots") }, sentUsd: Math.round(sent * 100) / 100, built: d.built, timeline: d.timeline, material: d.material, running, canUndo: d.earlier.length > 0, follow: d.follow, leftOut: d.follow ? ["答对的人", "才真的记住你"] : null,
       models: (["kling", "seedance"] as const).map((id) => ({ id, label: id === "kling" ? "Kling 3.0 Pro" : "Seedance 2.5", usdPerSecond: RATE[id], usd: up(RATE[id] * seconds), speaks: id === "seedance" || s.language !== "ja" })),
     };
@@ -108,10 +113,57 @@ export const createFakeDrama = (create: (format: Format) => Promise<ProjectSumma
   const commands = {
     drama_key_state: () => !!key,
     drama_set_key: (a: Args) => !!(key = a.key.trim()),
-    drama_write_estimate: (a: Args) => ((a.material.length + 1500) * 5 + 6000 * 25) / 1e6,
+    drama_write_estimate: (a: Args) => ((a.material.length + (a.tokens ?? 0) + 1500) * 5 + 6000 * 25) / 1e6 + 0.1,
+    drama_material_look: async (a: Args): Promise<Looked> => {
+      const s = a.source as string;
+      await new Promise((r) => window.setTimeout(r, stepMs));
+      const base = { source: s, name: s.split("/").pop()!, seconds: null, thumb: null, note: "", text: null, tokens: 350 };
+      if (/^https?:/.test(s)) {
+        if (s.includes("broken")) throw new Error("The page could not be read: the site did not answer.");
+        return { ...base, kind: "page", name: "Red Mall: spring sale", note: "its text, 6 pictures", tokens: 3000 };
+      }
+      if (/\.(txt|md)$/i.test(s)) return { ...base, kind: "text", text: "满300送100，1月1日到1月7日。" };
+      if (/\.(xlsx|csv)$/i.test(s)) return { ...base, kind: "table", note: "12 rows" };
+      if (/\.(mp3|wav)$/i.test(s)) throw new Error(`${base.name}: music and sound are added on the Timeline, once the video is planned.`);
+      return pictureOf(s) === "video" ? { ...base, kind: "video", seconds: 42, note: "0:42", tokens: 2400 } : { ...base, kind: "image", thumb: "/assets/sample.jpeg" };
+    },
+    drama_styles: () => styles,
+    drama_style_save: (a: Args) => {
+      const v = view(a.dir);
+      return (styles = [{ id: `mine:${styles.length + 1}`, name: a.name, shots: v.drama.shots.map((x): OwnStyle["shots"][number] => [x.see, v.lengths[x.id]]), seconds: v.length, format: v.drama.format, text: "" }, ...styles]);
+    },
+    drama_style_remove: (a: Args) => (styles = styles.filter((x) => x.id !== a.id)),
+    drama_files_add: (a: Args) => {
+      const d = dramas.get(a.dir)!;
+      d.files.push(...own((a.sources as string[]).map((source) => ({ source, name: source.split("/").pop()! })), d.files.length));
+      return view(a.dir);
+    },
+    drama_advise: async (a: Args) => {
+      const d = dramas.get(a.dir)!;
+      d.advising = true;
+      await new Promise((r) => window.setTimeout(r, stepMs * 3));
+      d.advising = false;
+      if (d.material.includes("no advice")) throw new Error("The AI broke off: the connection was lost.");
+      Object.assign(d, { looked: true, good: "It opens with a trouble every shop owner knows.", tips: [
+        { id: "ai-1", text: "{shot-5} is filmed, but nothing happens in it. A drawn picture does the same.", shots: ["shot-5"], usd: -0.67, words: null, ai: true },
+        { id: "remember", text: "What people should remember is not on the screen near the end.", shots: ["shot-6"], usd: null, words: "Near the end, show what people must remember in large words.", ai: false },
+      ] satisfies Tip[] });
+      // The folder may have another name by now (`moved`).
+      return view([...dramas].find(([, x]) => x === d)![0]);
+    },
+    drama_tip: (a: Args) => {
+      const d = dramas.get(a.dir)!;
+      if (!a.drop) {
+        d.earlier.push(d.script);
+        d.script = { ...d.script, shots: d.script.shots.map((x) => (x.id === "shot-5" ? { ...x, see: "draw", key: false } : x)) };
+      }
+      d.tips = d.tips.filter((t) => t.id !== a.tip);
+      return view(a.dir);
+    },
     drama_write: async (a: Args) => {
       const w = a.args as DramaWriteArgs;
       writing = w.dir;
+      if (w.materials?.length) void emit("drama-planning", { dir: w.dir, message: "Looking at your files: 1 of 2…" });
       await new Promise((r) => window.setTimeout(r, stepMs * 4));
       writing = null;
       if (w.material.includes("fail")) throw new Error("The AI broke off: the connection was lost.");
@@ -130,9 +182,11 @@ export const createFakeDrama = (create: (format: Format) => Promise<ProjectSumma
           shot(6, { see: "draw", about: "店里坐满了人，热气腾腾。", seconds: 4, picture: "the shop is full of guests", speaker: NARRATOR, line: "从那天起，店里坐满了人。" }),
         ],
       };
+      const files = own((w.materials ?? []).filter((m) => !m.learn && (m.kind === "image" || m.kind === "video")));
+      if (files.length) Object.assign(script.shots[4], { see: "own", key: false, own: files[0].file, characters: [], picture: "", action: "" });
       const project = empty.get(w.dir)!;
       empty.delete(w.dir);
-      dramas.set(w.dir, { project, script, earlier: [], follow: w.follow, made: new Map(), built: false, timeline: false, material: w.material });
+      dramas.set(w.dir, { project, script, earlier: [], follow: w.follow, made: new Map(), built: false, timeline: false, material: w.material, from: (w.materials ?? []).map((m) => m.name), files, tips: [], good: "", looked: false, advising: false });
       return view(w.dir);
     },
     drama_new: async (a: Args) => {
@@ -150,7 +204,7 @@ export const createFakeDrama = (create: (format: Format) => Promise<ProjectSumma
       return view(a.dir);
     },
     drama_undo: (a: Args) => ((dramas.get(a.dir)!.built = false), (dramas.get(a.dir)!.script = dramas.get(a.dir)!.earlier.pop()!), view(a.dir)),
-    drama_ai_estimate: (a: Args) => ({ changeUsd: 0.136 + a.chars * 2e-6, checkUsd: 0.034 }),
+    drama_ai_estimate: (a: Args) => ({ changeUsd: 0.136 + a.chars * 2e-6, checkUsd: 0.034, adviceUsd: 0.1 }),
     // Changes the second shot's line, whatever is asked; "?" gets a question back.
     drama_change: async (a: Args): Promise<DramaChange> => {
       await new Promise((r) => window.setTimeout(r, stepMs));

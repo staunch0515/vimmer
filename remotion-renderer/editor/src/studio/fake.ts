@@ -1232,6 +1232,7 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
     fileUrl: (path) => path,
     pickTimelineFile: async () => "/Users/you/old/product-demo.timeline.json",
     pickMediaFiles: async () => ["/assets/brand/logo.png", "/assets/clips/gradients-2s.mp4"],
+    pickMaterialFiles: async () => ["/assets/brand/logo.png", "/assets/clips/gradients-2s.mp4", "/Users/you/sale.xlsx"],
     pickVideoFile: async () => "/assets/clips/life-tone-4s.mp4",
     pickTextFile: async () => ({ name: "sea.txt", text: SAMPLE_TEXT }),
     pickFolder: async () => "/Users/you/Movies/Vimmer",

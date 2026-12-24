@@ -346,7 +346,7 @@ const SavedPanel = ({ saved, onClose }: { saved: SavedTemplate; onClose: () => v
       <div className="st-form" data-save-template-done>
         <p>
           “{saved.template.name}” is in <b>My templates</b>: {saved.fields} {saved.fields === 1 ? "field" : "fields"}
-          {saved.groups > 0 && `, ${saved.groups} repeated or optional ${saved.groups === 1 ? "part" : "parts"}`}. Use it from <b>From a template…</b> on the projects screen, like any
+          {saved.groups > 0 && `, ${saved.groups} repeated or optional ${saved.groups === 1 ? "part" : "parts"}`}. Use it from <b>More → Fill in a template…</b> on the projects screen, like any
           other template.
         </p>
         {saved.notes.map((n) => (

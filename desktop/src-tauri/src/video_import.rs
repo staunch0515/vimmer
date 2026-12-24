@@ -813,7 +813,7 @@ fn home_cache(app: &AppHandle) -> PathBuf {
     }
 }
 
-fn analyse_env(app: &AppHandle) -> AnalyseEnv {
+pub(crate) fn analyse_env(app: &AppHandle) -> AnalyseEnv {
     let ffmpeg = crate::prefs::ffmpeg();
     let (whisper, whisper_missing) = match crate::prefs::whisper() {
         Ok(mut w) => {

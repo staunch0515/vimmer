@@ -13,12 +13,15 @@ that are not filmed are spoken by the timeline's own free narration. The video c
 at any time: what is not filmed yet shows its still, what is not drawn yet its words (the sample).
 
 The drama lives in its project folder: `drama/drama.json` (the script), `drama/source.json` (the
-text it was made from), `drama/state.json` (every job sent, with its price), `assets/drama/` (the pictures and shots).
+text it was made from), `drama/files.json` (the user's own files given with it), `drama/advice.json`
+(what the AI would change), `drama/state.json` (every job sent, with its price), `assets/drama/` (the pictures and shots).
 
     drama_shots.py take  --dir PROJECT < reply.json   check an AI reply or an edit, save it
     drama_shots.py view  --dir PROJECT                what is made, what is not, what it costs
     drama_shots.py change --dir PROJECT < reply.json  what an AI reply to "change this" would make of
                                                       it (`change_drama.py`); nothing is saved
+    drama_shots.py advise --dir PROJECT < reply.json  keep what the AI would change (`advise_drama.py`)
+    drama_shots.py tip   --dir PROJECT --tip ID [--drop]  make such a change, or put it away
     drama_shots.py undo  --dir PROJECT                back to the script before the last save
     drama_shots.py run   --dir PROJECT --stage cast|pictures|shots --limit USD [--again ID | --only ID,ID]
                          [--check] [--ffmpeg F] [--whisper F --whisper-model F]
@@ -328,6 +331,10 @@ def tidy(raw, language, model, before=None, form=None):
             show = round(float(s.get("show") or 0), 1)
         except (TypeError, ValueError):
             show = 0
+        try:
+            start = max(0, round(float(s.get("from") or 0), 2))
+        except (TypeError, ValueError):
+            start = 0
         own = str(s.get("own") or "")
         if own and not OWN_FILE.fullmatch(own):
             raise Problem(f"{what}: {own} is not a picture or clip of this project.")
@@ -358,6 +365,8 @@ def tidy(raw, language, model, before=None, form=None):
             # The user's own picture or clip; `phone`: a phone's screen, shown in its frame.
             "own": own,
             "phone": bool(s.get("phone")),
+            # Where the shot starts in the user's clip, in seconds.
+            "from": start if CLIP.search(own) else 0,
             "big": _big(s, what),
             "points": points,
             "speaker": speaker,
@@ -384,6 +393,46 @@ def tidy(raw, language, model, before=None, form=None):
         "places": places,
         "shots": out,
     }
+
+
+def named(raw, files, strict=False):
+    """The AI's shots with the user's files by their paths instead of ids, inside a clip's length.
+    An id that does not exist: a Problem when `strict`, else a shot whose file the user chooses."""
+    known = {f["id"]: f for f in files or []}
+    shots = []
+    for n, s in enumerate(raw.get("shots") or [], 1) if isinstance(raw, dict) and isinstance(raw.get("shots"), list) else []:
+        s = dict(s)
+        own = str(s.get("own") or "")
+        f = known.get(own)
+        if f:
+            s["own"] = f["file"]
+            if f["kind"] == "video":
+                s.update(inside(s, f.get("seconds") or 0), phone=False)
+        elif not own and "id" in s:
+            # A file the AI was not told of: what the shot has stays.
+            for k in ("own", "phone", "from"):
+                s.pop(k, None)
+        elif own and not own.startswith("assets/"):
+            if strict:
+                raise Problem(f"There is no file {own}.")
+            s["own"] = ""
+        shots.append(s)
+    return {**raw, "shots": shots} if shots else raw
+
+
+def inside(s, length):
+    """`from`, `seconds` and `show` of a shot of a clip, so that the clip does not run out."""
+    try:
+        start, wanted = max(0.0, float(s.get("from") or 0)), float(s.get("show") or 0) or float(s.get("seconds") or 4)
+    except (TypeError, ValueError):
+        start, wanted = 0.0, 4.0
+    if length <= 0:
+        return {"from": round(start, 2)}
+    if start > length - 0.5:
+        start = 0.0
+    wanted = max(0.5, min(wanted, length - start))
+    whole = math.ceil(round(wanted, 2))
+    return {"from": round(start, 2), "seconds": whole, "show": 0 if whole - wanted < 0.05 else math.floor(wanted * 10 + 1e-6) / 10}
 
 
 def changed(d, reply, used=()):
@@ -601,6 +650,21 @@ class Drama:
             self.write(f"earlier/{(int(kept[-1].stem) if kept else 0) + 1:04}.json", before)
         self.write("drama.json", d)
 
+    def user_files(self):
+        """The user's own files given for the video: id, file, name, kind, seconds, what is seen
+        (`about`) and said in them."""
+        return self._read("files.json") or []
+
+    def take(self, raw):
+        """The writer's script with the user's files by path; what it saw in them is kept."""
+        files = self.user_files()
+        if not files or not isinstance(raw, dict):
+            return raw
+        seen = {str(x.get("id")): str(x.get("about") or "").strip()[:300] for x in raw.get("files") or [] if isinstance(x, dict)}
+        if seen:
+            self.write("files.json", [{**f, "about": seen.get(f["id"]) or f.get("about") or ""} for f in files])
+        return named(raw, files)
+
     def _kept(self):
         return sorted((self.dir / "earlier").glob("[0-9]*.json"))
 
@@ -733,6 +797,130 @@ def about_seconds(s, language):
     return s["show"] or s["seconds"]
 
 
+def uses(s, file):
+    return s["see"] == "own" and s["own"] == file or any(x["file"] == file for x in s.get("screens") or [])
+
+
+# ---- Advice -------------------------------------------------------------------------------------
+
+# What the page shows at once: more is noise.
+MOST_TIPS = 4
+KINDS = {"film": "filmed", "draw": "drawn pictures", "text": "text"}
+PARTS = ("characters", "props", "places", "shots")
+
+
+def left_usd(dr, d):
+    return sum(i["usd"] for i in dr.status(d) if i["state"] in PENDING)
+
+
+def base_of(d, reply):
+    """The things of `d` a tip changes, as they are now: once one is another, the tip is old. Of a
+    shot that something is put after, only that it is there."""
+    touched = {str(x.get("id")) for k in PARTS for x in reply.get(k) or []} | {str(x) for x in reply.get("remove") or []} | {str(x.get("id")) for x in reply.get("move") or []}
+    after = {str(x.get("after")) for x in (reply.get("shots") or []) + (reply.get("move") or []) if x.get("after")}
+
+    def mark(x):
+        # What is empty does not count: a later version may add empty fields.
+        full = {k: v for k, v in x.items() if v}
+        return hashlib.sha256(json.dumps(full, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    return {x["id"]: mark(x) if x["id"] in touched else "" for k in PARTS for x in d.get(k) or [] if x["id"] in touched | after}
+
+
+def keep_advice(dr, reply, snapshot):
+    """Saves what the AI said of the storyboard `snapshot`: the tips whose change can be made."""
+    tips = []
+    for t in reply.get("tips") or []:
+        change, text = t.get("change") or {}, str(t.get("text") or "").strip()[:400]
+        try:
+            change = named(change, dr.user_files(), True)
+            new = changed(snapshot, change, dr.state["jobs"])
+        except (Problem, ValueError, TypeError, AttributeError, KeyError):
+            continue
+        what = differences(snapshot, new)
+        if text and (what["changed"] or what["added"] or what["removed"] or what["moved"]):
+            tips.append({"id": f"ai-{len(tips) + 1}", "text": text, "change": change, "base": base_of(snapshot, change)})
+    dr.write("advice.json", {"good": str(reply.get("good") or "").strip()[:300], "tips": tips[:MOST_TIPS], "gone": [x for x in (dr._read("advice.json") or {}).get("gone") or [] if not x.startswith("ai-")]})
+
+
+def local_tips(d, items, lengths, files, follow):
+    """What can be told without asking anybody: `change` is made as it is, free; `words` are a
+    wish for the AI."""
+    shots, out = d["shots"], []
+    state = {i["id"]: i for i in items}
+    first = lengths[shots[0]["id"]]
+    if first > 6 and not follow:
+        out.append({"id": "opening", "text": f"The first shot takes {first:g} seconds. Most people decide in the first two whether to stay.", "shots": [shots[0]["id"]], "words": "Make the opening shorter: start with the question or the trouble."})
+    for s in shots:
+        most = 8 if s["points"] and s["see"] == "text" else 6
+        if s["see"] in ("draw", "text") and not s["line"] and lengths[s["id"]] > most:
+            out.append({"id": f"long-{s['id']}", "text": f"Shot {{{s['id']}}} stays on one picture for {lengths[s['id']]:g} seconds while nobody speaks.", "shots": [s["id"]], "change": {"shots": [{"id": s["id"], "seconds": most - 2, "show": 0}]}})
+    # A filmed shot whose people say nothing, under the narrator: the dearest of them.
+    cheap = [s for s in shots[1:-1] if s["see"] == "film" and s["speaker"] == NARRATOR and state.get(s["id"], {}).get("state") in PENDING]
+    if cheap:
+        s = max(cheap, key=lambda x: x["seconds"])
+        out.append({"id": f"film-{s['id']}", "text": f"Shot {{{s['id']}}} is filmed, but only the narrator is heard. A drawn picture may do the same.", "shots": [s["id"]], "change": {"shots": [{"id": s["id"], "see": "draw", "key": False}]}})
+    if len(shots) > 4 and not any(s["see"] == "text" for s in shots[-3:]) and not shots[-1]["caption"]:
+        out.append({"id": "remember", "text": "What people should remember is not on the screen near the end.", "shots": [shots[-1]["id"]], "words": "Near the end, show what people must remember in large words, and have it said."})
+    if not follow:
+        run = 1
+        for n in range(1, len(shots) + 1):
+            if n < len(shots) and shots[n]["see"] == shots[n - 1]["see"]:
+                run += 1
+                continue
+            kind = shots[n - 1]["see"]
+            if run > 3 and kind in ("draw", "text"):
+                a, b = shots[n - run]["id"], shots[n - 1]["id"]
+                out.append({"id": f"row-{a}-{b}", "text": f"Shots {{{a}}} to {{{b}}} are all {KINDS[kind]}. That gets tiring.", "shots": [s["id"] for s in shots[n - run : n]], "words": f"Shots {n - run + 1} to {n} are all {KINDS[kind]}: break them up with another kind of shot."})
+            run = 1
+    spare = [f for f in files if not f.get("page") and not any(uses(s, f["file"]) for s in shots)]
+    if spare:
+        names = ", ".join(f["name"] for f in spare[:3]) + (" and more" if len(spare) > 3 else "")
+        out.append({"id": "files-" + "-".join(f["id"][5:] for f in spare), "text": f"{'One of your files is' if len(spare) == 1 else f'{len(spare)} of your files are'} in no shot: {names}.", "shots": [], "words": "Use my files " + ", ".join(f["id"] for f in spare[:8]) + " where they fit, instead of drawn or filmed shots. If one does not help, say why."})
+    return out
+
+
+def advice(dr, d, items, lengths):
+    """What Vimmer would change: the AI's tips that still fit, then what is told without it. In a
+    text, {shot-3} stands for that shot's number."""
+    kept = dr._read("advice.json") or {}
+    gone, tips = set(kept.get("gone") or []), []
+    now = left_usd(dr, d)
+    follow = bool((dr._read("source.json") or {}).get("follow"))
+    said = [t for t in kept.get("tips") or [] if base_of(d, t["change"]) == t["base"]]
+    for t in said + local_tips(d, items, lengths, dr.user_files(), follow):
+        if t["id"] in gone or len(tips) >= MOST_TIPS:
+            continue
+        usd, shots = None, t.get("shots") or [x["id"] for x in t.get("change", {}).get("shots") or [] if any(s["id"] == x["id"] for s in d["shots"])]
+        # What the AI already speaks of is not told a second time.
+        if "base" not in t and any(set(shots) & set(x["shots"]) for x in tips if x["ai"]):
+            continue
+        if "change" in t:
+            try:
+                new = changed(d, t["change"], dr.state["jobs"])
+            except Problem:
+                continue
+            usd = round(left_usd(dr, new) - now, 2)
+        tips.append({"id": t["id"], "text": t["text"], "shots": shots, "words": t.get("words"), "usd": usd, "ai": "base" in t})
+    return {"good": kept.get("good") or "", "looked": "good" in kept, "tips": tips}
+
+
+def tip(dr, i, drop):
+    """Makes the change of a tip, or puts the tip away."""
+    d = dr.script()
+    kept = dr._read("advice.json") or {}
+    if not drop:
+        v = view(dr)
+        files, follow = dr.user_files(), v["follow"]
+        t = next((t for t in (kept.get("tips") or []) + local_tips(d, dr.status(d), v["lengths"], files, follow) if t["id"] == i and "change" in t), None)
+        if not t or i not in [x["id"] for x in v["advice"]["tips"]]:
+            raise Problem("The storyboard changed since; this no longer fits.")
+        # Not noted: when the change is taken back, the tip is there again.
+        dr.save_script(changed(d, t["change"], dr.state["jobs"]))
+    else:
+        dr.write("advice.json", {"tips": [], **kept, "gone": sorted({*(kept.get("gone") or []), i})})
+
+
 def view(dr, d=None):
     """What there is of the drama; of `d`, not saved, when it is given."""
     d = d or dr.script()
@@ -761,6 +949,8 @@ def view(dr, d=None):
         "price": price,
         "sentUsd": round(dr.sent_usd(), 2),
         "canUndo": bool(dr._kept()),
+        "files": [{**{k: f.get(k) for k in ("id", "file", "name", "kind", "seconds", "about")}, "used": sum(uses(s, f["file"]) for s in d["shots"])} for f in dr.user_files()],
+        "advice": advice(dr, d, items, lengths),
         "models": [{"id": k, "label": m["label"], "usdPerSecond": m["usd_per_s"], "usd": cents_up(m["usd_per_s"] * seconds), "speaks": d["language"] in m["languages"]} for k, m in MODELS.items()],
     }
 
@@ -1238,6 +1428,19 @@ def cues(parts, line, language, offset, seconds):
     return [c for c in out if c["end_ms"] > c["start_ms"]]
 
 
+def own_cues(heard, start, language, offset, seconds):
+    """The subtitles of what is said in the user's clip while the shot shows it."""
+    out = []
+    for x in heard:
+        a, b = max(0.0, x["from"] - start), min(seconds, x["to"] - start)
+        # Half a sentence at a cut is not worth its subtitle.
+        if b > a and (b - a) * 2 >= x["to"] - x["from"]:
+            out += cues([(a, b)], x["text"], language, offset, seconds)
+    for a, b in zip(out, out[1:]):
+        a["end_ms"] = min(a["end_ms"], b["start_ms"])
+    return out
+
+
 def picture_size(file):
     """(width, height) of a PNG, JPEG or WebP, or None."""
     with open(file, "rb") as f:
@@ -1412,6 +1615,7 @@ def timeline(dr, ffmpeg):
     d = dr.script()
     size = FORMATS[d["format"]]
     items = {i["id"]: i for i in dr.status(d)}
+    files = dr.user_files()
     voices = {NARRATOR: d["narrator"], **{c["id"]: c["voice"] for c in d["characters"]}}
 
     def made(i):
@@ -1422,6 +1626,7 @@ def timeline(dr, ffmpeg):
         clip = made(s["id"]) if s["see"] == "film" else None
         still = made(f"picture-{s['id']}")
         own = s["own"] if s["see"] == "own" and s["own"] and (dr.project / s["own"]).is_file() else None
+        heard = []
         acted = clip and filmed_voice(s)
         parts = speech_parts(ffmpeg, dr.files / clip, s["seconds"], s["line"], d["language"]) if acted else []
         if parts:
@@ -1442,7 +1647,8 @@ def timeline(dr, ffmpeg):
                 # Its own sound under the voice; a little slower when the voice needs longer.
                 scene["video"].update(volume=0.3, fit_time="stretch")
         elif own and CLIP.search(own):
-            scene["video"] = {"src": own, "volume": 0.2 if s["line"] else 1}
+            scene["video"] = {"src": own, "volume": 0.2 if s["line"] else 1, **({"trim_start_ms": round(s["from"] * 1000)} if s.get("from") else {})}
+            heard = [] if s["line"] else [x for f in files if f["file"] == own for x in f.get("said") or []]
         elif own and s["phone"]:
             box, whole = fitted(dr.project / own, 0.7, 0.86, 0.05, size), {}
             base, glow, _ = COLOURS[d["mood"]]
@@ -1471,7 +1677,7 @@ def timeline(dr, ffmpeg):
             scene["transition_in"] = {"kind": "fade", "duration_ms": 500}
         if s["caption"] and s["see"] != "text":
             layers = layers + [caption_layer(d["shots"], n, seconds)]
-        spoken = cues(parts, s["line"], d["language"], at, seconds) if parts else []
+        spoken = cues(parts, s["line"], d["language"], at, seconds) if parts else own_cues(heard, s.get("from") or 0, d["language"], at, seconds)
         layers = screen_layers(dr.project, s, seconds, [(c["text"], c["start_ms"] - int(at * 1000)) for c in spoken], size) + layers
         if layers:
             scene["layers"] = layers
@@ -1497,7 +1703,7 @@ def timeline(dr, ffmpeg):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["take", "view", "change", "undo", "run", "check", "build"])
+    p.add_argument("what", choices=["take", "view", "change", "undo", "run", "check", "build", "advise", "tip"])
     p.add_argument("--dir", required=True)
     p.add_argument("--language", default="zh")
     p.add_argument("--model", default="kling")
@@ -1506,6 +1712,8 @@ def main(argv=None):
     p.add_argument("--limit", type=float, default=0.0)
     p.add_argument("--again", help="make this item anew although it is made")
     p.add_argument("--only", help="make only these of the stage (ids, comma separated)")
+    p.add_argument("--tip", help="the tip to follow")
+    p.add_argument("--drop", action="store_true", help="put the tip away instead")
     p.add_argument("--check", action="store_true", help="have the AI look at each finished one")
     p.add_argument("--ffmpeg", default="ffmpeg")
     p.add_argument("--whisper")
@@ -1525,7 +1733,7 @@ def main(argv=None):
     try:
         dr = Drama(a.dir)
         if a.what == "take":
-            d = tidy(json.loads(sys.stdin.buffer.read().decode("utf-8")), a.language, a.model, dr._read("drama.json"), a.format)
+            d = tidy(dr.take(json.loads(sys.stdin.buffer.read().decode("utf-8"))), a.language, a.model, dr._read("drama.json"), a.format)
             dr.save_script(d)
             emit(view(dr))
         elif a.what == "undo":
@@ -1534,8 +1742,16 @@ def main(argv=None):
         elif a.what == "change":
             reply = json.loads(sys.stdin.buffer.read().decode("utf-8"))
             before = dr.script()
-            d = changed(before, reply, dr.state["jobs"])
+            d = changed(before, named(reply, dr.user_files()), dr.state["jobs"])
             emit({**view(dr, d), "answer": str(reply.get("answer") or ""), "changes": differences(before, d)})
+        elif a.what == "advise":
+            # {"reply": what the AI said, "drama": the storyboard it was shown}
+            got = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+            keep_advice(dr, got["reply"], got["drama"])
+            emit(view(dr))
+        elif a.what == "tip":
+            tip(dr, a.tip, a.drop)
+            emit(view(dr))
         elif a.what == "view":
             emit(view(dr))
         elif a.what == "check":

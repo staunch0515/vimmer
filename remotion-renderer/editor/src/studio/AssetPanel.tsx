@@ -4,6 +4,7 @@ import {
   confirmFacts, describable, formatUsd, searchAssets, summaryLine, transcriptExcerpt, transcriptLabel,
   understandingLabel, understandingStateOf, unanalyzed,
 } from "./assetInsight";
+import { takeDrops } from "./drops";
 import { ASSET_FILTERS, assetFacts, countAssets, filterAssets, usedByLabel, type AssetFilter } from "./format";
 import { Modal } from "./Modal";
 import { StockDialog } from "./StockDialog";
@@ -331,15 +332,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   );
 
   // Files dropped from Finder anywhere on the window go into the project.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    let closed = false;
-    void api.onFilesDropped((paths) => void importFiles(paths)).then((u) => (closed ? u() : (off = u)));
-    return () => {
-      closed = true;
-      off?.();
-    };
-  }, [api, importFiles]);
+  useEffect(() => takeDrops((on) => api.onFilesDropped(on), (paths) => void importFiles(paths)), [api, importFiles]);
 
   // Description progress (P3) and finished transcripts: the list is read again.
   const runRef = useRef(run);

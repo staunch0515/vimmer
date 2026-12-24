@@ -90,7 +90,7 @@ fn imported_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// The programs a page read runs, found the way the rest of the app finds them.
-fn tools() -> Tools {
+pub(crate) fn tools() -> Tools {
     let path = crate::render::user_path();
     let ffmpeg = crate::prefs::ffmpeg();
     let beside = vimmer_media::platform::existing_program(&ffmpeg.with_file_name("ffprobe"));

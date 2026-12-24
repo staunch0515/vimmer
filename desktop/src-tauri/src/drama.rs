@@ -33,6 +33,8 @@ use crate::api_key::{helper_key, no_key_message, scrub};
 use crate::studio::{blocking, Studio};
 
 pub const PROGRESS_EVENT: &str = "drama-progress";
+/// What planning is doing before the AI writes: `{dir, message}`.
+pub const PLANNING_EVENT: &str = "drama-planning";
 pub const FINISHED_EVENT: &str = "drama-finished";
 /// The writing is worth the better model: one call per drama.
 const WRITER: &str = "claude-opus-5-5";
@@ -42,6 +44,8 @@ const WRITER: &str = "claude-opus-5-5";
 pub struct DramaState {
     running: Mutex<Option<PathBuf>>,
     writing: Mutex<Option<(PathBuf, Arc<AtomicBool>)>>,
+    /// The storyboards being looked over (`drama_advise`).
+    advising: Mutex<Vec<PathBuf>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -49,7 +53,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// The helper with its files in place. Its Python needs no package for the fal.ai part.
-fn helper() -> Result<LlmHelper, String> {
+pub(crate) fn helper() -> Result<LlmHelper, String> {
     let h = crate::prefs::llm_helper()?;
     h.install_files().map_err(|e| format!("Could not write the AI helper's files: {e}"))?;
     Ok(h)
@@ -90,8 +94,15 @@ fn with_dir(mut v: Value, dir: &Path) -> Value {
     let time = |name: &str| dir.join(name).metadata().and_then(|m| m.modified()).ok();
     v["built"] = json!(time("drama/built.json").is_some_and(|b| time("drama/drama.json").is_none_or(|d| b >= d)));
     v["timeline"] = json!(time("drama/built.json").is_some());
-    v["material"] = std::fs::read_to_string(dir.join("drama/source.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).map_or(Value::Null, |s| s["material"].clone());
+    let source = source_of(dir);
+    v["material"] = source["material"].clone();
+    v["from"] = source["materials"].as_array().into_iter().flatten().map(|m| m["name"].clone()).collect();
     v
+}
+
+/// What the storyboard was made from (`drama/source.json`), Null when that is not known.
+fn source_of(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join("drama/source.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
 pub fn view(h: &LlmHelper, dir: &Path) -> Result<Value, String> {
@@ -242,22 +253,37 @@ pub struct WriteArgs {
     pub wish: String,
     /// The video model (`kling`, `seedance`).
     pub model: String,
+    /// What is in the box beside the text.
+    #[serde(default)]
+    pub materials: Vec<crate::drama_material::Material>,
+    /// One of `STYLES` in write_drama.py, or the user's own (`mine:…`); empty: the AI chooses.
+    #[serde(default)]
+    pub style: String,
 }
 
 fn portrait() -> String {
     "portrait".into()
 }
 
-/// What writing the script costs, about (USD). Counted here; nothing is sent.
+/// What planning costs, about (USD): the storyboard and one look over it. `tokens`: what is in the
+/// box beside the text (`Looked::tokens`). Counted here; nothing is sent.
 #[tauri::command]
-pub fn drama_write_estimate(material: String, follow: bool) -> f64 {
+pub fn drama_write_estimate(material: String, follow: bool, tokens: Option<u32>) -> f64 {
     let (p_in, p_out) = vimmer_storyboard::understand::prices(WRITER).unwrap_or((5.0, 25.0));
     // At most a token per character (Chinese, Japanese); the rules are about 3,500 tokens; the
     // reply with its thinking is up to about 6,000; for a whole script it grows with it (a shot,
     // about 300 tokens, for every 25 characters or so).
     let chars = material.chars().count() as f64;
     let reply = if follow { (4000.0 + chars * 14.0).min(48_000.0) } else { 6000.0 };
-    ((chars + 3500.0) * p_in + reply * p_out) / 1e6
+    let more = f64::from(tokens.unwrap_or(0));
+    ((chars + more + 4500.0) * p_in + reply * p_out) / 1e6 + advice_usd(chars + if follow { chars * 8.0 } else { 6000.0 })
+}
+
+/// A look over a storyboard: the rules (about 5,500 tokens) and the storyboard in, up to about
+/// 3,500 tokens out.
+fn advice_usd(tokens: f64) -> f64 {
+    let (p_in, p_out) = vimmer_storyboard::understand::prices(WRITER).unwrap_or((5.0, 25.0));
+    ((tokens + 5500.0) * p_in + 3500.0 * p_out) / 1e6
 }
 
 /// The empty project a new short drama is written in.
@@ -273,8 +299,14 @@ pub async fn drama_new(app: AppHandle, state: State<'_, DramaState>, format: Str
 /// Asks the AI for the script and makes it the project's: the drama as `drama_view` gives it.
 #[tauri::command]
 pub async fn drama_write(app: AppHandle, state: State<'_, DramaState>, args: WriteArgs) -> Result<Value, String> {
-    if args.material.trim().is_empty() {
+    if args.material.trim().is_empty() && args.materials.iter().all(|m| m.learn) {
         return Err("Write or paste what the video is about first.".into());
+    }
+    if args.follow && args.material.trim().is_empty() {
+        return Err("Paste your script, or let Vimmer write it.".into());
+    }
+    if args.materials.len() > crate::drama_material::MAX_FILES {
+        return Err(format!("At most {} files and pages at once.", crate::drama_material::MAX_FILES));
     }
     let seconds = args.seconds.clamp(10, 180);
     let dir = crate::studio::studio(&app)?.project(&args.dir)?;
@@ -296,17 +328,29 @@ pub async fn drama_write(app: AppHandle, state: State<'_, DramaState>, args: Wri
         crate::api_key::prepare_helper(&key, &mut h);
         std::fs::create_dir_all(&work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
         let request = work.join("request.json");
-        let body = json!({"material": args.material.trim(), "follow": args.follow, "language": args.language, "format": args.format, "seconds": seconds, "wish": args.wish.trim(), "model": WRITER, "effort": "medium", "timeout_secs": 840});
         let run = || {
+            let limits = |s| Limits { timeout: Some(std::time::Duration::from_secs(s)), cancelled: Arc::new({ let flag = flag.clone(); move || flag.load(Ordering::Relaxed) }) };
+            let say = |message: String| {
+                let _ = app.emit(PLANNING_EVENT, json!({"dir": dir.display().to_string(), "message": message}));
+            };
+            let own_style = if args.style.starts_with("mine:") { crate::drama_material::style_text(&app, &args.style)? } else { String::new() };
+            let got = crate::drama_material::prepare_in(&app, &dir, &args.materials, &work, false, limits(1800), &say)?;
+            say(String::new());
+            let mut body = json!({"material": args.material.trim(), "follow": args.follow, "language": args.language, "format": args.format, "seconds": seconds, "wish": args.wish.trim(), "texts": got.texts, "style": if own_style.is_empty() { args.style.as_str() } else { "" }, "style_shots": own_style, "model": WRITER, "effort": "medium", "timeout_secs": 840});
+            // What is kept beside the script: what was asked for, not where it was read from.
+            let mut kept = body.clone();
+            kept["materials"] = json!(args.materials);
+            body["files"] = json!(got.files);
+            body["learn"] = json!(got.learn);
+            body["dir"] = json!(dir.display().to_string());
             std::fs::write(&request, body.to_string()).map_err(|e| format!("Could not write a temporary file: {e}"))?;
-            let limits = Limits { timeout: Some(std::time::Duration::from_secs(900)), cancelled: Arc::new(move || flag.load(Ordering::Relaxed)) };
-            let out = process::run_limited(h.drama_write_command(&request), &limits).map_err(|e| match e {
+            let out = process::run_limited(h.drama_write_command(&request), &limits(900)).map_err(|e| match e {
                 vimmer_media::MediaError::Cancelled => "Stopped.".to_string(),
                 e => format!("The AI broke off: {e}"),
             })?;
             let r = reply(&out.stdout, &out.stderr)?;
             let script = r["reply_json"].as_str().unwrap_or("");
-            create(&h, &dir, &work.join("check"), script, &args.language, &args.model, &body).map_err(|e| format!("The script the AI wrote cannot be used: {e} Try again."))
+            create(&h, &dir, &work.join("check"), script, &args.language, &args.model, &kept).map_err(|e| format!("The script the AI wrote cannot be used: {e} Try again."))
         };
         let r = run().map_err(|e| scrub(&e, key.secret()));
         let _ = std::fs::remove_dir_all(&work);
@@ -326,7 +370,9 @@ pub async fn drama_view(app: AppHandle, state: State<'_, DramaState>, dir: Strin
         return Ok(json!({"dir": dir.display().to_string(), "drama": null, "writing": writing}));
     }
     let running = lock(&state.running).as_deref() == Some(dir.as_path());
+    let advising = lock(&state.advising).contains(&dir);
     let mut v = blocking(move || view(&helper()?, &dir)).await?;
+    v["advising"] = json!(advising);
     v["running"] = json!(running);
     Ok(v)
 }
@@ -364,6 +410,8 @@ fn still(app: &AppHandle, state: &State<'_, DramaState>, dir: &str) -> Result<Pa
 pub struct AiEstimate {
     pub change_usd: f64,
     pub check_usd: f64,
+    /// A look over the whole storyboard.
+    pub advice_usd: f64,
 }
 
 #[tauri::command]
@@ -371,7 +419,7 @@ pub fn drama_ai_estimate(chars: usize) -> AiEstimate {
     let (p_in, p_out) = vimmer_storyboard::understand::prices(WRITER).unwrap_or((5.0, 25.0));
     // Measured (2026-12, a drama of 31 shots): 15,400 tokens in and 1,400 to 2,000 out; a look
     // $0.016 on average. A little more is said here, as a wish can change many shots.
-    AiEstimate { change_usd: ((chars as f64 * 0.5 + 4000.0) * p_in + 3000.0 * p_out) / 1e6, check_usd: (3000.0 * p_in + 400.0 * p_out) / 1e6 }
+    AiEstimate { change_usd: ((chars as f64 * 0.5 + 4000.0) * p_in + 3000.0 * p_out) / 1e6, check_usd: (3000.0 * p_in + 400.0 * p_out) / 1e6, advice_usd: advice_usd(chars as f64 * 0.5) }
 }
 
 /// What the AI makes of `change`, in the user's words: the drama as `drama_view` would give it,
@@ -405,10 +453,82 @@ pub async fn drama_change(app: AppHandle, state: State<'_, DramaState>, dir: Str
     result
 }
 
+/// The user's own files given for the video.
+fn files_of(dir: &Path) -> Value {
+    std::fs::read_to_string(dir.join("drama/files.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([]))
+}
+
+/// Has the AI look the storyboard over; what it would change is kept with the project and comes
+/// back as `advice` of the drama. Called after the user saw the price (planning includes the
+/// first one). It goes on while the user works on the storyboard.
+#[tauri::command]
+pub async fn drama_advise(app: AppHandle, state: State<'_, DramaState>, dir: String) -> Result<Value, String> {
+    let dir = crate::studio::studio(&app)?.project(&dir)?;
+    {
+        let mut a = lock(&state.advising);
+        if a.contains(&dir) {
+            return Err("Vimmer is looking at this storyboard already.".into());
+        }
+        a.push(dir.clone());
+    }
+    let work = app.path().app_cache_dir().map_err(|e| format!("No temporary folder: {e}")).map(|d| d.join(format!("drama-advice-{}", crate::render::unix_millis())));
+    let at = dir.clone();
+    let result = blocking(move || {
+        let work = work?;
+        let key = helper_key().ok_or_else(no_ai)?;
+        let mut h = helper()?;
+        crate::api_key::prepare_helper(&key, &mut h);
+        std::fs::create_dir_all(&work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
+        let r = advise_with(&h, &dir, &work.join("request.json")).map_err(|e| scrub(&e, key.secret()));
+        let _ = std::fs::remove_dir_all(&work);
+        r
+    })
+    .await;
+    lock(&state.advising).retain(|d| *d != at);
+    result
+}
+
+fn advise_with(h: &LlmHelper, dir: &Path, request: &Path) -> Result<Value, String> {
+    let now = view(h, dir)?;
+    let usd: serde_json::Map<String, Value> = now["items"].as_array().into_iter().flatten().filter(|i| i["kind"] == "shot").filter_map(|i| Some((i["of"].as_str()?.to_string(), i["usd"].clone()))).collect();
+    let source = source_of(dir);
+    let mut said = source["material"].as_str().unwrap_or("").to_string();
+    for x in source["texts"].as_array().into_iter().flatten() {
+        said += &format!("\n\n{}:\n{}", x["name"].as_str().unwrap_or(""), x["text"].as_str().unwrap_or(""));
+    }
+    let body = json!({"drama": now["drama"], "lengths": now["lengths"], "usd": usd, "material": said.trim(), "wish": source["wish"], "follow": source["follow"], "files": files_of(dir), "dir": dir.display().to_string(), "model": WRITER, "effort": "medium", "timeout_secs": 300});
+    std::fs::write(request, body.to_string()).map_err(|e| format!("Could not write a temporary file: {e}"))?;
+    let limits = Limits { timeout: Some(std::time::Duration::from_secs(400)), ..Limits::none() };
+    let out = process::run_limited(h.drama_advice_command(request), &limits).map_err(|e| format!("The AI broke off: {e}"))?;
+    let r = reply(&out.stdout, &out.stderr)?;
+    let said: Value = serde_json::from_str(r["reply_json"].as_str().unwrap_or("")).map_err(|_| "The AI's advice cannot be read. Try again.".to_string())?;
+    if !dir.join(SCRIPT_FILE).is_file() {
+        return Err("The project was renamed or moved meanwhile. Look it over again.".into());
+    }
+    let mut v = with_dir(ask(h, "advise", dir, &[], Some(&json!({"reply": said, "drama": now["drama"]}).to_string()))?, dir);
+    v["usd"] = r["usage"]["cost_usd"].clone();
+    Ok(v)
+}
+
+/// Makes the change of a tip (`drop`: puts the tip away). `drama_undo` takes a change back.
+#[tauri::command]
+pub async fn drama_tip(app: AppHandle, state: State<'_, DramaState>, dir: String, tip: String, drop: bool) -> Result<Value, String> {
+    let dir = still(&app, &state, &dir)?;
+    let mut args = vec![format!("--tip={tip}")];
+    if drop {
+        args.push("--drop".into());
+    }
+    blocking(move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        Ok(with_dir(ask(&helper()?, "tip", &dir, &args, None)?, &dir))
+    })
+    .await
+}
+
 fn change_with(h: &LlmHelper, dir: &Path, change: &str, request: &Path, flag: Arc<AtomicBool>) -> Result<Value, String> {
     let now = view(h, dir)?;
     let used: Vec<String> = std::fs::read_to_string(dir.join("drama/state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v["jobs"].as_object().map(|j| j.keys().cloned().collect())).unwrap_or_default();
-    let body = json!({"drama": now["drama"], "change": change, "used": used, "model": WRITER, "effort": "medium", "timeout_secs": 570});
+    let body = json!({"drama": now["drama"], "change": change, "used": used, "files": files_of(dir), "dir": dir.display().to_string(), "model": WRITER, "effort": "medium", "timeout_secs": 570});
     std::fs::write(request, body.to_string()).map_err(|e| format!("Could not write a temporary file: {e}"))?;
     let limits = Limits { timeout: Some(std::time::Duration::from_secs(1200)), cancelled: Arc::new(move || flag.load(Ordering::Relaxed)) };
     let out = process::run_limited(h.drama_change_command(request), &limits).map_err(|e| match e {

@@ -1455,8 +1455,9 @@ copied once to `~/Library/Caches/vimmer/chrome/` and run from there.
 ### Studio projects
 
 The app opens on **Home**: every project with its thumbnail, length and last change, a search
-box, and the projects opened most recently. From there: **Generate from text**, **New project**,
-**Import timeline…**, and per project (the ⋯ on its card) Open, Rename, Duplicate, Show in Finder
+box a video starts from ("A video from a storyboard" below), and the projects opened most recently.
+**More** has New project, Open folder…, Import timeline… and the ways to make a video from before
+that box; and per project (the ⋯ on its card) Open, Rename, Duplicate, Show in Finder
 and Move to Trash. Deleting always moves to the macOS Trash (after a confirmation); nothing is
 removed for good. The project that is open in the editor cannot be renamed or deleted from Home.
 
@@ -1577,7 +1578,7 @@ video goes to `renders/` and is added to the project's history with its time, op
 length. The list plays a render in the app, shows it in Finder or deletes it (to the Trash).
 **Add video…** copies an MP4 you already have into the history.
 
-**Generate from text** (Home). Paste a text or open a `.txt` file, pick the language (detected
+**Generate from text** (Home → More → Generate slides from text…). Paste a text or open a `.txt` file, pick the language (detected
 from the text by default), format, optional length in seconds, model (Opus 5.5, or Sonnet 5.5
 at about half the price) and whether Claude also draws an illustration per scene, and if so
 how detailed (**Rich**, the default: layered, lit, textured pictures; **Simple**: the original
@@ -1613,7 +1614,7 @@ renders a project like the app does. A timeline that is not in a project (no `pr
 beside it) keeps `public/` first, as before; its own folder is only tried for a path that
 `public/` does not have. A timeline that rendered before projects existed renders the same.
 
-**Templates** (Home → **From a template…**). A template is a whole video with named places to
+**Templates** (Home → More → **Fill in a template…**). A template is a whole video with named places to
 fill. The dialog opens on a **gallery** of the templates: a card each with its picture, name,
 format (16:9 or 9:16), length and one line, and beside the cards a larger look at the selected
 one: its short moving preview (muted, looping; the still picture when the system asks for reduced
@@ -1943,7 +1944,7 @@ at a time, jobs kept across restarts; Claude only within the request's `max_usd`
 (`estimate_only` prices a job without spending). See
 [docs/本地服务-接口说明.md](docs/本地服务-接口说明.md).
 
-**In the app: Make from….** The home screen's "Make from…" lists the recipes (shipped, and those
+**In the app: Make from….** Home → More → "Make from a recipe…" lists the recipes (shipped, and those
 added with "Import a recipe…", kept in the app's data folder; one with problems is shown but
 cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
 1. Choose a recipe; paste the address or choose the file. It is read (free; a page's pictures
@@ -1956,8 +1957,8 @@ cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
    fails is reported and the others go on. Cancel stops between steps (and during a call).
 
 **A video from a storyboard.** The box on the home screen ("What do you want people to remember?",
-`studio/PlanBox.tsx`) takes any text and "Plan the video" makes a project whose video is a list of
-shots. For every shot two things are chosen, freely mixed in one video:
+`studio/PlanBox.tsx`) takes any text and any material, and "Plan the video" makes a project whose
+video is a list of shots. For every shot two things are chosen, freely mixed in one video:
 - **what is seen**: filmed by AI (Kling or Seedance, through one fal.ai account), a drawn picture
   that moves slowly, your own photo, clip or screenshot (also from the free photos), or text;
 - **who speaks**: a person of the story, the narrator, or nobody.
@@ -1967,6 +1968,25 @@ The project has three pages, switched in the toolbar: **Storyboard** (`studio/Dr
 `scripts/change_drama.py`, `scripts/check_drama.py`, `prompts/drama*.md`; "drama" in the names is
 from its first version), **Sample** and **Timeline** (the usual editor). Projects made as a "short
 drama" before are such projects too: every shot of theirs is filmed.
+**What goes into the box** (`desktop/src-tauri/src/drama_material.rs`), chosen, dropped or pasted,
+mixed freely, at most 24: pictures (HEIC too, on a Mac), clips, tables (CSV, Excel, OpenDocument),
+text files, web pages (text and up to 10 pictures), finished videos. A clip has one choice: use its
+pictures, or learn how it is built (its shots, pace and text on screen become the example; nothing
+of it is shown). Adding only looks: nothing goes to the AI before "Plan the video". Then pictures
+and clips are copied into the project, speech in clips is recognised on this computer, and the AI
+gets small frames (512 px, at most about 40), names and what is said, never a path. It uses the
+user's own files first and lets AI pictures fill the gaps (`see: "own"`, `own`, `from`; the list is
+`drama/files.json`). A clip in which someone speaks keeps its sound and gets subtitles.
+**Style** is optional and mixes the first storyboard only (`STYLES` in `write_drama.py`,
+`studio/styles.ts`); "Save this mix as a style…" on a storyboard keeps its kinds of shots, lengths
+and who speaks, without its content, in `styles.json` of the app's data folder.
+**What Vimmer would change** stands on top of the storyboard's side panel without being asked. The
+AI looks the new storyboard over once (`advise_drama.py`, part of planning's price; again when
+asked, about $0.10): what works, and up to four tips, each a change that was checked and is made
+with one click, with what it adds to or takes off the price, and "Undo last change". A tip goes
+when its shots have changed since (`drama/advice.json`). A few things are told without the AI
+(`local_tips` in `drama_shots.py`): a slow opening, a still that stays too long, a filmed shot in
+which only the narrator is heard, the point missing near the end, files of yours in no shot.
 1. The text is material the AI writes from, in the length you choose, or your own script: then
    every line is kept, and the page names spoken words no shot has (checked in code, `left_out`).
    The language is guessed from the text; upright or wide. The text is kept in the project
@@ -3286,7 +3306,7 @@ it in the app; render it like any timeline (`vimmer <dir>/timeline.json -o out.m
 
 ### In the app: Import a video…
 
-The home screen's **Import a video…** (beside "Make from…") does the same without a terminal
+Home → More → **Rebuild a video…** does the same without a terminal
 (`desktop/src-tauri/src/video_import.rs`, `studio/VideoImportDialog.tsx`, `studio/videoImport.ts`):
 
 1. **Choose a video.** The analysis (`vimmer breakdown`'s) runs in the background on this

@@ -260,6 +260,7 @@ const dialogOpen = (options: Args) => {
   if (filter === "Video") return "/assets/clips/life-tone-4s.mp4";
   // The editor's own video picker (Background → Video clip, + video layer, Choose).
   if (filter === "Video clips") return "/assets/clips/life-tone-4s.mp4";
+  if (options?.filters?.[0]?.name.startsWith("Pictures")) return ["/Users/you/shop.jpg", "/Users/you/walk.mp4", "/Users/you/sale.xlsx"];
   if (options?.multiple) return ["/assets/brand/logo.png", "/assets/clips/gradients-2s.mp4"];
   return "/assets/design.png";
 };
@@ -509,6 +510,8 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
+// Files dropped from Finder: window.dispatchEvent(new CustomEvent("vimmer-drop", { detail: ["/a.png"] })).
+window.addEventListener("vimmer-drop", (e) => void emit("tauri://drag-drop", { paths: (e as CustomEvent<string[]>).detail, position: { x: 0, y: 0 } }));
 // Files are served by the dev server from the renderer's public folder.
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string } }).__TAURI_INTERNALS__;
 // (A scene template's own files, `assets/scene-library/…`, are served there from the library: vite.config.ts.)

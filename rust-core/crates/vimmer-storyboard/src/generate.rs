@@ -77,6 +77,9 @@ pub const DRAMA_PROMPT: &str = include_str!("../prompts/drama.md");
 /// Changing a drama in the user's own words, and looking at what was made of it.
 pub const DRAMA_CHANGE_SCRIPT: &str = include_str!("../scripts/change_drama.py");
 pub const DRAMA_CHANGE_PROMPT: &str = include_str!("../prompts/drama_change.md");
+/// Looking a storyboard over before it is paid for.
+pub const DRAMA_ADVICE_SCRIPT: &str = include_str!("../scripts/advise_drama.py");
+pub const DRAMA_ADVICE_PROMPT: &str = include_str!("../prompts/drama_advice.md");
 pub const DRAMA_CHECK_SCRIPT: &str = include_str!("../scripts/check_drama.py");
 pub const DRAMA_CHECK_PROMPT: &str = include_str!("../prompts/drama_check.md");
 /// JSON schema of the reply: the fields of [`Storyboard`] / `SceneSpec` minus the asset paths
@@ -420,6 +423,8 @@ impl LlmHelper {
             (self.dir.join("drama.md"), DRAMA_PROMPT),
             (self.dir.join("change_drama.py"), DRAMA_CHANGE_SCRIPT),
             (self.dir.join("drama_change.md"), DRAMA_CHANGE_PROMPT),
+            (self.dir.join("advise_drama.py"), DRAMA_ADVICE_SCRIPT),
+            (self.dir.join("drama_advice.md"), DRAMA_ADVICE_PROMPT),
             (self.dir.join("check_drama.py"), DRAMA_CHECK_SCRIPT),
             (self.dir.join("drama_check.md"), DRAMA_CHECK_PROMPT),
         ] {
@@ -446,6 +451,15 @@ impl LlmHelper {
         let mut cmd = Command::new(&self.python);
         cmd.arg("-I").arg(self.dir.join("change_drama.py")).arg("--request").arg(request);
         cmd.arg("--writer-prompt").arg(self.dir.join("drama.md")).arg("--change-prompt").arg(self.dir.join("drama_change.md"));
+        self.env.apply(&mut cmd);
+        cmd
+    }
+
+    /// The storyboard's reviewer for `request`: what it would change.
+    pub fn drama_advice_command(&self, request: &Path) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.arg("-I").arg(self.dir.join("advise_drama.py")).arg("--request").arg(request);
+        cmd.arg("--writer-prompt").arg(self.dir.join("drama.md")).arg("--advice-prompt").arg(self.dir.join("drama_advice.md"));
         self.env.apply(&mut cmd);
         cmd
     }

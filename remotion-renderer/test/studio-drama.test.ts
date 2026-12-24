@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { asFilmed, canFilmAlone, cents, changeText, changeUsd, choosable, minutes, newPropId, leftUsd, nextStep, phrases, planLater, seenAs, spare, speakerName, stills, takePlan, unchecked, withoutProp, type DramaItem, type DramaScript, type DramaView } from "../editor/src/studio/drama.ts";
+import { takeDrops } from "../editor/src/studio/drops.ts";
+import { STYLES } from "../editor/src/studio/styles.ts";
+import { addresses, asAddress, asFilmed, boxTokens, canFilmAlone, cents, changeText, changeUsd, choosable, minutes, newPropId, leftUsd, nextStep, phrases, planLater, seenAs, spare, speakerName, stills, takePlan, tipText, unchecked, wishOf, withoutProp, type DramaItem, type DramaScript, type DramaView } from "../editor/src/studio/drama.ts";
 
 type State = DramaItem["state"];
 const item = (id: string, kind: DramaItem["kind"], state: State): DramaItem => ({ id, kind, of: id, state, usd: 0.08, file: null, why: null });
@@ -101,4 +104,44 @@ test("a change is told by the numbers the user sees", () => {
   const d = (ids: string[]) => ({ characters: [{ id: "wang", name: "王大姐", look: "" }], places: [{ id: "door", look: "" }], shots: ids.map((id) => ({ id })) }) as unknown as DramaScript;
   assert.deepEqual(changeText(d(["s1", "s2", "s3"]), d(["s9", "s1", "s3"]), { changed: ["wang", "door", "s3"], added: ["s9"], removed: ["s2"], moved: true }), ["Changed: “王大姐”, a place, shot 3", "Added: shot 1", "Removed: shot 2", "The order of the shots changed"]);
   assert.deepEqual(changeText(d([]), d([]), { changed: [], added: [], removed: [], moved: false }), []);
+});
+
+test("web addresses are found in a text and taken as people type them", () => {
+  assert.deepEqual(addresses("看 https://quizbuks.com/biz/zh/。还有(http://a.cn/x?y=1), https://a.cn/x. https://a.cn/x"), ["https://quizbuks.com/biz/zh/", "http://a.cn/x?y=1", "https://a.cn/x"]);
+  assert.deepEqual(["quizbuks.com/biz", " https://a.cn ", "红商场", "sale", "https://"].map(asAddress), ["https://quizbuks.com/biz", "https://a.cn", null, null, null]);
+});
+
+test("tips name the shots by their numbers, and the questions become a wish", () => {
+  const d = { shots: [{ id: "shot-7" }, { id: "shot-2" }] } as unknown as DramaScript;
+  assert.equal(tipText(d, "{shot-2} repeats {shot-7} and {shot-9}. Shots {shot-7} to {shot-2}"), "Shot 2 repeats shot 1 and ?. Shots 1 to 2");
+  assert.equal(wishOf(" 附近的居民 ", ""), "It is for: 附近的居民");
+  assert.equal(wishOf("", ""), "");
+  const item = { source: "/a", name: "a", seconds: null, thumb: null, note: "", tokens: 2400, kind: "video" as const };
+  assert.equal(boxTokens([{ ...item, learn: false }, { ...item, learn: true }]), 5900);
+});
+
+test("dropped files go to the box on top, and to the project when there is none", async () => {
+  const drop: ((paths: string[]) => void)[] = [];
+  const listen = async (on: (paths: string[]) => void) => (drop.push(on), () => void drop.splice(drop.indexOf(on), 1));
+  const got: string[] = [];
+  const send = () => [...drop].forEach((on) => on(["f"]));
+  const project = takeDrops(listen, () => got.push("project"));
+  const box = takeDrops(listen, () => got.push("box"), true);
+  const home = takeDrops(listen, () => got.push("home"), true);
+  await Promise.resolve();
+  send();
+  home();
+  send();
+  box();
+  send();
+  project();
+  await Promise.resolve();
+  send();
+  assert.deepEqual(got, ["home", "box", "project"]);
+});
+
+test("the styles of the box are those the writer knows", () => {
+  const python = readFileSync(new URL("../../rust-core/crates/vimmer-storyboard/scripts/write_drama.py", import.meta.url), "utf8");
+  const known = [...python.split("STYLES = {")[1].split("\n}")[0].matchAll(/^ {4}"([\w-]+)":/gm)].map((m) => m[1]);
+  assert.deepEqual(STYLES.map((s) => s.id).filter(Boolean).sort(), known.sort());
 });

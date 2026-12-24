@@ -115,6 +115,40 @@ const CardMenu = (p: MenuProps) => {
   );
 };
 
+/** What is needed now and then: projects made another way, and the entrances from before the box. */
+const MoreMenu = ({ groups }: { groups: { label: string; hint: string; data: string; run: () => void }[][] }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => void (ref.current?.contains(e.target as Node) || setOpen(false));
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="st-home-more">
+      <button className="btn" aria-haspopup="menu" aria-expanded={open} data-home-more onClick={() => setOpen(!open)}>More</button>
+      {open && (
+        <div className="st-menu" role="menu">
+          {groups.map((items, n) => (
+            <div key={n} role="none">
+              {n > 0 && <div className="st-menu-sep" />}
+              {items.map((i) => (
+                <button key={i.data} className="st-menu-item" role="menuitem" title={i.hint} {...{ [`data-home-${i.data}`]: true }} onClick={() => (setOpen(false), i.run())}>{i.label}</button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
 const NewProjectDialog = ({ onClose, onCreate }: { onClose: () => void; onCreate: (name: string, lang: Lang | null, o: Orientation) => Promise<void> }) => {
   const [name, setName] = useState("");
   const [orientation, setOrientation] = useState<Orientation>("landscape");
@@ -312,30 +346,22 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
         <span className="spacer" />
         {/* 偏好设置; the projects folder may change there. */}
         <PreferencesButton onClosed={() => void refresh()} />
-        <button className="btn ghost" onClick={() => void openFolder()} title="Open a project folder from anywhere, such as one vimmer template batch made (a folder with a timeline.json)" data-home-open-folder>
-          Open folder…
-        </button>
-        <button className="btn ghost" onClick={() => void importTimeline()} title="Make a project from a timeline file and the files it uses">
-          Import timeline…
-        </button>
-        <button className="btn" onClick={() => setDialog("new")}>
-          New project
-        </button>
-        <button className="btn" onClick={() => setDialog("template")} title="Start from a ready-made video and fill in your own content" data-home-template>
-          From a template…
-        </button>
-        <button className="btn" onClick={() => setDialog("cut")} title="Cut from media: build a video from the media imported into a project, guided by a one-line request" data-home-cut>
-          Cut from media…
-        </button>
-        <button className="btn" onClick={() => setDialog("recipe")} title="Make videos from a web page or a data file with a recipe: a product page, a listing, a class list… in one language or several" data-home-recipe>
-          Make from…
-        </button>
-        <button className="btn" onClick={() => setDialog("video")} title="Import a finished video: Vimmer rebuilds its structure (shots, layouts, text, pacing, narration) with its own scenes; the video's pictures and sound are not copied" data-home-video>
-          Import a video…
-        </button>
-        <button className="btn" onClick={() => setDialog("generate")}>
-          Generate from text
-        </button>
+        <MoreMenu
+          groups={[
+            [
+              { label: "New project", hint: "An empty timeline", data: "new", run: () => setDialog("new") },
+              { label: "Open folder…", hint: "Open a project folder from anywhere, such as one vimmer template batch made (a folder with a timeline.json)", data: "open-folder", run: () => void openFolder() },
+              { label: "Import timeline…", hint: "Make a project from a timeline file and the files it uses", data: "import", run: () => void importTimeline() },
+            ],
+            [
+              { label: "Fill in a template…", hint: "Start from a ready-made video and fill in your own content", data: "template", run: () => setDialog("template") },
+              { label: "Cut from media…", hint: "Build a timeline from the media imported into a project, guided by a one-line request", data: "cut", run: () => setDialog("cut") },
+              { label: "Make from a recipe…", hint: "Many videos of one kind from a web page or a data file, in one language or several", data: "recipe", run: () => setDialog("recipe") },
+              { label: "Rebuild a video…", hint: "Rebuild a finished video's structure (shots, layouts, text, pacing, narration) with Vimmer's own scenes; its pictures and sound are not copied", data: "video", run: () => setDialog("video") },
+              { label: "Generate slides from text…", hint: "A narrated video of text scenes", data: "generate", run: () => setDialog("generate") },
+            ],
+          ]}
+        />
       </header>
 
       <main className="st-home-body">
