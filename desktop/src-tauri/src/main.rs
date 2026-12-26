@@ -13,6 +13,7 @@ mod beats;
 mod cut_media;
 mod drama;
 mod drama_material;
+mod drama_back;
 mod drama_merge;
 mod drama_series;
 mod generate;
@@ -147,6 +148,8 @@ fn main() {
             drama_series::drama_rows,
             drama_series::drama_rows_make,
             drama::drama_undo,
+            drama::drama_back,
+            drama::drama_back_take,
             drama::drama_check,
             drama::drama_ai_estimate,
             drama::drama_run,

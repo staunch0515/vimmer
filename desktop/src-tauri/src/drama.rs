@@ -588,6 +588,76 @@ pub(crate) fn change_with(h: &LlmHelper, dir: &Path, change: &str, request: &Pat
     Ok(v)
 }
 
+/// The storyboard with what the user changed on the timeline, as a change to agree to: `says` what
+/// changes on the cards, `stays` what has no place on one. Nothing is saved.
+fn back_of(h: &LlmHelper, dir: &Path) -> Result<(Value, crate::drama_back::Back), String> {
+    let now = view(h, dir)?;
+    let mark = std::fs::read_to_string(dir.join("drama/built.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let (Some(base), Some(true)) = (mark, now["built"].as_bool()) else { return Err("The storyboard has changed since the video was put together. Open the video first.".into()) };
+    let file = dir.join(crate::studio::TIMELINE_FILE);
+    let raw = std::fs::read_to_string(&file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
+    let mine = print_of(&with_paths(&raw, dir)?.to_string()).and_then(|s| serde_json::from_str::<Value>(&s).ok()).ok_or("Could not read the project's timeline.")?;
+    let back = crate::drama_back::back(&now["drama"], &base, &mine);
+    let mut v = with_dir(ask(h, "change", dir, &[], Some(&back.reply.to_string()))?, dir);
+    v["says"] = json!(back.says);
+    v["stays"] = json!(back.stays);
+    v["usd"] = Value::Null;
+    Ok((v, back))
+}
+
+/// Saves it, when it is still what the user agreed to (`drama`). The scenes the user added get
+/// their cards' ids, and what the cards hold now counts as the storyboard's own.
+fn take_back(h: &LlmHelper, dir: &Path, drama: &Value) -> Result<Value, String> {
+    let (v, back) = back_of(h, dir)?;
+    if v["drama"] != *drama {
+        return Err("The timeline has changed since. Update the storyboard again.".into());
+    }
+    let new: Vec<&str> = v["drama"]["shots"].as_array().into_iter().flatten().filter_map(|s| s["id"].as_str()).filter(|i| v["changes"]["added"].as_array().is_some_and(|a| a.iter().any(|x| x == i))).collect();
+    if new.len() != back.added.len() {
+        return Err("The new shots could not be matched with the timeline.".into());
+    }
+    let named = |t: &mut Value| {
+        for s in t["scenes"].as_array_mut().into_iter().flatten() {
+            if let Some(n) = back.added.iter().position(|a| s["id"] == json!(a)) {
+                s["id"] = json!(new[n]);
+            }
+        }
+    };
+    let (file, mark) = (dir.join(crate::studio::TIMELINE_FILE), dir.join("drama/built.json"));
+    let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("Could not read {}: {e}", p.display()));
+    let (old, old_mark) = (read(&file)?, read(&mark)?);
+    let mut t: Value = serde_json::from_str(&old).map_err(|e| format!("Could not read the project's timeline: {e}"))?;
+    named(&mut t);
+    let mut base = back.base;
+    named(&mut base);
+    // The script last: by its time the timeline is known to be older.
+    let word = |k: &str| drama[k].as_str().unwrap_or("").to_string();
+    let saved = (|| {
+        if !new.is_empty() {
+            crate::studio::write_atomic(&file, (serde_json::to_string_pretty(&t).expect("serializes") + "\n").as_bytes())?;
+        }
+        crate::studio::write_atomic(&mark, print_of(&base.to_string()).ok_or("The storyboard could not take the timeline's changes.")?.as_bytes())?;
+        take(h, dir, &drama.to_string(), &word("language"), &word("model"))
+    })();
+    if saved.is_err() {
+        let _ = crate::studio::write_atomic(&file, old.as_bytes());
+        let _ = crate::studio::write_atomic(&mark, old_mark.as_bytes());
+    }
+    saved
+}
+
+#[tauri::command]
+pub async fn drama_back(app: AppHandle, state: State<'_, DramaState>, dir: String) -> Result<Value, String> {
+    let dir = still(&app, &state, &dir)?;
+    blocking(move || Ok(back_of(&helper()?, &dir)?.0)).await
+}
+
+#[tauri::command]
+pub async fn drama_back_take(app: AppHandle, state: State<'_, DramaState>, dir: String, drama: Value) -> Result<Value, String> {
+    let dir = still(&app, &state, &dir)?;
+    blocking(move || take_back(&helper()?, &dir, &drama)).await
+}
+
 /// Back to the script before the last save. What was made for it is there still.
 #[tauri::command]
 pub async fn drama_undo(app: AppHandle, state: State<'_, DramaState>, dir: String) -> Result<Value, String> {

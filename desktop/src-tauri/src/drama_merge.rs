@@ -108,7 +108,7 @@ fn scene(base: &Value, mine: &Value, fresh: &Value) -> Value {
 
 /// Each scene's subtitles, timed from its start. Those made from speech are left out: they are
 /// made again.
-fn cues(t: &Value) -> BTreeMap<String, Vec<Value>> {
+pub(crate) fn cues(t: &Value) -> BTreeMap<String, Vec<Value>> {
     let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut spans = Vec::new();
     let mut at = 0;
@@ -140,6 +140,20 @@ fn moved(cue: &Value, by: i64) -> Value {
         words.iter_mut().for_each(shift);
     }
     c
+}
+
+/// `base` with these scenes, each with the subtitles it had.
+pub(crate) fn with_scenes(base: &Value, scenes: Vec<Value>) -> Value {
+    let had = cues(base);
+    let (mut subtitles, mut at) = (Vec::new(), 0);
+    for s in &scenes {
+        subtitles.extend(id_of(s).and_then(|i| had.get(i)).into_iter().flatten().map(|c| moved(c, at)));
+        at += s["duration_ms"].as_i64().unwrap_or(0);
+    }
+    let mut out = base.clone();
+    out["scenes"] = json!(scenes);
+    out["subtitles"] = json!(subtitles);
+    out
 }
 
 pub fn merge(base: &Value, mine: &Value, fresh: &Value) -> Value {

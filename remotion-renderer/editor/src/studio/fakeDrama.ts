@@ -272,6 +272,15 @@ export const createFakeDrama = (create: (format: Format, name?: string) => Promi
       return view(a.dir);
     },
     drama_undo: (a: Args) => ((dramas.get(a.dir)!.built = false), (dramas.get(a.dir)!.script = dramas.get(a.dir)!.earlier.pop()!), view(a.dir)),
+    // As if the second shot's caption had been changed on the timeline.
+    drama_back: (a: Args): DramaChange => {
+      const now = dramas.get(a.dir)!.script;
+      const id = now.shots[1].id;
+      const done = now.shots[1].caption === "From the timeline";
+      const next = { ...now, shots: now.shots.map((s) => (s.id === id ? { ...s, caption: "From the timeline" } : s)) };
+      return { ...view(a.dir, next), answer: "", changes: { changed: done ? [] : [id], added: [], removed: [], moved: false }, usd: null, says: done ? [] : ["Shot 2: caption “From the timeline” instead of nothing"], stays: ["Shot 3: its movement"] };
+    },
+    drama_back_take: (a: Args) => commands.drama_save(a),
     drama_ai_estimate: (a: Args) => ({ changeUsd: 0.136 + a.chars * 2e-6, checkUsd: 0.034, adviceUsd: 0.1 }),
     // Changes the second shot's line, whatever is asked; "?" gets a question back.
     drama_change: async (a: Args): Promise<DramaChange> => {

@@ -402,9 +402,30 @@ export const DramaPage = (p: Props) => {
   const accept = () =>
     attempt("save", async () => {
       if (!plan) return;
+      if (plan.says) {
+        show(await dramaApi.takeBack(dir, plan.drama));
+        await p.onBuilt();
+        await read();
+        setNotice("The storyboard is as on the timeline now. “Undo last change” takes it back, on the timeline too.");
+        return;
+      }
       show(await dramaApi.save(dir, plan.drama));
       setWords("");
       setNotice("Changed. Use the button below to make what is out of date again, or “Undo last change” to go back.");
+    });
+  /** What was changed on the timeline, shown on the storyboard to agree to. */
+  const fromTimeline = () =>
+    attempt("open", async () => {
+      if (!board) return;
+      await p.beforeWork();
+      if (!board.built) {
+        await p.onPage("timeline", true);
+        await read();
+      }
+      const got = await dramaApi.back(dir);
+      setPicked(null);
+      setPlan(got);
+      await p.onPage("drama", false);
     });
   const undo = () => attempt("save", async () => (show(await dramaApi.undo(dir)), setNotice("Back to how it was before the last change.")));
   const checkAll = async () => {
@@ -795,9 +816,15 @@ export const DramaPage = (p: Props) => {
       {plan && (
         <div className="st-result" data-drama-plan>
           <div>
-            <b style={{ whiteSpace: "pre-wrap" }}>{plan.answer}</b>
-            {planned.map((x) => <div key={x}>{x}</div>)}
-            {plan.drama.shots.map((s, n) => {
+            <b style={{ whiteSpace: "pre-wrap" }}>{plan.says ? (plan.says.length ? "From the timeline to the cards" : plan.stays?.length ? "What you changed on the timeline has no place on a card" : "The cards are as on the timeline already") : plan.answer}</b>
+            {plan.says ? plan.says.map((x) => <div key={x}>{x}</div>) : planned.map((x) => <div key={x}>{x}</div>)}
+            {!!plan.stays?.length && (
+              <div className="small-text dim" data-back-stays>
+                <b>Stays on the timeline only</b>
+                {plan.stays.map((x, n) => <div key={n}>{x}</div>)}
+              </div>
+            )}
+            {!plan.says && plan.drama.shots.map((s, n) => {
               const was = board.drama.shots.find((x) => x.id === s.id);
               if (![...plan.changes.changed, ...plan.changes.added].includes(s.id)) return null;
               return (
@@ -806,7 +833,7 @@ export const DramaPage = (p: Props) => {
                 </div>
               );
             })}
-            <div className="small-text dim" data-drama-plan-usd>{changeUsd(board, plan) > 0 ? `Making it adds ${dollars(changeUsd(board, plan))}. You are asked again before that.` : "It adds nothing to pay."}</div>
+            {(!plan.says || planned.length > 0) && <div className="small-text dim" data-drama-plan-usd>{changeUsd(board, plan) > 0 ? `Making it adds ${dollars(changeUsd(board, plan))}. You are asked again before that.` : "It adds nothing to pay."}</div>}
             <div className="st-row" style={{ marginTop: 8 }}>
               {planned.length > 0 && <button type="button" className="btn small primary" disabled={busy !== null} data-drama-accept onClick={() => void accept()}>Make the change</button>}
               <button type="button" className="btn small ghost" disabled={busy !== null} data-drama-refuse onClick={() => setPlan(null)}>{planned.length > 0 ? "Keep as it was" : "Close"}</button>
@@ -1183,6 +1210,7 @@ export const DramaPage = (p: Props) => {
       <span><b>Fine-tune</b> <span className="dim">What you change here stays, also when you change the storyboard later.</span></span>
       <span className="spacer" />
       {p.at && draft.shots.some((s) => s.id === p.at) && <button type="button" className="btn" title="Opens it on the storyboard" onClick={() => changeShot(p.at!)} data-video-change>Change this shot</button>}
+      <button type="button" className="btn" data-tune-back disabled={running || busy !== null || dirty || !!plan} title={running ? "Wait until the pictures and shots are made." : "Puts what you changed here on the shots' cards. You see what changes first."} onClick={() => void fromTimeline()}>Update the storyboard</button>
       <button type="button" className="btn" data-tune-done onClick={() => goTo("video")}>Done</button>
     </div>
   );

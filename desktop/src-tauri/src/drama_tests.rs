@@ -137,6 +137,91 @@ fn a_saved_change_makes_the_video_stale_and_can_be_undone() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// What is changed on the timeline comes onto the cards when asked for, once, and the video made
+/// from them is the user's still.
+#[test]
+fn the_timelines_changes_come_back_to_the_cards() {
+    let Some(h) = helper_here() else { return };
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-b", std::process::id()));
+    let dir = PathBuf::from(new_project(&studio_in(&tmp), None, "portrait").unwrap().dir);
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    for f in ["a.png", "b.png", "new.png"] {
+        std::fs::write(dir.join("assets").join(f), b"x").unwrap();
+    }
+    let mut script: Value = serde_json::from_str(SCRIPT).unwrap();
+    let shots = script["shots"].as_array_mut().unwrap();
+    shots.push(json!({"see": "text", "seconds": 5, "big": "满300 送100", "points": ["一", "二", "三"]}));
+    shots.push(json!({"see": "own", "own": "assets/a.png", "seconds": 3, "speaker": "narrator", "line": "自己拍的。", "caption": "店里"}));
+    shots.push(json!({"see": "own", "own": "assets/a.png", "seconds": 3}));
+    create(&h, &dir, &tmp.join("work"), &script.to_string(), "zh", "kling", &json!({})).unwrap();
+    assert!(back_of(&h, &dir).is_err());
+    build(&h, Path::new("ffmpeg"), &dir).unwrap();
+    let nothing = back_of(&h, &dir).unwrap().0;
+    assert_eq!((&nothing["says"], &nothing["stays"], &nothing["changes"]["changed"]), (&json!([]), &json!([]), &json!([])));
+
+    let file = dir.join("timeline.json");
+    let read = || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+    let mut t = read();
+    let s = t["scenes"].as_array_mut().unwrap();
+    // The first of the three lines goes, the big words are others, and one is moved.
+    let text = s[2]["layers"].as_array_mut().unwrap();
+    text.retain(|l| !l["id"].as_str().unwrap().starts_with("text-point-1"));
+    let big = text.iter_mut().find(|l| l["id"] == "text-big-1").unwrap();
+    big["text"] = json!("买一送一");
+    big["color"] = json!("#ff0000");
+    s[2]["duration_ms"] = json!(4500);
+    s[3]["narration"]["text"] = json!("我们自己拍的。");
+    s[3]["layers"][0]["text"] = json!("我们店");
+    s[4]["image"] = json!("assets/b.png");
+    s[4]["transition_in"] = json!({"kind": "fade", "duration_ms": 500});
+    s.insert(3, json!({"id": "scene-x", "duration_ms": 2000, "text": null, "highlights": [], "image": "assets/new.png", "motion": "static", "audio": null}));
+    let gone = s.remove(1);
+    assert_eq!(gone["id"], "shot-2");
+    std::fs::write(&file, t.to_string()).unwrap();
+
+    let v = back_of(&h, &dir).unwrap().0;
+    let shots = v["drama"]["shots"].as_array().unwrap();
+    let field = |k: &str| shots.iter().map(|s| s[k].clone()).collect::<Vec<_>>();
+    assert_eq!(field("id"), ["shot-1", "shot-3", "shot-6", "shot-4", "shot-5"]);
+    assert_eq!((&shots[1]["big"], &shots[1]["points"], &shots[1]["seconds"], &shots[1]["show"]), (&json!("买一送一"), &json!(["二", "三"]), &json!(5), &json!(4.5)));
+    assert_eq!((&shots[2]["see"], &shots[2]["own"], &shots[2]["seconds"]), (&json!("own"), &json!("assets/new.png"), &json!(2)));
+    assert_eq!((&shots[3]["line"], &shots[3]["caption"], &shots[3]["own"]), (&json!("我们自己拍的。"), &json!("我们店"), &json!("assets/a.png")));
+    assert_eq!((&shots[4]["own"], &shots[4]["cut"]), (&json!("assets/b.png"), &json!("fade")));
+    assert_eq!(v["stays"], json!(["Shot 3: the look and place of texts and pictures"]));
+
+    assert!(take_back(&h, &dir, &json!({})).is_err());
+    let saved = take_back(&h, &dir, &v["drama"]).unwrap();
+    assert_eq!((&saved["drama"], &saved["built"], &saved["canUndo"]), (&v["drama"], &json!(false), &json!(true)));
+    build(&h, Path::new("ffmpeg"), &dir).unwrap();
+    let t = read();
+    let s = t["scenes"].as_array().unwrap();
+    assert_eq!(s.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), ["shot-1", "shot-3", "shot-6", "shot-4", "shot-5"]);
+    let words: Vec<&str> = s[1]["layers"].as_array().unwrap().iter().filter_map(|l| l["text"].as_str()).collect();
+    assert_eq!((words, s[1]["duration_ms"].as_u64()), (vec!["买一送一", "二", "三"], Some(4500)));
+    assert!(s[1].to_string().contains("#ff0000"));
+    assert_eq!((&s[2]["image"], &s[4]["image"]), (&json!("assets/new.png"), &json!("assets/b.png")));
+    // Now the cards have it: nothing is left to take, and a card changed later counts again.
+    let again = back_of(&h, &dir).unwrap().0;
+    assert_eq!((&again["says"], &again["changes"]["moved"]), (&json!([]), &json!(false)));
+    let mut d = again["drama"].clone();
+    d["shots"][3]["line"] = json!("再改一次。");
+    take(&h, &dir, &d.to_string(), "zh", "kling").unwrap();
+    build(&h, Path::new("ffmpeg"), &dir).unwrap();
+    assert_eq!(read()["scenes"][3]["narration"]["text"], "再改一次。");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// What it would say of a real project (only read): `VIMMER_PROJECT=/a/project cargo test real_back -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_back() {
+    let (Some(h), Ok(dir)) = (helper_here(), std::env::var("VIMMER_PROJECT")) else { return };
+    match back_of(&h, Path::new(&dir)) {
+        Ok((v, _)) => println!("{dir}\nsays {:#}\nstays {:#}\nchanges {}", v["says"], v["stays"], v["changes"]),
+        Err(e) => println!("{dir}\n{e}"),
+    }
+}
+
 #[test]
 fn replies_are_read_in_words() {
     assert_eq!(reply(br#"{"ok": true, "x": 1}"#, b"").unwrap()["x"], 1);

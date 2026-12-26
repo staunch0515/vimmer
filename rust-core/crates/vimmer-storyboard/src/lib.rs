@@ -6,6 +6,7 @@
 
 mod convert;
 pub mod cut;
+pub mod drawings;
 pub mod edit;
 pub mod edit_claude;
 mod estimate;

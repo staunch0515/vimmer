@@ -177,6 +177,9 @@ export type DramaChange = DramaView & {
   /** Ids of characters, props, places and shots. */
   changes: { changed: string[]; added: string[]; removed: string[]; moved: boolean };
   usd: number | null;
+  /** From the timeline: what changes on the cards, and what has no place on one. */
+  says?: string[];
+  stays?: string[];
 };
 export type DramaWriteArgs = { dir: string; material: string; follow: boolean; language: Lang; seconds: number; format: Format; wish: string; model: VideoModel; materials?: Material[]; style?: string; series?: string };
 export type PlanRequest = Omit<DramaWriteArgs, "dir">;
@@ -230,6 +233,10 @@ export const dramaApi = {
   aiEstimate: (chars: number): Promise<{ changeUsd: number; checkUsd: number; adviceUsd: number }> => invoke("drama_ai_estimate", { chars }),
   /** Asks the AI to change the drama; saves nothing. Call only after the user saw the price. */
   change: (dir: string, change: string): Promise<DramaChange> => invoke("drama_change", { dir, change }),
+  /** What was changed on the timeline, for the cards; nothing is saved. */
+  back: (dir: string): Promise<DramaChange> => invoke("drama_back", { dir }),
+  /** Saves it: `drama` is what the user agreed to. */
+  takeBack: (dir: string, drama: DramaScript): Promise<DramaView> => invoke("drama_back_take", { dir, drama }),
   undo: (dir: string): Promise<DramaView> => invoke("drama_undo", { dir }),
   /** Has the AI look at all that was made and not looked at. */
   check: (dir: string): Promise<void> => invoke("drama_check", { dir }),

@@ -670,7 +670,7 @@ def changed(d, reply, used=()):
             k = len(shots)
         shots.insert(k, s)
     for m in reply.get("move") or []:
-        k = next((n for n, s in enumerate(shots) if s["id"] == m.get("id")), None)
+        k = next((n for n, s in enumerate(shots) if s["id"] == names.get(m.get("id"), m.get("id"))), None)
         if k is None:
             continue
         s, after = shots.pop(k), str(m.get("after") or "")

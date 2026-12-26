@@ -165,9 +165,12 @@ fn page_read(folder: &Path) -> Option<(String, String, Vec<(PathBuf, String)>)> 
         format!("{title}\n{}", doc["page"]["text"].as_str().unwrap_or("").trim())
     };
     let list = |k: &str| doc[k].as_array().cloned().unwrap_or_default();
-    let files = list("pictures")
+    // The page's illustrations beside its photos, not after them: many photos leave them out.
+    let (drawings, photos): (Vec<Value>, Vec<Value>) = list("pictures").into_iter().partition(|p| p["from"] == "drawing");
+    let files = photos
         .iter()
         .take(MAX_PAGE_PICTURES)
+        .chain(drawings.iter())
         .chain(list("clips").iter())
         .filter_map(|p| {
             let f = folder.join(p["file"].as_str()?);

@@ -69,6 +69,9 @@ impl Default for Tools {
     }
 }
 
+/// At most this many illustrations drawn in a page's HTML ([`crate::drawings`]).
+pub const MAX_DRAWINGS: usize = 8;
+
 /// What to import.
 #[derive(Debug, Clone)]
 pub struct ImportOptions {
@@ -675,6 +678,11 @@ fn import_with(url: &str, out: &Path, opts: &ImportOptions, f: &mut Fetcher) -> 
             (f.log)(&format!("warning: {e}"));
             continue;
         }
+        // ffmpeg does not read SVG: such a file is drawn here.
+        if let Some(svg) = std::fs::read(&raw).ok().and_then(|b| crate::drawings::of_file(&b)) {
+            let Some(pic) = crate::drawings::draw(&svg) else { continue };
+            pic.save_with_format(&raw, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        }
         let Some((w, h, _, pix)) = probe(&f.tools.ffprobe, &raw) else { continue };
         if w.max(h) < opts.min_side {
             continue;
@@ -708,6 +716,24 @@ fn import_with(url: &str, out: &Path, opts: &ImportOptions, f: &mut Fetcher) -> 
             }
         }
         pictures.push(json!({"id": id, "file": format!("assets/product/{name}"), "url": src, "alt": alt, "width": w, "height": h, "from": from}));
+    }
+    // The illustrations in the page's HTML itself: they have no address.
+    let mut drawn = 0;
+    for d in if opts.only_in_css.is_none() { crate::drawings::in_page(&html) } else { Vec::new() } {
+        if drawn >= MAX_DRAWINGS {
+            break;
+        }
+        f.check()?;
+        if !keep_picture(opts, "", &d.alt) {
+            continue;
+        }
+        let Some(pic) = crate::drawings::draw(&d.svg) else { continue };
+        drawn += 1;
+        let name = format!("drawing-{drawn:02}.png");
+        pic.save(media.join(&name)).map_err(|e| format!("cannot write {name}: {e}"))?;
+        let id = picture_id(pictures.len());
+        marks.push((d.at, id.clone()));
+        pictures.push(json!({"id": id, "file": format!("assets/product/{name}"), "url": url, "alt": d.alt, "width": pic.width(), "height": pic.height(), "from": "drawing"}));
     }
     let mut clips: Vec<Value> = Vec::new();
     for (k, src) in facts.videos.iter().take(opts.max_clips).enumerate() {
