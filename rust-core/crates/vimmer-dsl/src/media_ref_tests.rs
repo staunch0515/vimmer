@@ -1,7 +1,6 @@
 use super::*;
-use crate::avatar::{Avatar, SceneAvatar};
 use crate::brand::{Brand, BrandFont, BrandFonts, Logo};
-use crate::layer::{IconLayer, ImageLayer, Layer, VideoClip};
+use crate::layer::{AnimationLayer, IconLayer, ImageLayer, Layer, VideoClip};
 use crate::model::{AudioMapping, Music, Scene, SoundEffect};
 use crate::voiceover::VoiceoverClip;
 use std::path::{Path, PathBuf};
@@ -23,7 +22,6 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
         subtitle_box: _,
         look: _,
         voiceover,
-        avatar,
         settings: _,
     } = t;
     for scene in scenes {
@@ -50,8 +48,6 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
             template: _, // text params only (template.rs ParamKind)
             sfx,
             look: _,
-            avatar,
-            avatar_clip: _, // written by the render under the public dir, never by a user
             auto_subtitles: _,
         } = scene;
         if let Some(AudioMapping { source, offset_ms: _ }) = audio {} // FILE source
@@ -81,6 +77,7 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
                 LayerContent::Image(ImageLayer { src, fit: _, pan: _, corner_radius: _ }) => {} // FILE
                 LayerContent::Icon(IconLayer { src, color: _ }) => {}                    // FILE
                 LayerContent::Video(clip) => video_clip(clip),
+                LayerContent::Animation(AnimationLayer { name: _, texts: _, pictures, caps: _, lang: _, cues: _, cue_parts: _ }) => {} // FILES
                 // No files in these (text, colors, numbers).
                 LayerContent::Text(_)
                 | LayerContent::Shape(_)
@@ -91,7 +88,6 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
             }
         }
         for SoundEffect { src, at_ms: _, on: _, volume: _, duck_music: _ } in sfx {} // FILE
-        if let Some(SceneAvatar { enabled: _, photo, corner: _ }) = avatar {} // FILE photo
     }
     if let Some(Music {
         source, // FILE
@@ -114,22 +110,13 @@ fn every_file_field_of_the_model_is_visited(t: &VideoTimeline) {
         auto_subtitles: _,
     } in voiceover
     {}
-    if let Some(a) = avatar {
-        avatar_photo(a);
-    }
-    if let Some(Brand { colors: _, fonts, logo, text_style: _, text_layout: _, avatar }) = brand {
+    if let Some(Brand { colors: _, fonts, logo, text_style: _, text_layout: _ }) = brand {
         let BrandFonts { heading, body } = fonts;
         for BrandFont { family: _, src } in [heading, body].into_iter().flatten() {} // FILE src
         if let Some(Logo { src, corner: _, size: _, margin: _, opacity: _, hide_on: _ }) = logo {} // FILE
-        if let Some(a) = avatar {
-            avatar_photo(a);
-        }
     }
     fn video_clip(c: &VideoClip) {
         let VideoClip { src, trim_start_ms: _, trim_end_ms: _, speed: _, fit_time: _, fit: _, volume: _ } = c; // FILE src
-    }
-    fn avatar_photo(a: &Avatar) {
-        let Avatar { photo, corner: _, size: _, margin: _, shape: _, border: _, enabled: _ } = a; // FILE photo
     }
 }
 
@@ -143,13 +130,11 @@ const MAXIMAL: &str = r##"{"fps":30,"resolution":{"width":1920,"height":1080},
        {"id":"t","kind":"text","text":"logo.png is just words","x":0,"y":0,"width":0.2},
        {"id":"ico","kind":"icon","src":"f/05-icon.svg","x":0,"y":0,"width":0.2,"height":0.2},
        {"id":"clip","kind":"video","src":"f/06-clip.mp4","x":0,"y":0,"width":0.2,"height":0.2}],
-     "sfx":[{"src":"f/07-pop.wav","at_ms":0},{"src":"f/08-whoosh.wav","at_ms":10}],
-     "avatar":{"photo":"f/09-scene-face.png"}}],
+     "sfx":[{"src":"f/07-pop.wav","at_ms":0},{"src":"f/08-whoosh.wav","at_ms":10}]}],
   "music":{"source":"f/10-music.mp3"},
   "voiceover":[{"id":"v1","source":"f/11-vo.wav","start_ms":0}],
-  "avatar":{"photo":"f/12-face.png"},
   "brand":{"fonts":{"heading":{"family":"H","src":"f/13-h.woff2"},"body":{"family":"B","src":"f/14-b.ttf"}},
-           "logo":{"src":"f/15-logo.png"},"avatar":{"photo":"f/16-brand-face.jpg"}}}"##;
+           "logo":{"src":"f/15-logo.png"}}}"##;
 
 fn maximal() -> VideoTimeline {
     serde_json::from_str(MAXIMAL).unwrap()
@@ -172,19 +157,16 @@ fn the_maximal_timeline_has_every_field_visited_in_order_with_its_site() {
             "scene `a` layer `clip` src = f/06-clip.mp4",
             "scene `a` sound effect 1 src = f/07-pop.wav",
             "scene `a` sound effect 2 src = f/08-whoosh.wav",
-            "scene `a` avatar photo = f/09-scene-face.png",
             "music source = f/10-music.mp3",
             "voice-over clip `v1` source = f/11-vo.wav",
-            "avatar photo = f/12-face.png",
             "brand heading font src = f/13-h.woff2",
             "brand body font src = f/14-b.ttf",
             "brand logo src = f/15-logo.png",
-            "brand avatar photo = f/16-brand-face.jpg",
         ]
     );
     let users: Vec<String> = media_refs(&maximal()).iter().map(|(s, _)| s.user().to_string()).collect();
-    assert_eq!(&users[..9], ["a"; 9]);
-    assert_eq!(&users[9..], ["Music", "Voice-over", "Avatar", "Brand", "Brand", "Brand", "Brand"]);
+    assert_eq!(&users[..8], ["a"; 8]);
+    assert_eq!(&users[8..], ["Music", "Voice-over", "Brand", "Brand", "Brand"]);
 }
 
 fn repo() -> PathBuf {

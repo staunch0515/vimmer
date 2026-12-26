@@ -43,6 +43,11 @@ pub async fn listen_narration(app: AppHandle, args: ListenArgs) -> Value {
         Ok(dir) => dir.join(format!("listen-{}", crate::render::unix_millis())),
         Err(e) => return json!({ "ok": false, "error": format!("No cache folder: {e}") }),
     };
+    listen_with(args, work).await
+}
+
+/// [`listen_narration`] with the scratch folder `work`, which is removed.
+pub async fn listen_with(args: ListenArgs, work: PathBuf) -> Value {
     let path = user_path();
     let ffmpeg = crate::prefs::ffmpeg();
     let speech: Arc<dyn Speech> = Arc::new(SaySpeech { say: find_in_path("say", &path), ffmpeg: ffmpeg.clone() });

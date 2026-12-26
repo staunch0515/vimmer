@@ -37,7 +37,6 @@ import {
 import type { TimelineSettings } from "../../../src/types/timeline";
 import { AZURE_RATES, AZURE_VOICES, DEFAULT_KOKORO, KOKORO_VOICES, LANG_LABELS, looksLikeAzureVoice, looksLikeKokoroVoice, splitAzure, type VoiceLang } from "../voices";
 import { AzureStyleSelect, keepStyle } from "./AzureStyle";
-import { CORNER_LABELS, overTextFix, type AvatarRenderWarning } from "../avatarUi";
 
 type Props = {
   view: RenderView;
@@ -59,22 +58,6 @@ type Props = {
   onCancel: () => void;
   onReveal: (path: string) => void;
   onDismiss: () => void;
-  /** 数字人: missing clips (null: none, or every clip is ready). */
-  avatarWarning?: AvatarRenderWarning;
-  /** Whether the timeline shows an avatar at all (the 「必须带数字人」 option is shown then). */
-  hasAvatar?: boolean;
-  /** 「先生成再渲染」; missing: this Mac cannot generate (the button is left out). */
-  onGenerateThenRender?: () => void;
-  /** 「不带数字人渲染」. */
-  onRenderWithoutAvatar?: () => void;
-  /** A one-click fix of a finding (the avatar's corner); missing: none offered. */
-  onFix?: (f: CheckFinding) => void;
-};
-
-/** The one-click fix's button text, or null when the finding has none. */
-const fixLabel = (f: CheckFinding): string | null => {
-  const fix = overTextFix(f);
-  return fix ? `Move to ${CORNER_LABELS[fix.corner].toLowerCase()}` : null;
 };
 
 const SEVERITY_LABEL = { error: "Error", warning: "Warning", info: "Info" } as const;
@@ -120,7 +103,7 @@ const NumberField = ({ label, value, placeholder, min, scale = 1, onChange }: {
   );
 };
 
-const Findings = ({ check, onRecheck, onFinding, onFix }: Pick<Props, "check" | "onRecheck" | "onFinding" | "onFix">) => {
+const Findings = ({ check, onRecheck, onFinding }: Pick<Props, "check" | "onRecheck" | "onFinding">) => {
   if (check.status === "idle" || check.status === "running")
     return <div className="render-check dim">Checking the timeline…</div>;
   if (check.status === "failed")
@@ -153,9 +136,6 @@ const Findings = ({ check, onRecheck, onFinding, onFix }: Pick<Props, "check" | 
                 {f.suggestion.text && <span className="finding-fix">Fix: {f.suggestion.text}</span>}
                 {f.suggestion.path && <span className="mono dim finding-path">{f.suggestion.path}</span>}
               </button>
-              {onFix && fixLabel(f) && (
-                <button className="btn small" data-finding-fix={f.code} onClick={() => onFix(f)}>{fixLabel(f)}</button>
-              )}
             </li>
           ))}
         </ul>
@@ -378,32 +358,16 @@ const Setup = (p: Props) => {
           <RenderCache />
         </details>
 
-        {p.hasAvatar && (
-          <label className="check">
-            <input type="checkbox" data-require-avatar checked={o.requireAvatar} onChange={(e) => set({ requireAvatar: e.target.checked })} />
-            Require the narrator avatar (stop instead of rendering if it is not generated)
-          </label>
-        )}
-        {p.avatarWarning && (
-          <div className={`render-check avatar-warning ${p.avatarWarning.level === "block" ? "bad" : "warn"}`} data-avatar-warning={p.avatarWarning.level}>
-            <strong>{p.avatarWarning.text}</strong>
-            <div className="row">
-              {p.onGenerateThenRender && <button className="btn small primary" onClick={p.onGenerateThenRender} data-generate-then-render>Generate, then render</button>}
-              {p.onRenderWithoutAvatar && <button className="btn small" onClick={p.onRenderWithoutAvatar} data-render-without-avatar>Render without the avatar</button>}
-            </div>
-          </div>
-        )}
-
-        <Findings check={p.check} onRecheck={p.onRecheck} onFinding={p.onFinding} onFix={p.onFix} />
+        <Findings check={p.check} onRecheck={p.onRecheck} onFinding={p.onFinding} />
       </div>
 
       <div className="render-foot">
         <span className="spacer" />
         <button className="btn small ghost" onClick={p.onDismiss}>Cancel</button>
-        {blocked && p.avatarWarning?.level !== "block" ? (
+        {blocked ? (
           <button className="btn small danger" onClick={p.onRender}>Render anyway</button>
         ) : (
-          <button className="btn small primary" disabled={!ready || p.avatarWarning?.level === "block"} onClick={p.onRender}>Render…</button>
+          <button className="btn small primary" disabled={!ready} onClick={p.onRender}>Render…</button>
         )}
       </div>
     </>

@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { AssetPanel } from "./AssetPanel";
+import { AssetPanel, type AssetBoard } from "./AssetPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { RendersPanel } from "./RendersPanel";
 import type { AssetInfo, ChangedAsset, ProjectSummary, VersionInfo } from "./types";
 import { forPlatform } from "../platform";
 
 type Props = {
+  /** Beside the storyboard. */
+  board?: AssetBoard;
   project: ProjectSummary;
   /** The editor's current document. */
   timelineJson: string;
@@ -31,7 +33,7 @@ type Props = {
 type Tab = "assets" | "renders" | "history";
 
 /** The editor's left sidebar for a project: its files and its renders. */
-export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, onSpreadAsset, spreadCount, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged, history }: Props) => {
+export const ProjectSidebar = ({ board, project, timelineJson, sceneLabel, onUseAsset, onSpreadAsset, spreadCount, assetsKey, rendersKey = 0, onProjectChanged, onHome, onAssets, onNameByIds, onAssetChanged, history }: Props) => {
   const [tab, setTab] = useState<Tab>("assets");
   // A finished render brings its history forward once.
   const [seenRenders, setSeenRenders] = useState(rendersKey);
@@ -67,7 +69,7 @@ export const ProjectSidebar = ({ project, timelineJson, sceneLabel, onUseAsset, 
       {tab === "history" && history ? (
         <HistoryPanel dir={project.dir} {...history} />
       ) : tab === "assets" ? (
-        <AssetPanel dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} onSpread={onSpreadAsset} spreadCount={spreadCount} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
+        <AssetPanel board={board} dir={project.dir} timelineJson={timelineJson} sceneLabel={sceneLabel} onUse={onUseAsset} onSpread={onSpreadAsset} spreadCount={spreadCount} refreshKey={assetsKey} onAssets={onAssets} onNameByIds={onNameByIds} onChanged={onAssetChanged} />
       ) : (
         <RendersPanel dir={project.dir} refreshKey={rendersKey} onProjectChanged={onProjectChanged} />
       )}

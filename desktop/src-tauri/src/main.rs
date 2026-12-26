@@ -3,17 +3,18 @@
 
 use tauri::Manager;
 
+mod ai_link;
 mod ai_service;
 mod align;
 mod api_key;
 mod assets;
 mod assistant;
-mod avatar;
 mod beats;
 mod cut_media;
 mod drama;
 mod drama_material;
 mod drama_merge;
+mod drama_series;
 mod generate;
 mod media;
 mod music;
@@ -44,16 +45,20 @@ mod understanding;
 mod video_import;
 
 fn main() {
+    // Started by an AI app: the bridge to the running Vimmer, no window.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        return ai_link::bridge();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(render::RenderState::default())
         .manage(resolve::ResolveState::default())
         .manage(synth::Synth::default())
         .manage(generate::GenerateState::default())
-        .manage(avatar::AvatarState::default())
         .manage(cut_media::CutState::default())
         .manage(recipes::RecipeState::default())
         .manage(drama::DramaState::default())
+        .manage(ai_link::LinkState::default())
         .manage(template_ai::FillState::default())
         .manage(video_import::ImportState::default())
         .setup(|app| {
@@ -73,6 +78,9 @@ fn main() {
             media::setup(app);
             understanding::setup(app);
             studio::allow_root(app.handle());
+            if let Err(e) = ai_link::listen(app.handle()) {
+                eprintln!("vimmer: AI apps cannot connect: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -87,6 +95,9 @@ fn main() {
             prefs::preferences_status,
             prefs::endpoint_report,
             prefs::endpoint_check,
+            ai_link::ai_link_pending,
+            ai_link::ai_link_state,
+            ai_link::ai_link_connect,
             ai_service::ai_key_state,
             ai_service::ai_set_key,
             ai_service::ai_test,
@@ -124,10 +135,16 @@ fn main() {
             drama::drama_advise,
             drama::drama_tip,
             drama_material::drama_material_look,
-            drama_material::drama_files_add,
             drama_material::drama_styles,
             drama_material::drama_style_save,
             drama_material::drama_style_remove,
+            drama_series::drama_series,
+            drama_series::drama_series_keep,
+            drama_series::drama_series_remove,
+            drama_series::drama_versions,
+            drama_series::drama_version,
+            drama_series::drama_rows,
+            drama_series::drama_rows_make,
             drama::drama_undo,
             drama::drama_check,
             drama::drama_ai_estimate,
@@ -209,12 +226,7 @@ fn main() {
             renders::add_existing_render,
             generate::generate_estimate,
             generate::start_generate,
-            generate::cancel_generate,
-            avatar::avatar_env,
-            avatar::avatar_status,
-            avatar::avatar_probe,
-            avatar::start_avatar_generate,
-            avatar::cancel_avatar_generate
+            generate::cancel_generate
         ])
         .build(tauri::generate_context!())
         .expect("error while running Vimmer Studio")

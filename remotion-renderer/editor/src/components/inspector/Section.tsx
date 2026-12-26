@@ -1,4 +1,4 @@
-// A collapsible section of the scene inspector (画面 / 文字 / 声音 / 时长与编排 / 图层 / 数字人) and the
+// A collapsible section of the scene inspector (画面 / 文字 / 声音 / 时长与编排 / 图层) and the
 // "高级" disclosure inside one. Open or closed is remembered per section on this machine
 // (localStorage, a per-viewer convenience: the timeline does not change).
 import { useEffect, useState, type ReactNode } from "react";

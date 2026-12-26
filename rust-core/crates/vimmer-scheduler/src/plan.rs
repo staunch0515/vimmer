@@ -115,8 +115,6 @@ pub fn chunk_timeline(timeline: &VideoTimeline, chunk: &Chunk) -> VideoTimeline 
         look: timeline.look.clone(),
         // The voice-over is mixed once, over the joined video, like the music.
         voiceover: vec![],
-        // Scenes carry their resolved `avatar_clip`; the settings ride along for completeness.
-        avatar: timeline.avatar.clone(),
         // Render settings were applied before planning; the renderer never reads them.
         settings: None,
     };
@@ -220,8 +218,6 @@ mod tests {
             keyframes: vec![],
             layers: vec![],
             look: None,
-            avatar: None,
-            avatar_clip: None,
             duration_mode: None,
             auto_subtitles: None,
         }
@@ -246,7 +242,6 @@ mod tests {
             subtitle_box: None,
             look: None,
             voiceover: vec![],
-            avatar: None,
             settings: None,
         }
     }

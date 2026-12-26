@@ -89,7 +89,7 @@ pub fn is_address(s: &str) -> bool {
 }
 
 /// A frame of a clip (or the picture itself) as a small JPEG.
-fn frame(ffmpeg: &Path, src: &Path, at_ms: Option<u64>, dst: &Path, edge: u32, limits: &Limits) -> Result<(), String> {
+pub(crate) fn frame(ffmpeg: &Path, src: &Path, at_ms: Option<u64>, dst: &Path, edge: u32, limits: &Limits) -> Result<(), String> {
     let mut cmd = std::process::Command::new(ffmpeg);
     cmd.args(vimmer_media::frame_args(src, at_ms, dst, edge));
     let out = vimmer_media::process::run_limited(cmd, limits).map_err(|e| match e {
@@ -123,7 +123,7 @@ fn readable(src: &Path, folder: &Path) -> Result<PathBuf, String> {
 }
 
 /// `image`, `video`, … of a file the box takes.
-fn kind(p: &Path) -> Option<&'static str> {
+pub(crate) fn kind(p: &Path) -> Option<&'static str> {
     let e = ext(p);
     match e.as_str() {
         "heic" | "heif" => Some("image"),
@@ -134,8 +134,8 @@ fn kind(p: &Path) -> Option<&'static str> {
     }
 }
 
-/// A table as text: the names of its columns, then a line for each row.
-pub fn table_text(file: &Path) -> Result<(String, usize), String> {
+/// The lines of a table that are not empty, each cell on one line.
+pub fn grid(file: &Path) -> Result<Vec<Vec<String>>, String> {
     let grid = vimmer_storyboard::recipe_read::table_grid(None, file).map_err(|e| {
         if e.contains("UTF-8") {
             format!("{} is not saved as UTF-8. Save it as .xlsx in your spreadsheet app and add that.", file_name(file))
@@ -143,7 +143,12 @@ pub fn table_text(file: &Path) -> Result<(String, usize), String> {
             e
         }
     })?;
-    let rows: Vec<String> = grid.iter().filter(|r| r.iter().any(|c| !c.trim().is_empty())).map(|r| r.iter().map(|c| c.trim().replace(['\n', '\r'], " ")).collect::<Vec<_>>().join(" | ").trim_end_matches([' ', '|']).to_string()).collect();
+    Ok(grid.iter().filter(|r| r.iter().any(|c| !c.trim().is_empty())).map(|r| r.iter().map(|c| c.trim().replace(['\n', '\r'], " ")).collect()).collect())
+}
+
+/// A table as text: the names of its columns, then a line for each row.
+pub fn table_text(file: &Path) -> Result<(String, usize), String> {
+    let rows: Vec<String> = grid(file)?.iter().map(|r| r.join(" | ").trim_end_matches([' ', '|']).to_string()).collect();
     if rows.is_empty() {
         return Err(format!("{} is empty.", file_name(file)));
     }
@@ -189,7 +194,7 @@ fn page(store: &Path, url: &str, again: bool, cancelled: &dyn Fn() -> bool) -> R
     page_read(&folder).ok_or_else(|| "The page has nothing to read.".into())
 }
 
-fn data_url(jpeg: &Path) -> Option<String> {
+pub(crate) fn data_url(jpeg: &Path) -> Option<String> {
     let bytes = std::fs::read(jpeg).ok()?;
     Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
@@ -468,26 +473,34 @@ pub fn prepare_in(app: &AppHandle, dir: &Path, materials: &[Material], work: &Pa
     prepare(&k, dir, materials, more)
 }
 
-/// Adds files to those the storyboard can use: the drama as `drama_view` gives it.
-#[tauri::command]
-pub async fn drama_files_add(app: AppHandle, dir: String, sources: Vec<String>) -> Result<Value, String> {
-    let dir = crate::studio::studio(&app)?.project(&dir)?;
+/// The project's own pictures and clips the AI has not seen yet: everything under Assets that Vimmer
+/// did not make itself.
+pub fn unseen(dir: &Path) -> Vec<Material> {
+    let known: Vec<Value> = std::fs::read_to_string(dir.join("drama/files.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    crate::project_assets::media_files(dir)
+        .into_iter()
+        .filter(|rel| !rel.starts_with("assets/drama/") && !known.iter().any(|f| f["file"] == json!(rel)))
+        .filter_map(|rel| {
+            let file = dir.join(&rel);
+            let kind = kind(&file).filter(|k| matches!(*k, "image" | "video"))?;
+            Some(Material { kind: kind.into(), name: file_name(&file), source: file.display().to_string(), learn: false })
+        })
+        .take(MAX_FILES.saturating_sub(known.len()))
+        .collect()
+}
+
+/// Makes what is new under Assets ready for the AI, before it is asked. A file that does not open is
+/// left out: it does not keep the user from asking.
+pub fn catch_up(app: &AppHandle, dir: &Path) {
+    let new = unseen(dir);
+    if new.is_empty() {
+        return;
+    }
     let work = std::env::temp_dir().join(format!("vimmer-files-{}-{}", std::process::id(), crate::render::unix_millis()));
-    blocking(move || {
-        let mut all = Vec::new();
-        for s in sources.into_iter().take(MAX_FILES) {
-            let (path, name) = (Path::new(&s), file_name(Path::new(&s)));
-            match kind(path) {
-                Some(k @ ("image" | "video")) => all.push(Material { kind: k.into(), name, source: s, learn: false }),
-                _ => return Err(format!("{name} is not a picture or a clip.")),
-            }
-        }
-        let done = prepare_in(&app, &dir, &all, &work, true, Limits::none(), &|_| ());
-        let _ = std::fs::remove_dir_all(&work);
-        done?;
-        crate::drama::view(&crate::drama::helper()?, &dir)
-    })
-    .await
+    for m in new {
+        let _ = prepare_in(app, dir, &[m], &work, true, Limits::none(), &|_| ());
+    }
+    let _ = std::fs::remove_dir_all(&work);
 }
 
 // ---- Styles of the user's own ----------------------------------------------------------------------

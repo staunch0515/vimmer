@@ -111,14 +111,14 @@ test("machine options are remembered per project and bad stored values fall back
   const map = new Map<string, string>();
   const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
   assert.deepEqual(loadOptions(store, "/p/a.json"), DEFAULT_OPTIONS);
-  saveOptions(store, "/p/a.json", { ...DEFAULT_OPTIONS, renderJobs: 3, requireAvatar: true });
+  saveOptions(store, "/p/a.json", { ...DEFAULT_OPTIONS, renderJobs: 3 });
   assert.equal(loadOptions(store, "/p/a.json").renderJobs, 3);
   assert.equal(loadOptions(store, "/p/b.json").renderJobs, null, "another project keeps its own");
   assert.ok(map.has(optionsKey("/p/a.json")));
   assert.equal(hasOptions(store, "/p/a.json"), true);
   assert.equal(hasOptions(store, "/p/b.json"), false);
   assert.equal(hasOptions(null, null), false);
-  assert.deepEqual(parseOptions('{"chunkMs":5,"renderJobs":0,"preprocessJobs":"2","requireAvatar":"yes"}'), DEFAULT_OPTIONS);
+  assert.deepEqual(parseOptions('{"chunkMs":5,"renderJobs":0,"preprocessJobs":"2"}'), DEFAULT_OPTIONS);
   assert.deepEqual(parseOptions("not json"), DEFAULT_OPTIONS);
   assert.deepEqual(parseOptions("[1]"), DEFAULT_OPTIONS);
   assert.deepEqual(loadOptions(null, null), DEFAULT_OPTIONS);
@@ -143,7 +143,7 @@ test("old stored choices become settings, non-default values only", () => {
   assert.equal(legacySettings("garbage"), null);
   // An old entry with only defaults (what a fresh panel saved): nothing to carry over.
   assert.equal(
-    legacySettings(JSON.stringify({ tts: null, autoSubtitles: "off", wordSubtitles: true, chunkMs: null, whisperLanguage: "", requireAvatar: false })),
+    legacySettings(JSON.stringify({ tts: null, autoSubtitles: "off", wordSubtitles: true, chunkMs: null, whisperLanguage: "" })),
     null,
   );
   assert.deepEqual(
@@ -156,7 +156,7 @@ test("old stored choices become settings, non-default values only", () => {
 
 test("migration: offered while the timeline has none, written on the first change, then forgotten", () => {
   const key = optionsKey("/p/a.json");
-  const store = memStore({ [key]: { tts: "say", autoSubtitles: "on", wordSubtitles: true, renderJobs: 3, requireAvatar: true } });
+  const store = memStore({ [key]: { tts: "say", autoSubtitles: "on", wordSubtitles: true, renderJobs: 3 } });
   const plain = { ...timeline } as VideoTimeline;
   const offered = loadLegacySettings(store, "/p/a.json");
   assert.deepEqual(offered, { tts: { engine: "say" }, subtitles: { auto: "on" } });
@@ -186,7 +186,7 @@ test("migration: offered while the timeline has none, written on the first chang
   assert.deepEqual(written, { tts: { engine: "say" }, subtitles: { auto: "on", word_timing: false } });
   dropLegacySettings(store, "/p/a.json");
   assert.equal(loadLegacySettings(store, "/p/a.json"), null);
-  assert.deepEqual(JSON.parse(store.map.get(key)!), { renderJobs: 4, requireAvatar: false, chunkMs: null, preprocessJobs: null });
+  assert.deepEqual(JSON.parse(store.map.get(key)!), { renderJobs: 4, chunkMs: null, preprocessJobs: null });
 
   // A timeline with settings ignores anything stored.
   const own = { ...plain, settings: { subtitles: { auto: "all" as const } } };

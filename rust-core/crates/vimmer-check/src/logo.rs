@@ -52,6 +52,7 @@ fn is_text(layer: &Layer) -> bool {
             | LayerContent::Counter(_)
             | LayerContent::BarChart(_)
             | LayerContent::ProgressRing(_)
+            | LayerContent::Animation(_)
     )
 }
 

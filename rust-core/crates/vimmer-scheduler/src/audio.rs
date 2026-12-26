@@ -15,6 +15,10 @@
 //! of the video. They duck the music only with `duck_music`. With at least one effect the mix
 //! goes through a lookahead limiter (delay-compensated, so nothing moves in time) that keeps
 //! peaks under [`LIMIT`]; without effects there is no limiter and the graph is unchanged.
+//!
+//! A video in which someone speaks is as loud as others on a phone: the mix is measured first and,
+//! when it is quieter than [`LOUDNESS`], raised as a whole (never lowered; what is louder than
+//! what stays), through the limiter.
 
 use std::path::Path;
 
@@ -34,6 +38,11 @@ const DUCK_FRAME_SAMPLES: u32 = 128;
 
 /// Peak ceiling of the limiter used when sound effects are mixed in (about -0.9 dBFS).
 pub const LIMIT: f64 = 0.9;
+
+/// How loud a video with speech is at least, in LUFS; platforms play at about -14.
+pub const LOUDNESS: f64 = -15.0;
+/// No mix is raised more than this, in dB: one that is quieter still is mostly noise.
+const MOST_LIFT: f64 = 12.0;
 
 /// Where one scene's audio clip lands in the output, in samples at [`SAMPLE_RATE`].
 #[derive(Debug, Clone, PartialEq)]
@@ -312,6 +321,33 @@ pub fn filter_graph(
     Some(chains.join(";"))
 }
 
+/// Whether someone speaks in the video: narration, a voice-over or a clip at its full sound.
+fn has_speech(timeline: &VideoTimeline) -> bool {
+    !timeline.voiceover.is_empty()
+        || timeline.scenes.iter().any(|s| {
+            s.audio.is_some() || s.video.as_ref().is_some_and(|v| v.volume >= 1.0)
+        })
+}
+
+/// The integrated loudness in ffmpeg's `ebur128` summary, in LUFS. `None` for silence.
+pub fn loudness_of(report: &str) -> Option<f64> {
+    let line = report.lines().rev().find(|l| l.trim_start().starts_with("I:"))?;
+    let v: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    (v > -69.0).then_some(v)
+}
+
+/// By how many dB a mix this loud is raised; differences nobody hears are left alone.
+pub fn lift_for(loudness: f64) -> f64 {
+    let up = LOUDNESS - loudness;
+    if up < 1.0 { 0.0 } else { up.min(MOST_LIFT) }
+}
+
+/// The graph of [`filter_graph`] with its mix raised by `db`, kept under [`LIMIT`].
+pub fn raised(graph: &str, db: f64) -> String {
+    let body = graph.strip_suffix("[a]").unwrap_or(graph);
+    format!("{body}[mix];[mix]volume={db:.2}dB,alimiter=limit={LIMIT}:attack=5:release=50:level=disabled:latency=1[a]")
+}
+
 /// Mixes the soundtrack for `timeline` and muxes it onto `video` (video only) into `out`.
 /// `durations_ms[i]` is how long `placements[i]` ducks the music (its probed length; 0 for a
 /// sound effect without `duck_music`). `limit` puts the limiter on the mix (when there are sound
@@ -344,16 +380,38 @@ pub async fn mux_soundtrack(
         return Ok(false);
     };
 
-    let mut cmd = tokio::process::Command::new(&cfg.ffmpeg);
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
-        .arg(video);
-    for p in placements {
-        cmd.arg("-i").arg(cfg.public_dir.join(&p.source));
+    let inputs = |level: &str| {
+        let mut cmd = tokio::process::Command::new(&cfg.ffmpeg);
+        cmd.args(["-y", "-hide_banner", "-loglevel", level, "-i"])
+            .arg(video);
+        for p in placements {
+            cmd.arg("-i").arg(cfg.public_dir.join(&p.source));
+        }
+        if let Some(music) = &timeline.music {
+            cmd.args(["-stream_loop", "-1", "-i"])
+                .arg(cfg.public_dir.join(music.source_path()));
+        }
+        cmd
+    };
+    let mut graph = graph;
+    if has_speech(timeline) {
+        let mut cmd = inputs("info");
+        cmd.arg("-nostats")
+            .args(["-filter_complex", &format!("{graph};[a]ebur128=framelog=verbose[m1]")])
+            .args(["-map", "[m1]", "-f", "null", "-"]);
+        let measured = run_process(cmd, cfg, ctx).await?;
+        // Not measured (an ffmpeg without the filter): the mix stays as it is.
+        let up = measured
+            .status
+            .success()
+            .then(|| loudness_of(&String::from_utf8_lossy(&measured.stderr)))
+            .flatten()
+            .map_or(0.0, lift_for);
+        if up > 0.0 {
+            graph = raised(&graph, up);
+        }
     }
-    if let Some(music) = &timeline.music {
-        cmd.args(["-stream_loop", "-1", "-i"])
-            .arg(cfg.public_dir.join(music.source_path()));
-    }
+    let mut cmd = inputs("error");
     cmd.args(["-filter_complex", &graph, "-map", "0:v", "-map", "[a]"])
         .args(["-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE])
         .args(["-ar", &SAMPLE_RATE.to_string()])
@@ -372,6 +430,20 @@ pub async fn mux_soundtrack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_mix_is_raised_and_a_loud_one_left_alone() {
+        let said = "[Parsed_ebur128_1 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         -20.4 LUFS\n    Threshold: -31.0 LUFS\n\n  Loudness range:\n    LRA:         5.1 LU\n";
+        assert_eq!(loudness_of(said), Some(-20.4));
+        assert_eq!(loudness_of("    I:         -70.0 LUFS"), None);
+        assert_eq!(loudness_of("no such filter"), None);
+        assert!((lift_for(-20.4) - 5.4).abs() < 1e-9);
+        assert_eq!((lift_for(-15.6), lift_for(-9.0), lift_for(-50.0)), (0.0, 0.0, 12.0));
+        assert_eq!(
+            raised("[1:a]anull[a]", 5.4),
+            "[1:a]anull[mix];[mix]volume=5.40dB,alimiter=limit=0.9:attack=5:release=50:level=disabled:latency=1[a]"
+        );
+    }
     use vimmer_dsl::{AudioMapping, Duck, MotionType, Resolution, Scene};
 
     fn scene(id: &str, ms: u64, audio: Option<(&str, u64)>) -> Scene {
@@ -400,8 +472,6 @@ mod tests {
             keyframes: vec![],
             layers: vec![],
             look: None,
-            avatar: None,
-            avatar_clip: None,
             duration_mode: None,
             auto_subtitles: None,
         }
@@ -422,7 +492,6 @@ mod tests {
             subtitle_box: None,
             look: None,
             voiceover: vec![],
-            avatar: None,
             settings: None,
         }
     }

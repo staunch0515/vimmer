@@ -2033,34 +2033,6 @@ fn voiceover_unknown_keys_bad_values_and_hostile_paths_are_rejected() {
     assert_ne!(e.stage, Stage::Model, "{e}");
 }
 
-#[test]
-fn avatar_can_be_added_moved_and_turned_off_per_scene() {
-    let out = ok(
-        &small(),
-        json!([{"op": "add", "path": "/avatar", "value": {"photo": "assets/x.png", "corner": "top_left"}},
-               {"op": "add", "path": "/scenes/1/avatar", "value": {"enabled": false}}]),
-    );
-    let t: vimmer_dsl::VideoTimeline = serde_json::from_value(out.timeline).unwrap();
-    assert_eq!(t.avatar.as_ref().unwrap().photo, "assets/x.png");
-    assert!(t.scene_avatar(1).is_none());
-    assert!(t.scene_avatar(0).is_some());
-    let e = err(
-        &small(),
-        json!([{"op": "add", "path": "/scenes/0/avatar_clip", "value": {"src": "x.mp4"}}]),
-    );
-    assert_eq!(e.stage, Stage::Guard, "{e}");
-    let e = err(
-        &small(),
-        json!([{"op": "add", "path": "/avatar", "value": {"photo": "../../me.png"}}]),
-    );
-    assert_ne!(e.stage, Stage::Model, "{e}");
-    let e = err(
-        &small(),
-        json!([{"op": "add", "path": "/avatar", "value": {"photo": "assets/x.png", "size": 2.0}}]),
-    );
-    assert_eq!(e.stage, Stage::Validation, "{e}");
-}
-
 // --- duration_mode (P1 step 9) ------------------------------------------------------------------
 
 #[test]
@@ -2112,7 +2084,7 @@ fn the_scene_table_matches_the_model() {
         "video": {"src": "assets/clips/c.mp4"}, "audio": {"source": "a.wav", "offset_ms": 0},
         "narration": {}, "transition_in": {"kind": "fade", "duration_ms": 300},
         "keyframes": [{"at_ms": 0}], "layers": [], "template": {"name": "intro", "params": {}},
-        "sfx": [{"src": "a.wav", "at_ms": 0}], "look": {}, "avatar": {}
+        "sfx": [{"src": "a.wav", "at_ms": 0}], "look": {}
     }))
     .unwrap();
     let saved = serde_json::to_value(&full).unwrap();
@@ -2122,7 +2094,7 @@ fn the_scene_table_matches_the_model() {
     }
     assert!(table.contains(&"duration_mode"));
     for name in &table {
-        // `text_pages` / `avatar_clip` are render-only and not in the table.
+        // `text_pages` is render-only and not in the table.
         assert!(
             saved.get(*name).is_some() || *name == "layers",
             "table row `{name}` is not a saved scene field"

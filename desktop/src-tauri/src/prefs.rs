@@ -9,7 +9,7 @@
 //!
 //! **One accessor**: [`env_override`] is consulted first by `render::vimmer_env`, the lookup
 //! every scheduler config is built with (render, check, resolve, listen, background synthesis,
-//! avatar, align); [`ffmpeg`] replaces every `find_in_path("ffmpeg", …)`; [`llm_helper`] every
+//! align); [`ffmpeg`] replaces every `find_in_path("ffmpeg", …)`; [`llm_helper`] every
 //! `LlmHelper::locate(None)` (generate, estimate, assistant). They read the current preferences
 //! on each call, so a changed path takes effect without restarting the app.
 //!

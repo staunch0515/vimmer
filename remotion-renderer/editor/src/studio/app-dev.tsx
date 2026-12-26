@@ -107,7 +107,7 @@ const fakeEndpoint = (): EndpointReport => {
   };
 };
 /** The storyboard's commands (fakeDrama.ts); its projects are the fake's. */
-const drama = createFakeDrama(async (format) => Object.assign(await fake.createProject("New video", null, format), { drama: true }), (dir, timelineJson) => fake.saveProject(dir, timelineJson, "auto"));
+const drama = createFakeDrama(async (format, name) => Object.assign(await fake.createProject(name ?? "New video", null, format), { drama: true }), (dir, timelineJson) => fake.saveProject(dir, timelineJson, "auto"));
 const fake = createFakeApi({
   mediaFail: names("mediaFail"),
   mediaPending: names("mediaPending"),
@@ -270,6 +270,8 @@ const dialogOpen = (options: Args) => {
 const cutRunner = fakeCutRunner((event, payload) => void emit(event, payload), query.has("cutMs") ? Number(query.get("cutMs")) : 700);
 const projectFiles = (a: Args) => fake.listAssets(a.dir ?? a.args?.projectDir, "{}");
 
+const aiOpen: unknown[] = [];
+let aiLink = { apps: [{ id: "claude", here: true, connected: false }, { id: "chatgpt", here: false, connected: false }], settings: JSON.stringify({ mcpServers: { vimmer: { command: "/Applications/Vimmer Studio.app/Contents/MacOS/vimmer-desktop", args: ["mcp"] } } }, null, 2), problem: null };
 const handlers: Record<string, (a: Args) => unknown> = {
   // Studio
   studio_settings: () => fake.settings(),
@@ -309,7 +311,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
   export_timeline: (a) => fake.exportTimeline(a.dir, a.path, a.contents),
   reveal_path: () => null,
   reveal_sent_texts: () => null,
-  list_assets: (a) => fake.listAssets(a.dir, a.timelineJson),
+  // ?slowOpen=3000: how long a project's files take to read.
+  list_assets: async (a) => {
+    if (query.has("slowOpen")) await new Promise((r) => setTimeout(r, Number(query.get("slowOpen")) || 3000));
+    return fake.listAssets(a.dir, a.timelineJson);
+  },
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
   photo_library: () => fake.libraryPhotos(),
   photo_library_add: (a) => fake.addLibraryPhoto(a.dir, a.id),
@@ -428,6 +434,9 @@ const handlers: Record<string, (a: Args) => unknown> = {
   write_project_file: () => null,
   ...(query.has("noResolve") ? {} : { resolve_timeline: resolveTimeline }),
   detect_beats: () => ({ ok: false, error: "Beat detection needs the desktop app." }),
+  ai_link_pending: () => aiOpen.splice(0)[0] ?? null,
+  ai_link_state: () => aiLink,
+  ai_link_connect: (a) => (aiLink = { ...aiLink, apps: aiLink.apps.map((x) => (x.id === a.id ? { ...x, connected: a.on } : x)) }),
   music_library: () => ({ ok: false, error: "The music library needs the desktop app." }),
   music_pick: () => ({ ok: false, error: "The music library needs the desktop app." }),
   propose_edit: async (a) => {
@@ -511,6 +520,12 @@ mockIPC(
   { shouldMockEvents: true },
 );
 // Files dropped from Finder: window.dispatchEvent(new CustomEvent("vimmer-drop", { detail: ["/a.png"] })).
+// What an AI app asks for: `ai-open` {dir, page}, `ai-changed` {dir}.
+window.addEventListener("vimmer-ai", (e) => {
+  const { event, ...what } = (e as CustomEvent<{ event: string }>).detail;
+  if (event === "ai-open") aiOpen.push(what);
+  void emit(event, what);
+});
 window.addEventListener("vimmer-drop", (e) => void emit("tauri://drag-drop", { paths: (e as CustomEvent<string[]>).detail, position: { x: 0, y: 0 } }));
 // Files are served by the dev server from the renderer's public folder.
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string } }).__TAURI_INTERNALS__;

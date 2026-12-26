@@ -48,6 +48,27 @@ pub struct DramaState {
     advising: Mutex<Vec<PathBuf>>,
 }
 
+impl DramaState {
+    /// Notes that the AI writes in `dir`; `flag` stops it. One at a time.
+    pub(crate) fn write_begins(&self, dir: &Path, flag: &Arc<AtomicBool>) -> Result<(), String> {
+        let mut w = lock(&self.writing);
+        if w.is_some() {
+            return Err("The AI is already writing or changing a script. Wait for it to finish.".into());
+        }
+        *w = Some((dir.to_path_buf(), flag.clone()));
+        Ok(())
+    }
+
+    /// Whether something is being made in `dir` now.
+    pub(crate) fn busy_with(&self, dir: &Path) -> bool {
+        lock(&self.running).as_deref() == Some(dir)
+    }
+
+    pub(crate) fn write_ends(&self) {
+        *lock(&self.writing) = None;
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -75,7 +96,7 @@ fn reply(out: &[u8], err: &[u8]) -> Result<Value, String> {
 }
 
 /// `drama_shots.py view` / `take` / `build`: local, no key, no request.
-fn ask(h: &LlmHelper, what: &str, dir: &Path, args: &[&str], stdin: Option<&str>) -> Result<Value, String> {
+pub(crate) fn ask(h: &LlmHelper, what: &str, dir: &Path, args: &[&str], stdin: Option<&str>) -> Result<Value, String> {
     let mut cmd = h.drama_command(what, dir);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     process::own_group(&mut cmd);
@@ -96,12 +117,14 @@ fn with_dir(mut v: Value, dir: &Path) -> Value {
     v["timeline"] = json!(time("drama/built.json").is_some());
     let source = source_of(dir);
     v["material"] = source["material"].clone();
+    v["series"] = source["series"].clone();
+    v["version"] = source["version"].clone();
     v["from"] = source["materials"].as_array().into_iter().flatten().map(|m| m["name"].clone()).collect();
     v
 }
 
 /// What the storyboard was made from (`drama/source.json`), Null when that is not known.
-fn source_of(dir: &Path) -> Value {
+pub(crate) fn source_of(dir: &Path) -> Value {
     std::fs::read_to_string(dir.join("drama/source.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
@@ -117,15 +140,24 @@ pub fn take(h: &LlmHelper, dir: &Path, script: &str, language: &str, model: &str
 /// Makes `script` the drama of the project `dir`, which has none yet; one that is not usable
 /// changes nothing. The project takes the script's title as its name (its folder keeps its own).
 /// `source` (the text it was made from and how) is kept beside the script.
+#[cfg(test)]
 pub fn create(h: &LlmHelper, dir: &Path, work: &Path, script: &str, language: &str, model: &str, source: &Value) -> Result<Value, String> {
+    create_in(h, dir, work, script, language, model, source, None)
+}
+
+/// [`create`], as a video of the series in the folder `series`.
+#[allow(clippy::too_many_arguments)]
+pub fn create_in(h: &LlmHelper, dir: &Path, work: &Path, script: &str, language: &str, model: &str, source: &Value, series: Option<&Path>) -> Result<Value, String> {
+    let series = series.map(|s| s.to_string_lossy().into_owned());
+    let of_series: Vec<&str> = series.iter().flat_map(|s| ["--series", s.as_str()]).collect();
     std::fs::create_dir_all(work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
-    let checked = ask(h, "take", work, &["--language", language, "--model", model], Some(script));
+    let checked = ask(h, "take", work, &[&["--language", language, "--model", model], of_series.as_slice()].concat(), Some(script));
     let _ = std::fs::remove_dir_all(work);
     let title = checked?["drama"]["title"].as_str().unwrap_or(NEW_NAME).to_string();
     std::fs::create_dir_all(dir.join("drama")).map_err(|e| format!("Could not make the folder {}: {e}", dir.join("drama").display()))?;
     crate::studio::write_atomic(&dir.join("drama/source.json"), (serde_json::to_string_pretty(source).expect("serializes") + "\n").as_bytes())?;
     let form = source["format"].as_str().unwrap_or("portrait");
-    let v = with_dir(ask(h, "take", dir, &["--language", language, "--model", model, "--format", form], Some(script))?, dir);
+    let v = with_dir(ask(h, "take", dir, &[&["--language", language, "--model", model, "--format", form], of_series.as_slice()].concat(), Some(script))?, dir);
     let mut meta = crate::studio::read_meta(dir)?;
     let file = dir.join(crate::studio::TIMELINE_FILE);
     // The empty project's one scene shows its name.
@@ -181,7 +213,18 @@ fn print_of(raw: &str) -> Option<String> {
 /// Writes the storyboard's timeline from what is made by now. When the user has edited the
 /// project since the last time, their edits stay ([`crate::drama_merge`]); true then.
 pub fn build(h: &LlmHelper, ffmpeg: &Path, dir: &Path) -> Result<bool, String> {
-    let made = ask(h, "build", dir, &["--ffmpeg", &ffmpeg.to_string_lossy()], None)?["timeline"].take();
+    let mut reply = ask(h, "build", dir, &["--ffmpeg", &ffmpeg.to_string_lossy()], None)?;
+    // An animation moves with its words: they are spoken first. Without the free voices the
+    // timeline speaks them itself, and the movements only come near them.
+    let lines: Vec<(String, String, String)> = reply["toSpeak"].as_array().into_iter().flatten().filter_map(|x| Some((x["name"].as_str()?.into(), x["voice"].as_str()?.into(), x["line"].as_str()?.into()))).collect();
+    if !lines.is_empty() {
+        let work = std::env::temp_dir().join(format!("vimmer-lines-{}-{}", std::process::id(), crate::render::unix_millis()));
+        if crate::drama_series::speak_lines(&work, dir, &lines).is_ok() {
+            reply = ask(h, "build", dir, &["--ffmpeg", &ffmpeg.to_string_lossy()], None)?;
+        }
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    let made = reply["timeline"].take();
     let checked = |v: &Value| -> Result<(), String> {
         let t: vimmer_dsl::VideoTimeline = serde_json::from_value(v.clone()).map_err(|e| format!("Could not put the video together: {e}"))?;
         vimmer_dsl::validate(&t).map_err(|e| format!("Could not put the video together: {}", e.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")))
@@ -259,6 +302,9 @@ pub struct WriteArgs {
     /// One of `STYLES` in write_drama.py, or the user's own (`mine:…`); empty: the AI chooses.
     #[serde(default)]
     pub style: String,
+    /// The series it is the next video of; empty: none.
+    #[serde(default)]
+    pub series: String,
 }
 
 fn portrait() -> String {
@@ -315,13 +361,7 @@ pub async fn drama_write(app: AppHandle, state: State<'_, DramaState>, args: Wri
     }
     let work = app.path().app_cache_dir().map_err(|e| format!("No temporary folder: {e}"))?.join(format!("drama-{}", crate::render::unix_millis()));
     let flag = Arc::new(AtomicBool::new(false));
-    {
-        let mut w = lock(&state.writing);
-        if w.is_some() {
-            return Err("The AI is already writing or changing a script. Wait for it to finish.".into());
-        }
-        *w = Some((dir.clone(), flag.clone()));
-    }
+    state.write_begins(&dir, &flag)?;
     let result = blocking(move || {
         let key = helper_key().ok_or_else(no_ai)?;
         let mut h = helper()?;
@@ -334,12 +374,17 @@ pub async fn drama_write(app: AppHandle, state: State<'_, DramaState>, args: Wri
                 let _ = app.emit(PLANNING_EVENT, json!({"dir": dir.display().to_string(), "message": message}));
             };
             let own_style = if args.style.starts_with("mine:") { crate::drama_material::style_text(&app, &args.style)? } else { String::new() };
+            let series = crate::drama_series::for_writing(&app, &args.series)?;
             let got = crate::drama_material::prepare_in(&app, &dir, &args.materials, &work, false, limits(1800), &say)?;
             say(String::new());
             let mut body = json!({"material": args.material.trim(), "follow": args.follow, "language": args.language, "format": args.format, "seconds": seconds, "wish": args.wish.trim(), "texts": got.texts, "style": if own_style.is_empty() { args.style.as_str() } else { "" }, "style_shots": own_style, "model": WRITER, "effort": "medium", "timeout_secs": 840});
             // What is kept beside the script: what was asked for, not where it was read from.
             let mut kept = body.clone();
             kept["materials"] = json!(args.materials);
+            if let Some((_, told)) = &series {
+                kept["series"] = json!(args.series);
+                body["series"] = told.clone();
+            }
             body["files"] = json!(got.files);
             body["learn"] = json!(got.learn);
             body["dir"] = json!(dir.display().to_string());
@@ -350,14 +395,14 @@ pub async fn drama_write(app: AppHandle, state: State<'_, DramaState>, args: Wri
             })?;
             let r = reply(&out.stdout, &out.stderr)?;
             let script = r["reply_json"].as_str().unwrap_or("");
-            create(&h, &dir, &work.join("check"), script, &args.language, &args.model, &kept).map_err(|e| format!("The script the AI wrote cannot be used: {e} Try again."))
+            create_in(&h, &dir, &work.join("check"), script, &args.language, &args.model, &kept, series.as_ref().map(|s| s.0.as_path())).map_err(|e| format!("The script the AI wrote cannot be used: {e} Try again."))
         };
         let r = run().map_err(|e| scrub(&e, key.secret()));
         let _ = std::fs::remove_dir_all(&work);
         r
     })
     .await;
-    *lock(&state.writing) = None;
+    state.write_ends();
     result
 }
 
@@ -395,7 +440,7 @@ pub async fn drama_save(app: AppHandle, state: State<'_, DramaState>, dir: Strin
 const BUSY: &str = "Pictures or shots are being made. Wait for them, or stop first.";
 
 /// The project of `dir`, when nothing is being made in it.
-fn still(app: &AppHandle, state: &State<'_, DramaState>, dir: &str) -> Result<PathBuf, String> {
+pub(crate) fn still(app: &AppHandle, state: &State<'_, DramaState>, dir: &str) -> Result<PathBuf, String> {
     let dir = crate::studio::studio(app)?.project(dir)?;
     if lock(&state.running).as_deref() == Some(dir.as_path()) {
         return Err(BUSY.into());
@@ -432,30 +477,26 @@ pub async fn drama_change(app: AppHandle, state: State<'_, DramaState>, dir: Str
     let dir = still(&app, &state, &dir)?;
     let work = app.path().app_cache_dir().map_err(|e| format!("No temporary folder: {e}"))?.join(format!("drama-change-{}", crate::render::unix_millis()));
     let flag = Arc::new(AtomicBool::new(false));
-    {
-        let mut w = lock(&state.writing);
-        if w.is_some() {
-            return Err("The AI is already writing or changing a script. Wait for it to finish.".into());
-        }
-        *w = Some((dir.clone(), flag.clone()));
-    }
+    state.write_begins(&dir, &flag)?;
     let result = blocking(move || {
         let key = helper_key().ok_or_else(no_ai)?;
         let mut h = helper()?;
         crate::api_key::prepare_helper(&key, &mut h);
         std::fs::create_dir_all(&work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
+        crate::drama_material::catch_up(&app, &dir);
         let r = change_with(&h, &dir, change.trim(), &work.join("request.json"), flag).map_err(|e| scrub(&e, key.secret()));
         let _ = std::fs::remove_dir_all(&work);
         r
     })
     .await;
-    *lock(&state.writing) = None;
+    state.write_ends();
     result
 }
 
-/// The user's own files given for the video.
+/// The user's own files the AI has seen, without those that were thrown away since.
 fn files_of(dir: &Path) -> Value {
-    std::fs::read_to_string(dir.join("drama/files.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([]))
+    let all: Vec<Value> = std::fs::read_to_string(dir.join("drama/files.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    Value::Array(all.into_iter().filter(|f| f["file"].as_str().is_some_and(|p| dir.join(p).is_file())).collect())
 }
 
 /// Has the AI look the storyboard over; what it would change is kept with the project and comes
@@ -479,6 +520,7 @@ pub async fn drama_advise(app: AppHandle, state: State<'_, DramaState>, dir: Str
         let mut h = helper()?;
         crate::api_key::prepare_helper(&key, &mut h);
         std::fs::create_dir_all(&work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
+        crate::drama_material::catch_up(&app, &dir);
         let r = advise_with(&h, &dir, &work.join("request.json")).map_err(|e| scrub(&e, key.secret()));
         let _ = std::fs::remove_dir_all(&work);
         r
@@ -525,7 +567,7 @@ pub async fn drama_tip(app: AppHandle, state: State<'_, DramaState>, dir: String
     .await
 }
 
-fn change_with(h: &LlmHelper, dir: &Path, change: &str, request: &Path, flag: Arc<AtomicBool>) -> Result<Value, String> {
+pub(crate) fn change_with(h: &LlmHelper, dir: &Path, change: &str, request: &Path, flag: Arc<AtomicBool>) -> Result<Value, String> {
     let now = view(h, dir)?;
     let used: Vec<String> = std::fs::read_to_string(dir.join("drama/state.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v["jobs"].as_object().map(|j| j.keys().cloned().collect())).unwrap_or_default();
     let body = json!({"drama": now["drama"], "change": change, "used": used, "files": files_of(dir), "dir": dir.display().to_string(), "model": WRITER, "effort": "medium", "timeout_secs": 570});
@@ -548,7 +590,7 @@ pub async fn drama_undo(app: AppHandle, state: State<'_, DramaState>, dir: Strin
     blocking(move || Ok(with_dir(ask(&helper()?, "undo", &dir, &[], None)?, &dir))).await
 }
 
-fn no_ai() -> String {
+pub(crate) fn no_ai() -> String {
     let why = no_key_message();
     if why == crate::api_key::NO_KEY_MESSAGE {
         "No AI key is saved. Add one in Preferences and try again.".into()
@@ -578,7 +620,8 @@ fn checking(h: &mut LlmHelper) -> (Vec<String>, Option<String>) {
 #[serde(rename_all = "camelCase")]
 pub struct RunArgs {
     pub dir: String,
-    /// `cast` (characters and props), `pictures` (the scenes' stills) or `shots`: one at a time,
+    /// `cast` (characters and props), `pictures` (the scenes' stills), `voices` (what studio
+    /// voices say) or `shots`: one at a time,
     /// so each is looked at before the next is paid for.
     pub stage: String,
     /// The price the user confirmed (USD): nothing is sent beyond it.
@@ -598,7 +641,7 @@ pub struct RunArgs {
 /// `drama-finished` with the drama as it is then (`built`: the timeline was made anew too).
 #[tauri::command]
 pub fn drama_run(app: AppHandle, state: State<'_, DramaState>, args: RunArgs) -> Result<(), String> {
-    if !["cast", "pictures", "shots"].contains(&args.stage.as_str()) || !args.limit_usd.is_finite() || args.limit_usd < 0.0 {
+    if !["cast", "pictures", "voices", "shots"].contains(&args.stage.as_str()) || !args.limit_usd.is_finite() || args.limit_usd < 0.0 {
         return Err("Confirm the price first.".into());
     }
     let dir = crate::studio::studio(&app)?.project(&args.dir)?;
@@ -607,7 +650,15 @@ pub fn drama_run(app: AppHandle, state: State<'_, DramaState>, args: RunArgs) ->
     std::thread::spawn(move || {
         let shown = dir.display().to_string();
         let result = helper().and_then(|mut h| {
-            let (more, secret) = if args.check { checking(&mut h) } else { Default::default() };
+            let (more, secret) = if args.check { checking(&mut h) } else { (vec!["--ffmpeg".to_string(), crate::prefs::ffmpeg().to_string_lossy().into_owned()], None) };
+            if args.stage == "shots" {
+                // What the video AI makes the people's voices from.
+                let v = view(&h, &dir)?;
+                let only: Vec<String> = args.again.iter().chain(&args.only).cloned().collect();
+                let work = app.path().app_cache_dir().map_err(|e| format!("No temporary folder: {e}"))?.join(format!("voices-{}", crate::render::unix_millis()));
+                crate::drama_series::speak(&work, &dir, &crate::drama_series::missing_voices(&v, &only), v["drama"]["language"].as_str().unwrap_or("zh"))?;
+                crate::drama_series::speak_lines(&work, &dir, &crate::drama_series::missing_speech(&v, &only))?;
+            }
             let end = run(&h, &dir, &args, &more, &key, secret.as_deref(), &mut |v| {
                 let mut v = v;
                 v["dir"] = json!(shown);
@@ -682,8 +733,9 @@ pub fn drama_check(app: AppHandle, state: State<'_, DramaState>, dir: String) ->
 pub fn run(h: &LlmHelper, dir: &Path, args: &RunArgs, more: &[String], key: &str, ai_key: Option<&str>, on: &mut dyn FnMut(Value)) -> Result<Value, String> {
     let mut cmd = if args.check { h.drama_checked_command("run", dir) } else { h.drama_command("run", dir) };
     if args.check {
-        cmd.arg("--check").args(more);
+        cmd.arg("--check");
     }
+    cmd.args(more);
     if !args.only.is_empty() {
         cmd.arg(format!("--only={}", args.only.join(",")));
     }
@@ -760,4 +812,4 @@ pub async fn drama_build(app: AppHandle, dir: String) -> Result<Built, String> {
 
 #[cfg(test)]
 #[path = "drama_tests.rs"]
-mod tests;
+pub(crate) mod tests;

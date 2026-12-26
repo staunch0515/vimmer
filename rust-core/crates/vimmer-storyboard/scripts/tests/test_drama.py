@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import wave
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,7 +39,7 @@ def script(**over):
 class Fake(BaseHTTPRequestHandler):
     """fal.ai's queue as its documentation describes it."""
 
-    jobs, posts, refuse, vague, fail, polls = {}, [], None, False, False, 1
+    jobs, posts, refuse, vague, fail, polls, sound = {}, [], None, False, False, 1, None
 
     def log_message(self, *a):
         pass
@@ -64,13 +65,17 @@ class Fake(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/file"):
-            return self.reply(200, None, b"file " + self.path.encode())
+            return self.reply(200, None, Fake.sound or b"file " + self.path.encode())
         i = self.path.split("/")[2]
         if self.path.endswith("/status"):
             Fake.jobs[i][0] += 1
             return self.reply(200, {"status": "COMPLETED" if Fake.jobs[i][0] > Fake.polls else "IN_PROGRESS"})
         if Fake.fail:
             return self.reply(422, {"detail": [{"msg": "content policy violation"}]})
+        if Fake.jobs[i][1].endswith("create-voice"):
+            return self.reply(200, {"voice_id": f"v{i}"})
+        if "seed-tts" in Fake.jobs[i][1]:
+            return self.reply(200, {"audio": {"url": f"http://127.0.0.1:{self.server.server_port}/file{i}"}})
         f = {"url": f"http://127.0.0.1:{self.server.server_port}/file{i}"}
         self.reply(200, {"images": [f]} if "banana" in Fake.jobs[i][1] else {"video": f})
 
@@ -110,7 +115,7 @@ class Money(unittest.TestCase):
 
     def test_pictures_then_shots_each_paid_once(self):
         v = ds.view(ds.Drama(self.dir))
-        self.assertEqual(v["price"], {"cast": 0.16, "pictures": 0.24, "shots": 2.36})
+        self.assertEqual(v["price"], {"cast": 0.16, "pictures": 0.24, "voices": 0.0, "shots": 2.36})
         end, _ = self.run_stage("cast", 0.16)
         self.assertTrue(end["ok"], end)
         self.assertEqual(len(Fake.posts), 2)
@@ -123,11 +128,11 @@ class Money(unittest.TestCase):
         end, _ = self.run_stage("shots", v["price"]["shots"])
         self.assertTrue(end["ok"], end)
         self.assertEqual(len(Fake.posts), 8)
-        shot = Fake.posts[5]
+        # Several are sent at once: any of them may arrive first.
+        shot = next(p for p in Fake.posts[5:] if "广告费花了三万" in p[1]["prompt"])
         self.assertEqual(shot[0], "fal-ai/kling-video/v3/pro/image-to-video")
-        self.assertIn("广告费花了三万", shot[1]["prompt"])
         self.assertTrue(shot[1]["start_image_url"].startswith(ds.BASE))
-        self.assertEqual(ds.view(ds.Drama(self.dir))["price"], {"cast": 0, "pictures": 0, "shots": 0})
+        self.assertEqual(ds.view(ds.Drama(self.dir))["price"], {"cast": 0, "pictures": 0, "voices": 0, "shots": 0})
         self.run_stage("cast")
         self.run_stage("pictures")
         self.run_stage("shots")
@@ -308,6 +313,21 @@ class Script(unittest.TestCase):
         self.assertEqual(ds.left_out(text, d), [])
         self.assertEqual(ds.left_out("她说：“关门吧。”", d), ["关门吧"])
         self.assertIsNone(ds.left_out("老板娘叹了口气。", d))
+        # A name in a row of its own, the words under it in quotation marks, with notes between.
+        english = """CHARACTERS
+- MAYA: a tired manager
+
+SCENE 1
+Visual: Maya stares at a "live" dashboard.
+PRESENTER (counting on his fingers, slowing down for the weight of it):
+"Banner ads? People skip them."
+  [card: BANNER BLINDNESS]
+"Video ads — the same." ✓
+Maya, slowly uncrossing her arms and looking up at him: "...Yeah. I can't."
+On-screen text: "QuizBuks"
+"""
+        e = {"characters": [{"name": "Presenter"}, {"name": "Maya"}], "shots": [{"line": "Banner ads?", "caption": ""}]}
+        self.assertEqual(ds.left_out(english, e), ["People skip them", "Video ads", "the same", "Yeah", "I can't", "QuizBuks"])
         # The list of characters is not spoken.
         self.assertEqual(ds.left_out("人物：\n老板：四十多岁，深色西装\n\n第一场\n" + text, d), ds.left_out(text, d))
 
@@ -775,6 +795,468 @@ class Looking(Money):
         self.assertEqual(ds.check(ds.Drama(self.dir), self.judge(), lambda e: None)["checked"], 0)
 
 
+class Voices(Money):
+    """`same_voice`: a voice is made once for each person who speaks on film. (The tests of the
+    money rules run again with it.)"""
+
+    def setUp(self):
+        super().setUp()
+        self.plain = ds.view(ds.Drama(self.dir))
+        self.speak()
+
+    def speak(self):
+        ds.Drama(self.dir).write("drama.json", ds.tidy(script(same_voice=True), "zh", "kling"))
+        folder = Path(self.dir) / "drama" / "voices"
+        folder.mkdir(exist_ok=True)
+        for v in self.voices_of():
+            (folder / f"{v}.wav").write_bytes(b"RIFF" + v.encode())
+
+    def voices_of(self):
+        return [c["voice"] for c in ds.Drama(self.dir).script()["characters"]]
+
+    def test_pictures_then_shots_each_paid_once(self):
+        v = ds.view(ds.Drama(self.dir))
+        self.assertEqual((v["price"]["cast"], v["price"]["pictures"]), (self.plain["price"]["cast"], self.plain["price"]["pictures"]))
+        made = {i["id"]: i for i in v["items"]}
+        self.assertAlmostEqual(made["shot-1"]["usd"], 0.196 * v["drama"]["shots"][0]["seconds"], 3)
+        self.assertAlmostEqual(made["shot-3"]["usd"], 0.168 * 4, 3)
+        self.assertEqual((made["shot-1"]["voices"], made["shot-3"]["voices"]), (["voice-owner"], []))
+        self.stills()
+        n = len(Fake.posts)
+        end, _ = self.run_stage("shots", v["price"]["shots"])
+        self.assertTrue(end["ok"], end)
+        sent = Fake.posts[n:]
+        voices = [b for e, b, _ in sent if e == ds.MAKE_VOICE]
+        self.assertEqual(len(voices), 2)
+        self.assertEqual({b["voice_url"] for b in voices}, {ds.inline(Path(self.dir) / "drama" / "voices" / f"{x}.wav", "audio/wav") for x in self.voices_of()})
+        with_voice = [b for _, b, _ in sent if "elements" in b]
+        self.assertEqual(len(with_voice), 2)
+        for b in with_voice:
+            e = b["elements"][0]
+            self.assertTrue(e["voice_id"].startswith("v") and e["frontal_image_url"] == e["reference_image_urls"][0])
+            self.assertIn("@Element1, ", b["prompt"])
+        self.assertEqual(ds.view(ds.Drama(self.dir))["price"]["shots"], 0)
+        self.run_stage("shots")
+        self.assertEqual(len(Fake.posts), n + 5)
+
+    def test_making_one_again_makes_only_that_one(self):
+        self.stills()
+        n = len(Fake.posts)
+        # A shot alone comes with its voice; the next time the voice is there.
+        end, _ = self.run_stage("shots", again="shot-1")
+        self.assertTrue(end["ok"], end)
+        self.assertEqual([e == ds.MAKE_VOICE for e, _, _ in Fake.posts[n:]], [True, False])
+        self.run_stage("shots", again="shot-1")
+        self.assertEqual(len(Fake.posts), n + 3)
+
+    def test_an_unclear_sending_is_never_repeated_by_itself(self):
+        self.stills()
+        n = len(Fake.posts)
+        Fake.vague = True
+        self.run_stage("shots")
+        Fake.vague = False
+        self.run_stage("shots")
+        s = self.states()
+        # Neither the voices nor the shots that wait for them are sent on.
+        self.assertEqual((s["voice-owner"], s["shot-1"]), ("unclear", "none"))
+        self.assertEqual(len([p for p in Fake.posts[n:] if p[0] == ds.MAKE_VOICE]), 2)
+
+    def test_a_shot_can_be_filmed_alone_before_the_others(self):
+        self.stills()
+        n = len(Fake.posts)
+        end, _ = self.run_stage("shots", 1, "shot-2")
+        self.assertTrue(end["ok"])
+        self.assertEqual(len(Fake.posts), n + 2)
+        s = self.states()
+        self.assertEqual((s["voice-owner"], s["voice-friend"], s["shot-1"], s["shot-2"]), ("none", "done", "none", "done"))
+
+    def test_an_edited_line_makes_only_its_shot_old(self):
+        self.stills()
+        self.run_stage("shots")
+        d = ds.Drama(self.dir).script()
+        d["shots"][1]["line"] = "花钱让人答题。"
+        ds.Drama(self.dir).write("drama.json", ds.tidy(d, "zh", "kling"))
+        self.assertEqual([k for k, v in self.states().items() if v != "done"], ["shot-2"])
+
+    def test_a_refused_result_is_told_and_not_retried_by_itself_in_the_run(self):
+        self.stills()
+        n = len(Fake.posts)
+        Fake.fail = True
+        end, _ = self.run_stage("shots")
+        # What waits for a voice is not sent.
+        self.assertEqual(sorted(end["problems"]), ["shot-3", "voice-friend", "voice-owner"])
+        self.assertFalse(end["ok"])
+        self.assertEqual(len(Fake.posts), n + 3)
+
+    def test_another_voice_makes_its_shots_old(self):
+        self.stills()
+        self.run_stage("shots")
+        dr = ds.Drama(self.dir)
+        d = dr.script()
+        d["characters"][0]["voice"] = "zf_099"
+        dr.write("drama.json", d)
+        s = self.states()
+        self.assertEqual((s["voice-owner"], s["shot-1"], s["shot-2"], s["shot-3"], s["character-owner"]), ("old", "old", "done", "done", "done"))
+        end, _ = self.run_stage("shots")
+        self.assertIn("could not be made", str(end["problems"]))
+
+    def test_seedance_has_none(self):
+        d = ds.tidy(script(same_voice=True), "zh", "seedance")
+        self.assertNotIn("voice", {j["kind"] for j in ds.jobs(d)})
+
+    def test_a_picture_too_old_at_the_service_is_sent_from_here(self):
+        self.stills()
+        dr = ds.Drama(self.dir)
+        for j in dr.state["jobs"].values():
+            j["at"] = 1.0
+        dr.save_state()
+        n = len(Fake.posts)
+        self.run_stage("shots")
+        shots = [b for e, b, _ in Fake.posts[n:] if e != ds.MAKE_VOICE]
+        self.assertTrue(all(b["start_image_url"].startswith("data:image/png;base64,") for b in shots))
+
+
+def recording(folder, name, seconds):
+    f = Path(folder) / "drama" / "speech" / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(f), "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(b"\0\0" * round(8000 * seconds))
+
+
+class Presenter(Money):
+    """One person speaks to the viewer: a still moved to their free voice. (The tests of the money
+    rules run again with the last shot made so.)"""
+
+    LINE = "大家好，我来告诉你三件事。"
+
+    def setUp(self):
+        super().setUp()
+        raw = script()
+        raw["shots"][2].update(see="present", speaker="owner", line=self.LINE, characters=["owner", "friend"])
+        for s in raw["shots"][:2]:
+            s["see"] = "film"
+        self.put(raw)
+        recording(self.dir, self.name(), 4.2)
+
+    def put(self, raw):
+        ds.Drama(self.dir).write("drama.json", ds.tidy(raw, "zh", "kling"))
+
+    def name(self):
+        return ds.speech_name(ds.Drama(self.dir).script()["characters"][0]["voice"], self.LINE)
+
+    def test_it_is_made_from_the_still_and_the_voice(self):
+        d = ds.Drama(self.dir).script()
+        s = d["shots"][2]
+        self.assertEqual((s["see"], s["presenter"], s["characters"]), ("film", True, ["owner"]))
+        self.stills()
+        item = next(i for i in ds.view(ds.Drama(self.dir))["items"] if i["id"] == "shot-3")
+        # By the recording's length, rounded up.
+        self.assertAlmostEqual(item["usd"], 0.115 * 5, 4)
+        self.assertEqual(item["speech"], {"name": self.name(), "voice": d["characters"][0]["voice"], "line": self.LINE, "there": True})
+        n = len(Fake.posts)
+        end, _ = self.run_stage("shots", again="shot-3")
+        self.assertTrue(end["ok"], end)
+        (path, body, _), = Fake.posts[n:]
+        self.assertEqual(path, "fal-ai/kling-video/ai-avatar/v2/pro")
+        self.assertEqual(sorted(body), ["audio_url", "image_url", "prompt"])
+        self.assertTrue(body["audio_url"].startswith("data:audio/wav;base64,"))
+        self.assertIn("looks straight into the camera", next(b["prompt"] for e, b, _ in Fake.posts if "bell" not in str(b) and "counter" in str(b)))
+        # The video shows it as long as the recording is.
+        old, ds.speech_parts = ds.speech_parts, lambda f, file, seconds, line, language: [(0.1, seconds - 0.2)]
+        self.addCleanup(setattr, ds, "speech_parts", old)
+        t = ds.timeline(ds.Drama(self.dir), "ffmpeg")["scenes"][2]
+        self.assertEqual((t["duration_ms"], t["video"]["volume"], "narration" in t), (4200, 1, False))
+
+    def test_without_the_recording_nothing_is_sent(self):
+        self.stills()
+        (Path(self.dir) / "drama" / "speech" / self.name()).unlink()
+        n = len(Fake.posts)
+        end, _ = self.run_stage("shots", again="shot-3")
+        self.assertIn("could not be spoken", end["problems"]["shot-3"])
+        self.assertEqual(len(Fake.posts), n)
+
+    def test_another_line_voice_or_model_makes_it_old(self):
+        self.stills()
+        self.run_stage("shots")
+        for change in (lambda d: d["shots"][2].update(line="别的话。"), lambda d: d["characters"][0].update(voice="zf_099"), lambda d: d.update(avatar="standard")):
+            dr = ds.Drama(self.dir)
+            before = dr.script()
+            d = json.loads(json.dumps(before))
+            change(d)
+            self.put(d)
+            s = self.states()
+            self.assertEqual((s["shot-3"], s["shot-1"], s["picture-shot-3"]), ("old", "done", "done"))
+            dr.write("drama.json", before)
+
+    def test_it_can_wait_as_a_picture_and_needs_words(self):
+        d = ds.Drama(self.dir).script()
+        none = ds.as_filmed(d, "none")
+        self.assertEqual((none["shots"][2]["see"], none["shots"][2]["presenter"]), ("draw", True))
+        self.assertEqual(ds.as_filmed(none, "all")["shots"][2], d["shots"][2])
+        none["shots"][2]["speaker"] = "narrator"
+        self.assertFalse(ds.tidy(none, "zh", "kling")["shots"][2]["presenter"])
+        d["shots"][2]["line"] = ""
+        with self.assertRaisesRegex(ds.Problem, "presenter"):
+            ds.tidy(d, "zh", "kling")
+
+    def test_the_ai_knows_it_as_a_kind_of_its_own(self):
+        import change_drama as cd
+
+        d = ds.Drama(self.dir).script()
+        shown = json.loads(cd.shown(d))
+        self.assertEqual([s["see"] for s in shown["shots"]], ["film", "film", "present"])
+        self.assertNotIn("presenter", json.dumps(shown))
+        new = ds.changed(d, {"shots": [shown["shots"][2], {**shown["shots"][0], "see": "present"}]})
+        self.assertEqual(new["shots"][2], d["shots"][2])
+        self.assertTrue(new["shots"][0]["presenter"])
+
+    def test_pictures_then_shots_each_paid_once(self):
+        price = ds.view(ds.Drama(self.dir))["price"]["shots"]
+        self.stills()
+        n = len(Fake.posts)
+        self.assertTrue(self.run_stage("shots", price)[0]["ok"])
+        self.run_stage("shots")
+        self.assertEqual((len(Fake.posts), ds.view(ds.Drama(self.dir))["price"]["shots"]), (n + 3, 0))
+
+    # The third shot has a line here.
+    def test_an_edited_line_makes_only_its_shot_old(self):
+        self.stills()
+        self.run_stage("shots")
+        d = ds.Drama(self.dir).script()
+        d["shots"][1]["line"] = "花钱让人答题。"
+        self.put(d)
+        self.assertEqual([k for k, v in self.states().items() if v != "done"], ["shot-2"])
+
+
+class GivenPictures(Money):
+    """People and props as in the user's own pictures. (The tests of the money rules run again with
+    a phone's screen as a prop.)"""
+
+    def setUp(self):
+        super().setUp()
+        self.file("assets/me.jpg", b"me")
+        self.file("assets/app.png", b"app")
+
+    def file(self, name, data):
+        f = Path(self.dir) / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+
+    def give(self):
+        dr = ds.Drama(self.dir)
+        d = dr.script()
+        d["characters"][0].update(image="assets/me.jpg", look="")
+        d["props"] = [{"id": "app", "name": "手机", "image": "assets/app.png", "phone": True}]
+        d["shots"][0]["props"] = ["app"]
+        dr.write("drama.json", ds.tidy(d, "zh", "kling"))
+
+    def test_they_cost_nothing_and_everything_is_drawn_from_them(self):
+        self.give()
+        v = ds.view(ds.Drama(self.dir))
+        items = {i["id"]: i for i in v["items"]}
+        self.assertEqual([(items[i]["state"], items[i]["file"], items[i]["own"]) for i in ("character-owner", "prop-app")], [("done", "assets/me.jpg", True), ("done", "assets/app.png", True)])
+        self.assertEqual(v["price"]["cast"], 0.08)
+        self.stills()
+        cast, first = Fake.posts[0], next(b for e, b, _ in Fake.posts if e == ds.PICTURE_EDIT)
+        self.assertIn("man, 35", cast[1]["prompt"])
+        self.assertEqual(first["image_urls"][:2], [ds.inline(Path(self.dir) / "assets/me.jpg", "image/jpeg"), ds.inline(Path(self.dir) / "assets/app.png", "image/png")])
+        self.assertIn("what the screen of a phone shows", first["prompt"])
+        self.assertIn("exactly as in its reference image", first["prompt"])
+        # Nobody looks at them again.
+        self.assertEqual(ds.check(ds.Drama(self.dir), lambda i, f: {"ok": True}, lambda e: None)["checked"], 4)
+
+    def test_people_behind_somebody_in_a_photo_stay_out_of_the_scenes(self):
+        def asked():
+            d = ds.Drama(self.dir).script()
+            return {j["of"]: j["body"]["prompt"] for j in ds.jobs(d) if j["kind"] == "picture"}, d["shots"]
+        before, _ = asked()
+        self.assertFalse([p for p in before.values() if "stays out" in p or "not its people" in p])
+        self.give()
+        now, shots = asked()
+        for s in shots:
+            if s["id"] in now:
+                who = s["characters"]
+                self.assertIn(f"The only people in the new picture are {' and '.join(who)}," if len(who) > 1 else f"The only person in the new picture is {who[0]}," if who else "Nobody is in the new picture,", now[s["id"]])
+        self.assertIn("the main person in reference image 1", now["shot-1"])
+
+    def test_another_picture_makes_what_shows_it_old_and_without_it_the_drawn_one_is_back(self):
+        self.stills()
+        before = ds.Drama(self.dir).script()
+        n = len(Fake.posts)
+        self.give()
+        s = self.states()
+        self.assertEqual((s["character-owner"], s["picture-shot-1"]), ("done", "old"))
+        ds.Drama(self.dir).write("drama.json", before)
+        self.assertEqual(set(self.states()[k] for k in ("character-owner", "picture-shot-1", "picture-shot-2")), {"done"})
+        self.assertEqual(len(Fake.posts), n)
+
+    def test_a_replaced_file_makes_what_shows_it_old(self):
+        self.give()
+        self.stills()
+        self.assertEqual(self.states()["picture-shot-1"], "done")
+        self.file("assets/me.jpg", b"another")
+        self.assertEqual(self.states()["picture-shot-1"], "old")
+
+    def test_a_missing_picture_is_said(self):
+        self.give()
+        (Path(self.dir) / "assets/me.jpg").unlink()
+        i = next(i for i in ds.view(ds.Drama(self.dir))["items"] if i["id"] == "character-owner")
+        self.assertEqual((i["state"], i["file"]), ("failed", None))
+        self.assertIn("Choose it again", i["why"])
+
+    def test_a_look_is_needed_only_without_a_picture(self):
+        self.give()
+        d = ds.Drama(self.dir).script()
+        self.assertEqual(d["props"][0]["look"], ds.AS_GIVEN)
+        d["props"][0]["image"] = ""
+        with self.assertRaisesRegex(ds.Problem, "no description"):
+            ds.tidy(d, "zh", "kling")
+        d["props"][0]["image"] = "../x.png"
+        with self.assertRaises(ds.Problem):
+            ds.tidy(d, "zh", "kling")
+
+    def test_the_ai_gives_them_by_id_and_cannot_lose_them(self):
+        import change_drama as cd
+
+        self.give()
+        files = [{"id": "file-1", "file": "assets/app.png", "name": "app.png", "kind": "image", "seconds": None}]
+        d = ds.Drama(self.dir).script()
+        shown = json.loads(cd.shown(d, files))
+        self.assertEqual((shown["props"][0]["image"], shown["characters"][0]["image"]), ("file-1", "the user's own picture"))
+        for x in ("", "the user's own picture"):
+            new = ds.changed(d, ds.named({"characters": [{**shown["characters"][0], "about": "新", "image": x}]}, files, True))
+            self.assertEqual((new["characters"][0]["image"], new["characters"][0]["about"]), ("assets/me.jpg", "新"))
+        new = ds.changed(d, ds.named({"props": [{"id": "sign", "name": "牌", "about": "", "look": "a sign", "image": "file-1", "phone": False}]}, files, True))
+        self.assertEqual((new["props"][1]["image"], new["props"][1]["phone"]), ("assets/app.png", False))
+        props = wd.schema(files)["properties"]["props"]["items"]["properties"]
+        self.assertIn("phone", props)
+        self.assertNotIn("image", wd.schema([])["properties"]["props"]["items"]["properties"])
+
+
+class ManyVideos(unittest.TestCase):
+    """Series and versions: what is made goes on, what is paid is paid once."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.at = Path(self.tmp.name)
+
+    def drama(self, name="one", raw=None, language="zh", made=True):
+        dr = ds.Drama(self.at / name)
+        d = ds.tidy(raw or script(), language, "kling")
+        dr.write("drama.json", d)
+        dr.files.mkdir(parents=True, exist_ok=True)
+        if made:
+            for i in dr.status(d):
+                f = f"{i['id']}-1.{i['ext']}"
+                (dr.files / f).write_bytes(i["id"].encode())
+                # From what they are made of on.
+                dr.state["jobs"][i["id"]] = {"status": "done", "key": next(x for x in dr.status(d) if x["id"] == i["id"])["key"], "file": f, "url": "u", "usd": i["usd"], "take": 1, "at": 1e12}
+            dr.save_state()
+        return dr
+
+    def states(self, dr):
+        return {i["id"]: i["state"] for i in ds.view(dr)["items"]}
+
+    def test_the_next_video_has_the_same_people(self):
+        dr = self.drama()
+        self.assertEqual(set(self.states(dr).values()), {"done"})
+        folder = self.at / "series"
+        folder.mkdir()
+        (folder / "series.json").write_text('{"name": "面馆", "jobs": {}}', encoding="utf-8")
+        s = ds.keep_series(dr, folder)
+        self.assertEqual((s["name"], [c["id"] for c in s["characters"]], sorted(s["jobs"])), ("面馆", ["owner", "friend"], ["character-friend", "character-owner"]))
+        # The writer lists one of them with no look, uses the other without listing, and adds one.
+        raw = script(characters=[{"id": "owner", "name": "someone", "look": ""}, {"id": "guest", "name": "客人", "look": "woman, 60"}], places=[])
+        raw["shots"][2].update(characters=["guest"], speaker="guest", line="真好吃。")
+        two = ds.Drama(self.at / "two")
+        d = ds.tidy(ds.of_series(two, raw, folder, "zh"), "zh", "kling")
+        two.save_script(d)
+        self.assertEqual([(c["id"], c["name"]) for c in d["characters"]], [("owner", "老板娘"), ("guest", "客人"), ("friend", "朋友")])
+        self.assertEqual([c["voice"] for c in d["characters"] if c["id"] != "guest"], [c["voice"] for c in dr.script()["characters"]])
+        self.assertEqual((d["places"], d["narrator"]), (dr.script()["places"], dr.script()["narrator"]))
+        s = self.states(ds.Drama(self.at / "two"))
+        self.assertEqual((s["character-owner"], s["character-friend"], s["character-guest"]), ("done", "done", "none"))
+        self.assertEqual((two.files / "character-owner-1.png").read_bytes(), b"character-owner")
+        v = ds.view(ds.Drama(self.at / "two"))
+        self.assertEqual((v["price"]["cast"], v["sentUsd"]), (0.08, 0))
+        # The new one is kept too; those who are not in this video stay.
+        self.assertEqual({c["id"] for c in ds.keep_series(ds.Drama(self.at / "two"), folder)["characters"]}, {"owner", "friend", "guest"})
+        kept = json.loads((folder / "series.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(kept["jobs"]), ["character-friend", "character-owner"])
+        self.assertEqual(len(list((folder / "files").iterdir())), 2)
+
+    def test_own_pictures_go_along_with_a_series(self):
+        raw = script()
+        raw["characters"][0]["image"] = "assets/me.jpg"
+        (self.at / "one" / "assets").mkdir(parents=True)
+        (self.at / "one" / "assets" / "me.jpg").write_bytes(b"me")
+        dr = self.drama(raw=raw)
+        folder = self.at / "series"
+        folder.mkdir()
+        (folder / "series.json").write_text('{"name": "x", "jobs": {}}', encoding="utf-8")
+        ds.keep_series(dr, folder)
+        two = ds.Drama(self.at / "two")
+        next_one = script()
+        next_one["characters"][0]["id"] = "owner"
+        d = ds.tidy(ds.of_series(two, next_one, folder, "zh"), "zh", "kling")
+        two.save_script(d)
+        image = d["characters"][0]["image"]
+        self.assertTrue(image.startswith("assets/drama/own-character-owner-") and image.endswith(".jpg"))
+        self.assertEqual((self.at / "two" / image).read_bytes(), b"me")
+        self.assertEqual(self.states(ds.Drama(self.at / "two"))["character-owner"], "done")
+
+    def test_the_writer_is_told_of_the_series(self):
+        req = {"material": "老板娘涨价了", "language": "zh", "seconds": 30, "model": "m", "effort": "low", "series": {"name": "面馆", "characters": [{"id": "owner", "name": "老板娘", "look": "woman, 38"}], "props": [], "places": [{"id": "shop", "look": "small shop"}], "episodes": [{"title": "第一集", "text": "没人来。"}]}}
+        said = json.dumps(wd.request_params(req, "x"), ensure_ascii=False)
+        for w in ("面馆", "id owner, 老板娘: woman, 38", "id shop: small shop", "第一集: 没人来。"):
+            self.assertIn(w, said)
+        self.assertNotIn("<series>", json.dumps(wd.request_params({**req, "series": None}, "x")))
+
+    def test_another_shape_keeps_the_people(self):
+        dr = self.drama()
+        ds.version(dr, {"format": "landscape"})
+        dr = ds.Drama(self.at / "one")
+        s = self.states(dr)
+        self.assertEqual({v for k, v in s.items() if k.startswith("character")}, {"done"})
+        self.assertEqual({v for k, v in s.items() if "shot" in k}, {"old"})
+        self.assertEqual(ds.view(dr)["sentUsd"], 0)
+
+    def test_another_language_changes_voices_and_model(self):
+        dr = self.drama()
+        ds.version(dr, {"language": "ja"})
+        d = ds.Drama(self.at / "one").script()
+        self.assertEqual((d["model"], d["characters"][0]["voice"][:2], d["characters"][1]["voice"][:2]), ("seedance", "jf", "jm"))
+
+    def test_words_are_replaced_where_they_stand_alone(self):
+        d = ds.tidy(script(), "zh", "kling")
+        d["shots"][0].update(line="周三5折，15元起，5.5元也行。", big="Buy 5 now")
+        d["shots"][1]["line"] = "红店和绿店"
+        x = ds.said_otherwise(d, [("5", "8"), ("周三", "周五"), ("红店", "绿店"), ("绿店", "红店")])
+        self.assertEqual((x["shots"][0]["line"], x["shots"][0]["big"], x["shots"][1]["line"]), ("周五8折，15元起，5.5元也行。", "Buy 8 now", "绿店和红店"))
+        self.assertEqual(x["shots"][0]["id"], d["shots"][0]["id"])
+
+    def test_a_video_for_each_row(self):
+        raw = script()
+        raw["shots"][1].update(see="draw", speaker="narrator", line="周三全场八折。")
+        dr = self.drama(raw=raw)
+        table = [["周五", "买一送一", "x"], ["周三", "全场八折", "x"], ["周日", "", "x"], ["周六", "送" * 400, "x"]]
+        r = ds.rows(dr, ["日子", "优惠", "店"], table)
+        self.assertEqual((r["base"], [c["find"] for c in r["columns"]], r["columns"][0]["uses"]), (1, ["周三", "全场八折", ""], ["shot-2"]))
+        self.assertEqual([x["same"] for x in r["rows"]], [False, True, False, False])
+        self.assertEqual(r["rows"][0]["title"], "周五")
+        twice = ds.rows(dr, ["城市", "日子", "优惠"], [["北京", "周三", "全场八折"], ["北京", "周五", "全场八折"], ["北京", "周五", "半价"]])
+        self.assertEqual([x["title"] for x in twice["rows"]], ["周三 全场八折", "周五 全场八折", "周五 半价"])
+        # Only words are said differently: nothing is drawn again.
+        self.assertEqual((r["rows"][0]["why"], r["rows"][0]["usd"]), (None, 0))
+        self.assertIn("优惠", r["rows"][2]["why"])
+        self.assertTrue(r["rows"][3]["why"])
+        self.assertEqual(ds.rows(dr, ["日子", "优惠", "店"], table, ["", "八折", ""])["columns"][1]["uses"], ["shot-2"])
+        ds.version(dr, {"replace": [["周三", "周五"], ["全场八折", "买一送一"]]})
+        self.assertEqual(ds.Drama(self.at / "one").script()["shots"][1]["line"], "周五买一送一。")
+
+
 class Hearing(unittest.TestCase):
     def test_a_voice_that_goes_on_to_the_end_is_cut_off(self):
         self.assertTrue(ds.cut_off([-45] * 20 + [-20] * 20))
@@ -801,6 +1283,200 @@ class Hearing(unittest.TestCase):
             self.assertIs(v["ok"], False)
             self.assertIn("cut off", v["why"])
             self.assertIn("differs from the line", v["why"])
+
+
+def tones(parts, rate=48000):
+    """A recording: (seconds, loud) after each other."""
+    import math
+
+    data = bytearray()
+    for seconds, loud in parts:
+        for n in range(round(seconds * rate)):
+            data += round(9000 * math.sin(n / 12) if loud else 0).to_bytes(2, "little", signed=True)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", ""))
+        w.writeframes(bytes(data))
+    return out.getvalue()
+
+
+def moving(line, animation="look-away", **more):
+    return {"see": "animate", "animation": animation, "texts": ["曝光", "关注？"], "speaker": "narrator" if line else "", "line": line, "cut": "cut", **more}
+
+
+class Animated(Money):
+    """Animated shots, and the studio voices."""
+
+    def test_pictures_then_shots_each_paid_once(self):
+        pass  # The money rules of drawn and filmed shots are not run a second time here.
+
+    def put(self, shots, **more):
+        d = ds.tidy({"title": "x", "mood": "playful", "characters": [], "places": [], "shots": shots, **more}, "zh", "kling")
+        ds.Drama(self.dir).write("drama.json", d)
+        return d
+
+    def build(self):
+        dr = ds.Drama(self.dir)
+        return ds.timeline(dr, "ffmpeg")
+
+    def test_a_song_goes_back_where_it_sounds_the_same(self):
+        # Four parts of 32 beats: A B A C. Longer by 60 beats: from the end of the second A to the end of the first.
+        part = lambda k: [[1.0 if n == (k + b // 4 * k) % 12 else 0.0 for n in range(12)] + [k / 4, 1] for b in range(32)]
+        song = part(1) + part(2) + part(1) + part(3)
+        at, back, times = ds.da.longer(song, 60)
+        self.assertEqual((back, times), (64, 1))
+        self.assertTrue(72 <= at <= 88, at)
+        self.assertGreaterEqual(ds.da.longer(song, 600)[1] * ds.da.longer(song, 600)[2], 600)
+        self.assertIsNone(ds.da.longer(song[:20], 60))
+
+    def test_a_recording_is_cut_where_its_lines_end(self):
+        # Real pauses: many sentences are followed by one as long as that after a line.
+        lines = [
+            "もし、みんなが自分から動画を見たくなったら？しかも最後まで。",
+            "商品を紹介する短い動画に、クイズを何問か付けて投稿します。",
+            "「クイズでおトク」では、参加する人を「学者」と呼びます。動画を見たら挑戦です。",
+            "正解すれば、報酬がもらえます。何を贈るかは、あなたが決めます。",
+            "スキップしていては、合格できません。報酬はどれも、本当に理解した人に届きます。",
+            "ちゃんと見る。勝ちたいから、最後まで見ます。",
+            "本物の人。報酬は少しだけ、受け取りはお店で、ロボットには何の得もありません。",
+            "届けたい人に。誰に挑戦してもらうかは、あなたが選べます。",
+            "答えが見える。何が伝わり、何が伝わらなかったか、ひと目でわかります。",
+        ]
+        pauses = [
+            (0.42, 0.8), (3.09, 3.73), (4.84, 5.61), (7.84, 7.98), (7.98, 8.43), (10.73, 11.45),
+            (12.54, 12.94), (13.92, 14.31), (15.38, 16.35), (17.93, 18.6), (19.41, 19.73), (20.85,
+            21.75), (22.76, 23.02), (24.04, 24.91), (25.97, 26.28), (27.23, 27.91), (28.85, 29.27),
+            (31.49, 32.3), (32.95, 33.75), (34.44, 34.75), (35.81, 36.77), (37.6, 38.66), (39.95,
+            40.52), (41.67, 42.24), (44.16, 45.2), (46.12, 46.79), (48.49, 48.87), (49.97, 50.76),
+            (51.62, 52.39), (53.36, 53.75), (55.21, 55.71), (56.77, 57.26),
+        ]
+        gaps = ds.da.between(lines, pauses, pauses[0][1], 56.77, lambda x: ds.da.said_seconds(x, "ja"))
+        self.assertEqual([a for a, _ in gaps], [4.84, 10.73, 17.93, 24.04, 31.49, 35.81, 44.16, 49.97])
+        self.assertEqual(ds.da.sentences('It costs 3.5 dollars. "Really?" Yes.'), ["It costs 3.5 dollars.", ' "Really?"', " Yes."])
+        self.assertEqual(ds.da.sentences("……うん、答えられない。"), ["……うん、答えられない。"])
+
+    def test_the_catalogue_is_the_renderers(self):
+        here = HERE.parent
+        self.assertEqual((here / "animations.json").read_bytes(), (here.parents[3] / "remotion-renderer/src/animations/catalog.json").read_bytes())
+        for a in ds.da.ANIMATIONS.values():
+            at = [t for s in a["beats"] for c in s for t in c]
+            self.assertEqual(at, sorted(at), a["id"])
+            self.assertTrue(a["from"] < a["to"] and all(a["from"] <= t <= a["to"] + 0.05 for t in at) and all(a["from"] - 0.1 <= x[0] <= a["to"] + 0.1 for x in a["sfx"]), a["id"])
+            self.assertLessEqual(len(a["sfx"]), 16)
+
+    def test_what_is_wrong_is_said_and_older_storyboards_stay_as_they_are(self):
+        with self.assertRaisesRegex(ds.Problem, "choose an animation"):
+            self.put([moving("", "nothing")])
+        with self.assertRaisesRegex(ds.Problem, "not a picture"):
+            self.put([moving("", pics=["../x.png"])])
+        d = self.put([moving("", texts=["曝光"])])
+        s = d["shots"][0]
+        self.assertEqual((s["texts"], s["pics"], s["caps"], s["seconds"]), (["曝光", ""], [""], False, 3))
+        # Another kind for now: it remembers the animation.
+        back = ds.tidy({**d, "shots": [{**s, "see": "text", "big": "x"}]}, "zh", "kling", d)["shots"][0]
+        self.assertEqual((back["animation"], back["texts"]), ("look-away", ["曝光", ""]))
+        self.assertNotIn("animation", ds.tidy(script(), "zh", "kling")["shots"][0])
+        self.assertNotIn("music", ds.tidy(script(), "zh", "kling"))
+
+    def test_the_movements_fall_on_the_words(self):
+        a = ds.da.ANIMATIONS["look-away"]
+        said = ds.da.cues(a, "你花钱买的是曝光。不是关注。", "zh", [(0.0, 3.0), (3.4, 4.4)])
+        self.assertEqual([t for t, _ in said], [t for s in a["beats"] for c in s for t in c])
+        self.assertEqual([m for _, m in said], [0.0, 3.0, 3.4, 4.4])
+        # Built otherwise: only the whole is fitted.
+        self.assertEqual(len(ds.da.cues(a, "买的是曝光", "zh", [(0.0, 3.0)])), 2)
+        self.assertEqual(ds.da.here(a, said, 5.0, a["to"]), 5.0)
+        self.assertAlmostEqual(ds.da.here(a, said, 5.0, a["beats"][1][0][0]), 3.4)
+
+    def test_a_recording_makes_the_shot_and_a_free_voice_is_spoken_first(self):
+        d = self.put([moving("你花钱买的是曝光。不是关注。"), moving("", "name-card", texts=["名字"])])
+        dr = ds.Drama(self.dir)
+        t = self.build()
+        s = t["scenes"][0]
+        self.assertTrue(s["layers"][0]["cue_parts"])
+        self.assertEqual((s["narration"]["voice"], s["auto_subtitles"]), (d["narrator"], False))
+        want = dr.to_speak(d)
+        self.assertEqual([x["voice"] for x in want], [d["narrator"]])
+        file = Path(self.dir) / "drama" / "speech" / want[0]["name"]
+        file.parent.mkdir(parents=True)
+        file.write_bytes(tones([(0.3, 0), (2.0, 1), (0.4, 0), (1.0, 1), (0.3, 0)]))
+        self.assertEqual(ds.Drama(self.dir).to_speak(d), [])
+        t = self.build()
+        s, end = t["scenes"]
+        self.assertTrue((Path(self.dir) / s["audio"]["source"]).is_file())
+        self.assertNotIn("narration", s)
+        layer = s["layers"][0]
+        self.assertEqual(layer["cues"][0][0], 13.77)
+        self.assertAlmostEqual(layer["cues"][2][1] - layer["cues"][0][1], 2400, delta=60)
+        # The animation's own rest after the last word is kept.
+        self.assertAlmostEqual(s["duration_ms"] - layer["cues"][-1][1], 760, delta=60)
+        self.assertEqual((end["transition_in"]["kind"], end["duration_ms"]), ("slide_up", 8000))
+        self.assertTrue(s["sfx"] and all(0 <= x["at_ms"] < s["duration_ms"] for x in s["sfx"]))
+        self.assertEqual(t["subtitles"], [])
+
+    def test_the_cuts_fall_on_the_users_song(self):
+        self.put([moving(""), moving(""), moving("")], music={"file": "assets/song.mp3", "bpm": 120, "offset_ms": 100})
+        t = self.build()
+        at = 0
+        for s in t["scenes"]:
+            at += s["duration_ms"]
+            self.assertAlmostEqual((at - 100) % 500, 0, delta=2)
+        self.assertEqual(t["music"]["source"], "assets/song.mp3")
+        self.assertEqual(ds.on_beat({}, 0, 9.03), 9.03)
+        with self.assertRaises(ds.Problem):
+            self.put([moving("")], music={"file": "/etc/x.mp3"})
+
+    def test_a_studio_voice_says_its_lines_together_and_they_are_cut(self):
+        lines = ["横幅广告？没人看。", "视频广告？全跳过。", "你买的是曝光。"]
+        text = {"see": "text", "big": "x", "speaker": "narrator", "line": lines[1]}
+        d = self.put([moving(lines[0]), text, moving(lines[2])], narrator="sm_xiao_tian_zh")
+        v = ds.view(ds.Drama(self.dir))
+        self.assertEqual([(i["id"], i["kind"], i["shots"]) for i in v["items"]], [("say-shot-1", "say", ["shot-1", "shot-2", "shot-3"])])
+        self.assertEqual(v["price"]["voices"], 0.01)
+        # Until then the free voice is heard.
+        self.assertTrue(all(ds.VOICE.fullmatch(x["voice"]) and not ds.studio(x["voice"]) for x in v["toSpeak"]))
+        self.assertFalse(ds.studio(self.build()["scenes"][1]["narration"]["voice"]))
+        Fake.sound = tones([(0.2, 0), (0.7, 1), (0.2, 0), (0.7, 1), (0.6, 0), (0.7, 1), (0.2, 0), (0.7, 1), (0.6, 0), (1.3, 1), (0.3, 0)])
+        self.addCleanup(setattr, Fake, "sound", None)
+        end, _ = self.run_stage("voices", 0.01)
+        self.assertTrue(end["ok"], end)
+        path, body, _ = Fake.posts[-1]
+        self.assertEqual((path, body["voice"], body["text"]), (ds.SAY, "xiao_tian_zh", "\n\n".join(lines)))
+        dr = ds.Drama(self.dir)
+        long = [dr.spoken(ds.speech_name(d["narrator"], x)) for x in lines]
+        for got, want in zip(long, (1.6, 1.6, 1.3)):
+            self.assertAlmostEqual(got, want + 0.3, delta=0.12)
+        t = self.build()
+        self.assertTrue(all(s["audio"] for s in t["scenes"]))
+        # A text shot has subtitles, from the recording's own pauses.
+        self.assertEqual([c["text"] for c in t["subtitles"]], ["视频广告？", "全跳过"])
+        self.assertEqual(ds.view(dr)["price"]["voices"], 0)
+        # Another line: only the voice is recorded again.
+        self.put([moving(lines[0]), {**text, "line": "视频广告？也没人看。"}, moving(lines[2])], narrator="sm_xiao_tian_zh")
+        self.assertEqual([i["state"] for i in ds.view(ds.Drama(self.dir))["items"]], ["old"])
+
+    def test_lines_that_run_together_are_told(self):
+        self.put([moving("一二三四五。"), moving("六七八九十。")], narrator="sm_xiao_tian_zh")
+        Fake.sound = tones([(3.0, 1)])
+        self.addCleanup(setattr, Fake, "sound", None)
+        end, _ = self.run_stage("voices", 0.01)
+        self.assertIn("run into each other", end["problems"]["say-shot-1"])
+
+    def test_another_language_has_a_studio_voice_too(self):
+        self.put([moving("你花钱买的是曝光。")], narrator="sf_ji_xin_zh")
+        ds.version(ds.Drama(self.dir), {"language": "ja"})
+        self.assertEqual(ds.Drama(self.dir).script()["narrator"], ds.STUDIO["ja"]["f"][0])
+
+    def test_the_ai_knows_the_animations_and_cannot_lose_the_pictures(self):
+        said = wd.rules(wd.DEFAULT_PROMPT_FILE)
+        self.assertNotIn("{ANIMATIONS}", said)
+        self.assertTrue(all(f"`{a}`" in said for a in ds.da.ANIMATIONS))
+        files = [{"id": "file-1", "file": "assets/a.png", "kind": "image", "name": "a"}]
+        d = ds.tidy(ds.named({"title": "x", "characters": [], "places": [], "shots": [moving("", "look-away", pics=["file-1"])]}, files), "zh", "kling")
+        self.assertEqual(d["shots"][0]["pics"], ["assets/a.png"])
+        self.assertTrue(ds.uses(d["shots"][0], "assets/a.png"))
+        new = ds.changed(d, ds.named({"shots": [{"id": "shot-1", "texts": ["一", "二"], "pics": [""]}]}, []))
+        self.assertEqual((new["shots"][0]["pics"], new["shots"][0]["texts"]), (["assets/a.png"], ["一", "二"]))
 
 
 class Screens(unittest.TestCase):

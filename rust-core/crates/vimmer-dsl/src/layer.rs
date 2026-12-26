@@ -857,6 +857,38 @@ pub fn clip_problems(clip: &VideoClip) -> Vec<String> {
 /// Latest trim time accepted, in ms (6 hours).
 pub const MAX_CLIP_TRIM_MS: u64 = 6 * 3_600_000;
 
+/// One of the animations of `remotion-renderer/src/animations/catalog.json`, with the user's words
+/// and pictures in its slots, in the order the catalogue lists them ("": the slot is left empty, a
+/// picture then shows the one that comes with it). It fills the frame.
+///
+/// An animation is drawn for the times of one recording. `cues` say when what is said at a time of
+/// the catalogue (seconds) is said in this scene, so that every movement falls on its word: in ms
+/// from the layer's start, or with `cue_parts` in parts of its length (0..1), while the voice's
+/// length is not known yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnimationLayer {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
+    /// The audience wears graduation caps.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub caps: bool,
+    /// The language of `texts` (`zh`, `ja`, `en`): it chooses the font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cues: Vec<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cue_parts: bool,
+}
+
+pub const MAX_ANIMATION_TEXTS: usize = 12;
+pub const MAX_ANIMATION_TEXT_CHARS: usize = 120;
+pub const MAX_ANIMATION_PICTURES: usize = 4;
+pub const MAX_ANIMATION_CUES: usize = 40;
+
 /// What a layer draws, tagged by `kind` in the JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -870,6 +902,7 @@ pub enum LayerContent {
     BarChart(BarChartLayer),
     ProgressRing(ProgressRingLayer),
     Video(VideoClip),
+    Animation(AnimationLayer),
 }
 
 impl LayerContent {
@@ -885,6 +918,7 @@ impl LayerContent {
             LayerContent::BarChart(_) => "bar_chart",
             LayerContent::ProgressRing(_) => "progress_ring",
             LayerContent::Video(_) => "video",
+            LayerContent::Animation(_) => "animation",
         }
     }
 
@@ -896,13 +930,14 @@ impl LayerContent {
         )
     }
 
-    /// The asset file the layer draws, if any.
-    pub fn asset(&self) -> Option<&str> {
+    /// The asset files the layer draws.
+    pub fn assets(&self) -> Vec<&str> {
         match self {
-            LayerContent::Image(l) => Some(&l.src),
-            LayerContent::Icon(l) => Some(&l.src),
-            LayerContent::Video(l) => Some(&l.src),
-            _ => None,
+            LayerContent::Image(l) => vec![&l.src],
+            LayerContent::Icon(l) => vec![&l.src],
+            LayerContent::Video(l) => vec![&l.src],
+            LayerContent::Animation(l) => l.pictures.iter().map(String::as_str).filter(|p| !p.is_empty()).collect(),
+            _ => Vec::new(),
         }
     }
 }
@@ -1024,7 +1059,7 @@ mod tests {
         let json = r##"{"id":"logo","x":0.5,"y":0.5,"width":0.1,"height":0.1,"anchor":"center","z":-1,"start_ms":200,"end_ms":900,"enter":{"kind":"pop","duration_ms":300},"kind":"icon","src":"assets/icons/star.svg","color":"#ffcc00"}"##;
         let l: Layer = serde_json::from_str(json).unwrap();
         assert_eq!(l.content.kind(), "icon");
-        assert_eq!(l.content.asset(), Some("assets/icons/star.svg"));
+        assert_eq!(l.content.assets(), ["assets/icons/star.svg"]);
         let back = serde_json::to_string(&l).unwrap();
         let again: Layer = serde_json::from_str(&back).unwrap();
         assert_eq!(again, l);
@@ -1048,7 +1083,7 @@ mod tests {
             panic!("video")
         };
         assert_eq!(*v, VideoClip::new("assets/clips/a.mp4"));
-        assert_eq!(l.content.asset(), Some("assets/clips/a.mp4"));
+        assert_eq!(l.content.assets(), ["assets/clips/a.mp4"]);
         assert_eq!(serde_json::to_string(&l).unwrap(), json);
         let full = r#"{"src":"c.mov","trim_start_ms":500,"trim_end_ms":2500,"speed":2.0,"fit_time":"loop","fit":"contain","volume":0.5}"#;
         let clip: VideoClip = serde_json::from_str(full).unwrap();

@@ -255,7 +255,6 @@ pub fn source_form(timeline: &Value) -> Value {
     for scene in out["scenes"].as_array_mut().into_iter().flatten() {
         let Some(o) = scene.as_object_mut() else { continue };
         o.remove("text_pages");
-        o.remove("avatar_clip");
         let layers: Vec<Value> = o.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
         let mut layers: Vec<Value> = layers.into_iter().filter(|l| !l["id"].as_str().is_some_and(|id| shared.contains(id))).collect();
         if let Some(f) = o.get("master").and_then(Value::as_str).and_then(|m| flat.get(m)) {

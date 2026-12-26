@@ -1,6 +1,7 @@
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { applyEasing, sampleKeyframes } from "../motion/keyframes";
 import { layerFrames, layerStateAt, splitLayers } from "../motion/layers";
+import { AnimationView } from "../animations";
 import type { Layer } from "../types/timeline";
 import { ClipVideo } from "./ClipVideo";
 import {
@@ -54,6 +55,9 @@ const LayerBox: React.FC<{ layer: Layer; sceneFrames: number }> = ({ layer, scen
       break;
     case "progress_ring":
       content = <ProgressRingView layer={layer} width={state.width} height={boxHeight ?? 0} {...ctx} />;
+      break;
+    case "animation":
+      content = <AnimationView layer={layer} span={ctx.span} fps={fps} />;
       break;
     default:
       // A kind this renderer does not know (a newer timeline): draw nothing rather than fail.

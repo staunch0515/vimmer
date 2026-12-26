@@ -40,7 +40,6 @@ fn timeline_of(scenes: Vec<Scene>) -> VideoTimeline {
         subtitle_box: None,
         look: None,
         voiceover: vec![],
-        avatar: None,
         settings: None,
     }
 }

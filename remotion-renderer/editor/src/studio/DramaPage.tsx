@@ -5,14 +5,21 @@
 // shots. The middle holds the shots, the side what is done with them or with the chosen one. Paid
 // work starts only from the plan and "Suggest the change" (the price stands beside the button) and
 // from the price question at the foot, whose sum is then the run's limit.
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { Split, useMediaQuery } from "../components/layout/Split";
+import { NARROW_QUERY } from "../components/layout/StudioLayout";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type MutableRefObject, type ReactNode } from "react";
 import { useOtherAi } from "../otherAi";
 import { errorText, useStudioApi } from "./api";
-import { NARRATOR, adviseLater, asFilmed, canFilmAlone, cents, changeText, changeUsd, choosable, dollars, dramaApi, itemOf, leftUsd, minutes, newPropId, nextStep, phrases, seenAs, spare, speakerName, stageOf, stills, takeAdvise, takePlan, tipText, unchecked, withoutProp, type DramaChange, type DramaFinished, type DramaItem, type DramaProp, type DramaScreen, type DramaScript, type DramaShot, type DramaStage, type DramaView, type Much, type PlanRequest, type Seen, type Tip, type VideoModel } from "./drama";
+import { ASSET_DRAG_TYPE, type AssetBoard, type AssetDrag } from "./AssetPanel";
+import { onAiChanged } from "../aiLink";
+import { detectBeats } from "../beats";
+import { ANIMATIONS, AnimationFace, animationOf } from "./AnimationFace";
+import { evenBeat, NARRATOR, adviseLater, animatedAs, asFilmed, canFilmAlone, cents, changeText, changeUsd, choosable, count, dollars, dramaApi, filmUsd, itemOf, kindOf, leftUsd, minutes, nameOfFile, newPerson, newPropId, nextStep, doubled, madeByVimmer, merged, propOf, usesOf, phrases, presented, seenAs, shotsWith, spare, speakerName, stageOf, stills, takeAdvise, takePlan, tipText, unchecked, withoutProp, type DramaChange, type DramaCharacter, type DramaFinished, type DramaItem, type DramaProp, type DramaScreen, type DramaScript, type DramaShot, type DramaStage, type DramaView, type Kind, type Much, type PlanRequest, type Series, type Tip, type VideoModel } from "./drama";
 import { keepItems, keepText } from "./draft";
 import { formatUsd } from "./format";
+import type { AssetInfo } from "./types";
 import { PlanBox } from "./PlanBox";
-import { StockDialog } from "./StockDialog";
+import { VersionsPage } from "./VersionsPage";
 import { VoiceSelect } from "./VoiceSelect";
 
 type Props = {
@@ -32,8 +39,12 @@ type Props = {
   onPage: (page: EditorPage, build: boolean) => Promise<void>;
   /** Whether there are shots, so something to watch. */
   onReady: (ready: boolean) => void;
+  /** Shows another project (a version of this one). */
+  onOpen: (dir: string) => void;
   /** Files were added to the project. */
   onFiles: () => void;
+  /** The project's files, on the left. */
+  sidebar: (board: AssetBoard) => ReactNode;
   /** Saves what was changed by hand; false when it could not be. */
   flush: MutableRefObject<(() => Promise<boolean>) | null>;
   /** Goes to a page, with what changed since. */
@@ -45,20 +56,26 @@ export type EditorPage = "drama" | "sample" | "timeline";
 /** `usd`: the price; `spare`: what drawing wrong ones again may add to it. */
 type Ask = { stage: DramaStage; usd: number; spare: number; count: number; again?: string; only?: string[]; what: string };
 type Busy = "write" | "save" | "open" | "change";
+/** The look of what is only in the user's picture (drama_shots.py). */
+const AS_GIVEN = "As in the picture";
+/** As in drama_shots.py. */
+const MAX_PROPS = 24;
 const PICTURE = /\.(png|jpe?g|webp)$/i;
+const SONG = /\.(mp3|wav|m4a|aac|flac|ogg)$/i;
 const CLIP = /\.(mp4|mov|m4v|webm)$/i;
-const SEEN: { see: Seen; label: string; short: string }[] = [
+const SEEN: { see: Kind; label: string; short: string }[] = [
   { see: "film", label: "Filmed by AI", short: "Film" },
+  { see: "present", label: "Presenter", short: "Presenter" },
   { see: "draw", label: "Drawn picture", short: "Picture" },
   { see: "own", label: "My photo or clip", short: "Yours" },
   { see: "text", label: "Text", short: "Text" },
+  { see: "animate", label: "Animation", short: "Animation" },
 ];
 const MUCH: { much: Much; label: string }[] = [
   { much: "none", label: "None" },
   { much: "key", label: "Key shots" },
   { much: "all", label: "All it can" },
 ];
-const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
 /** The fal.ai account's key: asked for once, kept in the system keychain. */
 const FalKey = ({ saved, onSaved }: { saved: boolean | null; onSaved: (saved: boolean) => void }) => {
@@ -108,6 +125,26 @@ const Messages = ({ error, notice }: { error: string | null; notice: string | nu
   </>
 );
 
+/** The project's files beside the storyboard; as wide as beside the timeline, and folded like there. */
+const WithFiles = ({ files, children }: { files: ReactNode; children: ReactNode }) => {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  return (
+    <Split id={`sidebar${narrow ? "-narrow" : ""}`} direction="row" side="start" defaultSize={240} min={160} max={480} minRest={narrow ? 320 : 640} collapsible defaultCollapsed={narrow} label="Resize sidebar" reopenLabel="Show sidebar">
+      <aside className="sidebar panel" aria-label="Project">{files}</aside>
+      {children}
+    </Split>
+  );
+};
+/** The storyboard and its side panel, with a divider to drag between them. */
+const Sides = ({ children }: { children: [ReactNode, ReactNode] }) => {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  return (
+    <Split id={`storyboard-side${narrow ? "-narrow" : ""}`} direction={narrow ? "column" : "row"} side="end" defaultSize={360} min={narrow ? 160 : 280} max={narrow ? 900 : 760} minRest={narrow ? 180 : 360} keep="pixels" label="Resize the side panel">
+      {children}
+    </Split>
+  );
+};
+
 export const DramaPage = (p: Props) => {
   const api = useStudioApi();
   const other = useOtherAi();
@@ -117,10 +154,19 @@ export const DramaPage = (p: Props) => {
   const [draft, setDraft] = useState<DramaScript | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [request, setRequest] = useState<PlanRequest | null>(null);
-  /** The shot whose panel is open; the people instead of the shots; choosing from the photo library. */
+  /** The shot whose panel is open; the people instead of the shots; the project's files. */
   const [picked, setPicked] = useState<string | null>(null);
-  const [people, setPeople] = useState(false);
-  const [library, setLibrary] = useState(false);
+  const [tab, setTab] = useState<"shots" | "people" | "versions">("shots");
+  const people = tab === "people";
+  /** The project's files, as the panel on the left read them. */
+  const [assets, setAssets] = useState<AssetInfo[]>([]);
+  /** The shot a file is being chosen for: which place of an animation, or over the picture. */
+  const [choosing, setChoosing] = useState<{ shot: string; for: "over" | number } | null>(null);
+  /** The file a shot or a person is being chosen for; the prop shots are being chosen for. */
+  const [placing, setPlacing] = useState<{ file: string; as: "own" | "over" | "person" } | null>(null);
+  const [propShots, setPropShots] = useState<string | null>(null);
+  /** The animations to choose from are shown for this shot. */
+  const [animating, setAnimating] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -136,7 +182,13 @@ export const DramaPage = (p: Props) => {
   const [advising, setAdvising] = useState(false);
   const [noAdvice, setNoAdvice] = useState<string | null>(null);
   const [step, setStep] = useState("");
+  /** The person or prop a picture is being chosen for. */
+  const [picturing, setPicturing] = useState<string | null>(null);
   const [styleName, setStyleName] = useState<string | null>(null);
+  /** The user's series; the name being given to a new one. */
+  const [series, setSeries] = useState<Series[]>([]);
+  const [seriesName, setSeriesName] = useState<string | null>(null);
+  useEffect(() => void dramaApi.series().then(setSeries, () => undefined), []);
   const [check, setCheck] = useState(true);
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [checking, setChecking] = useState(false);
@@ -278,6 +330,16 @@ export const DramaPage = (p: Props) => {
     return () => window.clearInterval(timer);
   }, [elsewhere, dir]);
   const dirty = !!board && !!draft && JSON.stringify(board.drama) !== JSON.stringify(draft);
+  const editing = useRef(false);
+  editing.current = dirty;
+  useEffect(() => {
+    let off: (() => void) | undefined, closed = false;
+    void onAiChanged(dir, () => {
+      if (editing.current) return setNotice("Your AI changed this storyboard while you were changing it too. Discard shows its changes; saving keeps yours instead.");
+      void read().then(() => now.current.onFiles(), (e) => alive.current && setError(errorText(e)));
+    }).then((u) => (closed ? u() : (off = u)));
+    return () => ((closed = true), off?.());
+  }, [dir, read]);
   const write = useRef<(r: PlanRequest) => Promise<void>>(null!);
   write.current = async (r) => {
     setRequest(r);
@@ -316,18 +378,18 @@ export const DramaPage = (p: Props) => {
       show(await dramaApi.tip(dir, t.id, drop));
       if (!drop) setNotice("Changed. “Undo last change” takes it back.");
     });
-  const addFiles = () =>
-    attempt("open", async () => {
-      const files = (await api.pickMediaFiles()).filter((f) => PICTURE.test(f) || CLIP.test(f));
-      if (!files.length) return;
-      show(await dramaApi.addFiles(dir, files));
-      p.onFiles();
-    });
   const saveStyle = () =>
     attempt("open", async () => {
       await dramaApi.saveStyle(dir, styleName ?? "");
       setStyleName(null);
       setNotice("Saved. It is among the styles when you start a video.");
+    });
+  const keepSeries = (id: string | null, name: string) =>
+    attempt("open", async () => {
+      setSeries(await dramaApi.keepSeries(dir, id, name));
+      await read();
+      setSeriesName(null);
+      setNotice(`Kept. Choose “${name}” under Series when you start its next video.`);
     });
   const accept = () =>
     attempt("save", async () => {
@@ -350,18 +412,6 @@ export const DramaPage = (p: Props) => {
       setError(errorText(e));
     }
   };
-  /** The user's own pictures for a shot, copied into the project. */
-  const addScreens = (s: DramaShot) =>
-    attempt("open", async () => {
-      const files = (await api.pickMediaFiles()).filter((f) => PICTURE.test(f)).slice(0, 4 - (s.screens?.length ?? 0));
-      if (!files.length) return;
-      const added = await api.importAssets(dir, files);
-      // One after the other, each with the next part of the line.
-      const parts = phrases(s.line);
-      const had = s.screens?.length ?? 0;
-      change(s.id, { screens: [...(s.screens ?? []), ...added.map((a, k): DramaScreen => ({ file: a.path, at: parts[had + k] ?? "", phone: true }))] });
-      p.onFiles();
-    });
   /** The price question's button: the only place pictures and shots are paid from. */
   const start = async () => {
     if (!ask) return;
@@ -402,7 +452,7 @@ export const DramaPage = (p: Props) => {
     const items = only ?? board.items.filter((i) => i.kind === "shot" && i.state !== "done" && i.state !== "unclear");
     void p.onPage("drama", false);
     if (dirty || running || busy !== null || !hasKey) return;
-    setAsk({ stage: "shots", usd: only ? cents(only.reduce((n, i) => n + i.usd, 0)) : board.price.shots, spare: 0, count: items.length, only: only?.map((i) => i.id), what: `Film ${count(items.length, "shot")}` });
+    setAsk({ stage: "shots", usd: only ? filmUsd(board, only) : board.price.shots, spare: 0, count: items.length, only: only?.map((i) => i.id), what: `Film ${count(items.length, "shot")}` });
   };
 
   // A shot that plays stops when its page goes behind another.
@@ -410,11 +460,23 @@ export const DramaPage = (p: Props) => {
     if (p.page !== "drama") document.querySelectorAll<HTMLVideoElement>(".drama-page video").forEach((v) => v.pause());
   }, [p.page]);
 
+  // The chosen shot is always seen in the list, however it was chosen: on the strip, with ‹ ›, from
+  // an advice or from the sample.
+  useEffect(() => {
+    const card = picked && p.page === "drama" && tab === "shots" ? document.querySelector<HTMLElement>(`.sb-cards [data-drama-shot="${CSS.escape(picked)}"]`) : null;
+    const list = card?.closest<HTMLElement>(".drama-main");
+    if (!card || !list) return;
+    const seen = list.getBoundingClientRect(), box = card.getBoundingClientRect();
+    const top = list.querySelector(".sb-top")?.getBoundingClientRect().bottom ?? seen.top;
+    if (box.top >= top && box.bottom <= seen.bottom) return;
+    list.scrollTop += box.top - top - Math.max(12, (seen.bottom - top - box.height) / 2);
+  }, [picked, p.page, tab]);
+
   // ⌘S saves what was changed by hand; Escape closes the large picture.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e) => {
     if (p.page !== "drama") return;
-    if (e.key === "Escape" && !library) (big ? setBig : setPicked)(null);
+    if (e.key === "Escape") (big ? setBig : setPicked)(null);
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       void saveDraft();
@@ -429,8 +491,10 @@ export const DramaPage = (p: Props) => {
   if (view === null) {
     return (
       <div className="drama-page" hidden={p.page !== "drama"} data-drama="opening">
-        <div className="drama-main"><Messages error={error} notice={null} />{!error && <p className="dim">Opening the storyboard…</p>}</div>
+        <Sides>
+        <div className="drama-main"><Messages error={error} notice={null} />{!error && <p className="drama-opening dim" role="status"><span className="spinner" aria-hidden /> Opening the storyboard…</p>}</div>
         <aside className="drama-side" />
+        </Sides>
       </div>
     );
   }
@@ -468,10 +532,13 @@ export const DramaPage = (p: Props) => {
   const locked = running || busy !== null || !!plan;
   const made = board.items.filter((i) => i.state === "done").length;
   const props = draft.props ?? [];
-  const chosenUsd = cents(board.items.filter((i) => chosen?.includes(i.id)).reduce((n, i) => n + i.usd, 0));
-  const one = (i: DramaItem, what: string): Ask => ({ stage: stageOf(i), usd: cents(i.usd), spare: spare(stageOf(i), i.usd, true), count: 1, again: i.id, what });
+  const chosenUsd = filmUsd(board, board.items.filter((i) => chosen?.includes(i.id)));
+  const one = (i: DramaItem, what: string): Ask => ({ stage: stageOf(i), usd: filmUsd(board, [i]), spare: spare(stageOf(i), i.usd, true), count: 1, again: i.id, what });
   const waiting = stills(board);
+  const filmable = draft.shots.some((s) => s.see === "film" || s.see === "draw");
   const sum = leftUsd(board);
+  const avatar = board.avatars.find((a) => a.id === draft.avatar) ?? board.avatars[0];
+  const avatarRate = avatar?.usdPerSecond ?? 0;
   const rate = board.models.find((m) => m.id === draft.model)?.usdPerSecond ?? 0;
 
   /** What the AI's look at an item found. */
@@ -481,25 +548,178 @@ export const DramaPage = (p: Props) => {
         {i.check.ok === false ? `Check: ${i.check.why}` : i.check.ok ? "✓ Checked, no problems" : i.check.why}
       </span>
     ) : null;
+  /** What a studio voice says in a shot, and saying it again. */
+  const recording = (s: DramaShot): ReactNode => {
+    const i = board.items.find((x) => x.shots?.includes(s.id));
+    if (!i) return null;
+    return (
+      <>
+        <span className={`small-text ${i.why ? "prefs-hint" : "dim"}`} data-drama-recording={i.state}>{i.why ?? (i.state === "done" ? "Recorded." : i.state === "old" ? "The words changed since they were recorded." : "Not recorded yet: a stand-in voice is heard.")}{(i.shots?.length ?? 0) > 1 ? ` It is one recording with ${count(i.shots!.length - 1, "other shot")}, so that it flows.` : ""}</span>
+        {i.state !== "none" && i.state !== "sent" && !locked && !dirty && hasKey && <div className="st-row"><button type="button" className="btn small" data-drama-again={i.id} onClick={() => setAsk(one(i, "Record these lines again"))}>Record again · {dollars(cents(i.usd))}</button></div>}
+      </>
+    );
+  };
   /** One item made by itself: anew, or a shot for the first time. */
   const again = (i: DramaItem | undefined, verb: "Draw" | "Film", of: string) =>
     i && (i.state !== "none" || canFilmAlone(board, i)) && i.state !== "sent" && !locked && !dirty && hasKey ? (
       <button type="button" className="btn small" data-drama-again={i.id} onClick={() => setAsk(one(i, `${verb} ${of}${i.state === "none" ? "" : " again"}`))}>
-        {i.state === "none" ? `${verb} only this` : `${verb} again`} · {dollars(cents(i.usd))}
+        {i.state === "none" ? `${verb} only this` : `${verb} again`} · {dollars(filmUsd(board, [i]))}
       </button>
     ) : null;
   const see = (file: string, name: string) => <img src={url(file)} alt={name} title="Click to see it large" className="st-drama-see" onClick={() => setBig({ file, name })} />;
   const lookBox = (of: DramaProp, name: string, onLook: (look: string) => void) => (
     <textarea rows={3} value={of.look} disabled={locked} maxLength={800} placeholder="What it looks like" aria-label={`Look of ${name}`} onChange={(e) => onLook(e.target.value)} />
   );
+  /** A person or a prop with something else about it. */
+  const withPart = (id: string, part: Partial<DramaProp>): DramaScript => ({ ...draft, characters: draft.characters.map((x) => (x.id === id ? { ...x, ...part } : x)), props: props.map((x) => (x.id === id ? { ...x, ...part } : x)) });
+  const lookLike = async (of: DramaProp, file: string) => {
+    setPicturing(null);
+    await save(withPart(of.id, { image: file, ...(props.some((x) => x.id === of.id) ? { phone: await isPhone(file) } : {}) }));
+  };
+  const unpicture = (of: DramaProp) => {
+    const next = withPart(of.id, { image: "", phone: false, ...(of.look === AS_GIVEN ? { look: "" } : {}) });
+    // Nothing says yet what to draw: that is written first.
+    if (of.look !== AS_GIVEN) return save(next);
+    setDraft(next);
+    setNotice(`Write what ${of.name || "it"} looks like, then save.`);
+  };
+  /** Whether a picture has a phone's shape: taller than 16:9. */
+  const isPhone = (file: string) =>
+    new Promise<boolean>((done) => {
+      const img = new Image();
+      img.onload = () => done(img.naturalHeight > img.naturalWidth * 1.8);
+      img.onerror = () => done(false);
+      img.src = url(file);
+    });
+  /** The user's own files under Assets; what a storyboard shows but nobody listed comes along. */
+  const mine = assets.filter((a) => !madeByVimmer(a.path));
+  const isPicture = (a: { kind: string; path: string }) => a.kind === "image" && PICTURE.test(a.path);
+  /** The user's files to choose from. They come in at one place only: under Assets. */
+  const filesToChoose = (label: string, now: string | undefined, onPick: (path: string) => void, clips = false) => {
+    const some = mine.filter((a) => isPicture(a) || (clips && a.kind === "video"));
+    return (
+      <>
+        {some.length > 0 && (
+          <ul className="sb-files" aria-label={label}>
+            {some.map((a) => <li key={a.path}><button type="button" aria-pressed={now === a.path} aria-label={a.name} title={a.name} disabled={locked} data-drama-file={a.path} onClick={() => now !== a.path && onPick(a.path)}>{thumb({ file: a.path, kind: a.kind })}</button></li>)}
+          </ul>
+        )}
+        <span className="dim small-text">{some.length ? "Another one: “Add files…” under Assets, on the left." : "Nothing here yet. Use “Add files…” under Assets, on the left."}</span>
+      </>
+    );
+  };
+  const thumb = (f: { file: string; kind: string }) => (f.kind === "video" ? <video src={`${url(f.file)}#t=1`} muted preload="metadata" playsInline /> : <img src={url(f.file)} alt="" />);
+  const pictureChoice = (of: DramaProp, name: string) => (
+    <div className="field" data-drama-picture-choice={of.id}>
+      <span className="small-text dim">{props.some((x) => x.id === of.id) ? "The thing alone, or a phone screenshot." : "One person, from the front, with the face and clothes clearly seen."}</span>
+      {filesToChoose(`Pictures for ${name}`, of.image, (f) => void lookLike(of, f))}
+      <div className="st-row"><button type="button" className="btn small ghost" onClick={() => setPicturing(null)}>Cancel</button></div>
+    </div>
+  );
+  /** Takes a picture or clip dropped on it from Assets. */
+  const takes = (onFile: (a: AssetDrag) => void, clips = false) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE) || locked) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy" as const;
+      e.currentTarget.classList.add("drop-here");
+    },
+    onDragLeave: (e: DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && e.currentTarget.classList.remove("drop-here"),
+    onDrop: (e: DragEvent) => {
+      e.currentTarget.classList.remove("drop-here");
+      const raw = e.dataTransfer.getData(ASSET_DRAG_TYPE);
+      if (!raw || locked) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const a = JSON.parse(raw) as AssetDrag;
+      if (isPicture(a) || (clips && a.kind === "video")) onFile(a);
+      else setNotice(clips ? "Only pictures and clips can be seen in a shot." : "Only a picture can be used here.");
+    },
+  });
+  const showPeople = (id: string) => {
+    setPicked(null);
+    setTab("people");
+    window.setTimeout(() => document.querySelector(`[data-drama-reference="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }), 60);
+  };
+  /** A picture under Assets becomes a prop, named after its file; never twice. */
+  const asProp = async (file: string) => {
+    const had = propOf(draft, file);
+    if (had) return void (showPeople(had.id), setNotice(`This picture is the prop “${had.name}” already.`));
+    const x: DramaProp = { id: newPropId(props), name: nameOfFile(file) || "My picture", look: "", image: file, phone: await isPhone(file) };
+    if (!(await save({ ...draft, props: [...props, x] }))) return;
+    showPeople(x.id);
+    setPropShots(x.id);
+    setNotice(`“${x.name}” is a prop now. Choose the shots it is in.`);
+  };
+  const asPerson = async (file: string, id: string | null) => {
+    setPlacing(null);
+    const who = id ? null : newPerson(draft.characters, draft.language);
+    const next = who ? { ...draft, characters: [...draft.characters, { ...who, name: nameOfFile(file) || who.name, look: AS_GIVEN, image: file }] } : withPart(id!, { image: file });
+    if (await save(next)) (showPeople(id ?? who!.id), setNotice(who ? "Added. Give them a name and a voice; then choose them under “Who speaks” of a shot." : null));
+  };
+  const intoShot = async (file: string, as: "own" | "over", id: string) => {
+    setPlacing(null);
+    const s = draft.shots.find((x) => x.id === id)!;
+    const n = draft.shots.indexOf(s) + 1;
+    const had = s.screens?.length ?? 0;
+    const phone = !CLIP.test(file) && (await isPhone(file));
+    const part: Partial<DramaShot> = as === "own" ? { ...seenAs("own"), own: file, from: 0, phone } : { screens: [...(s.screens ?? []), { file, at: phrases(s.line)[had] ?? "", phone }] };
+    if (!(await save(edited(id, part)))) return;
+    setTab("shots");
+    setPicked(id);
+    setNotice(as === "own" ? `Shot ${n} shows it now. “Undo last change” takes it back.` : `It lies over shot ${n} now. When it appears stands under “More” of the shot.`);
+  };
+  /** Shots something can be laid over. */
+  const canLie = (s: DramaShot) => (s.see === "film" || s.see === "draw") && (s.screens?.length ?? 0) < 4;
+  const shotChips = (label: string, can: (s: DramaShot) => boolean, on: (s: DramaShot) => boolean, onPick: (s: DramaShot) => void) => (
+    <div className="st-row sb-chips" role="group" aria-label={label}>
+      {draft.shots.map((s, n) => <button key={s.id} type="button" className={`st-chip${on(s) ? " active" : ""}`} aria-pressed={on(s)} aria-label={`Shot ${n + 1}`} title={s.about || s.line} disabled={locked || !can(s)} data-drama-chip={s.id} onClick={() => onPick(s)}>{n + 1}</button>)}
+    </div>
+  );
+  /** What can be done with a file under Assets, there. */
+  const assetActions = (a: AssetInfo): ReactNode => {
+    const picture = isPicture(a);
+    if (a.kind === "audio" && SONG.test(a.path)) return draft.music?.file === a.path ? null : <div className="st-actions"><button type="button" className="btn small primary" disabled={locked || dirty} data-asset-song onClick={() => void playSong(a.path)}>Use as the music</button></div>;
+    if (!picture && a.kind !== "video") return null;
+    const now = placing?.file === a.path ? placing.as : null;
+    const shot = draft.shots.find((s) => s.id === picked);
+    const n = shot ? draft.shots.indexOf(shot) + 1 : 0;
+    const place = (as: "own" | "over") => (shot && (as === "own" || canLie(shot)) ? void intoShot(a.path, as, shot.id) : setPlacing(now === as ? null : { file: a.path, as }));
+    const prop = propOf(draft, a.path);
+    return (
+      <div className="st-asset-does" data-asset-does>
+        {picture && <button type="button" className="btn small" disabled={locked || (!prop && props.length >= MAX_PROPS)} title={!prop && props.length >= MAX_PROPS ? `A video has at most ${MAX_PROPS} props` : undefined} data-asset-prop onClick={() => void asProp(a.path)}>{prop ? "Show the prop" : "Use as a prop"}</button>}
+        {picture && <button type="button" className="btn small" disabled={locked} aria-expanded={now === "person"} data-asset-person onClick={() => (draft.characters.length ? setPlacing(now === "person" ? null : { file: a.path, as: "person" }) : void asPerson(a.path, null))}>Use as a person{draft.characters.length ? "…" : ""}</button>}
+        {now === "person" && (
+          <div className="st-row sb-chips" role="group" aria-label="Who looks like this">
+            {draft.characters.map((c) => <button key={c.id} type="button" className={`st-chip${c.image === a.path ? " active" : ""}`} disabled={locked} data-asset-who={c.id} onClick={() => void asPerson(a.path, c.id)}>{c.name}</button>)}
+            {draft.characters.length < 8 && <button type="button" className="st-chip" disabled={locked} data-asset-who="new" onClick={() => void asPerson(a.path, null)}>Somebody new</button>}
+          </div>
+        )}
+        <button type="button" className="btn small" disabled={locked} aria-expanded={now === "own"} data-asset-shot onClick={() => place("own")}>{shot ? `Put in shot ${n}` : "Put in a shot…"}</button>
+        {now === "own" && <>{shotChips("Shot to put it in", () => true, (s) => s.see === "own" && s.own === a.path, (s) => void intoShot(a.path, "own", s.id))}<span className="dim small-text">The shot shows it instead of what is there now.</span></>}
+        {picture && draft.shots.some(canLie) && <button type="button" className="btn small" disabled={locked} aria-expanded={now === "over"} data-asset-over onClick={() => place("over")}>{shot && canLie(shot) ? `Lay over shot ${n}` : "Lay over a shot…"}</button>}
+        {now === "over" && <>{shotChips("Shot to lay it over", canLie, (s) => !!s.screens?.some((x) => x.file === a.path), (s) => void intoShot(a.path, "over", s.id))}<span className="dim small-text">Large, on top of a drawn or filmed shot: small words stay readable.</span></>}
+      </div>
+    );
+  };
+  const playSong = (file: string) =>
+    attempt("open", async () => {
+      // Without clear beats it only plays.
+      const b = await detectBeats(file).catch(() => null);
+      const sure = b && !("error" in b) && !b.low_confidence && b.bpm > 0;
+      show(await dramaApi.save(dir, { ...board.drama, music: { file, ...(sure ? evenBeat(b) : { bpm: 0, offset_ms: 0 }), seconds: b && !("error" in b) ? b.duration_ms / 1000 : 0 } }));
+    });
   /** One character or prop: its picture, its description, and making it again. */
-  const reference = (i: DramaItem | undefined, name: string, head: ReactNode, of: DramaProp, onLook: (look: string) => void, more?: ReactNode) => (
-    <figure key={of.id} data-drama-reference={of.id} data-state={i?.state ?? "none"}>
-      {i?.file ? see(i.file, name) : <div className="st-drama-blank">{i?.state === "sent" ? "Drawing…" : i ? "No picture yet" : "Only heard"}</div>}
+  const reference = (i: DramaItem | undefined, name: string, head: ReactNode, of: DramaProp, onLook: (look: string) => void, more?: ReactNode, remove?: ReactNode) => (
+    <figure key={of.id} data-drama-reference={of.id} data-state={i?.state ?? "none"} data-phone={of.phone || undefined} {...takes((a) => void lookLike(of, a.path))}>
+      {i?.file ?? of.image ? see((i?.file ?? of.image)!, name) : <div className="st-drama-blank">{i?.state === "sent" ? "Drawing…" : i ? "No picture yet" : "Only heard"}</div>}
       <figcaption>
         {head}
-        {of.about && <span className="small-text" data-drama-cast-about={of.id}>{of.about}</span>}
-        {of.about ? (
+        {of.about && !of.image && <span className="small-text" data-drama-cast-about={of.id}>{of.about}</span>}
+        {of.image ? (
+          <span className="small-text dim" data-drama-own-picture={of.id}>Your picture</span>
+        ) : of.about ? (
           <details><summary className="dim">Description for the picture AI</summary>{lookBox(of, name, onLook)}</details>
         ) : (
           lookBox(of, name, onLook)
@@ -508,7 +728,14 @@ export const DramaPage = (p: Props) => {
         {i?.why && <span className="small-text prefs-hint">{i.why}</span>}
         {found(i)}
         {more}
-        {again(i, "Draw", name)}
+        {picturing === of.id ? pictureChoice(of, name) : (
+          <div className="st-row cast-does">
+            <button type="button" className="btn small" disabled={locked || dirty} data-drama-picture={of.id} onClick={() => setPicturing(of.id)}>{of.image ? "Another picture…" : "Use my picture…"}</button>
+            {of.image && <button type="button" className="btn small ghost" disabled={locked || dirty} data-drama-drawn={of.id} onClick={() => void unpicture(of)}>Have it drawn</button>}
+            {remove}
+          </div>
+        )}
+        {!i?.own && again(i, "Draw", name)}
       </figcaption>
     </figure>
   );
@@ -519,6 +746,7 @@ export const DramaPage = (p: Props) => {
     const shot = itemOf(board, s.id);
     const picture = itemOf(board, `picture-${s.id}`);
     if (s.see === "text") return <div className="sb-words"><b>{s.big}</b>{s.points.map((x) => <span key={x}>{x}</span>)}</div>;
+    if (s.see === "animate") return <AnimationFace shot={s} language={draft.language} format={draft.format} moving={large && p.page === "drama"} url={url} builtIn={p.audioUrl} />;
     if (s.see === "own") {
       if (!s.own) return <div className="sb-blank">Choose a file</div>;
       return CLIP.test(s.own) ? <video src={url(s.own) + (s.from ? `#t=${s.from}` : "")} controls={large} muted={!large} preload="metadata" playsInline /> : <img src={url(s.own)} alt="Your picture" className={s.phone ? "phone" : undefined} />;
@@ -541,15 +769,6 @@ export const DramaPage = (p: Props) => {
 
   const at = draft.shots.findIndex((s) => s.id === picked);
   const open = at >= 0 ? draft.shots[at] : null;
-  const pickOwn = (s: DramaShot) =>
-    attempt("open", async () => {
-      const file = (await api.pickMediaFiles()).find((f) => PICTURE.test(f) || CLIP.test(f));
-      if (!file) return;
-      const [added] = await api.importAssets(dir, [file]);
-      p.onFiles();
-      show(await dramaApi.save(dir, edited(s.id, { see: "own", own: added.path, from: 0 })));
-    });
-
   /** The words box: for the whole video, or for the open shot. */
   const wordsBox = (
     <div className="st-drama-change" data-drama-change>
@@ -573,7 +792,7 @@ export const DramaPage = (p: Props) => {
               if (![...plan.changes.changed, ...plan.changes.added].includes(s.id)) return null;
               return (
                 <div key={s.id} className="small-text st-drama-diff">
-                  <b>Shot {n + 1}{was ? "" : " (new)"}</b> {was?.see !== s.see && `${SEEN.find((x) => x.see === s.see)?.label}. `}{s.about}{s.line && <> {speakerName(plan.drama, s)}: “{s.line}”{was && was.line !== s.line && <span className="dim"> (was “{was.line}”)</span>}</>} {s.seconds} s{was && was.seconds !== s.seconds && <span className="dim"> (was {was.seconds} s)</span>}
+                  <b>Shot {n + 1}{was ? "" : " (new)"}</b> {(!was || kindOf(was) !== kindOf(s)) && `${SEEN.find((x) => x.see === kindOf(s))?.label}. `}{s.about}{s.line && <> {speakerName(plan.drama, s)}: “{s.line}”{was && was.line !== s.line && <span className="dim"> (was “{was.line}”)</span>}</>} {s.seconds} s{was && was.seconds !== s.seconds && <span className="dim"> (was {was.seconds} s)</span>}
                 </div>
               );
             })}
@@ -588,8 +807,6 @@ export const DramaPage = (p: Props) => {
     </div>
   );
 
-  const files = board.files ?? [];
-  const thumb = (f: { file: string; kind: string }) => (f.kind === "video" ? <video src={`${url(f.file)}#t=1`} muted preload="metadata" playsInline /> : <img src={url(f.file)} alt="" />);
   /** What Vimmer would change, before anybody asks. */
   const tips = board.advice?.tips ?? [];
   const advicePanel = (
@@ -619,24 +836,71 @@ export const DramaPage = (p: Props) => {
       )}
     </section>
   );
-  const filesPanel = (
-    <div className="field" data-drama-files={files.length}>
-      <span className="field-label">Your files <span className="dim">{files.length ? "Free to use in any shot" : "Photos and clips the AI can use when you ask for a change"}</span></span>
-      {files.length > 0 && (
-        <ul className="sb-files">
-          {files.map((f) => <li key={f.id} title={[f.name, f.about].filter(Boolean).join(": ")} className={f.used ? undefined : "spare"}>{thumb(f)}<span>{f.used ? count(f.used, "shot") : "Not used"}</span></li>)}
-        </ul>
-      )}
-      <div className="st-row"><button type="button" className="btn small" disabled={locked || dirty} data-drama-files-add onClick={() => void addFiles()}>Add files…</button></div>
-    </div>
-  );
-
+  /** The shot becomes a presenter's: at once when there are words, else once they are written. */
+  const present = (s: DramaShot) => {
+    const next = presented(draft, s.id);
+    if (s.line) void save(next);
+    else setDraft(next);
+  };
+  const animate = (s: DramaShot, id: string, choosing = false) => {
+    const a = animationOf(id)!;
+    setAnimating(choosing ? s.id : null);
+    choose(s.id, animatedAs(s, id, a.texts.length, a.pictures.length));
+  };
+  const animationFields = (s: DramaShot) => {
+    const a = animationOf(s.animation);
+    const set = (n: number, v: string) => change(s.id, { texts: a!.texts.map((_, k) => (k === n ? v : s.texts?.[k] ?? "")) });
+    const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+    return (
+      <>
+        <div className="st-row">
+          <b>{a?.name}</b>
+          <span className="spacer" />
+          <button type="button" className="btn small" disabled={locked} aria-expanded={animating === s.id} data-drama-animations onClick={() => setAnimating(animating === s.id ? null : s.id)}>{animating === s.id ? "Close" : "Another animation…"}</button>
+        </div>
+        {animating === s.id ? (
+          <ul className="sb-animations" aria-label="Animations">
+            {ANIMATIONS.map((x) => (
+              <li key={x.id}>
+                <button type="button" aria-pressed={x.id === s.animation} disabled={locked} title={x.what} data-drama-animation={x.id} onClick={() => animate(s, x.id)}>
+                  <AnimationFace shot={{ animation: x.id, texts: [], pics: [], caps: false }} language={draft.language} format="landscape" url={url} builtIn={p.audioUrl} />
+                  <span>{x.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : a && (
+          <>
+            <span className="dim small-text">{a.what}</span>
+            {a.texts.map((t, n) => (
+              <label key={t.id} className="field">
+                <span className="field-label">{capital(t.what)}</span>
+                <input value={s.texts?.[n] ?? ""} maxLength={120} disabled={locked} data-drama-animation-text={n} onChange={(e) => set(n, e.target.value)} />
+              </label>
+            ))}
+            {a.texts.length > 0 && <span className="dim small-text">Put *stars* around the words to mark. A space lets the next words come up after the others.</span>}
+            {a.pictures.map((t, n) => (
+              <div key={t.id} className="field">
+                <span className="field-label">Picture: {t.what}</span>
+                <div className="st-row">
+                  {s.pics?.[n] ? <><img className="sb-pic" src={url(s.pics[n])} alt="Your picture" /><button type="button" className="btn small ghost" disabled={locked} onClick={() => choose(s.id, { pics: s.pics!.map((x, k) => (k === n ? "" : x)) })}>Take it out</button></> : <span className="dim small-text">One that comes with it</span>}
+                  <button type="button" className="btn small" disabled={locked} aria-expanded={choosing?.shot === s.id && choosing.for === n} data-drama-animation-picture={n} onClick={() => setChoosing(choosing?.shot === s.id && choosing.for === n ? null : { shot: s.id, for: n })}>{s.pics?.[n] ? "Another…" : "Use my picture…"}</button>
+                </div>
+                {choosing?.shot === s.id && choosing.for === n && filesToChoose(`Pictures for ${t.what}`, s.pics?.[n], (f) => (setChoosing(null), choose(s.id, { pics: s.pics!.map((x, k) => (k === n ? f : x)) })))}
+              </div>
+            ))}
+            {a.caps && <label className="small-text"><input type="checkbox" checked={!!s.caps} disabled={locked} data-drama-caps onChange={(e) => choose(s.id, { caps: e.target.checked })} /> The people in it wear graduation caps</label>}
+          </>
+        )}
+      </>
+    );
+  };
   const shotPanel = (s: DramaShot) => {
     const shot = itemOf(board, s.id);
     const picture = itemOf(board, `picture-${s.id}`);
     const why = shot?.why ?? picture?.why;
     const drawn = s.see === "film" || s.see === "draw";
-    const price: Record<Seen, string> = { film: `about ${dollars(cents(rate * s.seconds + 0.08))}`, draw: "moves slowly, $0.08", own: "free", text: "free" };
+    const price: Record<Kind, string> = { present: `speaks to the viewer, about ${dollars(cents(avatarRate * Math.max(2, s.line ? Math.ceil(board.lengths[s.id] ?? s.seconds) : 5) + 0.08))}`, film: `about ${dollars(cents(rate * s.seconds + 0.08))}`, draw: "moves slowly, $0.08", own: "free", text: "free", animate: "moves with the words, free" };
     const least = s.see === "film" ? (draft.model === "kling" ? 3 : 4) : 1;
     return (
       <div className="sb-shot" data-drama-open-shot={s.id}>
@@ -647,7 +911,7 @@ export const DramaPage = (p: Props) => {
           <button type="button" className="btn small ghost" disabled={at === draft.shots.length - 1} aria-label="Next shot" onClick={() => setPicked(draft.shots[at + 1].id)}>›</button>
           <button type="button" className="btn small ghost" data-drama-close onClick={() => setPicked(null)}>All shots</button>
         </div>
-        <div className={`sb-face large ${draft.format}`}>{face(s, true)}</div>
+        <div className={`sb-face large ${draft.format}`} {...takes((a) => void intoShot(a.path, "own", s.id), true)}>{face(s, true)}</div>
         {why && <span className="small-text prefs-hint">{why}</span>}
         {found(shot?.state === "done" ? shot : picture)}
         {(shot?.state === "old" || picture?.state === "old") && <span className="small-text prefs-hint">Changed since it was made. Make it again when you are ready.</span>}
@@ -656,7 +920,7 @@ export const DramaPage = (p: Props) => {
           <span className="field-label">What we see</span>
           <div className="sb-options">
             {SEEN.map((x) => (
-              <button key={x.see} type="button" className={`sb-option ${x.see}`} aria-pressed={s.see === x.see} disabled={locked} data-drama-see={x.see} onClick={() => s.see !== x.see && choose(s.id, seenAs(x.see))}>
+              <button key={x.see} type="button" className={`sb-option ${x.see}`} aria-pressed={kindOf(s) === x.see} disabled={locked} data-drama-see={x.see} onClick={() => kindOf(s) !== x.see && (x.see === "present" ? present(s) : x.see === "animate" ? animate(s, animationOf(s.animation) ? s.animation! : "awake", true) : choose(s.id, seenAs(x.see)))}>
                 {x.label}<small>{price[x.see]}</small>
               </button>
             ))}
@@ -664,19 +928,14 @@ export const DramaPage = (p: Props) => {
         </div>
         {s.see === "own" && (
           <>
-            {files.length > 0 && (
-              <ul className="sb-files" aria-label="Your files">
-                {files.map((f) => <li key={f.id}><button type="button" aria-pressed={s.own === f.file} aria-label={f.name} title={f.name} disabled={locked} data-drama-file={f.id} onClick={() => s.own !== f.file && choose(s.id, { own: f.file, from: 0, phone: false })}>{thumb(f)}</button></li>)}
-              </ul>
-            )}
+            {filesToChoose("Your files", s.own, (f) => choose(s.id, { own: f, from: 0, phone: false }), true)}
             <div className="st-row">
-              <button type="button" className="btn small" disabled={locked} data-drama-own={s.id} onClick={() => void pickOwn(s)}>{s.own ? "Another file…" : "Choose a file…"}</button>
-              <button type="button" className="btn small" disabled={locked} data-drama-library onClick={() => setLibrary(true)}>Free photos…</button>
               {s.own && !CLIP.test(s.own) && <label className="small-text"><input type="checkbox" checked={s.phone} disabled={locked} data-drama-phone onChange={(e) => choose(s.id, { phone: e.target.checked })} /> In a phone frame</label>}
             </div>
             {CLIP.test(s.own) && <label className="field"><span className="field-label">Starts at second <span className="dim">Of your clip</span></span><input type="number" min={0} step={0.5} value={s.from ?? 0} disabled={locked} data-drama-from onChange={(e) => change(s.id, { from: Number(e.target.value) })} /></label>}
           </>
         )}
+        {s.see === "animate" && animationFields(s)}
         {s.see === "text" && (
           <>
             <label className="field"><span className="field-label">Large words</span><textarea rows={3} value={s.big} disabled={locked} maxLength={80} data-drama-big-words onChange={(e) => change(s.id, { big: e.target.value })} /></label>
@@ -686,17 +945,20 @@ export const DramaPage = (p: Props) => {
         <div className="field">
           <span className="field-label">Who speaks</span>
           <div className="st-row">
-            {[...draft.characters.map((c) => ({ id: c.id, name: c.name })), { id: NARRATOR, name: "Narrator" }, { id: "", name: "Nobody" }].map((x) => (
+            {[...draft.characters.map((c) => ({ id: c.id, name: c.name })), ...(kindOf(s) === "present" ? [] : [{ id: NARRATOR, name: "Narrator" }, { id: "", name: "Nobody" }])].map((x) => (
               <button key={x.id} type="button" className={`st-chip${s.speaker === x.id ? " active" : ""}`} aria-pressed={s.speaker === x.id} disabled={locked} data-drama-speaker={x.id || "nobody"}
                 onClick={() => s.speaker !== x.id && (x.id && !s.line ? change(s.id, { speaker: x.id }) : choose(s.id, x.id ? { speaker: x.id } : { speaker: "", line: "" }))}>{x.name}</button>
             ))}
           </div>
         </div>
-        {s.speaker && <label className="field"><span className="field-label">Words</span><textarea rows={3} value={s.line} disabled={locked} maxLength={s.see === "film" && s.speaker !== NARRATOR ? 120 : 300} aria-label={`Line of shot ${at + 1}`} data-drama-line={s.id} onChange={(e) => change(s.id, { line: e.target.value })} /></label>}
+        {s.speaker && <label className="field"><span className="field-label">Words</span><textarea rows={3} value={s.line} disabled={locked} maxLength={kindOf(s) === "film" && s.speaker !== NARRATOR ? 120 : 300} aria-label={`Line of shot ${at + 1}`} data-drama-line={s.id} onChange={(e) => change(s.id, { line: e.target.value })} /></label>}
+        {s.see === "animate" && s.speaker && animationOf(s.animation)?.say && <span className="dim small-text" data-drama-say>It moves best with: {animationOf(s.animation)!.say}</span>}
+        {recording(s)}
+        {kindOf(s) === "present" && <span className="dim small-text" data-drama-present-note>{s.line ? "Spoken in the voice you hear under “People and props”; as long as the words take." : "Write what they say to the viewer, then save."}</span>}
         <details>
           <summary className="dim">More</summary>
           <label className="field"><span className="field-label">What happens <span className="dim">For you to read</span></span><textarea rows={2} value={s.about ?? ""} disabled={locked} maxLength={300} onChange={(e) => change(s.id, { about: e.target.value })} /></label>
-          <label className="field"><span className="field-label">Title on the picture</span><input value={s.caption} disabled={locked} maxLength={40} onChange={(e) => change(s.id, { caption: e.target.value })} /></label>
+          {s.see !== "animate" && <label className="field"><span className="field-label">Title on the picture</span><input value={s.caption} disabled={locked} maxLength={40} onChange={(e) => change(s.id, { caption: e.target.value })} /></label>}
           {drawn && <label className="field"><span className="field-label">Picture <span className="dim">For the picture AI</span></span><textarea rows={3} value={s.picture} disabled={locked} maxLength={1000} onChange={(e) => change(s.id, { picture: e.target.value })} /></label>}
           {s.see === "film" && <label className="field"><span className="field-label">Action and camera <span className="dim">For the video AI</span></span><textarea rows={3} value={s.action} disabled={locked} maxLength={1000} onChange={(e) => change(s.id, { action: e.target.value })} /></label>}
           {drawn && props.length > 0 && (
@@ -710,7 +972,7 @@ export const DramaPage = (p: Props) => {
               </div>
             </div>
           )}
-          <label className="field"><span className="field-label">{s.see === "film" ? "Seconds to film" : "Seconds"} <span className="dim">{s.see === "film" ? `${least} to 15; made longer when the line needs it` : "With words it lasts as long as they do"}</span></span><input type="number" min={least} max={s.see === "film" ? 15 : 60} value={s.seconds} disabled={locked} onChange={(e) => change(s.id, { seconds: Number(e.target.value), ...(s.see === "film" ? {} : { show: 0 }) })} /></label>
+          {kindOf(s) !== "present" && !(s.see === "animate" && s.line) && <label className="field"><span className="field-label">{s.see === "film" ? "Seconds to film" : "Seconds"} <span className="dim">{s.see === "film" ? `${least} to 15; made longer when the line needs it` : "With words it lasts as long as they do"}</span></span><input type="number" min={least} max={s.see === "film" ? 15 : 60} value={s.seconds} disabled={locked} onChange={(e) => change(s.id, { seconds: Number(e.target.value), ...(s.see === "film" ? {} : { show: 0 }) })} /></label>}
           {s.see === "film" && !s.line && <label className="field"><span className="field-label">Seconds in the video <span className="dim">For a glimpse; 0 shows all of it</span></span><input type="number" min={0} max={s.seconds} step={0.5} value={s.show ?? 0} disabled={locked} data-drama-show={s.id} onChange={(e) => change(s.id, { show: Number(e.target.value) })} /></label>}
           {drawn && (
             <div className="field">
@@ -735,7 +997,8 @@ export const DramaPage = (p: Props) => {
                   })}
                 </div>
               )}
-              {(s.screens?.length ?? 0) < 4 && <button type="button" className="btn small" disabled={locked} data-drama-add-screen={s.id} onClick={() => void addScreens(s)}>Add a picture…</button>}
+              {(s.screens?.length ?? 0) < 4 && <button type="button" className="btn small" disabled={locked} aria-expanded={choosing?.shot === s.id && choosing.for === "over"} data-drama-add-screen={s.id} onClick={() => setChoosing(choosing?.shot === s.id && choosing.for === "over" ? null : { shot: s.id, for: "over" })}>Add a picture…</button>}
+              {choosing?.shot === s.id && choosing.for === "over" && filesToChoose("Pictures to lay over it", undefined, (f) => (setChoosing(null), void intoShot(f, "over", s.id)))}
             </div>
           )}
         </details>
@@ -743,18 +1006,88 @@ export const DramaPage = (p: Props) => {
     );
   };
 
+  /** A person's own voice at the video AI, when something is wrong with it. */
+  const voiceState = (id: string, name: string): ReactNode => {
+    const i = itemOf(board, `voice-${id}`);
+    if (!i?.why) return null;
+    return (
+      <>
+        <span className="small-text prefs-hint" data-drama-voice-why={id}>The voice for filmed shots: {i.why}</span>
+        {!locked && !dirty && hasKey && <button type="button" className="btn small" data-drama-again={i.id} onClick={() => setAsk(one(i, `Make the voice of ${name} again`))}>Make the voice again · {dollars(cents(i.usd))}</button>}
+      </>
+    );
+  };
+  const voiceRate = board.models.find((m) => m.id === draft.model)?.voiceUsdPerSecond ?? null;
+  const speaksOnFilm = draft.shots.some((s) => kindOf(s) === "film" && s.line && s.speaker !== NARRATOR);
+  const mySeries = series.find((s) => s.id === board.series);
+  const newcomers = mySeries ? draft.characters.filter((c) => !mySeries.people.some((x) => x.id === c.id)) : [];
+  const seriesPanel = (
+    <section className="sb-series" data-drama-series={mySeries?.id ?? ""}>
+      <h3 className="st-drama-step">Series</h3>
+      {mySeries ? (
+        <>
+          <p className="dim small-text">This is a video of “{mySeries.name}”. {newcomers.length ? `${newcomers.map((c) => c.name).join(", ")} ${newcomers.length === 1 ? "is" : "are"} new and not in the series yet.` : "Its next videos have the same people, voices, props and places."}</p>
+          <div className="st-row"><button type="button" className="btn small" disabled={locked || dirty} data-drama-series-update onClick={() => void keepSeries(mySeries.id, mySeries.name)}>{newcomers.length ? `Keep ${newcomers.length === 1 ? "them" : `all ${newcomers.length}`} in the series` : "Update the series with how they are here"}</button></div>
+        </>
+      ) : (
+        <>
+          <p className="dim small-text">Keep these people, voices, props and places for the next videos. They look and sound the same there and are not paid for again.</p>
+          {seriesName === null ? (
+            <div className="st-row">
+              <button type="button" className="btn small" disabled={locked || dirty} data-drama-series-new onClick={() => setSeriesName("")}>Start a series…</button>
+              {series.length > 0 && (
+                <select value="" disabled={locked || dirty} aria-label="Add to a series" data-drama-series-add onChange={(e) => { const s = series.find((x) => x.id === e.target.value); if (s) void keepSeries(s.id, s.name); }}>
+                  <option value="">Add to a series…</option>
+                  {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              )}
+            </div>
+          ) : (
+            <form className="media-input" onSubmit={(e) => (e.preventDefault(), void keepSeries(null, seriesName.trim()))}>
+              <input autoFocus value={seriesName} maxLength={40} placeholder="Name of the series" aria-label="Name of the series" data-drama-series-name onChange={(e) => setSeriesName(e.target.value)} />
+              <button type="submit" className="btn small" disabled={!seriesName.trim() || locked}>Keep them</button>
+              <button type="button" className="btn small ghost" onClick={() => setSeriesName(null)}>Cancel</button>
+            </form>
+          )}
+        </>
+      )}
+    </section>
+  );
+  const editPerson = (id: string, part: Partial<DramaCharacter>) => setDraft({ ...draft, characters: draft.characters.map((x) => (x.id === id ? { ...x, ...part } : x)) });
+  /** Nobody speaks as them, nobody sees them. */
+  const idle = (id: string) => !draft.shots.some((s) => s.speaker === id || s.characters.includes(id));
+  /** Shots whose picture is drawn, so a prop can be in it. */
+  const inPicture = (s: DramaShot) => s.see === "film" || s.see === "draw";
   const peoplePage = (
     <>
-      <p className="dim small-text" style={{ margin: 0 }}>Every picture is drawn from these, so get them right first. The voices are free; in filmed shots people speak with the voice the video AI gives them.</p>
+      <p className="dim small-text" style={{ margin: 0 }}>Every picture is drawn from these, so get them right first. The voices are free{draft.same_voice && voiceRate ? "." : "; in filmed shots people speak with the voice the video AI gives them."}</p>
+      {speaksOnFilm && (
+        <label className="small-text st-drama-checking" data-drama-same-voice={draft.same_voice && voiceRate ? "on" : "off"}>
+          <input type="checkbox" checked={!!draft.same_voice && !!voiceRate} disabled={locked || dirty || !voiceRate} onChange={(e) => void save({ ...draft, same_voice: e.target.checked })} />{" "}
+          {voiceRate
+            ? <>Keep each person's voice in filmed shots: they sound as they do here, in every shot. ${voiceRate.toFixed(3)} instead of ${rate.toFixed(3)} a second in which somebody speaks, and less than a cent for each voice.{board.items.some((i) => i.kind === "shot" && i.file) ? " Shots in which somebody speaks have to be filmed again for it." : ""}</>
+            : "Keeping each person's voice in filmed shots needs Kling, which films in Chinese and English."}
+        </label>
+      )}
       <div className="st-drama-cast">
-        {draft.characters.map((c) => reference(itemOf(board, `character-${c.id}`), c.name, <b>{c.name}</b>, c, (look) => setDraft({ ...draft, characters: draft.characters.map((x) => (x.id === c.id ? { ...x, look } : x)) }),
-          <VoiceSelect of={c.name} voice={c.voice} language={draft.language} disabled={locked} audioUrl={p.audioUrl} onChange={(voice) => void save({ ...draft, characters: draft.characters.map((x) => (x.id === c.id ? { ...x, voice } : x)) })} />))}
+        {draft.characters.map((c) => reference(itemOf(board, `character-${c.id}`), c.name, <input value={c.name} disabled={locked} maxLength={40} aria-label="Name of the person" data-drama-person-name={c.id} onChange={(e) => editPerson(c.id, { name: e.target.value })} />, c, (look) => editPerson(c.id, { look }),
+          <><VoiceSelect of={c.name} voice={c.voice} language={draft.language} disabled={locked} audioUrl={p.audioUrl} onChange={(voice) => void save({ ...draft, characters: draft.characters.map((x) => (x.id === c.id ? { ...x, voice } : x)) })} />{voiceState(c.id, c.name)}{idle(c.id) && <><span className="dim small-text">In no shot yet: choose them under “Who speaks” of a shot.</span><button type="button" className="btn small ghost" disabled={locked} data-drama-person-remove={c.id} onClick={() => setDraft({ ...draft, characters: draft.characters.filter((x) => x.id !== c.id) })}>Remove</button></>}</>))}
         <figure data-drama-reference={NARRATOR}>
           <div className="st-drama-blank">Only heard</div>
           <figcaption><b>Narrator</b><VoiceSelect of="the narrator" voice={draft.narrator} language={draft.language} disabled={locked} audioUrl={p.audioUrl} onChange={(narrator) => void save({ ...draft, narrator })} /></figcaption>
         </figure>
       </div>
+      {draft.characters.length < 8 && <div className="st-row"><button type="button" className="btn small" disabled={locked || dirty} data-drama-person-add onClick={() => void save({ ...draft, characters: [...draft.characters, newPerson(draft.characters, draft.language)] })}>Add a person</button></div>}
       <h3 className="st-drama-step">Props</h3>
+      {props.some((x) => x.phone) && <p className="dim small-text" data-drama-phone-hint>On a phone in a scene, small words and codes are drawn anew and may come out wrong. Where they must be read, lay the screenshot over the shot: click it under Assets, “Lay over a shot…”.</p>}
+      {doubled(draft) > 0 && (
+        <div className="st-result" data-drama-doubled={doubled(draft)}>
+          <div>
+            {count(doubled(draft), "prop")} {doubled(draft) === 1 ? "shows" : "show"} a picture that another prop shows too. Put together, each picture is one prop, in all its shots.
+            <div className="st-row" style={{ marginTop: 8 }}><button type="button" className="btn small" disabled={locked} data-drama-merge onClick={() => void save(merged(draft)).then((ok) => ok && setNotice("Put together. “Undo last change” takes it back."))}>Put them together</button></div>
+          </div>
+        </div>
+      )}
       <div className="st-drama-cast props" data-drama-props={props.length}>
         {props.map((x) => {
           const edit = (part: Partial<DramaProp>) => setDraft({ ...draft, props: props.map((y) => (y.id === x.id ? { ...y, ...part } : y)) });
@@ -764,36 +1097,44 @@ export const DramaPage = (p: Props) => {
             <input value={x.name} disabled={locked} maxLength={40} placeholder="Name" aria-label="Name of the prop" data-drama-prop-name={x.id} onChange={(e) => edit({ name: e.target.value })} />,
             x,
             (look) => edit({ look }),
+            <>
+              {x.image && <label className="small-text cast-tick" title="In the scenes somebody holds a phone that shows it"><input type="checkbox" checked={!!x.phone} disabled={locked || dirty} data-drama-prop-phone={x.id} onChange={(e) => void save(withPart(x.id, { phone: e.target.checked }))} /> A phone's screen</label>}
+              <span className="dim small-text" data-drama-prop-shots={x.id}>{shotsWith(draft, x.id).length ? `In ${shotsWith(draft, x.id).length === 1 ? "shot" : "shots"} ${shotsWith(draft, x.id).join(", ")}` : "In no shot yet"}{" · "}<button type="button" className="link" aria-expanded={propShots === x.id} data-drama-prop-choose={x.id} onClick={() => setPropShots(propShots === x.id ? null : x.id)}>{propShots === x.id ? "Close" : "Choose shots…"}</button></span>
+              {propShots === x.id && shotChips(`Shots with ${x.name || "the prop"}`, inPicture, (s) => !!s.props?.includes(x.id), (s) => change(s.id, { props: s.props?.includes(x.id) ? s.props.filter((y) => y !== x.id) : [...(s.props ?? []), x.id] }))}
+            </>,
             <button type="button" className="btn small ghost" disabled={locked} data-drama-prop-remove={x.id} onClick={() => setDraft(withoutProp(draft, x.id))}>Remove</button>,
           );
         })}
       </div>
       <div className="st-row">
-        {props.length < 8 && <button type="button" className="btn small" disabled={locked} data-drama-prop-add onClick={() => setDraft({ ...draft, props: [...props, { id: newPropId(props), name: "", look: "" }] })}>Add a prop</button>}
-        {props.length > 0 && <span className="dim small-text">Put writing on a prop in double quotes in its description. Choose the shots it is in under “More” of a shot.</span>}
+        {props.length < MAX_PROPS && <button type="button" className="btn small" disabled={locked} data-drama-prop-add onClick={() => setDraft({ ...draft, props: [...props, { id: newPropId(props), name: "", look: "" }] })}>Add a prop</button>}
+        {props.length > 0 && <span className="dim small-text">Put writing on a prop in double quotes in its description. A picture of yours: click it under Assets, then “Use as a prop”.</span>}
       </div>
+      {seriesPanel}
     </>
   );
 
   const shotsPage = (
     <>
-      <div className="sb-strip" role="group" aria-label="The rhythm of the video: width is time">
-        {draft.shots.map((s, n) => (
-          <button key={s.id} type="button" className={`${s.see}${s.id === picked ? " on" : ""}`} style={{ flexGrow: board.lengths[s.id] ?? s.seconds }} title={`Shot ${n + 1}, ${board.lengths[s.id] ?? s.seconds} s`} aria-label={`Shot ${n + 1}`} onClick={() => setPicked(s.id)} />
-        ))}
+      <div className="sb-top">
+        <div className="sb-strip" role="group" aria-label="The rhythm of the video: width is time">
+          {draft.shots.map((s, n) => (
+            <button key={s.id} type="button" className={`${kindOf(s)}${s.id === picked ? " on" : ""}`} style={{ flexGrow: board.lengths[s.id] ?? s.seconds }} title={`Shot ${n + 1}, ${board.lengths[s.id] ?? s.seconds} s`} aria-label={`Shot ${n + 1}`} onClick={() => setPicked(s.id)} />
+          ))}
+        </div>
+        <div className="sb-key small-text dim">{SEEN.map((x) => <span key={x.see}><i className={x.see} />{x.short}</span>)}<span>Width is time</span></div>
       </div>
-      <div className="sb-key small-text dim">{SEEN.map((x) => <span key={x.see}><i className={x.see} />{x.short}</span>)}<span>Width is time</span></div>
       <ol className={`sb-cards ${draft.format}`}>
         {draft.shots.map((s, n) => {
           const t = tag(s);
           return (
-            <li key={s.id} className={s.id === picked ? "on" : undefined} data-drama-shot={s.id} data-see={s.see} data-state={itemOf(board, s.id)?.state} data-picture={itemOf(board, `picture-${s.id}`)?.state}>
+            <li key={s.id} {...takes((a) => void intoShot(a.path, "own", s.id), true)} className={s.id === picked ? "on" : undefined} data-drama-shot={s.id} data-see={kindOf(s)} data-state={itemOf(board, s.id)?.state} data-picture={itemOf(board, `picture-${s.id}`)?.state}>
               {chosen !== null && choosable(board).some((i) => i.id === s.id) && <input type="checkbox" className="sb-pick" checked={chosen.includes(s.id)} aria-label={`Film shot ${n + 1}`} data-drama-pick={s.id} onChange={(e) => setChosen(e.target.checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} />}
               <button type="button" className="sb-card" aria-pressed={s.id === picked} onClick={() => setPicked(s.id === picked ? null : s.id)}>
                 <span className={`sb-face ${draft.format}`}>
                   {face(s)}
                   <span className="sb-n">{n + 1} · {board.lengths[s.id] ?? s.seconds} s</span>
-                  <span className={`sb-kind ${s.see}`}>{SEEN.find((x) => x.see === s.see)?.short}</span>
+                  <span className={`sb-kind ${kindOf(s)}`}>{SEEN.find((x) => x.see === kindOf(s))?.short}</span>
                 </span>
                 <span className="sb-says"><b>{speakerName(draft, s)}</b>{s.line && ` “${s.line}”`}</span>
                 {s.about && <span className="sb-about" data-drama-about={s.id}>{s.about}</span>}
@@ -821,37 +1162,41 @@ export const DramaPage = (p: Props) => {
         </span>
       </span>
       <span className="spacer" />
-      {p.at && draft.shots.some((s) => s.id === p.at) && <button type="button" className="btn" data-sample-change onClick={() => (setPeople(false), setPicked(p.at), void p.onPage("drama", false))}>Change this shot</button>}
-      {!running && next?.stage === "shots" && choosable(board).length > 2 && <button type="button" className="btn" data-sample-two onClick={() => askFilm(choosable(board).slice(0, 2))}>Film 2 to try · {dollars(cents(choosable(board).slice(0, 2).reduce((n, i) => n + i.usd, 0)))}</button>}
+      {p.at && draft.shots.some((s) => s.id === p.at) && <button type="button" className="btn" data-sample-change onClick={() => (setTab("shots"), setPicked(p.at), void p.onPage("drama", false))}>Change this shot</button>}
+      {!running && next?.stage === "shots" && choosable(board).length > 2 && <button type="button" className="btn" data-sample-two onClick={() => askFilm(choosable(board).slice(0, 2))}>Film 2 to try · {dollars(filmUsd(board, choosable(board).slice(0, 2)))}</button>}
       {!running && next?.stage === "shots" && <button type="button" className="btn primary" data-sample-all onClick={() => askFilm(null)}>Film {waiting.length > 1 ? `all ${waiting.length}` : "it"} · {dollars(board.price.shots)}</button>}
       {!running && next && next.stage !== "shots" && <button type="button" className="btn primary" onClick={() => void p.onPage("drama", false)}>Back to the storyboard</button>}
     </div>
   );
 
+  const storyboard: AssetBoard = { uses: (a) => usesOf(draft, board.items, a.path), actions: assetActions, onAssets: setAssets, version };
+
   return (
     <>
       {p.page === "sample" && samplePage}
       <div className="drama-page" hidden={p.page !== "drama"} data-drama="board">
+        <WithFiles files={p.page === "drama" ? p.sidebar(storyboard) : null}>
+        <Sides>
         <div className="drama-main">
           <div className="st-row">
             <h2 className="drama-title">{board.drama.title}</h2>
             <span className="dim small-text" data-drama-size>{count(draft.shots.length, "shot")} · about {board.length} s · {draft.format === "landscape" ? "16:9" : "9:16"}</span>
             <span className="spacer" />
-            {chosen === null && choosable(board).length > 1 && <button type="button" className="btn small" disabled={locked || dirty || !hasKey} data-drama-choose onClick={() => (setPeople(false), setPicked(null), setChosen([]))}>Film some first…</button>}
+            {chosen === null && choosable(board).length > 1 && <button type="button" className="btn small" disabled={locked || dirty || !hasKey} data-drama-choose onClick={() => (setTab("shots"), setPicked(null), setChosen([]))}>Film some first…</button>}
             {unchecked(board).length > 0 && <button type="button" className="btn small" disabled={locked || dirty} data-drama-check-all title="The AI looks at people, props, writing and places, and listens to the lines" onClick={() => void checkAll()}>Check {count(unchecked(board).length, "item")}{other ? "" : ` · about ${formatUsd(aiUsd.checkUsd * unchecked(board).length)}`}</button>}
             <div className="segmented" role="group" aria-label="Part of the storyboard">
-              <button type="button" className={`seg${people ? "" : " active"}`} aria-pressed={!people} data-drama-shots onClick={() => setPeople(false)}>Shots</button>
-              <button type="button" className={`seg${people ? " active" : ""}`} aria-pressed={people} data-drama-people onClick={() => (setPicked(null), setPeople(true))}>People and voices</button>
+              <button type="button" className={`seg${tab === "shots" ? " active" : ""}`} aria-pressed={tab === "shots"} data-drama-shots onClick={() => setTab("shots")}>Shots</button>
+              <button type="button" className={`seg${people ? " active" : ""}`} aria-pressed={people} data-drama-people onClick={() => (setPicked(null), setTab("people"))}>People and props</button>
+              <button type="button" className={`seg${tab === "versions" ? " active" : ""}`} aria-pressed={tab === "versions"} data-drama-versions onClick={() => (setPicked(null), setTab("versions"))}>Versions</button>
             </div>
           </div>
-          {people ? peoplePage : shotsPage}
+          {people ? peoplePage : tab === "versions" ? <VersionsPage dir={dir} board={board} locked={locked || dirty} price={other ? "" : ` · about ${formatUsd(aiUsd.changeUsd)}`} beforeWork={p.beforeWork} onOpen={p.onOpen} /> : shotsPage}
         </div>
 
         <aside className="drama-side" aria-label={open ? `Shot ${at + 1}` : "The storyboard"}>
           <div className="drama-side-body">
             {open ? shotPanel(open) : !plan && busy !== "change" && advicePanel}
             {wordsBox}
-            {!open && filesPanel}
             {!open && board.follow && (
               <div className={`st-result${board.leftOut?.length ? " bad" : ""}`} data-drama-left-out={board.leftOut?.length}>
                 <div className="small-text">
@@ -867,6 +1212,22 @@ export const DramaPage = (p: Props) => {
                     {board.models.map((m) => <option key={m.id} value={m.id} disabled={!m.speaks}>{m.label} · ${m.usdPerSecond.toFixed(2)} a second{m.speaks ? "" : " · does not speak this language"}</option>)}
                   </select>
                 </label>
+                {draft.shots.some((s) => s.presenter) && (
+                  <label className="field">
+                    <span className="field-label">Who makes the presenter speak</span>
+                    <select value={avatar?.id} data-drama-avatar disabled={locked || dirty} onChange={(e) => void save({ ...board.drama, avatar: e.target.value })}>
+                      {board.avatars.map((m) => <option key={m.id} value={m.id}>{m.label} · ${m.usdPerSecond.toFixed(3)} a second</option>)}
+                    </select>
+                  </label>
+                )}
+                <div className="field" data-drama-music={draft.music?.file ?? ""}>
+                  <span className="field-label">Music</span>
+                  {draft.music ? <span className="small-text">{nameOfFile(draft.music.file)}{draft.music.bpm ? <span className="dim"> · {Math.round(draft.music.bpm)} beats a minute; animations change on the beat</span> : null}</span> : <span className="dim small-text">{`Vimmer plays one that fits (${draft.mood}).`}</span>}
+                  {!draft.music && <span className="dim small-text">Your own song: click it under Assets.</span>}
+                  <div className="st-row">
+                    {draft.music && <button type="button" className="btn small ghost" disabled={locked || dirty} onClick={() => { const { music: _m, ...rest } = board.drama; void save(rest); }}>Take it out</button>}
+                  </div>
+                </div>
                 <FalKey saved={hasKey} onSaved={setHasKey} />
                 {board.material && <details data-drama-source><summary className="dim">Your text</summary><p className="drama-material">{board.material}</p></details>}
                 {styleName === null ? (
@@ -888,7 +1249,7 @@ export const DramaPage = (p: Props) => {
               <div data-drama="confirm" style={{ display: "contents" }}>
                 <p><b>{ask.what}: {dollars(ask.usd)}{check && ask.spare > 0 ? `, at most ${dollars(cents(ask.usd + ask.spare))}` : ""}</b></p>
                 <p className="dim">Paid from your fal.ai balance; nothing is sent beyond this. About {count(minutes(board, ask.stage, ask.count), "minute")}.</p>
-                <label className="small-text st-drama-checking"><input type="checkbox" checked={check} data-drama-checking onChange={(e) => setCheck(e.target.checked)} /> Have the AI check the result{ask.stage === "shots" ? ": complete lines, the same people and props. Problems are marked, never filmed again by themselves" : `: wrong pictures are drawn again, at most twice${ask.spare > 0 ? `, from the extra ${dollars(ask.spare)}` : ""}`}.{other ? "" : ` About ${formatUsd(aiUsd.checkUsd * ask.count)} of Claude credit.`}</label>
+                {ask.stage !== "voices" && <label className="small-text st-drama-checking"><input type="checkbox" checked={check} data-drama-checking onChange={(e) => setCheck(e.target.checked)} /> Have the AI check the result{ask.stage === "shots" ? ": complete lines, the same people and props. Problems are marked, never filmed again by themselves" : `: wrong pictures are drawn again, at most twice${ask.spare > 0 ? `, from the extra ${dollars(ask.spare)}` : ""}`}.{other ? "" : ` About ${formatUsd(aiUsd.checkUsd * ask.count)} of Claude credit.`}</label>}
                 <div className="st-row">
                   <button type="button" className="btn ghost" onClick={() => setAsk(null)}>Back</button>
                   <button type="button" className="btn primary" data-drama-confirm onClick={() => void start()}>Pay and start</button>
@@ -898,7 +1259,7 @@ export const DramaPage = (p: Props) => {
               <>
                 <p className="dim">Only what you changed has to be made again.</p>
                 <div className="st-row">
-                  <button type="button" className="btn ghost" disabled={locked} onClick={() => setDraft(board.drama)}>Discard</button>
+                  <button type="button" className="btn ghost" disabled={locked} onClick={() => (setDraft(board.drama), void read().catch((e) => setError(errorText(e))))}>Discard</button>
                   <button type="button" className="btn primary" data-drama-save disabled={locked} onClick={() => void save(draft)}>Save changes</button>
                 </div>
               </>
@@ -917,7 +1278,7 @@ export const DramaPage = (p: Props) => {
               </div>
             ) : (
               <>
-                <span className="field-label">How much is filmed</span>
+{filmable && <><span className="field-label">How much is filmed</span>
                 <div className="segmented sb-much" role="group" aria-label="How much is filmed">
                   {MUCH.map(({ much, label }) => {
                     const a = board.amounts[much];
@@ -927,16 +1288,16 @@ export const DramaPage = (p: Props) => {
                       </button>
                     );
                   })}
-                </div>
+                </div></>}
                 <div className="st-row">
-                  <span className="dim">{draft.shots.filter((s) => s.see === "film").length} of {count(draft.shots.length, "shot")} on film</span>
+                  {filmable && <span className="dim">{draft.shots.filter((s) => s.see === "film").length} of {count(draft.shots.length, "shot")} on film</span>}
                   <span className="spacer" />
                   <b className="sb-sum" data-drama-sum>{sum > 0 ? `${dollars(sum)} to pay` : "Nothing to pay"}</b>
                 </div>
-                <p className="dim" data-drama-spent>{board.sentUsd > 0 ? `Sent to fal.ai so far: ${dollars(board.sentUsd)} at list prices.` : "Nothing is paid yet."}{next && !hasKey ? " Add your fal.ai key to draw and film." : ""}</p>
+                <p className="dim" data-drama-spent>{board.sentUsd > 0 ? `Sent to fal.ai so far: ${dollars(board.sentUsd)} at list prices.` : "Nothing is paid yet."}{next && !hasKey ? ` Add your fal.ai key to ${filmable ? "draw and film" : "record the voices"}.` : ""}</p>
                 <div className="st-row">
                   {next && (
-                    <button type="button" className={`btn${next.stage === "shots" ? "" : " primary"}`} disabled={!hasKey || locked} data-drama-make title={hasKey ? undefined : "Add your fal.ai key first"} onClick={() => setAsk({ stage: next.stage, usd: next.usd, spare: spare(next.stage, next.usd, false), count: board.items.filter((i) => stageOf(i) === next.stage && i.state !== "done" && i.state !== "unclear").length, what: next.label })}>
+                    <button type="button" className={`btn${next.stage === "shots" ? "" : " primary"}`} disabled={!hasKey || locked} data-drama-make title={hasKey ? undefined : "Add your fal.ai key first"} onClick={() => setAsk({ stage: next.stage, usd: next.usd, spare: spare(next.stage, next.usd, false), count: board.items.filter((i) => i.kind !== "voice" && stageOf(i) === next.stage && i.state !== "done" && i.state !== "unclear").length, what: next.label })}>
                       {next.label} · {dollars(next.usd)}
                     </button>
                   )}
@@ -946,14 +1307,12 @@ export const DramaPage = (p: Props) => {
             )}
           </div>
         </aside>
+        </Sides>
+        </WithFiles>
         {big && (
           <button type="button" className="st-drama-big" data-drama-big aria-label={`Close the large picture of ${big.name}`} onClick={() => setBig(null)}>
             <img src={url(big.file)} alt={big.name} />
           </button>
-        )}
-        {library && open && (
-          <StockDialog dir={dir} timelineJson={JSON.stringify({ resolution: draft.format === "landscape" ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 } })} onClose={() => setLibrary(false)}
-            onAdded={(path) => (setLibrary(false), p.onFiles(), choose(open.id, { see: "own", own: path, phone: false }))} />
         )}
       </div>
     </>

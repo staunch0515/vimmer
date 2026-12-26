@@ -6,8 +6,6 @@ import type { Action } from "../state";
 import { useEffect } from "react";
 import { AssistantPanel } from "./AssistantPanel";
 import { BrandEditor } from "./BrandPanel";
-import type { AvatarController } from "./AvatarFields";
-import type { CheckFinding } from "../renderOptions";
 import { BeatSyncFields, type BeatStatus } from "./SoundPanel";
 import type { DetectedBeats } from "../beats";
 import { MoodMusicFields, MusicModeSwitch } from "./MusicPanel";
@@ -59,8 +57,6 @@ type Props = {
   listen?: ListenProps;
   /** The voice-over track (旁白音轨). Missing: no 旁白 tab. */
   voice?: VoicePanelProps;
-  /** 数字人讲解人: engine, status and job; the latest check's findings for one-click fixes. */
-  avatar?: { av: AvatarController; findings: CheckFinding[]; onCheck?: () => void };
   /** Derived subtitles (step 11): what waits for recognition, and the actions. Missing: none. */
   derived?: DerivedProps;
 };
@@ -113,7 +109,7 @@ export const Inspector = (props: Props) => {
         {tab === "subtitles" && <SubtitleEditor {...props} />}
         {tab === "music" && <MusicEditor {...props} />}
         {tab === "voice" && props.voice && <VoiceoverPanel {...props} voice={props.voice} />}
-        {tab === "brand" && <BrandEditor timeline={props.timeline} selection={props.selection} dispatch={props.dispatch} av={props.avatar?.av} />}
+        {tab === "brand" && <BrandEditor timeline={props.timeline} selection={props.selection} dispatch={props.dispatch} />}
         {/* Stays mounted so the chat and a pending proposal survive switching tabs. */}
         <div hidden={tab !== "assistant"}>
           <AssistantPanel timeline={props.timeline} selection={props.selection} dispatch={props.dispatch} docKey={props.docKey} />

@@ -9,6 +9,7 @@ import { openCutFromMedia } from "../cutOpen";
 import { TemplateDialog } from "./TemplateDialog";
 import { VideoImportDialog } from "./VideoImportDialog";
 import { Modal } from "./Modal";
+import { ConnectAiButton } from "./ConnectAi";
 import { PreferencesButton } from "./PreferencesDialog";
 import { SetupBanner } from "./SetupBanner";
 import type { TemplateValues } from "./types";
@@ -42,13 +43,17 @@ const Thumb = ({ project }: { project: ProjectSummary }) => {
   const [broken, setBroken] = useState(false);
   if (project.thumb && !broken) {
     return (
-      <img
-        className="st-thumb-img"
-        src={api.fileUrl(project.thumb, project.thumbVersion)}
-        alt=""
-        draggable={false}
-        onError={() => setBroken(true)}
-      />
+      <>
+        {/* A picture of another shape stands on a soft copy of itself, not on black. */}
+        <img className="st-thumb-soft" src={api.fileUrl(project.thumb, project.thumbVersion)} alt="" draggable={false} loading="lazy" />
+        <img
+          className="st-thumb-img"
+          src={api.fileUrl(project.thumb, project.thumbVersion)}
+          alt=""
+          draggable={false}
+          onError={() => setBroken(true)}
+        />
+      </>
     );
   }
   // No render and no scene image yet: a title card in the project's own colour.
@@ -56,7 +61,7 @@ const Thumb = ({ project }: { project: ProjectSummary }) => {
   return (
     <div
       className={`st-thumb-card ${project.orientation}`}
-      style={{ background: `linear-gradient(135deg, hsl(${hue} 45% 22%), hsl(${(hue + 40) % 360} 50% 12%))` }}
+      style={{ background: `linear-gradient(135deg, hsl(${hue} 18% 19%), hsl(${hue} 20% 12%))` }}
     >
       <span>{project.name}</span>
     </div>
@@ -319,8 +324,12 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
       if (settings) setSettings(await api.setProjectsRoot(settings.defaultRoot));
     });
 
-  const shown = filterProjects(projects ?? [], query);
-  const recent = !query && settings ? settings.recent.slice(0, 4) : [];
+  // What was opened last comes first, then what was changed last.
+  const shown = useMemo(() => {
+    const opened = (settings?.recent ?? []).map((p) => p.dir);
+    const place = (p: ProjectSummary) => (opened.includes(p.dir) ? opened.indexOf(p.dir) : opened.length);
+    return filterProjects([...(projects ?? [])].sort((a, b) => place(a) - place(b)), query);
+  }, [projects, settings, query]);
 
   return (
     <div className="st-home">
@@ -335,15 +344,8 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
             ← Back to editor
           </button>
         )}
-        <input
-          className="st-search"
-          type="search"
-          placeholder="Search projects"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search projects"
-        />
         <span className="spacer" />
+        <ConnectAiButton />
         {/* 偏好设置; the projects folder may change there. */}
         <PreferencesButton onClosed={() => void refresh()} />
         <MoreMenu
@@ -385,30 +387,13 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
 
         <PlanBox busy={busy === "new"} onPlan={plan} />
 
-        {recent.length > 0 && (
-          <section>
-            <h2 className="st-section">Recently opened</h2>
-            <div className="st-recent">
-              {recent.map((p) => (
-                <button key={p.dir} className="st-recent-item" onClick={() => void open(p.dir)} title={p.dir}>
-                  <span className="st-recent-thumb">
-                    <Thumb project={p} />
-                  </span>
-                  <span className="st-recent-text">
-                    <span className="st-recent-name">{p.name}</span>
-                    <span className="dim">{formatWhen(p.updatedMs, now)}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
         <section>
-          <h2 className="st-section">
-            {query ? `Projects matching “${query}”` : "All projects"}
-            {projects && <span className="dim"> · {shown.length}</span>}
-          </h2>
+          <div className="st-projects-head">
+            <h2>
+              Projects {projects && <span className="dim">{query ? `${shown.length} of ${projects.length}` : shown.length}</span>}
+            </h2>
+            <input className="st-search" type="search" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
+          </div>
           {projects === null ? (
             <p className="dim">Loading projects…</p>
           ) : projects.length === 0 ? (
@@ -460,7 +445,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
                     )}
                     <div className="st-card-meta dim">
                       <span>{formatWhen(p.updatedMs, now)}</span>
-                      {p.dir === currentDir && <span className="st-tag ok">Open in editor</span>}
+                      {p.dir === currentDir && <span className="st-tag ok">Open now</span>}
                       {p.drama && <span className="st-tag">Storyboard</span>}
                       {ORIGIN_LABEL[p.origin] && <span className="st-tag">{ORIGIN_LABEL[p.origin]}</span>}
                       {p.renders > 0 && (

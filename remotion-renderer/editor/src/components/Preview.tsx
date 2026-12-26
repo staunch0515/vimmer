@@ -14,7 +14,6 @@ import { useClipMedia, type ClipMedia } from "../clipMedia";
 import { clipAudioOf, fileName } from "../mediaInfo";
 import { onProxyPlayback, playProxy, proxyHungLastTime, proxyPlaybackOn, setProxyPlayback } from "../proxyPreview";
 import * as gate from "../mediaGate";
-import { withPreviewAvatars, type AvatarStatus } from "../avatarUi";
 import { AudioLengthsContext } from "../../../src/voiceover";
 import { PreviewAudioContext, audioPlan } from "../../../src/audioPlan";
 import { previewMixer } from "../previewMixer";
@@ -36,8 +35,6 @@ type Props = {
   onMoveSubtitles?: (box: SubtitleBox) => void;
   // Measured audio file lengths: voice-over clips play exactly their trimmed length.
   audioLengths?: Record<string, number>;
-  // 数字人: which clips exist. The inset shows the clip, else the dimmed photo (avatarUi.ts).
-  avatarStatus?: AvatarStatus | null;
   // The Player's length: the resolved timeline's `total_frames` (App.tsx). Missing: the sum of
   // the timeline's scene lengths.
   durationInFrames?: number;
@@ -229,7 +226,7 @@ const clipAudioLookup = (media: ClipMedia | null): ((src: string) => string | nu
 };
 
 // The preview is the real Remotion composition running in the Player, so what you see is what renders.
-export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, avatarStatus, durationInFrames: frames, playbackRate = 1 }: Props) => {
+export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, selectedLayer, onMoveLayer, subtitlesSelected, onMoveSubtitles, audioLengths, durationInFrames: frames, playbackRate = 1 }: Props) => {
   // The composition is handed paths, as in a render: files of the project named by id
   // (`asset:<id>`) become their current paths here, at the one door into the Player.
   const files = useProjectFiles();
@@ -319,8 +316,7 @@ export const Preview = ({ timeline: named, assetRoot, playerRef, onFrame, select
   }, [playerRef]);
 
   // `timeline` is what the render plays (App.tsx: the resolved timeline, templates expanded).
-  const expanded = useMemo(() => withPreviewAvatars(timeline, avatarStatus ?? null), [timeline, avatarStatus]);
-  const shown = dragBox ? { ...expanded, subtitle_box: dragBox } : expanded;
+  const shown = dragBox ? { ...timeline, subtitle_box: dragBox } : timeline;
   const { width, height } = timeline.resolution;
   const assetUrl = assetRoot ? assetUrlFor(assetRoot) : null;
   const media = useClipMedia(clipSources(timeline), assetRoot);

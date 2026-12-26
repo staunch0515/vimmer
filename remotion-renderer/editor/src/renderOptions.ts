@@ -15,8 +15,6 @@ export type RenderOptions = {
   chunkMs: number | null;
   preprocessJobs: number | null;
   renderJobs: number | null;
-  /** 「必须带数字人」: stop when an avatar clip is missing (`--avatar require`). */
-  requireAvatar: boolean;
 };
 
 // Mirrors `RenderDefaults` in desktop/src-tauri/src/render.rs.
@@ -36,7 +34,6 @@ export const DEFAULT_OPTIONS: RenderOptions = {
   chunkMs: null,
   preprocessJobs: null,
   renderJobs: null,
-  requireAvatar: false,
 };
 
 export const AUTO_SUBTITLE_MODES: { value: AutoSubtitlesMode; label: string; help: string }[] = [
@@ -57,22 +54,19 @@ export const TTS_ENGINES: { value: TtsName; label: string }[] = [
 /**
  * What `start_render` receives as `options`; mirrors `PanelOptions` in render.rs. Only machine
  * choices: the engine and subtitle choices travel in the timeline's `settings`, so the render
- * reads them from there (a panel value would override the timeline). `avatarOff`: this one render
- * without the avatar (「不带数字人渲染」). The avatar mode is sent only when it is not the default
- * `show`.
+ * reads them from there (a panel value would override the timeline).
  */
-export const toPanelArgs = (o: RenderOptions, avatarOff = false, allowPaidVoices = false) => ({
+export const toPanelArgs = (o: RenderOptions, allowPaidVoices = false) => ({
   chunkMs: o.chunkMs,
   preprocessJobs: o.preprocessJobs,
   renderJobs: o.renderJobs,
-  ...(avatarOff ? { avatar: "off" } : o.requireAvatar ? { avatar: "require" } : {}),
   // The user agreed to the cost of the paid (Azure) clips this render makes (paidGate.ts).
   ...(allowPaidVoices ? { allowPaidVoices: true } : {}),
 });
 
 // Remembered per project in local storage, keyed by the project's path ("untitled" before it
 // is saved). Not in the timeline file: these are choices about this machine's render (how many
-// cores, whether to insist on the avatar).
+// cores).
 const KEY_PREFIX = "vimmer-render-options:";
 export const optionsKey = (path: string | null): string => KEY_PREFIX + (path ?? "untitled");
 
@@ -98,7 +92,6 @@ export const parseOptions = (raw: string | null): RenderOptions => {
     chunkMs: count(v.chunkMs, 1000),
     preprocessJobs: count(v.preprocessJobs, 1),
     renderJobs: count(v.renderJobs, 1),
-    requireAvatar: v.requireAvatar === true,
   };
 };
 

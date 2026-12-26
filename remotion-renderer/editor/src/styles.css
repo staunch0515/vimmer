@@ -617,6 +617,12 @@ input.ref-name.missing { color: var(--bad, #f87171); }
   border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
   animation: listen-spin 0.8s linear infinite;
 }
+/* A project is being opened: shown a moment later, so that a quick one does not flash. */
+.opening-layer { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(0, 0, 0, 0.55); animation: opening-in 0.15s 0.12s both; cursor: progress; }
+.opening-card { display: flex; align-items: center; gap: 12px; max-width: min(520px, 90vw); padding: 16px 22px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--elevated); font-size: 14px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); }
+.opening-card .spinner, .drama-opening .spinner { width: 18px; height: 18px; margin: 0; flex: none; color: var(--accent); }
+.drama-opening { margin: auto; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+@keyframes opening-in { from { opacity: 0; } }
 @keyframes listen-spin { to { transform: rotate(360deg); } }
 .narration-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 10px;
@@ -751,18 +757,6 @@ input.ref-name.missing { color: var(--bad, #f87171); }
 .voice-old { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.35); font-size: 12px; }
 /* A highlighted keyword (关键词高亮) with its remove button. */
 .chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 8px; border: 1px solid var(--border, #3f3f46); border-radius: 999px; font-size: 12px; }
-
-/* 数字人讲解人 (AvatarFields.tsx): probe and status lines, colored like the render check. */
-.avatar-status { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-[data-avatar-probe="found"], [data-avatar-generate] .ok, .avatar-status .ok { color: var(--emerald); }
-[data-avatar-probe="no_face"], [data-avatar-probe="missing"] { color: var(--danger); }
-.avatar-status .warn { color: var(--amber); }
-/* Five corner buttons (默认 + 4) in the narrow scene panel: keep each label on one line. */
-[data-avatar-corner] .seg { white-space: nowrap; padding: 4px 8px; }
-/* The render panel's 数字人 warning box carries its level itself. */
-.render-check.avatar-warning.warn strong { color: var(--amber); }
-.render-check.avatar-warning.bad strong { color: var(--danger); }
-.render-check.avatar-warning .row { margin-top: 6px; gap: 6px; }
 
 /* P2 batch A: several scenes selected (the one the inspector shows has a brighter ring), scenes
    being dragged to a new place, and where they will land. */

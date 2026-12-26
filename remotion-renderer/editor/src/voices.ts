@@ -38,6 +38,23 @@ export const KOKORO_VOICES: KokoroVoice[] = [
   { id: "jm_kumo", lang: "ja", gender: "m", label: "Japanese male Kumo" },
 ];
 
+/** Voices of fal.ai's Seed TTS that sound like people (`STUDIO` in drama_shots.py). A sample of each
+ *  comes with Vimmer: public/assets/voices. */
+export const STUDIO_VOICES: KokoroVoice[] = [
+  { id: "sm_xiao_tian_zh", lang: "zh", gender: "m", label: "Studio male Xiaotian" },
+  { id: "sm_wen_yu_zh", lang: "zh", gender: "m", label: "Studio male Wenyu" },
+  { id: "sf_ji_xin_zh", lang: "zh", gender: "f", label: "Studio female Jixin" },
+  { id: "sf_chen_rou_zh", lang: "zh", gender: "f", label: "Studio female Chenrou" },
+  { id: "sm_david_en", lang: "en", gender: "m", label: "Studio male David" },
+  { id: "sm_grant_en", lang: "en", gender: "m", label: "Studio male Grant" },
+  { id: "sf_grace_en", lang: "en", gender: "f", label: "Studio female Grace" },
+  { id: "sf_rachel_en", lang: "en", gender: "f", label: "Studio female Rachel" },
+  { id: "sm_kaito_ja", lang: "ja", gender: "m", label: "Studio male Kaito" },
+  { id: "sm_takumi_ja", lang: "ja", gender: "m", label: "Studio male Takumi" },
+  { id: "sf_nanami_ja", lang: "ja", gender: "f", label: "Studio female Nanami" },
+  { id: "sf_haruka_ja", lang: "ja", gender: "f", label: "Studio female Haruka" },
+];
+
 export const LANG_LABELS: Record<VoiceLang, string> = { zh: "Chinese", en: "English", ja: "Japanese" };
 
 /** Kokoro's voice when a scene names none (mirrors `KokoroLang::default_voice`). */

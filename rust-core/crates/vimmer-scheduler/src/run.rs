@@ -153,9 +153,6 @@ pub struct SchedulerConfig {
     /// Narration engine: Kokoro unless chosen here (`RenderOptions::config`: a flag, else the
     /// timeline's `settings.tts.engine`) or by `$VIMMER_TTS`.
     pub tts: TtsConfig,
-    /// The narrator avatar: show ready clips (default), require them, off, or generate/status
-    /// only (see `avatar.rs`).
-    pub avatar: crate::avatar::AvatarConfig,
     /// The time the editor showed (`--expect` in the CLI). When set, the measured time is
     /// compared with it before rendering ([`crate::resolution::compare_seen`]): small changes of
     /// estimated scenes go on and are reported ([`RunReport::time_changes`]), anything else stops
@@ -216,7 +213,6 @@ impl SchedulerConfig {
             child_path: None,
             word_subtitles: WordSubtitleConfig::default(),
             tts: TtsConfig::default(),
-            avatar: crate::avatar::AvatarConfig::default(),
             seen: None,
             chunk_cache: crate::chunk_cache::ChunkCacheConfig::default(),
             chunk_renderer: None,
@@ -260,8 +256,6 @@ pub struct RunReport {
     pub warnings: Vec<String>,
     /// What the render did that is worth a line in the log (beat sync results).
     pub notes: Vec<String>,
-    /// The narrator avatar's clips (empty without an avatar).
-    pub avatar: Vec<crate::avatar::RunStatus>,
     /// With `cfg.seen`: the scenes whose measured length differs from the one shown, within the
     /// tolerance (the render went on). `None` without `cfg.seen` or when nothing differed.
     pub time_changes: Option<crate::resolution::TimeChanges>,
@@ -312,24 +306,9 @@ pub async fn render_timeline_with(
         encoded_videos,
         warnings,
         notes,
-        avatar,
-        stopped_early,
         resolved: _,
         time_changes,
     } = plan_render(timeline, &cfg, probe, speech, &ctx).await?;
-    if stopped_early {
-        return Ok(RunReport {
-            output: cfg.output.clone(),
-            chunks: 0,
-            normalized_images,
-            encoded_videos,
-            warnings,
-            notes,
-            avatar,
-            time_changes,
-            reused_chunks: 0,
-        });
-    }
     let mut warnings = warnings;
 
     ctx.emit(Progress::Stage {
@@ -377,14 +356,13 @@ pub async fn render_timeline_with(
         encoded_videos,
         warnings,
         notes,
-        avatar,
         time_changes,
         reused_chunks,
     })
 }
 
 /// Everything a render decides before Remotion runs: the final timeline (narrated, beat-synced,
-/// subtitled, paged, images and clips prepared, avatar attached), its chunks and the planned
+/// subtitled, paged, images and clips prepared), its chunks and the planned
 /// soundtrack. [`render_timeline_with`] renders exactly this; the golden tests snapshot it.
 #[derive(Debug, Clone)]
 pub struct RenderPlan {
@@ -398,10 +376,6 @@ pub struct RenderPlan {
     pub encoded_videos: usize,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
-    pub avatar: Vec<crate::avatar::RunStatus>,
-    /// The avatar mode stops before rendering (see `AvatarMode::stops_early`): `chunks` is empty
-    /// and the voice-over and sound effects are not planned.
-    pub stopped_early: bool,
     /// What `measure(Strict)` + `resolve` decided. The same value
     /// [`crate::resolution::resolve_without_render`] gives outside a render.
     pub resolved: vimmer_dsl::resolve::ResolvedTimeline,
@@ -450,8 +424,6 @@ pub async fn plan_render(
         ));
     }
     validate(&timeline).map_err(SchedulerError::Invalid)?;
-    // Before staging rewrites paths: the same signature `vimmer check` computes.
-    let avatar_signature = vimmer_dsl::avatar_plan_signature(&timeline);
     tokio::fs::create_dir_all(&cfg.work_dir).await?;
     let mut warnings = Vec::new();
     let mut notes = id_notes;
@@ -479,7 +451,7 @@ pub async fn plan_render(
     // checked here; a missing file would otherwise fail inside the renderer.
     for scene in &timeline.scenes {
         for layer in &scene.layers {
-            if let Some(src) = layer.content.asset() {
+            for src in layer.content.assets() {
                 let path = cfg.public_dir.join(src);
                 if !path.is_file() {
                     return Err(SchedulerError::LayerAssetMissing {
@@ -568,41 +540,9 @@ pub async fn plan_render(
     );
     check_mix_lengths(&probed, &r.measured.measurements.audio_ms, timeline.fps, &cfg.public_dir)?;
     let (voiceover, voiceover_audible) = crate::audio::place_voiceover(&timeline, &voiceover_ms);
-    // The narrator avatar follows the speech: narration and scene audio, and the voice-over.
-    // Without an avatar this does nothing.
-    let speech: Vec<_> = crate::audio::place_scene_audio(&timeline)
-        .into_iter()
-        .chain(voiceover.iter().cloned())
-        .collect();
-    let avatar = crate::avatar::apply(
-        &mut timeline,
-        &speech,
-        avatar_signature.as_deref(),
-        &cfg,
-        &ctx,
-        &mut warnings,
-    )
-    .await?;
     // The last stage that writes the timeline is done: no scene may have other frames than
     // `resolve` gave it (B.1 "渲染不得再改时间").
     check_no_time_drift(&timeline, &r.resolved)?;
-    if cfg.avatar.mode.stops_early() {
-        return Ok(RenderPlan {
-            timeline,
-            chunks: Vec::new(),
-            placements,
-            clip_ms,
-            has_sfx: false,
-            normalized_images,
-            encoded_videos,
-            warnings,
-            notes,
-            avatar,
-            stopped_early: true,
-            resolved: r.resolved,
-            time_changes: r.time_changes,
-        });
-    }
     placements.extend(voiceover);
     clip_ms.extend(voiceover_audible);
     // Sound effects last; only those with `duck_music` count toward ducking.
@@ -633,8 +573,6 @@ pub async fn plan_render(
         encoded_videos,
         warnings,
         notes,
-        avatar,
-        stopped_early: false,
         resolved: r.resolved,
         time_changes: r.time_changes,
     })

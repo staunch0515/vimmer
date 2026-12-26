@@ -223,7 +223,7 @@ fn users_in(dir: &Path, timeline_json: &str, index: Option<&MediaIndex>) -> BTre
     users
 }
 
-/// The files the drama in `dir` names: the current result of every item, and the screenshots of
+/// The files the drama in `dir` names: the current result of every item, and the user's pictures in
 /// its script and of the versions Undo goes back to. With a state that cannot be read, every
 /// file of the drama counts.
 fn drama_files(dir: &Path) -> BTreeSet<String> {
@@ -243,6 +243,10 @@ fn drama_files(dir: &Path) -> BTreeSet<String> {
         out.extend(script["shots"].as_array().into_iter().flatten().filter_map(|s| s["own"].as_str()).filter(|f| !f.is_empty()).map(String::from));
         let screens = script["shots"].as_array().into_iter().flatten().filter_map(|s| s["screens"].as_array()).flatten();
         out.extend(screens.filter_map(|x| x["file"].as_str()).map(String::from));
+        let pics = script["shots"].as_array().into_iter().flatten().filter_map(|s| s["pics"].as_array()).flatten();
+        out.extend(pics.filter_map(Value::as_str).chain(script["music"]["file"].as_str()).filter(|f| !f.is_empty()).map(String::from));
+        let cast = ["characters", "props"].into_iter().flat_map(|k| script[k].as_array().into_iter().flatten());
+        out.extend(cast.filter_map(|x| x["image"].as_str()).filter(|f| !f.is_empty()).map(String::from));
     }
     out
 }
@@ -261,7 +265,9 @@ impl Studio {
         let index = manifest.as_ref().map(|m| m.index(Some(&dir)));
         let users = users_in(&dir, timeline_json, index.as_ref());
         let id_of = |rel: &str| index.as_ref().and_then(|i| i.id_of(rel)).map(String::from);
-        Ok(media_files(&dir)
+        let files = media_files(&dir);
+        self.probe_all(&dir, &files);
+        Ok(files
             .into_iter()
             .filter_map(|rel| {
                 let file = dir.join(&rel);
@@ -289,6 +295,24 @@ impl Studio {
                 })
             })
             .collect())
+    }
+
+    /// Reads the facts of `files` side by side into the memory of [`probe`]: each clip starts an
+    /// ffmpeg, and one after another a project with many of them took seconds to open.
+    fn probe_all(&self, dir: &Path, files: &[String]) {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..files.len().min(6) {
+                s.spawn(|| {
+                    while let Some(rel) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let file = dir.join(rel);
+                        if let (Some(kind), Ok(meta)) = (kind_of(&file), fs::metadata(&file)) {
+                            probe(&self.ffmpeg, &file, kind, meta.len(), modified_ms(&file));
+                        }
+                    }
+                });
+            }
+        });
     }
 
     /// Copies files into `<project>/assets/`. A file whose bytes are already in the project is
@@ -391,6 +415,9 @@ impl Studio {
         let dir = self.project(dir)?;
         let manifest = self.project_manifest(&dir)?;
         let old_path = manifest.entry(id).map(|e| e.path.clone()).ok_or_else(|| format!("No file with id {id} in the project."))?;
+        if drama_files(&dir).contains(&old_path) {
+            return Err("The storyboard uses this file, so it keeps its name.".into());
+        }
         let entry = crate::media::with_manifest_lock(|| vimmer_media::rename_media(&dir, id, name))?;
         Ok(ChangedAsset { id: entry.id, path: entry.path, old_path, key: entry.key })
     }
@@ -683,10 +710,10 @@ mod tests {
         let dir = PathBuf::from(&made.dir);
         fs::create_dir_all(dir.join("assets/drama")).unwrap();
         fs::create_dir_all(dir.join("drama/earlier")).unwrap();
-        for name in ["drama/character-a-1.png", "drama/character-a-2.png", "phone.png", "own-phone.png", "before.png", "spare.png"] {
+        for name in ["drama/character-a-1.png", "drama/character-a-2.png", "phone.png", "own-phone.png", "before.png", "me.png", "app.png", "pic.png", "song.mp3", "spare.png"] {
             fs::write(dir.join("assets").join(name), name.as_bytes()).unwrap();
         }
-        let screens = |f: &str| format!(r#"{{"shots":[{{"id":"shot-1","own":"assets/own-{f}"}},{{"id":"shot-2","screens":[{{"file":"assets/{f}"}}]}}]}}"#);
+        let screens = |f: &str| format!(r#"{{"music":{{"file":"assets/song.mp3"}},"characters":[{{"id":"a","image":"assets/me.png"}},{{"id":"b","image":""}}],"props":[{{"id":"c","image":"assets/app.png"}}],"shots":[{{"id":"shot-1","own":"assets/own-{f}","pics":["","assets/pic.png"]}},{{"id":"shot-2","screens":[{{"file":"assets/{f}"}}]}}]}}"#);
         fs::write(dir.join("drama/drama.json"), screens("phone.png")).unwrap();
         fs::write(dir.join("drama/earlier/0001.json"), screens("before.png")).unwrap();
         fs::write(dir.join("drama/state.json"), "{").unwrap();
@@ -699,6 +726,13 @@ mod tests {
         assert_eq!(used("assets/drama/character-a-2.png"), ["Storyboard"]);
         assert!(fx.studio.trash_asset(&made.dir, "assets/phone.png", TIMELINE).unwrap_err().contains("used by Storyboard"));
         // An earlier take and a file nothing names still go.
+        fs::write(fx.root.join("named.png"), b"x").unwrap();
+        let named = fx.studio.import_assets(&made.dir, &[fx.root.join("named.png").display().to_string()]).unwrap()[0].id.clone().unwrap();
+        let script = fs::read_to_string(dir.join("drama/drama.json")).unwrap();
+        fs::write(dir.join("drama/drama.json"), script.replace("assets/app.png", "assets/named.png")).unwrap();
+        assert!(fx.studio.rename_asset(&made.dir, &named, "x.png").unwrap_err().contains("keeps its name"));
+        fs::write(dir.join("drama/drama.json"), script).unwrap();
+        fs::remove_file(dir.join("assets/named.png")).unwrap();
         let mut removed = fx.studio.trash_unused_assets(&made.dir, TIMELINE).unwrap();
         removed.sort();
         assert_eq!(removed, ["assets/drama/character-a-1.png", "assets/spare.png"]);

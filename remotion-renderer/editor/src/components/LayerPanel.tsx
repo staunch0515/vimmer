@@ -1,6 +1,7 @@
 import type { Dispatch } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { BarChartLayer, ChartBar, CounterLayer, Easing, Keyframe, ProgressRingLayer, Layer, LayerAnimation, LayerAnimationKind, LowerThirdLayer, Scene, Brand, VideoTimeline } from "../../../src/types/timeline";
+import animations from "../../../src/animations/catalog.json";
+import type { AnimationLayer, BarChartLayer, ChartBar, CounterLayer, Easing, Keyframe, ProgressRingLayer, Layer, LayerAnimation, LayerAnimationKind, LowerThirdLayer, Scene, Brand, VideoTimeline } from "../../../src/types/timeline";
 import { copyProblem } from "../layerCopy";
 import { LayerOrigin, originTag } from "./ComponentControls";
 import { ANIMATION_KINDS, LAYER_KINDS, MAX_LAYERS } from "../layers";
@@ -527,9 +528,31 @@ const KindFields = ({ layer, patch, brand }: { layer: Layer; patch: (p: Record<s
       return <CounterFields layer={layer} patch={patch} />;
     case "bar_chart":
       return <BarChartFields layer={layer} patch={patch} />;
+    case "animation":
+      return <AnimationFields layer={layer} patch={patch} />;
     case "progress_ring":
       return <ProgressRingFields layer={layer} patch={patch} />;
   }
+};
+
+const AnimationFields = ({ layer, patch }: { layer: AnimationLayer; patch: (p: Record<string, unknown>) => void }) => {
+  const about = animations.animations.find((a) => a.id === layer.name);
+  if (!about) return null;
+  const put = (key: "texts" | "pictures", n: number, i: number, v: string) => patch({ [key]: Array.from({ length: n }, (_, k) => (k === i ? v : layer[key]?.[k] ?? "")) });
+  return (
+    <>
+      {about.texts.map((s, i) => (
+        <Field key={s.id} label={s.id} hint={s.what}>
+          <input value={layer.texts?.[i] ?? ""} maxLength={120} onChange={(e) => put("texts", about.texts.length, i, e.target.value)} />
+        </Field>
+      ))}
+      {about.pictures.map((s, i) => (
+        <Field key={s.id} label={s.id} hint={s.what}>
+          <MediaInput kind="image" value={layer.pictures?.[i] ?? ""} placeholder="the picture that comes with it" onChange={(v) => put("pictures", about.pictures.length, i, v)} />
+        </Field>
+      ))}
+    </>
+  );
 };
 
 const LowerThirdFields = ({ layer, patch }: { layer: LowerThirdLayer; patch: (p: Record<string, unknown>) => void }) => (

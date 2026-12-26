@@ -1,4 +1,4 @@
-import type { Avatar, Brand, Look, SceneAvatar, SubtitleBox, TimelineSettings, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
+import type { Brand, Look, SubtitleBox, TimelineSettings, Keyframe, Layer, LayerKind, Music, Scene, SceneTemplate, Transition, SubtitleCue, VideoTimeline } from "../../src/types/timeline";
 import { templateScene } from "./templates";
 import { checkedScene, type Selection } from "./model";
 import { clampLayers, moveInStack, newLayer } from "./layers";
@@ -7,7 +7,6 @@ import * as kfs from "./layerKeyframes";
 import { clampBox } from "./subtitleBox";
 import { endMerge, record, redo, undo, type Merge } from "./history";
 import * as vo from "./voiceover";
-import { withAvatar, withSceneAvatar } from "./avatarUi";
 import { withBackground, withoutCarriedTrims } from "./background";
 import { allowAll, deleteCue, ownCue, regenerate, syncDerived } from "./derivedSubtitles";
 import { deleteScenes, duplicateScenes, insertScene, keptSceneSelection } from "./sceneOps";
@@ -79,10 +78,6 @@ export type Action =
   | { type: "setLook"; look: Look | null }
   // The render settings that change the video (`settings`, design B.4); undefined removes them.
   | { type: "setSettings"; settings: TimelineSettings | undefined }
-  // 数字人讲解人: the timeline's avatar (photo and look; null removes it) and a scene's own
-  // settings (show it here or not, corner, other photo; null removes them). avatarUi.ts.
-  | { type: "setAvatar"; patch: Partial<Avatar> | null }
-  | { type: "setSceneAvatar"; index: number; patch: Partial<SceneAvatar> | null }
   // A new scene made from a template, after scene `after` (-1: at the start).
   | { type: "insertTemplate"; name: string; after: number; params?: SceneTemplate["params"] }
   | { type: "patchTemplate"; index: number; params: SceneTemplate["params"] }
@@ -459,10 +454,6 @@ const edit = (state: EditorState, action: Action): EditorState => {
       const { settings: _old, ...rest } = t;
       return commit(state, action.settings ? { ...rest, settings: action.settings } : rest);
     }
-    case "setAvatar":
-      return commit(state, withAvatar(t, action.patch));
-    case "setSceneAvatar":
-      return t.scenes[action.index] ? commit(state, withSceneAvatar(t, action.index, action.patch)) : state;
     case "setBrand": {
       const { brand: _old, ...rest } = t;
       return commit(state, action.brand ? { ...rest, brand: action.brand } : rest);

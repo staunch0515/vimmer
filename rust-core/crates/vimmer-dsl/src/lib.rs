@@ -3,7 +3,6 @@
 //! The same JSON document is consumed by the Remotion renderer, so field names
 //! here are part of a cross-language contract (`snake_case`, no renames).
 
-pub mod avatar;
 pub mod beatsync;
 pub mod brand;
 pub mod clip_plan;
@@ -27,10 +26,6 @@ pub mod units;
 pub mod validation;
 pub mod voiceover;
 
-pub use avatar::{
-    is_avatar_video, plan_signature as avatar_plan_signature, resolve as resolve_avatar, Avatar, AvatarBorder, AvatarClip,
-    AvatarShape, ResolvedAvatar, SceneAvatar, AVATAR_VIDEO_EXTENSIONS,
-};
 pub use beatsync::{
     beat_grid, freeze_natural_ms, manual_beats, scene_floor, snap_cuts, snap_to_beats, sound_need,
     CutSnap, SnapReport, LOW_BEAT_CONFIDENCE, MIN_SCENE_MS,
@@ -43,11 +38,11 @@ pub use page_timing::{PageTiming, PagedScene};
 pub use brand::{Brand, BrandColors, BrandFont, BrandFonts, Corner, FontRole, Logo};
 pub use layer::{
     clip_frame_at, clip_frames, clip_problems, count_frames, format_number, frame_progress,
-    is_hex_color, typing_units, Anchor, BarChartLayer, ChartBar, ChartOrientation, CounterLayer,
+    is_hex_color, typing_units, Anchor, AnimationLayer, BarChartLayer, ChartBar, ChartOrientation, CounterLayer,
     FitTime, IconLayer, ImageFit, ImageLayer, Layer, LayerAnimation, LayerAnimationKind,
     LayerContent, LowerThirdLayer, ProgressRingLayer, ShapeKind, ShapeLayer, TextAlign,
     TextBackground, TextBorder, TextLayer, TextReveal, VideoClip, CLIP_EXTENSIONS, DEFAULT_TYPING_CPS,
-    MAX_BARS, MAX_BAR_LABEL_CHARS, MAX_CLIP_SPEED, MAX_LAYERS, MAX_LAYER_KEYFRAMES,
+    MAX_BARS, MAX_BAR_LABEL_CHARS, MAX_ANIMATION_CUES, MAX_ANIMATION_PICTURES, MAX_ANIMATION_TEXTS, MAX_ANIMATION_TEXT_CHARS, MAX_CLIP_SPEED, MAX_LAYERS, MAX_LAYER_KEYFRAMES,
     MAX_LAYER_TEXT_CHARS, MAX_RING_LABEL_CHARS, MAX_TYPING_CPS, MAX_VIDEO_LAYERS, MIN_CLIP_SPEED,
 };
 pub use library::{

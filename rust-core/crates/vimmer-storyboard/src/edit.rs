@@ -650,10 +650,6 @@ enum Kind {
     Logo,
     /// `logo.hide_on`: scene ids.
     HideOn,
-    /// The narrator avatar (`avatar`, `brand.avatar`), its `border`, and a scene's override.
-    Avatar,
-    AvatarBorder,
-    SceneAvatar,
     /// A scene's `template` and its `params` (names checked against the template's catalog
     /// entry; see `vimmer_dsl::template`).
     Template,
@@ -678,24 +674,12 @@ impl Kind {
                 ("subtitle_box", SubtitleBox),
                 ("look", Look),
                 ("voiceover", Voiceover),
-                ("avatar", Avatar),
                 ("settings", Settings),
             ],
             Settings => &[("tts", SettingsTts), ("subtitles", SettingsSubtitles)],
             SettingsTts => &[("engine", Leaf), ("voices", SettingsVoices)],
             SettingsVoices => &[("zh", Leaf), ("en", Leaf), ("ja", Leaf)],
             SettingsSubtitles => &[("auto", Leaf), ("word_timing", Leaf), ("language", Leaf)],
-            Avatar => &[
-                ("photo", Leaf),
-                ("corner", Leaf),
-                ("size", Leaf),
-                ("margin", Leaf),
-                ("shape", Leaf),
-                ("border", AvatarBorder),
-                ("enabled", Leaf),
-            ],
-            AvatarBorder => &[("color", Leaf), ("width", Leaf)],
-            SceneAvatar => &[("enabled", Leaf), ("photo", Leaf), ("corner", Leaf)],
             VoiceoverClip => &[
                 ("id", Leaf),
                 ("source", Leaf),
@@ -714,7 +698,6 @@ impl Kind {
                 ("logo", Logo),
                 ("text_style", TextStyle),
                 ("text_layout", TextLayout),
-                ("avatar", Avatar),
             ],
             BrandColors => &[
                 ("primary", Leaf),
@@ -755,7 +738,6 @@ impl Kind {
                 ("template", Template),
                 ("sfx", SfxList),
                 ("look", Look),
-                ("avatar", SceneAvatar),
             ],
             Sfx => &[
                 ("src", Leaf),
@@ -903,9 +885,6 @@ impl Kind {
             Kind::BrandFont => "a brand font",
             Kind::Logo => "the brand logo",
             Kind::HideOn => "the logo's hide_on list",
-            Kind::Avatar => "the narrator avatar",
-            Kind::AvatarBorder => "the avatar's border",
-            Kind::SceneAvatar => "a scene's avatar settings",
             Kind::Template => "a scene template",
             Kind::TemplateParams => "template params",
             Kind::ParamList => "a template param list",
@@ -1034,6 +1013,18 @@ const LAYER_KIND_FIELDS: &[(&str, &[(&str, Kind)])] = &[
         ],
     ),
     (
+        "animation",
+        &[
+            ("name", Kind::Leaf),
+            ("texts", Kind::Leaf),
+            ("pictures", Kind::Leaf),
+            ("caps", Kind::Leaf),
+            ("lang", Kind::Leaf),
+            ("cues", Kind::Leaf),
+            ("cue_parts", Kind::Leaf),
+        ],
+    ),
+    (
         "progress_ring",
         &[
             ("value", Kind::Leaf),
@@ -1070,6 +1061,13 @@ const LAYER_FIELDS_ALL: &[(&str, Kind)] = &[
     ("enter", Kind::LayerAnimation),
     ("exit", Kind::LayerAnimation),
     ("src", Kind::Leaf),
+    ("name", Kind::Leaf),
+    ("texts", Kind::Leaf),
+    ("pictures", Kind::Leaf),
+    ("caps", Kind::Leaf),
+    ("lang", Kind::Leaf),
+    ("cues", Kind::Leaf),
+    ("cue_parts", Kind::Leaf),
     ("fit", Kind::Leaf),
     ("corner_radius", Kind::Leaf),
     ("text", Kind::Leaf),
@@ -2708,6 +2706,7 @@ mod layer_field_tables {
             "bar_chart",
             "progress_ring",
             "video",
+            "animation",
         ] {
             assert!(
                 LAYER_KIND_FIELDS.iter().any(|(k, _)| *k == kind),

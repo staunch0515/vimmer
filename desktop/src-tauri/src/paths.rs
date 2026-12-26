@@ -12,8 +12,8 @@ use vimmer_dsl::media_ref::{for_each_media_ref_json, MediaIndex};
 use vimmer_dsl::VideoTimeline;
 
 /// Calls `f(reference, user)` on every media field: scene images, audio, video clips, layer
-/// images, icons and clips, sound effects, avatar photos, the music file, voice-over clips, the
-/// avatar, brand fonts, the logo and the brand's avatar.
+/// images, icons and clips, sound effects, the music file, voice-over clips,
+/// brand fonts and the logo.
 pub fn for_each_asset(timeline: &mut Value, f: &mut dyn FnMut(&mut String, &str)) {
     for_each_media_ref_json(timeline, &mut |site, r| f(r, site.user()));
 }

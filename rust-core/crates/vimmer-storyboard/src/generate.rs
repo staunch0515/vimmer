@@ -73,6 +73,9 @@ pub const REMAKE_PROMPT: &str = include_str!("../prompts/remake_map.md");
 /// pictures and shots made (see the desktop app's `drama.rs`).
 pub const DRAMA_WRITE_SCRIPT: &str = include_str!("../scripts/write_drama.py");
 pub const DRAMA_SHOTS_SCRIPT: &str = include_str!("../scripts/drama_shots.py");
+/// Its animated shots: the code, and the catalogue it shares with the renderer.
+pub const DRAMA_ANIMATE_SCRIPT: &str = include_str!("../scripts/drama_animate.py");
+pub const ANIMATIONS: &str = include_str!("../scripts/animations.json");
 pub const DRAMA_PROMPT: &str = include_str!("../prompts/drama.md");
 /// Changing a drama in the user's own words, and looking at what was made of it.
 pub const DRAMA_CHANGE_SCRIPT: &str = include_str!("../scripts/change_drama.py");
@@ -420,6 +423,8 @@ impl LlmHelper {
             (self.remake_prompt_path(), REMAKE_PROMPT),
             (self.dir.join("write_drama.py"), DRAMA_WRITE_SCRIPT),
             (self.dir.join("drama_shots.py"), DRAMA_SHOTS_SCRIPT),
+            (self.dir.join("drama_animate.py"), DRAMA_ANIMATE_SCRIPT),
+            (self.dir.join("animations.json"), ANIMATIONS),
             (self.dir.join("drama.md"), DRAMA_PROMPT),
             (self.dir.join("change_drama.py"), DRAMA_CHANGE_SCRIPT),
             (self.dir.join("drama_change.md"), DRAMA_CHANGE_PROMPT),

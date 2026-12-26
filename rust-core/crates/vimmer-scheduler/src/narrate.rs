@@ -867,8 +867,6 @@ mod tests {
             keyframes: vec![],
             layers: vec![],
             look: None,
-            avatar: None,
-            avatar_clip: None,
             duration_mode: None,
             auto_subtitles: None,
         }
@@ -889,7 +887,6 @@ mod tests {
             subtitle_box: None,
             look: None,
             voiceover: vec![],
-            avatar: None,
             settings: None,
         }
     }

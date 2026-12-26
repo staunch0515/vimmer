@@ -211,7 +211,7 @@ const freshId = (taken: Set<string>, n: number): string => {
 /**
  * The document after applying the cut (one commit). `replace`: the cut's scenes and frame
  * replace the current scenes; subtitles (they belonged to the old scenes) and the voice-over
- * track (timed against them) are cleared; brand, music, look, avatar and settings stay.
+ * track (timed against them) are cleared; brand, music, look and settings stay.
  * `append`: the scenes go after the current ones with fresh ids; the frame stays.
  */
 export const applyCut = (current: VideoTimeline, p: CutProposal, mode: ApplyMode): { timeline: VideoTimeline; first: number; count: number; notes: string[] } => {

@@ -230,7 +230,7 @@ export const deleteScenes = (t: VideoTimeline, indices: number[]): OpResult => {
 
 /** A deep copy of a scene without the render-only fields. */
 const copyScene = (s: Scene): Scene => {
-  const { avatar_clip: _a, text_pages: _p, ...rest } = JSON.parse(JSON.stringify(s)) as Scene;
+  const { text_pages: _p, ...rest } = JSON.parse(JSON.stringify(s)) as Scene;
   return rest as Scene;
 };
 
@@ -458,6 +458,7 @@ const restarts = (l: Layer): boolean =>
   l.kind === "counter" ||
   l.kind === "bar_chart" ||
   l.kind === "progress_ring" ||
+  l.kind === "animation" ||
   (l.kind === "text" && (l.reveal ?? "none") !== "none") ||
   (l.kind === "lower_third" && !l.enter && !l.exit);
 
@@ -479,7 +480,7 @@ const restarts = (l: Layer): boolean =>
  *   halves (the first without its exit animation, the second without its enter animation).
  * - the transition stays on the first half; the second starts with a hard cut (it continues the
  *   picture). A cut inside the transition is refused.
- * - the text, its style, the look, the avatar and the subtitle cues (global time) are unchanged.
+ * - the text, its style, the look and the subtitle cues (global time) are unchanged.
  */
 export const splitScene = (t: VideoTimeline, index: number, facts: SplitFacts): OpResult => {
   const s = t.scenes[index];

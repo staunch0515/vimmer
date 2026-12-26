@@ -85,7 +85,7 @@ export const fakeProposeScene = (timelineJson: string, sceneId: string, projectN
   if (!original) throw new Error(`There is no scene \`${sceneId}\` in this video.`);
   const scene: Json = structuredClone(original);
   const master = scene.master ? (t.components?.scenes ?? []).find((m: Json) => m.id === scene.master)?.name ?? scene.master : undefined;
-  for (const k of ["master", "values", "overrides", "audio", "avatar", "text_pages"]) delete scene[k];
+  for (const k of ["master", "values", "overrides", "audio", "text_pages"]) delete scene[k];
   const narration = (scene.narration?.text ?? "").trim() || undefined;
   scene.narration = { voice: null, text: "" };
   scene.duration_ms = Math.max(2000, scene.duration_ms || 4000);

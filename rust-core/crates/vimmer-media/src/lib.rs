@@ -3,7 +3,6 @@
 
 pub mod align;
 pub mod audio;
-pub mod avatar;
 pub mod azure_tts;
 pub mod beats;
 pub mod breakdown;
@@ -28,11 +27,6 @@ pub mod video_probe;
 
 pub use align::{align_words, is_cjk, split_units, AlignedWord, RecognizedToken};
 pub use audio::{has_audio_stream, parse_ffmpeg_duration_ms, AudioProbe, FfmpegProbe};
-pub use avatar::{
-    avatar_home, capability as avatar_capability, describe_estimate,
-    estimate_seconds as avatar_estimate_seconds, AvatarEngine, AvatarEvent, AvatarSettings,
-    Capability as AvatarCapability, AVATAR_ENGINE_VERSION, AVATAR_FPS, AVATAR_INSTALL_HINT,
-};
 pub use beats::{
     analyze, decode_mono, detect_beats, detect_beats_cached, BeatAnalysis, LOW_CONFIDENCE,
 };
@@ -100,8 +94,6 @@ pub enum MediaError {
     Transcribe(String),
     #[error("video {path}: {reason}")]
     Video { path: String, reason: String },
-    #[error("narrator avatar: {0}")]
-    Avatar(String),
     #[error("cancelled")]
     Cancelled,
     #[error("timed out after {secs} s")]

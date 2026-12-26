@@ -118,7 +118,7 @@ export const withVoiceFile = (source: string, offsetMs = 0): Pick<Scene, "audio"
 // The one-line summary on a collapsed section header ("视频 · IMG_3103.mp4 · 循环", "旁白 · Kokoro
 // zf_001", "随旁白 · 最短 1.0 秒").
 
-export type SectionId = "picture" | "text" | "voice" | "timing" | "layers" | "avatar";
+export type SectionId = "picture" | "text" | "voice" | "timing" | "layers";
 
 export const SECTION_TITLE: Record<SectionId, string> = {
   picture: "Picture",
@@ -126,7 +126,6 @@ export const SECTION_TITLE: Record<SectionId, string> = {
   voice: "Audio",
   timing: "Timing",
   layers: "Layers",
-  avatar: "Narrator avatar",
 };
 
 /** Open unless the user closed it (remembered per section on this machine). */
@@ -136,7 +135,6 @@ export const SECTION_DEFAULT_OPEN: Record<SectionId, boolean> = {
   voice: true,
   timing: true,
   layers: false,
-  avatar: false,
 };
 
 const baseName = (ref: string): string => ref.split(/[\\/]/).pop() || ref;
@@ -158,8 +156,6 @@ export type SummaryContext = {
   shownMs?: number;
   /** The template's label. */
   templateLabel?: string;
-  /** The timeline has a narrator avatar (brand.avatar). */
-  avatarDefault?: boolean;
 };
 
 const join = (parts: (string | null | undefined | false)[]): string => parts.filter(Boolean).join(" · ");
@@ -219,15 +215,6 @@ export const timingSummary = (s: Scene, c: SummaryContext = {}): string => {
 
 export const layersSummary = (s: Scene): string => (s.layers?.length ? `${s.layers.length} layers` : "No layers");
 
-export const avatarSummary = (s: Scene, c: SummaryContext = {}): string => {
-  const a = s.avatar;
-  if (a?.enabled === false) return "Hidden in this scene";
-  const own = join([a?.photo ? "Custom photo" : null, a?.corner ? `position ${a.corner.replace("_", " ")}` : null]);
-  if (own) return own;
-  if (a?.enabled) return "Shown in this scene";
-  return c.avatarDefault ? "Follows whole video" : "Not set";
-};
-
 export const sectionSummary = (id: SectionId, s: Scene, c: SummaryContext = {}): string => {
   switch (id) {
     case "picture":
@@ -240,7 +227,5 @@ export const sectionSummary = (id: SectionId, s: Scene, c: SummaryContext = {}):
       return timingSummary(s, c);
     case "layers":
       return layersSummary(s);
-    case "avatar":
-      return avatarSummary(s, c);
   }
 };

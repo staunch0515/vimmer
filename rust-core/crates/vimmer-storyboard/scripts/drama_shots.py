@@ -5,8 +5,16 @@ Every shot chooses by itself what is seen (`see`) and who speaks (`speaker`):
 
     see      film  filmed by the video model from a drawn still     draw  the drawn still, moving slowly
              own   the user's own picture or clip                   text  big words and points
+             animate  one of Vimmer's animations (`drama_animate.py`) with the shot's words in it
     speaker  a character's id (in the picture; heard from off it when the shot is not filmed),
              "narrator", or "" (nobody)
+
+A filmed shot with `presenter` is one person speaking straight to the viewer. It is not acted by the
+video model: the avatar model moves the still to the person's free voice, spoken on this computer
+(`drama/speech/`, by the desktop app before the run). Cheaper, in every language, always the same voice.
+
+People and props with an `image` look as in the user's own picture of them: nothing is drawn or paid
+for them, and every shot is drawn from that picture. A prop's `phone` says that it is a phone's screen.
 
 `key` marks the shots worth filming, for "how much is filmed" (None, Key shots, All it can). Voices
 that are not filmed are spoken by the timeline's own free narration. The video can be put together
@@ -23,10 +31,18 @@ text it was made from), `drama/files.json` (the user's own files given with it),
     drama_shots.py advise --dir PROJECT < reply.json  keep what the AI would change (`advise_drama.py`)
     drama_shots.py tip   --dir PROJECT --tip ID [--drop]  make such a change, or put it away
     drama_shots.py undo  --dir PROJECT                back to the script before the last save
-    drama_shots.py run   --dir PROJECT --stage cast|pictures|shots --limit USD [--again ID | --only ID,ID]
+    drama_shots.py run   --dir PROJECT --stage cast|pictures|voices|shots --limit USD [--again ID | --only ID,ID]
                          [--check] [--ffmpeg F] [--whisper F --whisper-model F]
     drama_shots.py check --dir PROJECT ...            look at what is made and was not looked at yet
+    drama_shots.py hear  --dir PROJECT ...            what is heard in each recorded line, on this computer
     drama_shots.py build --dir PROJECT --ffmpeg F     timeline.json from the finished shots
+    drama_shots.py keep  --dir PROJECT --series DIR   its people, props and places, with their pictures
+                                                      and voices, for the next videos of the series DIR;
+                                                      `take --series DIR` gives them to a new one
+    drama_shots.py version --dir COPY < {"format", "language", "replace": [[from, to], …], "title"}
+                                                      makes a fresh copy of a project another version
+    drama_shots.py rows  --dir PROJECT < {"names", "rows", "find"}  what a video for each row of a
+                                                      table would be; nothing is saved
 
 One JSON object on stdout (`run`: one line per event, the last one `{"event": "end", ...}`).
 
@@ -45,17 +61,33 @@ this computer. A wrong picture is drawn again with what was wrong, at most twice
 `--limit`, before anything is drawn from it. A wrong shot is only marked: it costs far more. A check
 that cannot be made changes nothing.
 
+Voices (`same_voice`, Kling only). The video model gives a person another voice in every shot. With
+`same_voice` a voice is made once for everybody who speaks in a filmed shot (a `voice` job, part of
+the stage `shots`) from a sample of their free voice, `drama/voices/VOICE.wav`, which the desktop app
+speaks before the run: so they sound as in the sample. Such shots cost a little more a second.
+
+Studio voices (`sf_…`, `sm_…`) sound like people and cost a little: the lines one of them says one after
+the other are recorded together (a `say` job, the stage `voices`), so that they flow, and cut into the
+shots' lines (`assets/drama/say-….wav`). The free voices are used until then. An animated shot moves
+with its words, so its line is always a recording: a free one is spoken on this computer before the
+video is put together.
+
 The key comes from VIMMER_FAL_KEY, goes to queue.fal.run only, and is never printed.
 Standard library only.
 """
 
 import argparse
+import array
+import base64
+import copy
 import difflib
 import hashlib
+import io
 import json
 import math
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -64,6 +96,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
@@ -87,7 +120,8 @@ MODELS = {
         "min_seconds": 3,
         "languages": ["zh", "en"],
         "input": {"generate_audio": True},
-        "at_once": 1,
+        # A second in which a person speaks with a voice made for them.
+        "voice_usd_per_s": 0.196,
     },
     "seedance": {
         "label": "Seedance 2.5",
@@ -97,9 +131,19 @@ MODELS = {
         "min_seconds": 4,
         "languages": ["zh", "en", "ja"],
         "input": {"generate_audio": True, "resolution": "720p", "codec": "H264"},
-        "at_once": 2,
     },
 }
+# Who speaks to the viewer: a still moved to a recording. List prices of 2026-12-25.
+AVATARS = {
+    "pro": {"label": "Kling Avatar Pro", "endpoint": "fal-ai/kling-video/ai-avatar/v2/pro", "usd_per_s": 0.115},
+    "standard": {"label": "Kling Avatar Standard", "endpoint": "fal-ai/kling-video/ai-avatar/v2/standard", "usd_per_s": 0.0562},
+}
+MAX_PRESENTED = 60
+TO_CAMERA = "The person faces the viewer and looks straight into the camera, head, shoulders and hands visible, mouth closed, nobody else near."
+MAKE_VOICE = "fal-ai/kling-video/create-voice"
+VOICE_USD = 0.007
+# Sent at once. What is beyond the account's own limit waits in fal.ai's queue.
+AT_ONCE = 4
 SPOKEN = {"zh": "Mandarin Chinese", "ja": "Japanese", "en": "English"}
 STYLE = (
     "Photorealistic live-action short drama still, vertical 9:16, cinematic lighting, shallow depth of field, "
@@ -112,11 +156,16 @@ INVENTED = "a fictional adult who does not resemble any real person"
 MAX_SECONDS = 15
 # The longest a shot that is not filmed can be told to last.
 MAX_STILL = 60
-SEEN = ("film", "draw", "own", "text")
+SEEN = ("film", "draw", "own", "text", "animate")
+# How the AI says "filmed, by the presenter".
+PRESENT = "present"
 FORMATS = {"portrait": (1080, 1920), "landscape": (1920, 1080)}
 NARRATOR = "narrator"
-MAX_SHOTS, MAX_CHARACTERS, MAX_PLACES, MAX_PROPS = 60, 8, 8, 8
-STAGES = {"cast": ("character", "prop"), "pictures": ("picture",), "shots": ("shot",)}
+MAX_SHOTS, MAX_CHARACTERS, MAX_PLACES, MAX_PROPS = 60, 8, 8, 24
+STAGES = {"cast": ("character", "prop"), "pictures": ("picture",), "voices": ("say",), "shots": ("voice", "shot")}
+# What has to be made before a stage: a picture drawn from a face that is still to change would be
+# paid for twice.
+BEFORE = {"cast": (), "pictures": ("character", "prop"), "voices": (), "shots": ("character", "prop", "picture", "say")}
 LIMITS = {"title": 80, "mood": 30, "name": 40, "look": 800, "picture": 1000, "action": 1000, "line": 120, "said": 300, "big": 80, "point": 40, "sound": 300, "caption": 40, "about": 300}
 MOODS = ("calm", "warm", "hopeful", "happy", "tense", "epic", "playful", "reflective")
 # The video: no spoken shot shorter than this, and how long it goes on after the last word.
@@ -129,6 +178,7 @@ MAX_REDO = 2
 MAX_SCREENS = 4
 MAX_POINTS = 5
 OWN_FILE = re.compile(r"assets/(?!\.\./|.*/\.\./)[^\\\x00-\x1f]+\.(?:png|jpe?g|webp|mp4|mov|m4v|webm)", re.I)
+SONG = re.compile(r"assets/(?!\.\./|.*/\.\./)[^\\\x00-\x1f]+\.(?:mp3|wav|m4a|aac|flac|ogg)", re.I)
 CLIP = re.compile(r"\.(?:mp4|mov|m4v|webm)$", re.I)
 SCREEN_FILE = re.compile(r"assets/(?!\.\./|.*/\.\./)[^\\\x00-\x1f]+\.(?:png|jpe?g|webp)", re.I)
 # The free voices (Kokoro) of each language; a speaker without one of their own gets the next.
@@ -137,8 +187,27 @@ VOICES = {
     "en": {"f": ["af_heart", "af_bella", "af_sarah", "bf_emma", "af_nicole"], "m": ["am_michael", "am_adam", "am_eric", "bm_george", "bm_lewis"]},
     "ja": {"f": ["jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro"], "m": ["jm_kumo"]},
 }
-VOICE = re.compile(r"[a-z][fm]_[a-z0-9]{1,30}")
+VOICE = re.compile(r"[a-z][fm]_[a-z0-9_]{1,40}")
+# The studio voices offered first, for each language; any other of the service's can be named too.
+SAY = "bytedance/seed-tts/v3"
+SAY_USD_PER_CHARACTER = 0.00002
+MAX_SAID = 900
+STUDIO = {
+    "zh": {"f": ["sf_ji_xin_zh"], "m": ["sm_xiao_tian_zh"]},
+    "en": {"f": ["sf_grace_en"], "m": ["sm_david_en"]},
+    "ja": {"f": ["sf_haruka_ja"], "m": ["sm_takumi_ja"]},
+}
+SAY_LIKE = {
+    "zh": "像真人在跟朋友聊天一样，自然、放松、有起伏，句与句之间正常停顿，不要播音腔。",
+    "en": "Like a real person talking to a friend: natural, relaxed, lively, with normal pauses between sentences. Not an announcer.",
+    "ja": "友人に話しかけるように、自然でリラックスした、抑揚のある話し方で。文と文の間は普通に間を置く。アナウンサー口調にはしない。",
+}
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Run with `python -I`, so the script directory is not on sys.path by default.
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import drama_animate as da  # noqa: E402
 
 
 class Problem(Exception):
@@ -177,6 +246,14 @@ def voice_seconds(line, language):
     return 0.65 + speech_seconds(line, language) * 1.15 + 0.25 * _rests(line)
 
 
+def _number(v):
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if 0 <= v < 1e6 else 0.0
+
+
 def _screens(raw, line, what):
     """The user's own pictures over a shot: the file, the words of the line it comes on with (""
     for the first moment, or evenly shared when nobody speaks), whether it is a phone's screen."""
@@ -192,6 +269,27 @@ def _screens(raw, line, what):
     return out
 
 
+def _image(x, what):
+    """The user's own picture of a person or a prop, or ""."""
+    f = str(x.get("image") or "")
+    if f and not SCREEN_FILE.fullmatch(f):
+        raise Problem(f"{what}: {f} is not a picture of this project.")
+    return f
+
+
+# The look of what is only in the user's picture: nobody has to describe it.
+AS_GIVEN = "As in the picture"
+
+
+def _look(x, what):
+    look = str(x.get("look") or "").strip()
+    if x.get("image"):
+        look = look or AS_GIVEN
+    elif look == AS_GIVEN:
+        look = ""
+    return _text(look, "look", what)
+
+
 def shot_seconds(line, language):
     """How long a shot has to be filmed for its line: people start after up to a second, rest
     at the marks inside the line, and must not be cut off at the end. Longer than needed costs a
@@ -199,9 +297,41 @@ def shot_seconds(line, language):
     return 0.9 + speech_seconds(line, language) + 0.22 * _rests(line) + 0.3
 
 
+def presents(s):
+    """Whether the shot is a person speaking to the viewer, made from their free voice."""
+    return s["see"] == "film" and bool(s.get("presenter"))
+
+
+def speech_name(voice, line):
+    """The recording of a line in a free voice."""
+    return f"{voice}-{hashlib.sha256(line.encode()).hexdigest()[:16]}.wav"
+
+
+def paid_seconds(seconds):
+    """What a presenter's recording is charged for: never less than it may come to."""
+    return max(2, math.ceil(round(seconds, 2)))
+
+
 def filmed_voice(s):
     """Whether the video model itself says the shot's line: a person in a filmed shot."""
     return s["see"] == "film" and bool(s["line"]) and s["speaker"] != NARRATOR
+
+
+def studio(voice):
+    """Whether it is one of the voices that are paid for."""
+    return str(voice or "").startswith(("sf_", "sm_"))
+
+
+def free_voice(voice, language):
+    """The free voice heard until a studio voice has said the line."""
+    return VOICES[language][voice[1]][0] if studio(voice) else voice
+
+
+def voice_of(d, s):
+    """The voice that says a shot's line; "" when nobody does, or the video model."""
+    if not s["line"] or filmed_voice(s) and not presents(s):
+        return ""
+    return d["narrator"] if s["speaker"] == NARRATOR else next(c["voice"] for c in d["characters"] if c["id"] == s["speaker"])
 
 
 def _voice(v, taken, language, look):
@@ -268,9 +398,9 @@ def tidy(raw, language, model, before=None, form=None):
         return v
 
     narrator = voice(raw.get("narrator") or "female", "")
-    characters = [{"id": i, "name": _text(x.get("name"), "name", f"Character “{x.get('name') or i}”"), "about": _text(x.get("about"), "about", f"Character “{x.get('name') or i}”", False), "look": _text(x.get("look"), "look", f"Character “{x.get('name') or i}”"), "voice": voice(x.get("voice"), str(x.get("look")))} for i, x in ids(raw.get("characters") or [], "character", MAX_CHARACTERS)]
+    characters = [{"id": i, "name": _text(x.get("name"), "name", f"Character “{x.get('name') or i}”"), "about": _text(x.get("about"), "about", f"Character “{x.get('name') or i}”", False), "look": _look(x, f"Character “{x.get('name') or i}”"), "voice": voice(x.get("voice"), str(x.get("look"))), "image": _image(x, f"Character “{x.get('name') or i}”")} for i, x in ids(raw.get("characters") or [], "character", MAX_CHARACTERS)]
     places = [{"id": i, "look": _text(x.get("look"), "look", f"Place {i}")} for i, x in ids(raw.get("places") or [], "place", MAX_PLACES)]
-    props = [{"id": i, "name": _text(x.get("name"), "name", f"Prop “{x.get('name') or i}”"), "about": _text(x.get("about"), "about", f"Prop “{x.get('name') or i}”", False), "look": _text(x.get("look"), "look", f"Prop “{x.get('name') or i}”")} for i, x in ids(raw.get("props"), "prop", MAX_PROPS)] if raw.get("props") else []
+    props = [{"id": i, "name": _text(x.get("name"), "name", f"Prop “{x.get('name') or i}”"), "about": _text(x.get("about"), "about", f"Prop “{x.get('name') or i}”", False), "look": _look(x, f"Prop “{x.get('name') or i}”"), "image": _image(x, f"Prop “{x.get('name') or i}”"), "phone": bool(x.get("image") and x.get("phone"))} for i, x in ids(raw.get("props"), "prop", MAX_PROPS)] if raw.get("props") else []
     who, where, things = {c["id"] for c in characters}, {p["id"] for p in places}, {p["id"] for p in props}
     if NARRATOR in who:
         raise Problem("A character cannot have the id narrator.")
@@ -290,16 +420,25 @@ def tidy(raw, language, model, before=None, form=None):
             sid = f"shot-{k}"
             taken.add(sid)
         see = s.get("see") or "film"
+        presenter = bool(s.get("presenter")) and see in ("film", "draw")
+        if see == PRESENT:
+            see, presenter = "film", bool(str(s.get("line") or "").strip()) and ref(s.get("speaker")) in who
         if see not in SEEN:
             raise Problem(f"{what}: there is no kind of picture {see}.")
         speaker = ref(s.get("speaker"))
-        acted = see == "film" and speaker != NARRATOR
+        acted = see == "film" and speaker != NARRATOR and not presenter
         line = _text(s.get("line"), "line" if acted else "said", what, False)
         if not line:
             speaker = ""
         cast = [c for c in dict.fromkeys(ref(c) for c in s.get("characters") or []) if c]
         if line and speaker and acted and speaker not in cast:
             cast.append(speaker)
+        if see == "draw" and not (line and speaker in who):
+            presenter = False
+        if presenter and speaker in who:
+            cast = [speaker]
+        if presenter and see == "film" and not (line and speaker in who):
+            raise Problem(f"{what} is a presenter's: choose who speaks and write what they say.")
         if speaker and speaker != NARRATOR and speaker not in who:
             raise Problem(f"{what} is spoken by someone who does not exist: {speaker}.")
         if line and not speaker:
@@ -315,7 +454,7 @@ def tidy(raw, language, model, before=None, form=None):
         if place not in where and (place or not s.get("see")):
             raise Problem(f"{what} is at a place that does not exist: {place or 'none given'}.")
         try:
-            seconds = int(s.get("seconds") or 5)
+            seconds = int(s.get("seconds") or (round(da.length(da.ANIMATIONS[s["animation"]])) if s.get("animation") in da.ANIMATIONS else 5))
         except (TypeError, ValueError):
             seconds = 5
         # The line has to fit, with a breath.
@@ -324,9 +463,11 @@ def tidy(raw, language, model, before=None, form=None):
         # filmed again for them. The video stretches it a little.
         if (sid, see, line, seconds) in same or not acted and sid in known:
             need = 0
-        if need > MAX_SECONDS:
+        if need > MAX_SECONDS and not presenter:
             raise Problem(f"The line of {what[0].lower() + what[1:]} is too long for one shot. Split it into two shots.")
-        length = max(MODELS[model]["min_seconds"], need, min(MAX_SECONDS, seconds)) if see == "film" else max(1, min(MAX_STILL, seconds))
+        if presenter and see == "film" and voice_seconds(line, language) > MAX_PRESENTED:
+            raise Problem(f"The line of {what[0].lower() + what[1:]} is too long for one shot. Split it into two shots.")
+        length = paid_seconds(voice_seconds(line, language)) if presenter and see == "film" else max(MODELS[model]["min_seconds"], need, min(MAX_SECONDS, seconds)) if see == "film" else max(1, min(MAX_STILL, seconds))
         try:
             show = round(float(s.get("show") or 0), 1)
         except (TypeError, ValueError):
@@ -338,6 +479,19 @@ def tidy(raw, language, model, before=None, form=None):
         own = str(s.get("own") or "")
         if own and not OWN_FILE.fullmatch(own):
             raise Problem(f"{what}: {own} is not a picture or clip of this project.")
+        a = da.ANIMATIONS.get(str(s.get("animation") or ""))
+        if see == "animate" and not a:
+            raise Problem(f"{what}: choose an animation.")
+        if a:
+            moving = {"animation": a["id"], "texts": da.texts_of(s.get("texts"), a), "pics": [], "caps": bool(s.get("caps")) and a["caps"]}
+            if any(len(x) > da.MAX_TEXT for x in moving["texts"]):
+                raise Problem(f"A text of {what[0].lower() + what[1:]} is longer than {da.MAX_TEXT} characters.")
+            given = s.get("pics") if isinstance(s.get("pics"), list) else []
+            for k in range(len(a["pictures"])):
+                f = str(given[k] if k < len(given) and given[k] else "")
+                if f and not SCREEN_FILE.fullmatch(f):
+                    raise Problem(f"{what}: {f} is not a picture of this project.")
+                moving["pics"].append(f)
         points = [_text(p, "point", what) for p in s.get("points") or [] if str(p or "").strip()]
         if len(points) > MAX_POINTS:
             raise Problem(f"{what} can have at most {MAX_POINTS} points.")
@@ -349,6 +503,8 @@ def tidy(raw, language, model, before=None, form=None):
         out.append({
             "id": sid,
             "see": see,
+            # Filmed as one person speaking to the viewer; a drawn shot remembers it.
+            "presenter": presenter,
             # Worth filming: what "Key shots" films.
             "key": s["key"] if isinstance(s.get("key"), bool) else see == "film",
             # For the user to read beside the shot, in the dialogue's language; never sent.
@@ -375,7 +531,12 @@ def tidy(raw, language, model, before=None, form=None):
             "caption": _text(s.get("caption"), "caption", what, False),
             "cut": "fade" if s.get("cut") == "fade" else "cut",
             "screens": _screens(s.get("screens"), line, what),
+            # The animation and what is in it; a shot that is another kind now remembers it.
+            **(moving if a else {}),
         })
+    song = raw.get("music") if isinstance(raw.get("music"), dict) else {}
+    if song.get("file") and not SONG.fullmatch(str(song["file"])):
+        raise Problem("The music is not a sound file of this project.")
     mood = _text(raw.get("mood"), "mood", "The script", False).lower()
     form = raw.get("format") or form or "portrait"
     if form not in FORMATS:
@@ -388,10 +549,16 @@ def tidy(raw, language, model, before=None, form=None):
         "format": form,
         "mood": mood if mood in MOODS else "warm",
         "narrator": narrator,
+        # People sound the same in every filmed shot, as in the sample.
+        "same_voice": bool(raw.get("same_voice")),
+        # Which avatar model moves the presenter.
+        "avatar": raw.get("avatar") if raw.get("avatar") in AVATARS else "pro",
         "characters": characters,
         "props": props,
         "places": places,
         "shots": out,
+        # The user's own song, and its beats when they were found: the cuts fall on them.
+        **({"music": {"file": song["file"], "bpm": round(_number(song.get("bpm")), 3), "offset_ms": round(_number(song.get("offset_ms"))), "seconds": round(_number(song.get("seconds")), 3)}} if song.get("file") else {}),
     }
 
 
@@ -416,8 +583,28 @@ def named(raw, files, strict=False):
             if strict:
                 raise Problem(f"There is no file {own}.")
             s["own"] = ""
+        if isinstance(s.get("pics"), list):
+            s["pics"] = [known[p]["file"] if p in known and known[p]["kind"] != "video" else p if str(p).startswith("assets/") else "" for p in s["pics"]]
+            if "id" in s and not any(s["pics"]):
+                # None the AI knows: those the shot has stay.
+                s.pop("pics")
         shots.append(s)
-    return {**raw, "shots": shots} if shots else raw
+    raw = {**raw, "shots": shots} if shots else raw
+    for kind in ("characters", "props"):
+        if not isinstance(raw, dict) or not isinstance(raw.get(kind), list):
+            continue
+        rows = []
+        for x in raw[kind]:
+            x, f = dict(x), known.get(str(x.get("image") or ""))
+            if f and f["kind"] != "video":
+                x["image"] = f["file"]
+            elif not str(x.get("image") or "").startswith("assets/"):
+                # None named: one it has already stays.
+                x.pop("image", None)
+                x.pop("phone", None)
+            rows.append(x)
+        raw = {**raw, kind: rows}
+    return raw
 
 
 def inside(s, length):
@@ -464,6 +651,9 @@ def changed(d, reply, used=()):
         new = dict(new)
         sid, after = str(new.pop("id", "") or ""), str(new.pop("after", "") or "")
         k = next((n for n, s in enumerate(shots) if s["id"] == sid), None)
+        if "see" in new and "presenter" not in new:
+            # Drawn for now, it is still the presenter's.
+            new["presenter"] = new["see"] == PRESENT or new["see"] == "draw" and k is not None and bool(shots[k].get("presenter"))
         if k is not None:
             s = {**shots.pop(k), **new}
         else:
@@ -527,9 +717,9 @@ def writing(*texts):
     return list(dict.fromkeys(w.strip() for t in texts for w in re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', t) if w.strip()))
 
 
-def jobs(d):
+def jobs(d, recorded=lambda name: None):
     """Every job in the order it can be made: id, kind, file, price, endpoint, body and the jobs
-    whose pictures it is made from."""
+    whose pictures it is made from. `recorded`: how long a presenter's recording is, once it is there."""
     look = {c["id"]: c for c in d["characters"]}
     place_look = {p["id"]: p["look"] for p in d["places"]}
     props = {p["id"]: p for p in d.get("props") or []}
@@ -542,11 +732,15 @@ def jobs(d):
 
     def words_of(s):
         """The writing a shot shows, on what is in it and where it is."""
-        return writing(s["picture"], *(props[p]["look"] for p in s.get("props") or []), place_look.get(s["place"], ""))
+        return writing(s["picture"], *(props[p]["look"] for p in s.get("props") or [] if not props[p].get("image")), place_look.get(s["place"], ""))
 
     look_of = STYLE.replace("vertical 9:16", "horizontal 16:9") if wide else STYLE
 
-    def style(words):
+    def style(words, given=()):
+        # `given`: props whose writing is on the user's own picture of them.
+        if given:
+            kept = f"The writing on the {' and the '.join(given)} is exactly as in its reference image. "
+            return look_of + kept + (style(words)[len(look_of):] if words else "No other readable text, no captions, no watermark.")
         if not words:
             return look_of + NO_WRITING
         shown = " and ".join('"' + w + '"' for w in words)
@@ -558,27 +752,44 @@ def jobs(d):
         # Only heard, never seen: nobody has to be drawn.
         if mixed and c["id"] not in seen:
             continue
+        if c.get("image"):
+            out.append(given_picture("character", c))
+            continue
         out.append({
             "id": f"character-{c['id']}", "kind": "character", "of": c["id"], "usd": PICTURE_USD, "ext": "png", "from": [], "endpoint": PICTURE,
             "body": {**still, "aspect_ratio": "9:16", "prompt": f"Character reference of {INVENTED}: {stop(c['look'])} Waist-up, facing the camera, neutral expression, plain warm grey background. {STYLE}{NO_WRITING}"},
         })
     for p in props.values():
+        if p.get("image"):
+            out.append(given_picture("prop", p))
+            continue
         out.append({
             "id": f"prop-{p['id']}", "kind": "prop", "of": p["id"], "usd": PICTURE_USD, "ext": "png", "from": [], "endpoint": PICTURE,
             "body": {**still, "aspect_ratio": "1:1", "prompt": f"Reference picture of one prop: {stop(p['look'])} The whole prop alone, seen from the front, centred, plain light grey studio background, nobody in the picture, no hands. {style(writing(p['look'])).replace('vertical 9:16, ', '')}"},
         })
     first_at = {}
+    photos = any(c.get("image") for c in d["characters"])
     for s in stills:
         refs = [f"character-{c}" for c in s["characters"]]
-        said = [f"{c} is the person in reference image {k} (identical face, hair and clothes)" for k, c in enumerate(s["characters"], 1)]
+        said = [f"{c} is the {'main ' if look[c].get('image') else ''}person in reference image {k} (identical face, hair and clothes{', worn the same way' if look[c].get('image') else ''})" for k, c in enumerate(s["characters"], 1)]
         for p in s.get("props") or []:
             refs.append(f"prop-{p}")
+            if props[p].get("phone"):
+                said.append(f"reference image {len(refs)} is what the screen of a phone shows ({p}): where it is in the picture it is a modern phone with exactly this on its screen, the screen facing the viewer, same layout, colours, words and codes. The phone is large in the picture and held so that the viewer reads it, unless the picture says otherwise")
+                continue
             said.append(f"reference image {len(refs)} shows a prop ({props[p]['look'].replace(chr(34), chr(39))[:160]}): where it is in the picture it looks exactly like this, same design, colours and writing, at its natural size in the scene")
         if s["place"] in first_at:
             refs.append(first_at[s["place"]])
-            said.append(f"reference image {len(refs)} shows the same place: keep its room, furniture and objects")
+            said.append(f"reference image {len(refs)} shows the same place: keep its room, furniture and objects{', not its people' if photos else ''}")
         prompt = f"{'; '.join(said)}. " if said else ""
-        prompt += f"New picture: {stop(s['picture'])} " + (f"The place: {stop(place_look[s['place']])} " if s["place"] else "") + style(words_of(s))
+        if photos:
+            # A photo brings the people behind the person along, and the first picture of a place
+            # hands them on to the others.
+            who = s["characters"]
+            only = f"The only {'people' if len(who) > 1 else 'person'} in the new picture {'are' if len(who) > 1 else 'is'} {' and '.join(who)}" if who else "Nobody is in the new picture"
+            prompt += f"{only}, unless the sentence after \"New picture\" names others; what is said of the place tells only where things stand. Everybody else in the reference images, and what is behind a person there, stays out. "
+        given = [p for p in s.get("props") or [] if props[p].get("image")]
+        prompt += f"New picture: {stop(s['picture'])} " + (f"{TO_CAMERA} " if s.get("presenter") else "") + (f"The place: {stop(place_look[s['place']])} " if s["place"] else "") + style(words_of(s), given)
         out.append({
             "id": f"picture-{s['id']}", "kind": "picture", "of": s["id"], "usd": PICTURE_USD, "ext": "png", "from": refs,
             "endpoint": PICTURE_EDIT if refs else PICTURE, "body": {**still, "prompt": prompt},
@@ -586,24 +797,66 @@ def jobs(d):
         if s["place"]:
             first_at.setdefault(s["place"], f"picture-{s['id']}")
     m = MODELS[d["model"]]
+    same = bool(d.get("same_voice")) and "voice_usd_per_s" in m
+    speaking = {s["speaker"] for s in d["shots"] if filmed_voice(s) and not presents(s)}
+    for c in d["characters"]:
+        if same and c["id"] in speaking:
+            out.append({"id": f"voice-{c['id']}", "kind": "voice", "of": c["id"], "usd": VOICE_USD, "ext": "", "from": [], "endpoint": MAKE_VOICE, "body": {"voice": free_voice(c["voice"], d["language"])}})
+    # What the studio voices say: the lines of one of them, one after the other, together.
+    groups = []
+    for s in d["shots"]:
+        v = voice_of(d, s)
+        if not v:
+            continue
+        if studio(v) and groups and groups[-1][0] == v and sum(len(x["line"]) for x in groups[-1][1]) + len(s["line"]) <= MAX_SAID:
+            groups[-1][1].append(s)
+        else:
+            groups.append((v, [s]))
+    said_in = {}
+    for v, group in groups:
+        if not studio(v):
+            continue
+        text = "\n\n".join(s["line"] for s in group)
+        i = f"say-{group[0]['id']}"
+        said_in.update({s["id"]: i for s in group})
+        out.append({
+            "id": i, "kind": "say", "of": group[0]["id"], "usd": round(max(1, len(text)) * SAY_USD_PER_CHARACTER, 6), "ext": "mp3", "from": [], "endpoint": SAY, "lines": [s["line"] for s in group], "shots": [s["id"] for s in group], "voice": v,
+            "body": {"text": text, "voice": v[3:], "language": d["language"], "voice_instruction": SAY_LIKE[d["language"]], "speed": 1, "output_format": "mp3", "sample_rate": 48000},
+        })
     for s in d["shots"]:
         if s["see"] != "film":
             continue
+        if presents(s):
+            a, name = AVATARS[d.get("avatar") or "pro"], speech_name(look[s["speaker"]]["voice"], s["line"])
+            seconds = paid_seconds(recorded(name) or voice_seconds(s["line"], d["language"]) * 1.1 + 0.5)
+            out.append({
+                "id": s["id"], "kind": "shot", "of": s["id"], "usd": round(a["usd_per_s"] * seconds, 4), "ext": "mp4", "from": [f"picture-{s['id']}", *([said_in[s["id"]]] if s["id"] in said_in else [])], "endpoint": a["endpoint"], "speech": name, "image": "image_url",
+                "body": {"speech": name, "prompt": f"{stop(s['action'] or 'Small natural gestures with the hands')} The person speaks to the viewer like a good presenter: warm, lively, eyes on the camera, natural head movement. The camera is still."},
+            })
+            continue
         prompt = stop(s["action"] or MOVES)
+        given = [f"character-{s['speaker']}", f"voice-{s['speaker']}"] if same and filmed_voice(s) else []
         if filmed_voice(s):
             c = look[s["speaker"]]
             line, spoken = s["line"].replace('"', "'"), SPOKEN[d["language"]]
-            prompt += f' {c["id"]} ({c["look"][:120]}) says in {spoken}: "{line}" Only this person speaks, natural acting, accurate lip sync.'
+            who = f'{c["id"]} ({c["look"][:120]})'
+            prompt += f' {"@Element1, " if given else ""}{who} says in {spoken}: "{line}" Only this person speaks, natural acting, accurate lip sync.'
         else:
             prompt += " Nobody speaks."
         prompt += f" Sound: {s['sound'] or 'quiet room sound'}, no music. No subtitles, no on-screen text."
-        if words_of(s):
+        if words_of(s) or any(props[p].get("image") for p in s.get("props") or []):
             prompt += " The signs and screens in the scene, with their writing and codes, stay exactly as in the first frame."
         out.append({
-            "id": s["id"], "kind": "shot", "of": s["id"], "usd": round(m["usd_per_s"] * s["seconds"], 4), "ext": "mp4", "from": [f"picture-{s['id']}"],
+            "id": s["id"], "kind": "shot", "of": s["id"], "usd": round(m["voice_usd_per_s" if given else "usd_per_s"] * s["seconds"], 4), "ext": "mp4", "from": [f"picture-{s['id']}", *given],
             "endpoint": m["endpoint"], "body": {**m["input"], "prompt": prompt, "duration": str(s["seconds"])}, "image": m["image"],
         })
     return out
+
+
+def given_picture(kind, x):
+    """A person or a prop as in the user's own picture: there already, and free."""
+    body = {"image": x["image"], **({"phone": True} if x.get("phone") else {})}
+    return {"id": f"{kind}-{x['id']}", "kind": kind, "of": x["id"], "usd": 0.0, "ext": Path(x["image"]).suffix[1:].lower(), "from": [], "endpoint": "own", "body": body}
 
 
 def digest(job, made):
@@ -682,27 +935,80 @@ class Drama:
     def sent_usd(self):
         return self.state.get("earlier_usd", 0.0) + sum(j["usd"] for j in self.state["jobs"].values() if j["status"] != "refused")
 
+    def path(self, record):
+        """The file of something made, or the user's own picture in its place."""
+        return self.project / record["own"] if record.get("own") else self.files / record["file"]
+
+    def spoken(self, name):
+        """How long a presenter's recording is; None before it is there."""
+        try:
+            with wave.open(str(self.dir / "speech" / name), "rb") as w:
+                return w.getnframes() / w.getframerate()
+        except (OSError, EOFError, wave.Error, ZeroDivisionError):
+            return None
+
+    def recording(self, d, s):
+        """The recording of a shot's line, as a file the video can use (its path in the project);
+        None when the video speaks the line itself, or it is not there yet."""
+        v = voice_of(d, s)
+        if not v or presents(s) or not (studio(v) or s["see"] == "animate"):
+            return None
+        for name in (speech_name(v, s["line"]), speech_name(free_voice(v, d["language"]), s["line"])):
+            made, file = self.dir / "speech" / name, self.files / f"say-{name}"
+            if made.is_file() and (s["see"] == "animate" or name.startswith(v)):
+                if not file.is_file() or file.stat().st_size != made.stat().st_size or file.stat().st_mtime < made.stat().st_mtime:
+                    self.files.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(made, file)
+                return f"assets/drama/{file.name}"
+        return None
+
+    def said_seconds(self, d, s):
+        """How long the recording of an animated shot is; None while there is none."""
+        v = voice_of(d, s) if s["see"] == "animate" else ""
+        return v and next((x for x in (self.spoken(speech_name(n, s["line"])) for n in (v, free_voice(v, d["language"]))) if x), None) or None
+
+    def to_speak(self, d):
+        """The lines of animated shots that a free voice still has to say, on this computer, before
+        the video is put together."""
+        out = {}
+        for s in d["shots"]:
+            v = voice_of(d, s) if s["see"] == "animate" else ""
+            if v and not any(self.spoken(speech_name(x, s["line"])) for x in {v, free_voice(v, d["language"])}):
+                v = free_voice(v, d["language"])
+                out[speech_name(v, s["line"])] = {"name": speech_name(v, s["line"]), "voice": v, "line": s["line"]}
+        return list(out.values())
+
     def status(self, d):
         """Each job with its state: `none`, `done`, `sent` (being made there), `unclear`,
         `failed`, `refused`, `old` (made, but the script changed since)."""
-        made, out = {}, []
-        for job in jobs(d):
+        made, out, records = {}, [], {}
+        for job in jobs(d, self.spoken):
             j = self.state["jobs"].get(job["id"])
             key = digest(job, made)
             s = "none"
-            if j:
+            if job["endpoint"] == "own":
+                # What was drawn before stays in the state: it is there again without the picture.
+                j = {"status": "done", "key": key, "usd": 0.0, "own": job["body"]["image"]}
+                if not self.path(j).is_file():
+                    j.update(status="failed", why="Your picture of it is not in the project any more. Choose it again.")
+                else:
+                    # Another picture can take the same name.
+                    j["key"] = key = hashlib.sha256(key.encode() + self.path(j).read_bytes()).hexdigest()[:20]
                 s = j["status"]
-                if s == "done" and not (self.files / j["file"]).is_file():
+            elif j:
+                s = j["status"]
+                if s == "done" and job["kind"] != "voice" and not (self.files / j["file"]).is_file():
                     s = "none"
                 elif s in ("done", "failed", "refused") and j["key"] != key:
                     s = "old" if s == "done" else "none"
             # What is made from this one follows its content, so an `old` one makes them old too.
             made[job["id"]] = f"{key}:{j.get('take', 1) if j else 0}"
-            out.append({**job, "key": key, "state": s, "record": j})
+            records[job["id"]] = j
+            out.append({**job, "key": key, "state": s, "record": j, "refs": {f: records.get(f) for f in job["from"]}})
         return out
 
 
-NARRATORS = ("旁白", "画外音", "字幕", "ナレーション", "ナレーター", "テロップ", "narrator", "v.o.", "caption")
+NARRATORS = ("旁白", "画外音", "字幕", "ナレーション", "ナレーター", "テロップ", "narrator", "v.o.", "caption", "on-screen text")
 
 
 def _bare(text):
@@ -725,6 +1031,9 @@ def _spoken_part(text):
             yield row
 
 
+QUOTED = re.compile(r"“([^”]+)”|「([^」]+)」|\"([^\"\n]+)\"")
+
+
 def left_out(text, d):
     """The clauses spoken in the user's own script that no shot says or shows, as written there.
     Read are the lines "NAME: words" of the script's characters and narrator; a script with none
@@ -732,22 +1041,26 @@ def left_out(text, d):
     names = [_bare(c["name"]) for c in d["characters"]] + [_bare(n) for n in NARRATORS]
     said = []
     for row in _spoken_part(text):
-        m = re.match(r"[\s*#>\-\d.、]*([^：:]{1,30})[：:]\s*(.+)", row)
+        # Under "NAME:" in a row of its own, what they say stands in quotation marks.
+        if re.match(r"\s*[\"“「]", row):
+            said += [a or b or c for a, b, c in QUOTED.findall(row)]
+            continue
+        m = re.match(r"[\s*#>\-\d.、]*([^：:]{1,80})[：:]\s*(.+)", row)
         if not m:
             continue
         who = _bare(re.sub(r"[（(\[【].*?[)）\]】]", "", m.group(1)))
         if who and any(who in n or n in who for n in names if n):
             said.append(re.sub(r"[（(【\[].*?[)）】\]]", "", m.group(2)))
     if not said:
-        said = [a or b or c for a, b, c in re.findall(r"“([^”]+)”|「([^」]+)」|\"([^\"\n]+)\"", text)]
+        said = [a or b or c for a, b, c in QUOTED.findall(text)]
     if not said:
         return None
-    there = "\n".join(_bare("".join(x)) for x in ([s["line"] for s in d["shots"]], [s["caption"] for s in d["shots"]], [s.get("big", "") + "".join(s.get("points") or []) for s in d["shots"]]))
+    there = "\n".join(_bare("".join(x)) for x in ([s["line"] for s in d["shots"]], [s["caption"] for s in d["shots"]], [s.get("big", "") + "".join(s.get("points") or []) + "".join(s.get("texts") or []) for s in d["shots"]]))
     out = []
     for words in said:
         for clause in re.split(r"[，。！？；,.!?;…—]+", words):
-            if _bare(clause) and _bare(clause) not in there and clause.strip() not in out:
-                out.append(clause.strip())
+            if _bare(clause) and _bare(clause) not in there and clause.strip(' "“”') not in out:
+                out.append(clause.strip(' "“”'))
     return out
 
 
@@ -790,22 +1103,33 @@ def amounts(dr, d):
     return out
 
 
-def about_seconds(s, language):
-    """About how long a shot lasts in the video."""
+def about_seconds(s, language, said=None):
+    """About how long a shot lasts in the video. `said`: how long its recording is."""
+    if s["see"] == "animate" and s["line"]:
+        a = da.ANIMATIONS[s["animation"]]
+        lead, tail = around(a)
+        return round(lead + (said or voice_seconds(s["line"], language)) + tail, 1)
+    if s["line"] and presents(s):
+        return round(voice_seconds(s["line"], language), 1)
     if s["line"]:
         return round(min(max(MIN_CUT, speech_seconds(s["line"], language) + 0.4) + 0.4, s["seconds"]) if filmed_voice(s) else voice_seconds(s["line"], language), 1)
     return s["show"] or s["seconds"]
 
 
+def around(a):
+    """How long an animation moves before the first word and after the last."""
+    return (a["beats"][0][0][0] - a["from"], a["to"] - a["beats"][-1][-1][1]) if a["beats"] else (0.8, 2.0)
+
+
 def uses(s, file):
-    return s["see"] == "own" and s["own"] == file or any(x["file"] == file for x in s.get("screens") or [])
+    return s["see"] == "own" and s["own"] == file or s["see"] == "animate" and file in (s.get("pics") or []) or any(x["file"] == file for x in s.get("screens") or [])
 
 
 # ---- Advice -------------------------------------------------------------------------------------
 
 # What the page shows at once: more is noise.
 MOST_TIPS = 4
-KINDS = {"film": "filmed", "draw": "drawn pictures", "text": "text"}
+KINDS = {"film": "filmed", "draw": "drawn pictures", "text": "text", "animate": "animations"}
 PARTS = ("characters", "props", "places", "shots")
 
 
@@ -873,7 +1197,7 @@ def local_tips(d, items, lengths, files, follow):
                 a, b = shots[n - run]["id"], shots[n - 1]["id"]
                 out.append({"id": f"row-{a}-{b}", "text": f"Shots {{{a}}} to {{{b}}} are all {KINDS[kind]}. That gets tiring.", "shots": [s["id"] for s in shots[n - run : n]], "words": f"Shots {n - run + 1} to {n} are all {KINDS[kind]}: break them up with another kind of shot."})
             run = 1
-    spare = [f for f in files if not f.get("page") and not any(uses(s, f["file"]) for s in shots)]
+    spare = [f for f in files if not f.get("page") and not any(uses(s, f["file"]) for s in shots) and not any(x.get("image") == f["file"] for x in [*d["characters"], *d["props"]])]
     if spare:
         names = ", ".join(f["name"] for f in spare[:3]) + (" and more" if len(spare) > 3 else "")
         out.append({"id": "files-" + "-".join(f["id"][5:] for f in spare), "text": f"{'One of your files is' if len(spare) == 1 else f'{len(spare)} of your files are'} in no shot: {names}.", "shots": [], "words": "Use my files " + ", ".join(f["id"] for f in spare[:8]) + " where they fit, instead of drawn or filmed shots. If one does not help, say why."})
@@ -927,8 +1251,8 @@ def view(dr, d=None):
     items = dr.status(d)
     pending = PENDING
     price = {k: cents_up(sum(i["usd"] for i in items if i["kind"] in kinds and i["state"] in pending)) for k, kinds in STAGES.items()}
-    seconds = sum(s["seconds"] for s in d["shots"] if s["see"] == "film")
-    lengths = {s["id"]: about_seconds(s, d["language"]) for s in d["shots"]}
+    seconds = sum(s["seconds"] for s in d["shots"] if s["see"] == "film" and not presents(s))
+    lengths = {s["id"]: about_seconds(s, d["language"], dr.said_seconds(d, s)) for s in d["shots"]}
     source = dr._read("source.json") or {}
     return {
         "ok": True,
@@ -941,18 +1265,227 @@ def view(dr, d=None):
         "leftOut": left_out(source.get("material", ""), d) if source.get("follow") else None,
         "items": [{
             "id": i["id"], "kind": i["kind"], "of": i["of"], "state": i["state"], "usd": i["usd"],
-            "file": f"assets/drama/{i['record']['file']}" if i["state"] in ("done", "old") else None,
+            # The voices it needs, made with it when they are not there yet.
+            "voices": [f for f in i["from"] if f.startswith("voice-")],
+            # The words a presenter's shot is made from: spoken on this computer before it is sent.
+            "speech": {"name": i["speech"], "voice": i["speech"].rsplit("-", 1)[0], "line": next(s["line"] for s in d["shots"] if s["id"] == i["of"]), "there": studio(i["speech"]) or dr.spoken(i["speech"]) is not None} if i.get("speech") else None,
+            # The shots whose lines a recording has.
+            **({"shots": i["shots"], "voice": i["voice"]} if i["kind"] == "say" else {}),
+            # The free voice of which a person's voice is made.
+            **({"sample": i["body"]["voice"]} if i["kind"] == "voice" else {}),
+            "own": i["endpoint"] == "own",
+            "file": (i["record"].get("own") or f"assets/drama/{i['record']['file']}") if i["state"] in ("done", "old") and i["kind"] != "voice" else None,
             "why": (i["record"] or {}).get("why") if i["state"] in ("refused", "failed", "unclear") else None,
             # What the look at it found: {"ok": bool or null (could not be looked at), "why": …}.
             "check": {k: v for k, v in i["record"]["check"].items() if k in ("ok", "why")} if i["state"] in ("done", "old") and i["record"].get("check") else None,
         } for i in items],
         "price": price,
+        "avatars": [{"id": k, "label": a["label"], "usdPerSecond": a["usd_per_s"]} for k, a in AVATARS.items()],
+        "toSpeak": dr.to_speak(d),
         "sentUsd": round(dr.sent_usd(), 2),
         "canUndo": bool(dr._kept()),
-        "files": [{**{k: f.get(k) for k in ("id", "file", "name", "kind", "seconds", "about")}, "used": sum(uses(s, f["file"]) for s in d["shots"])} for f in dr.user_files()],
+        "files": [{**{k: f.get(k) for k in ("id", "file", "name", "kind", "seconds", "about")}, "used": sum(uses(s, f["file"]) for s in d["shots"]) + sum(x.get("image") == f["file"] for x in [*d["characters"], *d["props"]])} for f in dr.user_files()],
         "advice": advice(dr, d, items, lengths),
-        "models": [{"id": k, "label": m["label"], "usdPerSecond": m["usd_per_s"], "usd": cents_up(m["usd_per_s"] * seconds), "speaks": d["language"] in m["languages"]} for k, m in MODELS.items()],
+        "models": [{"id": k, "label": m["label"], "usdPerSecond": m["usd_per_s"], "voiceUsdPerSecond": m.get("voice_usd_per_s"), "usd": cents_up(m["usd_per_s"] * seconds), "speaks": d["language"] in m["languages"]} for k, m in MODELS.items()],
     }
+
+
+# ---- Series and versions --------------------------------------------------------------------------
+
+
+def keep_series(dr, folder):
+    """The people, props and places of the storyboard for the next videos of a series, with the
+    pictures and voices that are made. What the series has already stays unless it is here too."""
+    d, folder = dr.script(), Path(folder)
+    file = folder / "series.json"
+    s = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {"jobs": {}}
+    for kind in ("characters", "props", "places"):
+        here = {x["id"] for x in d[kind]}
+        s[kind] = [x for x in s.get(kind) or [] if x["id"] not in here] + d[kind]
+    s.update({k: d[k] for k in ("language", "format", "model", "narrator", "mood")}, same_voice=bool(d.get("same_voice")), avatar=d.get("avatar"))
+    (folder / "files").mkdir(parents=True, exist_ok=True)
+    for i in dr.status(d):
+        if i["kind"] not in ("character", "prop", "voice"):
+            continue
+        s["jobs"].pop(i["id"], None)
+        if i["state"] != "done":
+            continue
+        j = dict(i["record"])
+        if j.get("file") or j.get("own"):
+            # A name of its own: another project's first take has the same.
+            name = f"{i['id']}-{i['key']}.{i['ext']}"
+            shutil.copyfile(dr.path(j), folder / "files" / name)
+            j["file"] = name
+        s["jobs"][i["id"]] = j
+    known = {f"{k}-{x['id']}" for k, kind in (("character", "characters"), ("prop", "props"), ("voice", "characters")) for x in s[kind]}
+    s["jobs"] = {i: j for i, j in s["jobs"].items() if i in known}
+    tmp = folder / "series.json.new"
+    tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, file)
+    used = {j["file"] for j in s["jobs"].values() if j.get("file")}
+    for f in (folder / "files").iterdir():
+        if f.name not in used:
+            f.unlink()
+    return s
+
+
+def of_series(dr, raw, folder, language):
+    """A new storyboard whose people, props and places from the series look and sound as there;
+    their pictures and voices come with them and are not paid for again."""
+    folder = Path(folder)
+    s = json.loads((folder / "series.json").read_text(encoding="utf-8"))
+    raw = dict(raw)
+    here = set()
+    for kind, job in (("characters", "character"), ("props", "prop"), ("places", "")):
+        known = {x["id"]: x for x in s.get(kind) or []}
+        rows = []
+        for x in raw.get(kind) or []:
+            x = {**x, **known.get(str(x.get("id")), {})}
+            here.add(f"{job}-{x.get('id')}")
+            here.add(f"voice-{x.get('id')}" if job == "character" else "")
+            rows.append(x)
+        # Someone the AI uses without listing them again.
+        named = {str(x.get("id")) for x in rows}
+        used = {str(i) for shot in raw.get("shots") or [] if isinstance(shot, dict) for i in ([shot.get("speaker")] + list(shot.get("characters") or []) if job == "character" else list(shot.get("props") or []) if job else [shot.get("place")])}
+        for i in sorted((used - named) & set(known)):
+            here.update((f"{job}-{i}", f"voice-{i}" if job == "character" else ""))
+            rows.append(known[i])
+        raw[kind] = rows
+    raw["narrator"] = s["narrator"] if s["language"] == language else raw.get("narrator")
+    if s["language"] != language:
+        raw["characters"] = [{**c, "voice": {"f": "female", "m": "male"}.get(str(c.get("voice"))[1:2], c.get("voice"))} for c in raw["characters"]]
+    raw["same_voice"], raw["avatar"] = s.get("same_voice"), s.get("avatar")
+    raw["characters"], raw["props"] = ([dict(x) for x in raw[k]] for k in ("characters", "props"))
+    dr.files.mkdir(parents=True, exist_ok=True)
+    for i, j in s.get("jobs", {}).items():
+        if i not in here:
+            continue
+        if j.get("file"):
+            if not (folder / "files" / j["file"]).is_file():
+                continue
+            if j.get("own"):
+                # The user's own picture of them goes along.
+                name = f"assets/drama/own-{j['file']}"
+                shutil.copyfile(folder / "files" / j["file"], dr.project / name)
+                for x in raw["characters" if i.startswith("character-") else "props"]:
+                    if f"{i.split('-', 1)[0]}-{x.get('id')}" == i:
+                        x["image"] = name
+                continue
+            shutil.copyfile(folder / "files" / j["file"], dr.files / f"{i}-{j.get('take', 1)}.png")
+            j = {**j, "file": f"{i}-{j.get('take', 1)}.png"}
+        # Paid for already, in the video it was made for.
+        dr.state["jobs"][i] = {**j, "usd": 0.0}
+    dr.save_state()
+    return raw
+
+
+# The words of a storyboard: what a version says or shows differently.
+WORDS = {"title", "line", "big", "caption", "about", "name", "look", "picture", "action"}
+
+
+def said_otherwise(d, pairs):
+    """The storyboard with words replaced, all at once, so that two can change places. A number or a
+    Latin word is only replaced where it stands by itself: 5 is not a part of 15."""
+    pairs = {a.strip(): b.strip() for a, b in pairs if a.strip()}
+    if not pairs:
+        return d
+
+    def part(a):
+        return (r"(?<![0-9A-Za-z.,])" if re.match(r"[0-9A-Za-z]", a) else "") + re.escape(a) + (r"(?![0-9A-Za-z]|[.,][0-9])" if re.search(r"[0-9A-Za-z]$", a) else "")
+
+    pattern = re.compile("|".join(part(a) for a in sorted(pairs, key=len, reverse=True)))
+
+    def walk(v, key=""):
+        if isinstance(v, dict):
+            return {k: walk(x, k) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x, "line" if key in ("points", "texts") else "") if isinstance(x, str) else walk(x) for x in v]
+        return pattern.sub(lambda m: pairs[m.group(0)], v) if isinstance(v, str) and key in WORDS else v
+
+    out = walk(d)
+    # A picture over a shot comes on with words of the line.
+    for s in out["shots"]:
+        s["screens"] = [{**x, "at": pattern.sub(lambda m: pairs[m.group(0)], x["at"])} for x in s.get("screens") or []]
+    return out
+
+
+def version(dr, want):
+    """Makes the project, a fresh copy, another version. What it was made with was paid for in the
+    first one."""
+    d = copy.deepcopy(dr.script())
+    jobs_ = {i: {**j, "usd": 0.0} for i, j in dr.state["jobs"].items() if j["status"] in ("done", "sent")}
+    dr.state = {"jobs": jobs_, "earlier_usd": 0.0}
+    dr.save_state()
+    shutil.rmtree(dr.dir / "earlier", ignore_errors=True)
+    for name in ("advice.json", "stop"):
+        (dr.dir / name).unlink(missing_ok=True)
+    if want.get("replace"):
+        d = said_otherwise(d, want["replace"])
+    if want.get("title"):
+        d["title"] = str(want["title"])[: LIMITS["title"]]
+    if want.get("format"):
+        d["format"] = want["format"]
+    language = want.get("language")
+    if not language or language == d["language"]:
+        dr.write("drama.json", tidy(d, d["language"], d["model"], d))
+        return
+    # Its words are translated next: only then can it be checked.
+    if language not in SPOKEN:
+        raise Problem("The dialogue can be Chinese, Japanese or English.")
+    d["language"] = language
+    if language not in MODELS[d["model"]]["languages"]:
+        d["model"] = "seedance"
+    taken = []
+    for x, k in [(d, "narrator")] + [(c, "voice") for c in d["characters"]]:
+        had = str(x.get(k))
+        better = STUDIO[language][had[1]] if studio(had) else []
+        x[k] = next((v for v in better if v not in taken), None) or _voice({"f": "female", "m": "male"}.get(had[1:2], ""), taken, language, str(x.get("look") or ""))
+        taken.append(x[k])
+    dr.write("drama.json", d)
+
+
+def rows(dr, names, table, find=None):
+    """What a video for each row of a table would be. The storyboard speaks of one of the rows
+    (`base`, the one whose words are found in it most); its words are what the others replace.
+    `find`: the words of each column, when the user has said them."""
+    d = dr.script()
+    plain = json.dumps(d, ensure_ascii=False)
+
+    def uses(word):
+        if not word.strip():
+            return []
+        other = said_otherwise(d, [(word, "\u0000")])
+        out = [s["id"] for a, s in zip(other["shots"], d["shots"]) if a != s]
+        return out or (["title"] if other != d else [])
+
+    base = max(range(len(table)), key=lambda n: sum(len(c.strip()) for c in table[n] if len(c.strip()) > 1 and c.strip() in plain), default=0)
+    if find is None:
+        find = [c.strip() if len(c.strip()) > 1 and uses(c) else "" for c in table[base]]
+    columns = [{"name": n, "find": f, "uses": uses(f)} for n, f in zip(names, find)]
+    # A row is called by the first column that tells them all apart, else by what it replaces.
+    cells = [[c.strip() for c in row] for row in table]
+    own = next((c for c in range(len(names)) if all(r[c] for r in cells) and len({r[c] for r in cells}) == len(cells)), None)
+    used = [n for n, f in enumerate(find) if f.strip()]
+
+    def called(r):
+        return r[own] if own is not None else " ".join(r[n] for n in used if r[n]) or next((c for c in r if c), "")
+
+    out = []
+    for r, row in zip(cells, table):
+        pairs = [(f, v) for f, v in zip(find, row) if f.strip()]
+        one = {"title": called(r), "usd": 0.0, "why": None, "same": all(f.strip() == v.strip() for f, v in pairs)}
+        missing = [n for n, f, v in zip(names, find, row) if f.strip() and not v.strip()]
+        try:
+            if missing:
+                raise Problem(f"Nothing in the column {missing[0]}.")
+            x = said_otherwise(d, pairs)
+            x["title"] = x["title"][: LIMITS["title"]]
+            x = tidy(x, d["language"], d["model"], d)
+            one["usd"] = cents_up(sum(i["usd"] for i in dr.status(x) if i["state"] in PENDING))
+        except Problem as e:
+            one["why"] = str(e)
+        out.append(one)
+    return {"ok": True, "base": base, "columns": columns, "rows": out}
 
 
 # ---- The service --------------------------------------------------------------------------------
@@ -1000,6 +1533,24 @@ def explain(code, raw):
     return f"fal.ai refused it ({code}): {detail}"
 
 
+def inline(file, kind):
+    """A file of this computer inside a request."""
+    return f"data:{kind};base64," + base64.b64encode(file.read_bytes()).decode("ascii")
+
+
+def one_channel(file):
+    """A recording inside a request, half the size when both its channels say the same."""
+    with wave.open(str(file), "rb") as w:
+        if (w.getnchannels(), w.getsampwidth()) != (2, 2):
+            return inline(file, "audio/wav")
+        rate, samples = w.getframerate(), array.array("h", w.readframes(w.getnframes()))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", ""))
+        w.writeframes(samples[0::2].tobytes())
+    return "data:audio/wav;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+
+
 def fetch(url, out):
     if urlparse(url).scheme != "https" and not BASE.startswith("http://127.0.0.1"):
         raise Problem("fal.ai gave an unsafe file address (not https).")
@@ -1024,8 +1575,13 @@ class Stopped(Exception):
     pass
 
 
+# A photo of the user's beyond this is sent smaller.
+BIG_PICTURE = 3 << 20
+
+
 class Run:
-    def __init__(self, dr, fal, limit, emit, judge=None):
+    def __init__(self, dr, fal, limit, emit, judge=None, ffmpeg="ffmpeg"):
+        self.ffmpeg = ffmpeg
         self.dr, self.fal, self.limit, self.emit, self.judge = dr, fal, limit, emit, judge
         self.redone = {}
         self.used = 0.0
@@ -1034,16 +1590,50 @@ class Run:
     def stopped(self):
         return (self.dr.dir / "stop").exists()
 
-    def one(self, item, urls):
+    def address(self, j):
+        """Where fal.ai reads a finished picture: at its own address there, or, when that is about
+        to be deleted or it is the user's own, from this computer."""
+        if j.get("own"):
+            file = self.dr.path(j)
+            if file.stat().st_size > BIG_PICTURE:
+                small = self.dr.dir / "sent" / f"{hashlib.sha256(j['own'].encode()).hexdigest()[:16]}-{threading.get_ident()}.jpg"
+                small.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    subprocess.run([self.ffmpeg, "-v", "error", "-nostdin", "-y", "-i", str(file), "-vf", "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "3", str(small)], check=True, capture_output=True, timeout=60)
+                    return inline(small, "image/jpeg")
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                finally:
+                    small.unlink(missing_ok=True)
+            return inline(file, {".png": "image/png", ".webp": "image/webp"}.get(file.suffix.lower(), "image/jpeg"))
+        if time.time() - j.get("at", time.time()) < KEEP_SECS - 24 * 3600:
+            return j["url"]
+        return inline(self.dr.files / j["file"], "image/png")
+
+    def one(self, item):
         """Makes one item (or picks up its earlier request). Errors are kept in its record."""
         dr, i = self.dr, item["id"]
         j = item["record"]
         if not (j and item["state"] == "sent"):
             body = dict(item["body"])
             if item["kind"] == "shot":
-                body[item["image"]] = urls[item["from"][0]]
+                refs = [item["refs"][f] for f in item["from"]]
+                body[item["image"]] = self.address(refs[0])
+                if len(refs) == 3 and not item.get("speech"):
+                    face = self.address(refs[1])
+                    body["elements"] = [{"frontal_image_url": face, "reference_image_urls": [face], "voice_id": refs[2]["voice"]}]
+                if item.get("speech"):
+                    said = dr.dir / "speech" / body.pop("speech")
+                    if not said.is_file():
+                        raise Problem("What the presenter says could not be spoken on this computer. Listen to the voice under “People and props”, then try again.")
+                    body["audio_url"] = one_channel(said)
+            elif item["kind"] == "voice":
+                sample = dr.dir / "voices" / f"{body['voice']}.wav"
+                if not sample.is_file():
+                    raise Problem("The sample of this voice could not be made. Listen to it under “People and props”, then try again.")
+                body = {"voice_url": inline(sample, "audio/wav")}
             elif item["from"]:
-                body["image_urls"] = [urls[f] for f in item["from"]]
+                body["image_urls"] = [self.address(item["refs"][f]) for f in item["from"]]
             fix = ((j or {}).get("check") or {}).get("fix")
             if fix and j["key"] == "again":
                 # Drawn again because of what the check found: say it.
@@ -1100,6 +1690,27 @@ class Run:
             time.sleep(POLL_SECS)
         try:
             r = self.fal.call("GET", j["response_url"])
+            if item["kind"] == "say":
+                name = f"{i}-{j['take']}.{item['ext']}"
+                fetch(r["audio"]["url"], dr.files / name)
+                try:
+                    da.cut_lines(self.ffmpeg, dr.files / name, item["lines"], [dr.dir / "speech" / speech_name(item["voice"], x) for x in item["lines"]], lambda x: da.said_seconds(x, item["body"]["language"]))
+                except ValueError as e:
+                    with dr.lock:
+                        j.update(status="failed", why=f"{e} Record it again.")
+                        dr.save_state()
+                    raise Problem(j["why"])
+                with dr.lock:
+                    j.update(status="done", file=name)
+                    dr.save_state()
+                self.emit({"event": "item", "id": i, "state": "done", "file": f"assets/drama/{name}"})
+                return
+            if item["kind"] == "voice":
+                with dr.lock:
+                    j.update(status="done", voice=str(r["voice_id"]))
+                    dr.save_state()
+                self.emit({"event": "item", "id": i, "state": "done"})
+                return
             url = (r.get("video") or (r.get("images") or [{}])[0])["url"]
         except urllib.error.HTTPError as e:
             if e.code >= 500:
@@ -1152,9 +1763,7 @@ class Run:
         dr = self.dr
         d = dr.script()
         (dr.dir / "stop").unlink(missing_ok=True)
-        # What has to be made before this stage: a picture drawn from a face that is still to
-        # change would be paid for twice.
-        before = [k for s in list(STAGES)[:list(STAGES).index(stage)] for k in STAGES[s]]
+        before = BEFORE[stage]
         problems, tried, cancelled = {}, set(), False
         if again:
             with dr.lock:
@@ -1166,22 +1775,23 @@ class Run:
                     if j["status"] == "unclear":
                         j["status"] = "failed"
                     dr.save_state()
-        at_once = MODELS[d["model"]]["at_once"] if stage == "shots" else 2
         while True:
             items = dr.status(d)
             state = {i["id"]: i["state"] for i in items}
             if any(i["kind"] in before and i["state"] != "done" for i in items):
-                raise Problem("Some scenes are not drawn yet. Draw the scenes first." if stage == "shots" else "Some people or props are not drawn yet. Draw them first.")
+                raise Problem("Some scenes are not drawn yet, or some lines not recorded. Do that first." if stage == "shots" and any(i["kind"] == "say" and i["state"] != "done" for i in items) else "Some scenes are not drawn yet. Draw the scenes first." if stage == "shots" else "Some people or props are not drawn yet. Draw them first.")
             ready = [i for i in items if i["kind"] in STAGES[stage] and i["id"] not in tried and i["state"] not in ("done", "unclear") and all(state[f] == "done" for f in i["from"])]
             if again or only:
-                ready = [i for i in ready if i["id"] in (only or [again])]
+                # With the voices they need.
+                named = set(only or [again])
+                named |= {f for i in items if i["id"] in named for f in i["from"] if f.startswith("voice-")}
+                ready = [i for i in ready if i["id"] in named]
             if not ready or self.halt or cancelled:
                 break
-            urls = {k: j["url"] for k, j in dr.state["jobs"].items() if j.get("url")}
 
             def work(i):
                 try:
-                    self.one(i, urls)
+                    self.one(i)
                 except Stopped:
                     return "stop"
                 except (Problem, OSError) as e:
@@ -1190,9 +1800,9 @@ class Run:
                 return None
 
             tried.update(i["id"] for i in ready)
-            with ThreadPoolExecutor(at_once) as pool:
+            with ThreadPoolExecutor(AT_ONCE) as pool:
                 cancelled = "stop" in list(pool.map(work, ready))
-            if self.judge and stage != "shots" and not cancelled and not self.halt:
+            if self.judge and stage in ("cast", "pictures") and not cancelled and not self.halt:
                 left = [i for i in dr.status(d) if i["kind"] in STAGES[stage] and i["id"] not in tried and i["state"] not in ("done", "unclear") and (not (again or only) or i["id"] in (only or [again]))]
                 tried -= set(self.redo(ready, sum(i["usd"] for i in left)))
         (dr.dir / "stop").unlink(missing_ok=True)
@@ -1271,7 +1881,7 @@ class Judge:
         if item["kind"] == "shot":
             sheet = self.small(file, Path(work) / "made.jpg", f"fps=6/{shot['seconds']},scale=360:-2,tile=3x2")
             images.append({"label": "Six moments of the finished shot, in order (left to right, top row first)", "file": sheet})
-            still = self.dr.state["jobs"].get(f"picture-{shot['id']}") or {}
+            still = (item.get("refs") or {}).get(f"picture-{shot['id']}") or {}
             if still.get("file"):
                 images.append({"label": "The approved still the shot starts from", "file": self.small(self.dr.files / still["file"], Path(work) / "still.jpg", "scale=512:-2")})
             if filmed_voice(shot):
@@ -1285,9 +1895,9 @@ class Judge:
         else:
             images.append({"label": "The finished picture", "file": self.small(file, Path(work) / "made.jpg", "scale=768:-2")})
             for f in item["from"]:
-                ref = self.dr.state["jobs"].get(f) or {}
-                if ref.get("file") and not f.startswith("picture-"):
-                    images.append({"label": f"Reference: {f.split('-', 1)[1]}", "file": self.small(self.dr.files / ref["file"], Path(work) / f"{f}.jpg", "scale=320:-2")})
+                ref = (item.get("refs") or {}).get(f) or {}
+                if (ref.get("file") or ref.get("own")) and not f.startswith("picture-"):
+                    images.append({"label": f"Reference: {f.split('-', 1)[1]}", "file": self.small(self.dr.path(ref), Path(work) / f"{f}.jpg", "scale=320:-2")})
         images = [x for x in images if x["file"]]
         found = self.ask(item, shot, images, facts, work) if images else {"ok": None, "why": "Not checked: the file does not open."}
         if sure:
@@ -1323,7 +1933,7 @@ class Judge:
 
 def check(dr, judge, emit):
     """Looks at everything that is made and was not looked at (or could not be)."""
-    todo = [i for i in dr.status(dr.script()) if i["state"] == "done" and ((i["record"].get("check") or {}).get("ok") is None)]
+    todo = [i for i in dr.status(dr.script()) if i["state"] == "done" and i["kind"] not in ("voice", "say") and i["endpoint"] != "own" and ((i["record"].get("check") or {}).get("ok") is None)]
     wrong = 0
 
     def one(i):
@@ -1345,6 +1955,17 @@ def check(dr, judge, emit):
 
 
 # ---- The video ----------------------------------------------------------------------------------
+
+
+def hear(dr, judge):
+    """What is recognised in the recording of each line, beside the line."""
+    out = []
+    with tempfile.TemporaryDirectory() as work:
+        for s in judge.d["shots"]:
+            file = dr.recording(judge.d, s) if s["line"] else None
+            if file:
+                out.append({"id": s["id"], "line": s["line"], "heard": judge.heard(dr.project / file, work)})
+    return {"ok": True, "shots": out}
 
 
 def speech_parts(ffmpeg, file, seconds, line, language):
@@ -1393,32 +2014,9 @@ def cues(parts, line, language, offset, seconds):
     """Each piece from where it is said. A piece starts after the pause nearest to where its
     share of the words puts it; without a pause near there, at that place."""
     texts = pieces(line, language)
-    total = sum(b - a for a, b in parts)
-    weight = [max(1, len(re.sub(r"\W", "", t))) for t in texts]
-    # The pauses: how much was spoken before each, where it begins, where it ends.
-    pauses, spoken = [], 0.0
-    for (a, b), (c, _) in zip(parts, parts[1:]):
-        spoken += b - a
-        pauses.append((spoken, b, c))
-
-    def at(said):
-        for a, b in parts:
-            if said <= b - a + 1e-9:
-                return a + said
-            said -= b - a
-        return parts[-1][1]
-
-    starts, ends, done = [parts[0][0]], [], 0
-    for w in weight[:-1]:
-        done += w
-        said = done / sum(weight) * total
-        near = min((p for p in pauses if p[2] > starts[-1]), key=lambda p: abs(p[0] - said), default=None)
-        if near and abs(near[0] - said) <= total * 0.2:
-            ends.append(min(near[2], near[1] + 0.3))
-            starts.append(near[2])
-        else:
-            ends.append(at(said))
-            starts.append(at(said))
+    starts, ends = da.said_at([max(1, len(re.sub(r"\W", "", t))) for t in texts], parts)
+    # A subtitle stays a moment into the pause after it.
+    ends = [min(b, a + 0.3) if b > a else a for a, b in zip(ends, starts[1:])]
     ends.append(min(seconds, parts[-1][1] + 0.3))
     out = [{"start_ms": int((offset + a) * 1000), "end_ms": int((offset + max(b, a + 0.4)) * 1000), "text": t} for a, b, t in zip(starts, ends, texts)]
     for x, y in zip(out, out[1:]):
@@ -1608,6 +2206,58 @@ def caption_layer(shots, n, seconds):
     return layer
 
 
+def animated(s, scene, sound, parts, seconds, language):
+    """How long an animated shot is: as long as it moves before, during and after the words. Its
+    recording starts when the animation's own did."""
+    a = da.ANIMATIONS[s["animation"]]
+    lead, tail = around(a)
+    if parts:
+        # What is quiet at the recording's start is part of the wait.
+        scene["audio"] = {"source": sound, "offset_ms": round(max(0.0, lead - parts[0][0]) * 1000)}
+        return max(da.length(a) if not a["beats"] else 0, max(lead, parts[0][0]) + parts[-1][1] - parts[0][0] + tail)
+    return seconds
+
+
+def on_beat(d, at, seconds):
+    """The length with which the next shot begins on a beat of the user's song."""
+    song = d.get("music") or {}
+    if not song.get("bpm"):
+        return round(seconds, 3)
+    beat, first = 60 / song["bpm"], song["offset_ms"] / 1000
+    return round(first + math.ceil((at + seconds - first) / beat - 0.08) * beat - at, 3)
+
+
+def the_song(dr, ffmpeg, song, seconds):
+    """The user's song for a video that long. A song that is over before is made longer: going on from
+    its start would be a hole in the middle of the video, and off the beat."""
+    if not song.get("bpm") or not song.get("seconds") or song["seconds"] >= seconds:
+        return song["file"]
+    file = dr.project / song["file"]
+    try:
+        was = file.stat()
+    except OSError:
+        return song["file"]
+    of = json.dumps([song, was.st_size, was.st_mtime_ns, math.ceil(seconds / 4) * 4])
+    name = f"song-{hashlib.sha256(of.encode()).hexdigest()[:12]}.m4a"
+    if (dr.files / name).is_file() or da.as_long(ffmpeg, file, dr.files / name, song, math.ceil(seconds / 4) * 4):
+        return f"assets/drama/{name}"
+    return song["file"]
+
+
+def animation_layer(s, scene, parts, seconds, language):
+    a, pairs, layer = da.ANIMATIONS[s["animation"]], [], {}
+    if parts:
+        wait = scene["audio"]["offset_ms"] / 1000
+        pairs = da.cues(a, s["line"], language, [(x + wait, y + wait) for x, y in parts])
+        layer["cues"] = [[x, round(y * 1000)] for x, y in pairs]
+    elif s["line"]:
+        # The voice is not there yet, nor its length: in parts of the shot.
+        pairs = da.cues(a, s["line"], language, [(0.0, seconds * 0.96)])
+        layer = {"cues": [[x, round(y / seconds, 4)] for x, y in pairs], "cue_parts": True}
+    scene["sfx"] = da.sounds(a, pairs, seconds)
+    return {"id": "animation", "kind": "animation", "name": a["id"], "x": 0, "y": 0, "width": 1, "height": 1, "texts": s["texts"], **({"pictures": s["pics"]} if any(s["pics"]) else {}), **({"caps": True} if s["caps"] else {}), "lang": language, **{k: v for k, v in layer.items() if v}}
+
+
 def timeline(dr, ffmpeg):
     """The video from what there is now. A shot not filmed yet shows its still and is spoken by the
     free voices, one not drawn yet shows what it is about: so the whole can be watched before
@@ -1628,10 +2278,18 @@ def timeline(dr, ffmpeg):
         own = s["own"] if s["see"] == "own" and s["own"] and (dr.project / s["own"]).is_file() else None
         heard = []
         acted = clip and filmed_voice(s)
-        parts = speech_parts(ffmpeg, dr.files / clip, s["seconds"], s["line"], d["language"]) if acted else []
+        # The line as a recording: spoken by a studio voice, or for an animation.
+        sound = dr.recording(d, s)
+        # A presenter's shot is as long as the recording.
+        whole = (dr.spoken(items[s["id"]]["speech"]) if clip and presents(s) else None) or s["seconds"]
+        parts = speech_parts(ffmpeg, dr.files / clip, whole, s["line"], d["language"]) if acted else []
         if parts:
             # A spoken shot is cut soon after its last word; what was filmed beyond stays in the file.
-            seconds = round(min(s["seconds"], max(MIN_CUT, parts[-1][1] + TAIL)), 2)
+            seconds = round(min(whole, max(MIN_CUT, parts[-1][1] + TAIL)), 2)
+        elif sound:
+            whole = dr.spoken(Path(sound).name[4:]) or 1.0
+            parts = speech_parts(ffmpeg, dr.project / sound, whole, s["line"], d["language"])
+            seconds = max(MIN_CUT, parts[-1][1] + TAIL)
         elif s["line"] and not acted:
             # Shorter than it will be: the timeline makes it as long as the voice, once that is there.
             seconds = round(voice_seconds(s["line"], d["language"]) * 0.8, 2)
@@ -1639,7 +2297,14 @@ def timeline(dr, ffmpeg):
             seconds = s["show"] or s["seconds"]
         scene = {"id": s["id"], "duration_ms": round(seconds * 1000), "text": None, "highlights": [], "image": None, "motion": "static", "audio": None}
         layers = []
-        if clip:
+        if s["see"] == "animate":
+            seconds = animated(s, scene, sound, parts, seconds, d["language"])
+        if s["see"] == "animate" or sound:
+            seconds = on_beat(d, at, seconds)
+            scene["duration_ms"] = round(seconds * 1000)
+        if s["see"] == "animate":
+            layers = [animation_layer(s, scene, parts, seconds, d["language"])]
+        elif clip:
             scene["video"] = {"src": f"assets/drama/{clip}", "volume": 1}
             if s["show"]:
                 scene["video"]["trim_start_ms"] = round((s["seconds"] - seconds) * 500)
@@ -1667,18 +2332,27 @@ def timeline(dr, ffmpeg):
         else:
             about = s["about"] or ("Your picture goes here" if s["see"] == "own" else s["picture"])
             layers = text_layers({**s, "caption": "", "big": about, "points": []}, seconds, {**d, "mood": "reflective"}, size)
-        if s["line"] and not acted:
-            scene["narration"] = {"voice": voices.get(s["speaker"]) or None, "text": s["line"]}
+        if sound:
+            scene.setdefault("audio", None)
+            scene["audio"] = scene["audio"] or {"source": sound, "offset_ms": 0}
+            scene["auto_subtitles"] = False
+        elif s["line"] and not acted:
+            scene["narration"] = {"voice": free_voice(voices.get(s["speaker"]) or "", d["language"]) or None, "text": s["line"]}
             spoken_free = True
+            if s["see"] == "animate":
+                scene["auto_subtitles"] = False
         elif clip or own:
             # Its subtitles are the script's words, or it has none.
             scene["auto_subtitles"] = False
+        if n and s["see"] == "animate" and s["cut"] != "fade" and da.ANIMATIONS[s["animation"]]["enter"] in da.COMES:
+            scene["transition_in"] = {"kind": da.COMES[da.ANIMATIONS[s["animation"]]["enter"]], "duration_ms": da.COMES_MS}
         if n and s["cut"] == "fade":
             scene["transition_in"] = {"kind": "fade", "duration_ms": 500}
-        if s["caption"] and s["see"] != "text":
+        if s["caption"] and s["see"] not in ("text", "animate"):
             layers = layers + [caption_layer(d["shots"], n, seconds)]
-        spoken = cues(parts, s["line"], d["language"], at, seconds) if parts else own_cues(heard, s.get("from") or 0, d["language"], at, seconds)
-        layers = screen_layers(dr.project, s, seconds, [(c["text"], c["start_ms"] - int(at * 1000)) for c in spoken], size) + layers
+        # An animation shows its words itself.
+        spoken = [] if s["see"] == "animate" else cues(parts, s["line"], d["language"], at, seconds) if parts else own_cues(heard, s.get("from") or 0, d["language"], at, seconds)
+        layers = screen_layers(dr.project, s, seconds, [(c["text"], c["start_ms"] - int(at * 1000)) for c in spoken], size) + layers if s["see"] != "animate" else layers
         if layers:
             scene["layers"] = layers
         scenes.append(scene)
@@ -1690,6 +2364,8 @@ def timeline(dr, ffmpeg):
         # Away from the buttons phone apps lay over the bottom of the picture.
         "subtitle_box": {"x": 0.5, "y": 0.8 if size[1] > size[0] else 0.93},
     }
+    if d.get("music"):
+        out["music"] = {"source": the_song(dr, ffmpeg, d["music"], at), "volume": 0.45, "fade_in_ms": 200, "fade_out_ms": 1500, "duck": {"depth_db": -7}}
     if spoken_free:
         out["settings"] = {"subtitles": {"auto": "on"}}
     else:
@@ -1703,7 +2379,7 @@ def timeline(dr, ffmpeg):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["take", "view", "change", "undo", "run", "check", "build", "advise", "tip"])
+    p.add_argument("what", choices=["take", "view", "change", "undo", "run", "check", "build", "advise", "tip", "keep", "version", "rows", "hear"])
     p.add_argument("--dir", required=True)
     p.add_argument("--language", default="zh")
     p.add_argument("--model", default="kling")
@@ -1712,6 +2388,7 @@ def main(argv=None):
     p.add_argument("--limit", type=float, default=0.0)
     p.add_argument("--again", help="make this item anew although it is made")
     p.add_argument("--only", help="make only these of the stage (ids, comma separated)")
+    p.add_argument("--series", help="the folder of a series")
     p.add_argument("--tip", help="the tip to follow")
     p.add_argument("--drop", action="store_true", help="put the tip away instead")
     p.add_argument("--check", action="store_true", help="have the AI look at each finished one")
@@ -1733,9 +2410,20 @@ def main(argv=None):
     try:
         dr = Drama(a.dir)
         if a.what == "take":
-            d = tidy(dr.take(json.loads(sys.stdin.buffer.read().decode("utf-8"))), a.language, a.model, dr._read("drama.json"), a.format)
+            raw = dr.take(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+            if a.series and isinstance(raw, dict):
+                raw = of_series(dr, raw, a.series, a.language)
+            d = tidy(raw, a.language, a.model, dr._read("drama.json"), a.format)
             dr.save_script(d)
             emit(view(dr))
+        elif a.what == "keep":
+            emit({"ok": True, "series": keep_series(dr, a.series)})
+        elif a.what == "version":
+            version(dr, json.loads(sys.stdin.buffer.read().decode("utf-8")))
+            emit(view(dr))
+        elif a.what == "rows":
+            got = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+            emit(rows(dr, got["names"], got["rows"], got.get("find")))
         elif a.what == "undo":
             dr.undo()
             emit(view(dr))
@@ -1756,14 +2444,16 @@ def main(argv=None):
             emit(view(dr))
         elif a.what == "check":
             emit(check(dr, judge(), emit))
+        elif a.what == "hear":
+            emit(hear(dr, judge()))
         elif a.what == "build":
-            emit({"ok": True, "timeline": timeline(dr, a.ffmpeg)})
+            emit({"ok": True, "timeline": timeline(dr, a.ffmpeg), "toSpeak": dr.to_speak(dr.script())})
         else:
             key = os.environ.get("VIMMER_FAL_KEY", "").strip()
             if not key:
                 raise Problem("No fal.ai key is saved.")
             only = [x for x in (a.only or "").split(",") if x]
-            emit(Run(dr, Fal(key), a.limit, emit, judge() if a.check else None).go(a.stage, a.again, only))
+            emit(Run(dr, Fal(key), a.limit, emit, judge() if a.check else None, a.ffmpeg).go(a.stage, a.again, only))
         return 0
     except (Problem, OSError, ValueError, KeyError) as e:
         why = str(e) if isinstance(e, Problem) else f"{type(e).__name__}: {e}"

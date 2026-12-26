@@ -221,6 +221,9 @@ Kind fields (lengths that are not positions are fractions of the **frame height*
   each bar fills 62 % of its slot; vertical charts keep 1.5 font sizes on top for the values and
   1.6 below for the labels; horizontal charts give labels 28 % of the width and values 16 %.
   Drawn with plain divs (no chart library).
+- `animation`: `name` (an id of `remotion-renderer/src/animations/catalog.json`), `texts` and `pictures`
+  (one for each slot, "" for none), `caps`, `lang`, `cues` (`[seconds of the animation, ms here]`;
+  with `cue_parts` a fraction of the scene instead of ms). Made by the storyboard.
 - `progress_ring`: `value` (0..1, where the fill ends), `from` (0..1, 0), `duration_ms`
   (default: the layer's time before its exit), `ease` (`ease_out`), `color` (`#6366f1`),
   `track_color` (`#ffffff26`), `thickness` (fraction of the ring's diameter, 0.02..0.5, 0.12),
@@ -1570,8 +1573,6 @@ the render (also used by `resolve`, `check`, `tts`, listen and background synthe
 outside the app is found again by its content. An id that cannot be resolved is an error naming
 the scene, the field, the id and the last known path. From the command line:
 `vimmer assets scan [DIR]`, `vimmer assets to-ids|to-paths <timeline> [--project DIR] [--write]`.
-Renaming an avatar photo or a talking scene's audio makes generated avatar clips stale (their
-signature uses the path).
 
 **Renders** (left sidebar, Renders tab). In a project, **Render…** does not ask for a path: the
 video goes to `renders/` and is added to the project's history with its time, options, size and
@@ -1959,7 +1960,8 @@ cannot be used) (`desktop/src-tauri/src/recipes.rs`, `studio/RecipeDialog.tsx`):
 **A video from a storyboard.** The box on the home screen ("What do you want people to remember?",
 `studio/PlanBox.tsx`) takes any text and any material, and "Plan the video" makes a project whose
 video is a list of shots. For every shot two things are chosen, freely mixed in one video:
-- **what is seen**: filmed by AI (Kling or Seedance, through one fal.ai account), a drawn picture
+- **what is seen**: filmed by AI (Kling or Seedance, through one fal.ai account), a presenter who
+  speaks to the viewer, a drawn picture
   that moves slowly, your own photo, clip or screenshot (also from the free photos), or text;
 - **who speaks**: a person of the story, the narrator, or nobody.
 
@@ -1989,10 +1991,12 @@ when its shots have changed since (`drama/advice.json`). A few things are told w
 which only the narrator is heard, the point missing near the end, files of yours in no shot.
 1. The text is material the AI writes from, in the length you choose, or your own script: then
    every line is kept, and the page names spoken words no shot has (checked in code, `left_out`).
-   The language is guessed from the text; upright or wide. The text is kept in the project
+   A pasted text that is a script (people or a narrator speaking in it, scenes) is taken as one by
+   itself (`isScript` in `studio/drama.ts`), and a shape it names ("16:9") is used; the page says so and
+   a choice by hand wins. The language is guessed from the text; upright or wide. The text is kept in the project
    (`drama/source.json`), which takes the storyboard's title as its name.
 2. The storyboard: a strip whose widths are time, a card for each shot; a click on one opens what it
-   shows, who speaks, its words and the rest. "People and voices" has each person's looks and
+   shows, who speaks, its words and the rest. "People and props" has each person's looks and
    free voice (Kokoro), the narrator's, and the props.
    **How much is filmed** (None, Key shots, All it can) shows what each choice still costs; the
    key shots are remembered. A shot keeps its picture when it changes between drawn and filmed.
@@ -2024,6 +2028,77 @@ which only the narrator is heard, the point missing near the end, files of yours
    what the storyboard changed comes in and what you changed stays (`drama_merge.rs`: a three-way
    merge by scene and layer against `drama/built.json`).
 
+**Presenter** (`presenter` of a filmed shot; `see: "present"` for the AI). One person looks at the
+viewer and speaks: for advice, an explanation, an invitation; not for acting or dialogue. The shot's
+still is moved to a recording by Kling AI Avatar at fal.ai ($0.115 a second with Pro, $0.0562 with
+Standard, chosen under "Who makes the presenter speak"). The recording is the person's free voice,
+spoken on this computer just before (`drama/speech/`), so it is the same in every shot and in the
+sample, and the shot is as long as the words take. Before the recording is there its length, and so
+the price, is estimated a little high. Tried with stand-ins only so far, not with the real service.
+
+**Animated shots** (`see: "animate"`; the style "Animated ad" makes a whole video of them). 31 ready
+animations with the shot's words and, where they have a place for one, your pictures: free, drawn by
+the renderer, 16:9 or 9:16. `scripts/animations.json` says what each shows, its slots and the times at which its parts
+of speech come (`remotion-renderer/src/animations/catalog.json` is the same file, a test compares
+them); the scenes are in `remotion-renderer/src/animations/`, a layer of the kind `animation` shows one.
+They move with the words: the line is recorded first (a free voice on this computer, or a studio
+voice), its pauses are found, and the layer's `cues` say which moment of the animation falls on which
+moment of the recording (`scripts/drama_animate.py`). A line built as the catalogue says (so many
+sentences, commas) fits best; any other is fitted as a whole.
+
+Nine of them are for shops: the product, three reasons, a closer look, steps, the offer, a number,
+before and after, a customer's words, where to find it; these have a layout of their own for 9:16.
+
+**An AI app makes the ad** ("Connect an AI" on Home; `desktop/src-tauri/src/ai_link.rs`). Claude, ChatGPT
+or any AI app that can start local MCP servers runs `vimmer-desktop mcp`, a bridge over standard input
+and output. Its calls go to the running Vimmer (which it opens) through a port on this computer, with a
+secret from `ai-link.json` in the app's data folder. The tools start a video, bring in pictures or a web
+page, write and change the storyboard, make the film, give pictures of it and what is heard in each line.
+New pictures come back to the AI on one sheet, since some apps show it only the first pictures of an
+answer. `src/ai_guide.md` tells the AI how to work. No tool can pay: `ask_for_voices` opens the storyboard and
+waits until the user has pressed Vimmer's own button. "Connect" writes only Vimmer's entry into Claude's
+`claude_desktop_config.json` or ChatGPT's `~/.codex/config.toml` and keeps the file as it was beside it.
+
+**Studio voices** (`sf_…`, `sm_…` under "People and props"; ByteDance Seed TTS 3.0 at fal.ai, $0.02 for
+1000 characters). They sound like people. What one of them says in shots that follow each other is one recording, so that
+it flows, made by "Record the voices" and cut into the shots' lines at the pauses; until then a free voice stands
+in. A sample of a voice is a file of `remotion-renderer/public/assets/voices/`.
+
+**Music** in the side panel: a song of your own instead of one from the library. With clear beats the
+cuts after animated shots fall on them, and a song shorter than the video is made longer: it goes back on a
+beat, where it sounds most alike (`as_long`).
+
+**Your files are in one place**: Assets, on the left of the storyboard as of the timeline (`AssetPanel.tsx`
+with an `AssetBoard`). Files come in only there; each says where it is used, and what Vimmer drew, filmed
+and recorded is folded under "Made by Vimmer". A click on a picture offers to use it as a prop or a person,
+to put it in a shot or lay it over one; it can also be dragged onto a shot, a person or a prop. A picture
+is a prop only once; props doubled earlier can be put together. The AI sees all of "Yours" whenever it is
+asked for something (`drama_material::catch_up`). `drama/` in a project is Vimmer's own work and no media.
+
+**People and props from your own pictures** ("Use as a prop" and "Use as a person…" of a picture under
+Assets, "Use my picture…" under "People and props"; `image` in `drama.json`). Nothing is drawn or paid for them: each scene's picture
+is drawn from yours. Whoever else is in a person's photo stays out of the scenes. A picture of a phone's shape is taken for a phone's screen (`phone`): in the scene
+somebody holds a phone that shows it. The picture AI draws it anew, so small words and codes can come
+out wrong; what must be read is better laid over the shot ("Lay over a shot…"). Another picture makes what was drawn from
+the old one out of date; "Have it drawn" goes back, also to a picture that was drawn before. They go
+along with a series. A picture over 3 MB is sent smaller.
+
+**More from one storyboard** (`desktop/src-tauri/src/drama_series.rs`, `studio/VersionsPage.tsx`):
+- **The same voice in every filmed shot** (a box under "People and props", off by default; Kling
+  only, so Chinese and English). The video AI otherwise gives a person another voice in each shot.
+  With it, each person's free voice is spoken on this computer (`drama/voices/`, about 9 seconds) and
+  made a voice at fal.ai once ($0.007); seconds in which somebody speaks cost $0.196 instead of
+  $0.168. Tried with the local stand-in only so far, not with the real service.
+- **Series**: "Start a series…" keeps the people, voices, props and places with their pictures in
+  `series/` of the app's data folder. Chosen in the box, the AI writes the next video with them (it is
+  told who they are and what the last five videos said), and their pictures are not paid for again.
+- **Versions** (third part of the storyboard): another shape, another language, shorter, another
+  opening, or in your own words; the last four ask the AI at the price of a change. **One for each row of
+  a table** is free and without AI: the words of the row the video is about are found in it and
+  replaced by those of the others (you can correct them; a number counts only where it stands by
+  itself). Each version is a project of its own (`versionOf` in `drama/source.json`), a copy in which
+  what looks the same is made already. "Export several…" exports them one after the other.
+
 **Texts sent to an AI are kept.** Before any AI feature of the app sends a text, it writes it to a
 file of its own in the app's data folder (`sent-to-ai/`, by date and helper), and adds the reply
 when it comes; a text that cannot be saved is not sent. Home → "My texts sent to the AI" opens the
@@ -2038,7 +2113,8 @@ Seedance 2.5 $0.473/s (also Japanese). 30 s with Kling and two characters is abo
 money rules: nothing beyond the confirmed price is sent; every job is written to the project's
 `drama/state.json` before it is sent and never sent twice by itself (after a stop or a restart its
 request is picked up again); one whose sending ended unclearly waits for you; an empty balance
-stops the run. Tests use a local stand-in (`VIMMER_FAL_BASE`), never the service.
+stops the run. Up to four are sent at once; what is beyond the account's own limit waits in
+fal.ai's queue. Tests use a local stand-in (`VIMMER_FAL_BASE`), never the service.
 
 **Gallery pictures and previews.** `vimmer template previews [<id>...] -- --tts say` (from the
 repository root) renders each template filled with its examples (arguments after `--` go to the
@@ -2459,7 +2535,7 @@ copies it instead of rendering it when everything that decides its pictures is t
   | A subtitle cue | The chunks it overlaps |
   | Music, voice-over track, sound effects, clip volume, a recording of the same length | Nothing (only the soundtrack is mixed again) |
   | A scene's length, or narration that runs longer | That chunk and every later one (grain and other overlays are drawn per absolute frame) |
-  | Brand, timeline-wide look, subtitle box, avatar settings | Everything |
+  | Brand, timeline-wide look, subtitle box | Everything |
   | A file changed in place | The chunks that read it |
   | `remotion-renderer/src`, Remotion, Chrome, the OS, a new font | Everything |
 
@@ -2713,6 +2789,12 @@ long (only the video's end cuts it). When a timeline has at least one effect, th
 a lookahead limiter (`alimiter`, ceiling 0.9, delay-compensated so nothing moves in time; below
 the ceiling it changes nothing) so stacked effects cannot clip. Timelines without effects mix
 exactly as before. The editor preview plays them too.
+
+**Loudness.** In a video where somebody speaks (narration, a voice-over, or a clip at full volume) the
+finished mix is measured (`ebur128`) and, when it is quieter than -15 LUFS, raised as a whole by up to
+12 dB through the same limiter, so it is as loud on a phone as other videos. It is never lowered, and
+speech, music and effects keep their balance. The editor preview plays the mix as it is, so it can be
+quieter than the film.
 
 Bundled effects, synthesized with ffmpeg (see `public/assets/sfx/README.md`): `whoosh`,
 `swoosh-down`, `pop`, `click`, `ding`, `riser` (a 2 s build-up). In the editor, each scene has a
@@ -3137,8 +3219,8 @@ cd remotion-renderer && npm install && npm run editor   # http://localhost:5180
 - **Keys.** `L` plays and speeds up (2×, 4×), `K` pauses, `J` slows down or steps back a second
   (the player cannot play backwards); ←/→ one frame (⇧: ten), ↑/↓ previous / next cut, Home / End,
   ⌘+ / ⌘− zoom, ⇧Z fit. `?` lists them. No key acts while a text field has focus.
-- **Inspector and preferences.** The scene inspector has six collapsible sections (画面, 文字,
-  声音, 时长与编排, 图层, 数字人) with a one-line summary each; a scene's voice is one choice
+- **Inspector and preferences.** The scene inspector has five collapsible sections (画面, 文字,
+  声音, 时长与编排, 图层) with a one-line summary each; a scene's voice is one choice
   (合成旁白 / 录音 / 音频文件 / 无). **偏好设置** (toolbar and Home) holds the tool paths, the
   default engine for new projects, background synthesis, render defaults and the projects folder,
   and shows which tools were found; a preference wins over the environment variable of the same

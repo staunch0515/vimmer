@@ -90,6 +90,15 @@ fn own_files_become_the_projects_with_small_frames() {
     make(&ffmpeg, &["color=green:s=300x300", "-frames:v", "1"], &late);
     let more = prepare(&k, &dir, &[m("image", late.display().to_string(), false), all[0].clone()], true).unwrap();
     assert_eq!(more.files.iter().map(|f| f["id"].as_str().unwrap()).collect::<Vec<_>>(), ["file-1", "file-2", "file-3", "file-4"]);
+    // Put under Assets by the user: new for the AI. What Vimmer drew, a song and what it knows are not.
+    std::fs::create_dir_all(dir.join("assets/drama")).unwrap();
+    std::fs::copy(&late, dir.join("assets/drama/prop-a-1.png")).unwrap();
+    std::fs::write(dir.join("assets/song.mp3"), b"x").unwrap();
+    make(&ffmpeg, &["color=blue:s=300x200", "-frames:v", "1"], &dir.join("assets/menu.png"));
+    let new = unseen(&dir);
+    assert_eq!(new.iter().map(|m| (m.kind.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("image", "menu.png")]);
+    assert_eq!(prepare(&k, &dir, &new, true).unwrap().files[4]["file"], json!("assets/menu.png"));
+    assert!(unseen(&dir).is_empty());
     // Gone since, and nothing given at all.
     assert!(prepare(&k, &dir, &[m("image", "/gone.jpg".into(), false)], false).unwrap_err().contains("not there any more"));
     assert_eq!(prepare(&k, &dir, &[], false).unwrap(), Prepared::default());

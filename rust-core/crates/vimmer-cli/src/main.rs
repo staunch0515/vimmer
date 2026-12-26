@@ -12,7 +12,6 @@ use std::{
 mod align_cmd;
 mod assets_ai;
 mod assets_cmd;
-mod avatar_cmd;
 mod beats_cmd;
 mod breakdown_cmd;
 mod remake_cmd;
@@ -209,14 +208,6 @@ struct IllustrateArgs {
 /// Rendering options shared by `vimmer` and `vimmer generate`.
 #[derive(Debug, Args)]
 pub(crate) struct RenderArgs {
-    /// Narrator avatar clips: `show` ready ones (a missing one is left out, with a warning),
-    /// `require` them (stop when one is missing), or `off`. Clips are made by `vimmer avatar
-    /// generate`, never by the render.
-    #[arg(long, default_value = "show")]
-    avatar: String,
-    /// The avatar engine's install dir (default ~/.local/share/vimmer/avatar).
-    #[arg(long)]
-    avatar_home: Option<PathBuf>,
     /// Remotion project directory.
     #[arg(long, default_value = "remotion-renderer")]
     remotion_dir: PathBuf,
@@ -374,8 +365,6 @@ async fn main() -> ExitCode {
         return rasterize_cmd::main(args);
     } else if args.get(1).is_some_and(|a| a == "music") {
         return music_cmd::main(args);
-    } else if args.get(1).is_some_and(|a| a == "avatar") {
-        return avatar_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "resolve") {
         return resolve_cmd::main(args).await;
     } else if args.get(1).is_some_and(|a| a == "tts") {
@@ -496,8 +485,8 @@ fn render_options(args: &RenderArgs) -> RenderOptions {
     }
 }
 
-/// The scheduler config for `args` and a timeline with `settings` (shared by the render and
-/// `vimmer avatar`): flags over the timeline's settings over the environment
+/// The scheduler config for `args` and a timeline with `settings` (the
+/// render): flags over the timeline's settings over the environment
 /// ([`RenderOptions::config`]).
 pub(crate) fn render_config(
     args: RenderArgs,
@@ -505,9 +494,6 @@ pub(crate) fn render_config(
     assets: Option<(PathBuf, bool)>,
     settings: Option<&vimmer_dsl::Settings>,
 ) -> Result<vimmer_scheduler::SchedulerConfig, String> {
-    let avatar_mode = vimmer_scheduler::AvatarMode::parse(&args.avatar)
-        .ok_or_else(|| format!("unknown --avatar `{}` (show, require or off)", args.avatar))?;
-    let avatar_home = args.avatar_home.clone();
     let mut cfg = render_options(&args).config(
         settings,
         &process_env,
@@ -519,19 +505,11 @@ pub(crate) fn render_config(
         cfg.asset_dirs = vec![folder];
         cfg.asset_dirs_first = first;
     }
-    cfg.avatar.mode = avatar_mode;
-    cfg.avatar.home = avatar_home;
     cfg.chunk_cache = vimmer_scheduler::ChunkCacheConfig {
         max_bytes: if args.no_chunk_cache { 0 } else { args.chunk_cache_max },
         dir: args.chunk_cache_dir.clone(),
     };
     Ok(cfg)
-}
-
-impl RenderArgs {
-    pub(crate) fn work_dir_path(&self) -> PathBuf {
-        self.work_dir.clone()
-    }
 }
 
 async fn render_with(

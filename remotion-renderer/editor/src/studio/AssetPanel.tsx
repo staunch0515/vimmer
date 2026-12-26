@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText, useStudioApi } from "./api";
+import { madeByVimmer } from "./drama";
 import {
   confirmFacts, describable, formatUsd, searchAssets, summaryLine, transcriptExcerpt, transcriptLabel,
   understandingLabel, understandingStateOf, unanalyzed,
@@ -35,7 +36,12 @@ export const USE_LABEL: Record<AssetKind, string | null> = {
   font: null,
 };
 
+/** The panel beside a storyboard: where that uses a file, and what can be done with it there. */
+export type AssetBoard = { uses: (asset: AssetInfo) => string[]; actions: (asset: AssetInfo) => ReactNode; onAssets: (assets: AssetInfo[]) => void; /** Counts up with every change of the storyboard: files may be new, or used now. */ version: number };
+
 type Props = {
+  /** On the storyboard instead of the timeline. */
+  board?: AssetBoard;
   /** The project folder. */
   dir: string;
   /** The editor's current document (saved or not): decides what counts as used. */
@@ -257,7 +263,7 @@ const AnalyzeDialog = ({
   );
 };
 
-export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spreadCount, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
+export const AssetPanel = ({ board, dir, timelineJson, sceneLabel, onUse, onSpread, spreadCount, refreshKey = 0, onAssets, onNameByIds, onChanged }: Props) => {
   const api = useStudioApi();
   const [assets, setAssets] = useState<AssetInfo[] | null>(null);
   const [filter, setFilter] = useState<AssetFilter>("all");
@@ -270,6 +276,8 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const [renaming, setRenaming] = useState<string | null>(null);
   /** Search over names, summaries, tags and transcripts. */
   const [query, setQuery] = useState("");
+  /** What Vimmer made for the storyboard is folded away: the user's own files come first. */
+  const [showMade, setShowMade] = useState(false);
   /** The files the "分析素材" dialog is open for. */
   const [analyzing, setAnalyzing] = useState<AssetInfo[] | null>(null);
   /** The description job running (its progress), or the last one's result. */
@@ -278,7 +286,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
   const latest = useRef({ dir, timelineJson });
   latest.current = { dir, timelineJson };
   const report = useRef(onAssets);
-  report.current = onAssets;
+  report.current = (from, list) => (onAssets?.(from, list), board?.onAssets(list));
 
   const load = useCallback(async () => {
     const asked = latest.current;
@@ -299,7 +307,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
     const handle = window.setTimeout(() => void load(), assets === null ? 0 : 300);
     return () => window.clearTimeout(handle);
     // `assets` only decides the first delay.
-  }, [load, dir, timelineJson, refreshKey]);
+  }, [load, dir, timelineJson, refreshKey, board?.version]);
   useEffect(() => {
     setAssets(null);
     setSelected(null);
@@ -450,17 +458,48 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
       setSelected(null);
     });
 
+  const tile = (a: AssetInfo) => {
+    const uses = board?.uses(a);
+    const used = uses ? (uses.length ? uses[0] + (uses.length > 1 ? ` +${uses.length - 1}` : "") : "Not used") : a.usedBy.length ? `Used ×${a.usedBy.length}` : "Not used";
+    const users = usedByLabel(uses ?? a.usedBy);
+    return (
+        <button
+          key={a.path}
+          className={`st-asset${selected === a.path ? " selected" : ""}`}
+          onClick={() => setSelected(selected === a.path ? null : a.path)}
+          draggable
+          onDragStart={(e) => {
+            const drag: AssetDrag = { path: a.path, id: a.id, kind: a.kind, durationMs: a.durationMs, width: a.width, height: a.height, hasAudio: a.hasAudio };
+            e.dataTransfer.setData(ASSET_DRAG_TYPE, JSON.stringify(drag));
+            e.dataTransfer.setData("text/plain", a.path);
+            e.dataTransfer.effectAllowed = "copy";
+          }}
+          title={[a.path, assetFacts(a), users, a.credit, summaryLine(a, 200), a.understanding?.tags.join(" · ")].filter(Boolean).join("\n")}
+        >
+          <span className="st-asset-thumb">
+            <Tile asset={a} url={api.fileUrl(a.file, a.modifiedMs)} />
+            <span className={`st-used${used === "Not used" ? "" : " on"}`}>{used}</span>
+          </span>
+          <span className="st-asset-name">
+            <span className={`st-dot ${understandingLabel(a).tone}`} title={understandingLabel(a).text} data-state={understandingStateOf(a)} />
+            {a.name}
+          </span>
+          {summaryLine(a, 40) && <span className="st-asset-summary">{summaryLine(a, 40)}</span>}
+        </button>
+    );
+  };
+  const mine = shown.filter((a) => !madeByVimmer(a.path));
+  const theirs = shown.filter((a) => madeByVimmer(a.path));
+  const madeOpen = showMade || (query.trim() !== "" && theirs.length > 0) || (!!current && madeByVimmer(current.path));
+
   return (
     <div className="st-assets">
       <div className="st-panel-head">
-        <span className="section-label">Assets</span>
-        <span className="dim">{assets ? counts.all : ""}</span>
-        <span className="spacer" />
-        <button className="btn small" disabled={busy} onClick={() => setStock(true)} title="Free pictures and clips: built-in photos, Pexels and Pixabay" data-stock-open>
-          Stock…
+        <button className="btn small" disabled={busy} data-assets-add title="Photos, clips, songs, icons and fonts from this computer; or drop them on the window" onClick={() => void api.pickMediaFiles().then(importFiles, (e) => setError(errorText(e)))}>
+          Add files…
         </button>
-        <button className="btn small" disabled={busy} onClick={() => void api.pickMediaFiles().then(importFiles, (e) => setError(errorText(e)))}>
-          Import…
+        <button className="btn small" disabled={busy} onClick={() => setStock(true)} title="Free pictures and clips: built-in photos, Pexels and Pixabay" data-stock-open>
+          Free photos…
         </button>
       </div>
       {stock && (
@@ -504,7 +543,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             data-asset-search
             onChange={(e) => setQuery(e.target.value)}
           />
-          {pendingAnalysis.length > 0 && !run && (
+          {!board && pendingAnalysis.length > 0 && !run && (
             <button
               className="btn small"
               data-analyze-all
@@ -516,7 +555,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               <span className="st-tool-short">{pendingAnalysis.length}</span>
             </button>
           )}
-          {(assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
+          {!board && (assets ?? []).some((a) => a.id && (a.kind === "video" || a.kind === "image")) && (
             <button
               className="btn small"
               data-cut-from-media
@@ -554,37 +593,23 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         ) : assets.length === 0 ? (
           <div className="st-drop-hint">
             <p>No files yet</p>
-            <p className="dim">Drop images, video, audio, SVG icons or fonts here, or use Import.</p>
+            <p className="dim">Drop images, video, audio, SVG icons or fonts here, or use “Add files…”.</p>
           </div>
         ) : (
-          <div className="st-asset-grid">
+          <>
             {shown.length === 0 && <p className="dim st-pad">No files match "{query}".</p>}
-            {shown.map((a) => (
-              <button
-                key={a.path}
-                className={`st-asset${selected === a.path ? " selected" : ""}`}
-                onClick={() => setSelected(selected === a.path ? null : a.path)}
-                draggable
-                onDragStart={(e) => {
-                  const drag: AssetDrag = { path: a.path, id: a.id, kind: a.kind, durationMs: a.durationMs, width: a.width, height: a.height, hasAudio: a.hasAudio };
-                  e.dataTransfer.setData(ASSET_DRAG_TYPE, JSON.stringify(drag));
-                  e.dataTransfer.setData("text/plain", a.path);
-                  e.dataTransfer.effectAllowed = "copy";
-                }}
-                title={[a.path, assetFacts(a), usedByLabel(a.usedBy), a.credit, summaryLine(a, 200), a.understanding?.tags.join(" · ")].filter(Boolean).join("\n")}
-              >
-                <span className="st-asset-thumb">
-                  <Tile asset={a} url={api.fileUrl(a.file, a.modifiedMs)} />
-                  <span className={`st-used${a.usedBy.length ? " on" : ""}`}>{a.usedBy.length ? `Used ×${a.usedBy.length}` : "Unused"}</span>
-                </span>
-                <span className="st-asset-name">
-                  <span className={`st-dot ${understandingLabel(a).tone}`} title={understandingLabel(a).text} data-state={understandingStateOf(a)} />
-                  {a.name}
-                </span>
-                {summaryLine(a, 40) && <span className="st-asset-summary">{summaryLine(a, 40)}</span>}
-              </button>
-            ))}
-          </div>
+            {theirs.length > 0 && <div className="st-asset-group" data-assets-mine={mine.length}>Yours <span className="dim">{mine.length}</span></div>}
+            {mine.length === 0 && theirs.length > 0 && !query && <p className="dim st-pad">Your photos, clips and songs go here: “Add files…”, or drop them on the window.</p>}
+            <div className="st-asset-grid">{mine.map(tile)}</div>
+            {theirs.length > 0 && (
+              <>
+                <button type="button" className="st-asset-group" aria-expanded={madeOpen} data-assets-made={theirs.length} onClick={() => setShowMade(!madeOpen)}>
+                  <span aria-hidden>{madeOpen ? "▾" : "▸"}</span> Made by Vimmer <span className="dim">{theirs.length}</span>
+                </button>
+                {madeOpen && <div className="st-asset-grid">{theirs.map(tile)}</div>}
+              </>
+            )}
+          </>
         )}
       </div>
 
@@ -618,16 +643,17 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
               {current.name}
             </div>
           )}
+          {board?.actions(current)}
           <div className="dim">{assetFacts(current)}</div>
-          <div className={current.usedBy.length ? "" : "dim"}>{usedByLabel(current.usedBy)}</div>
+          <div className={(board?.uses(current) ?? current.usedBy).length ? "" : "dim"}>{usedByLabel(board?.uses(current) ?? current.usedBy)}</div>
           {current.credit && (
             <div className="dim st-asset-credit" data-asset-credit>
               {current.credit}
             </div>
           )}
-          <Insight asset={current} />
+          {!board && <Insight asset={current} />}
           <div className="st-actions">
-            {onUse && USE_LABEL[current.kind] && (
+            {!board && onUse && USE_LABEL[current.kind] && (
               <button
                 className="btn small primary"
                 onClick={() => onUse(current)}
@@ -636,7 +662,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                 {USE_LABEL[current.kind]}
               </button>
             )}
-            {onSpread && current.kind === "video" && (
+            {!board && onSpread && current.kind === "video" && (
               <button
                 className="btn small"
                 onClick={() => onSpread(current)}
@@ -646,7 +672,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                 Spread across {spreadCount ?? ""} selected scenes
               </button>
             )}
-            {describable(current) && understandingStateOf(current) !== "analyzing" && !run && (
+            {!board && describable(current) && understandingStateOf(current) !== "analyzing" && !run && (
               <button
                 className="btn small"
                 data-analyze-one
@@ -656,12 +682,12 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                 {understandingStateOf(current) === "done" ? "Re-analyze…" : "Analyze media…"}
               </button>
             )}
-            {current.id && (current.transcriptState === "failed" || current.transcriptState === "unavailable" || current.transcriptState === "stale") && (
+            {!board && current.id && (current.transcriptState === "failed" || current.transcriptState === "unavailable" || current.transcriptState === "stale") && (
               <button className="btn small" title="Transcribe again with on-device whisper (nothing leaves this machine)" onClick={() => void run_(() => api.transcribeAssets(dir, [current.id!]))}>
                 Re-transcribe
               </button>
             )}
-            {current.id && (current.kind === "video" || current.kind === "image") && (
+            {!board && current.id && (current.kind === "video" || current.kind === "image") && (
               <button
                 className="btn small"
                 data-cut-from-asset
@@ -671,7 +697,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
                 Cut from media…
               </button>
             )}
-            {current.kind === "video" && current.hasAudio !== false && (
+            {!board && current.kind === "video" && current.hasAudio !== false && (
               <button
                 className="btn small"
                 data-talk-edit
@@ -696,8 +722,8 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
             )}
             <button
               className="btn small danger"
-              disabled={busy || current.usedBy.length > 0}
-              title={current.usedBy.length ? "In use: remove it from the timeline or the drama first" : "Move to the Trash"}
+              disabled={busy || current.usedBy.length > 0 || !!board?.uses(current).length}
+              title={current.usedBy.length ? board && !board.uses(current).length ? "“Undo last change” would need it" : "In use: take it out of the storyboard or the timeline first" : "Move to the Trash"}
               onClick={() => void removeOne(current)}
             >
               Remove
@@ -719,7 +745,7 @@ export const AssetPanel = ({ dir, timelineJson, sceneLabel, onUse, onSpread, spr
         />
       )}
 
-      {assets && counts.unused > 0 && (
+      {assets && counts.unused > 0 && !current && (
         <div className="st-panel-foot">
           <button className="btn ghost small" disabled={busy} onClick={() => void removeUnused()}>
             Remove {counts.unused} unused…

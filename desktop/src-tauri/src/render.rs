@@ -77,9 +77,6 @@ pub struct PanelOptions {
     /// A whisper code or `auto`. Missing or empty: the timeline's setting, else guessed from the
     /// text.
     pub whisper_language: Option<String>,
-    /// The narrator avatar: `show` (default: ready clips, missing ones left out), `require` (stop
-    /// when a clip is missing, 「必须带数字人」) or `off` (「不带数字人渲染」).
-    pub avatar: Option<String>,
     /// The user agreed to the cost of the paid (Azure) clips this makes.
     #[serde(default)]
     pub allow_paid_voices: Option<bool>,
@@ -100,9 +97,8 @@ pub struct RenderDefaults {
 
 /// Environment variables the scheduler reads. A GUI app started from Finder does not inherit
 /// them, so values from the login shell fill the gaps (only these names are ever read).
-const SHELL_VARS: [&str; 7] = [
+const SHELL_VARS: [&str; 6] = [
     "VIMMER_TTS",
-    "VIMMER_AVATAR_HOME",
     "VIMMER_KOKORO_PYTHON",
     "VIMMER_KOKORO_MODELS",
     "VIMMER_WHISPER_CLI",
@@ -185,14 +181,6 @@ pub fn scheduler_config(
         cfg.tts.azure = crate::paid_voices::azure_key();
     }
     Ok(cfg)
-}
-
-/// The panel's avatar choice; missing: `show`, as the CLI without `--avatar`.
-pub fn avatar_mode(panel: &PanelOptions) -> Result<vimmer_scheduler::AvatarMode, String> {
-    match panel.avatar.as_deref() {
-        None => Ok(vimmer_scheduler::AvatarMode::Show),
-        Some(m) => vimmer_scheduler::AvatarMode::parse(m).ok_or_else(|| format!("Unknown avatar mode `{m}`.")),
-    }
 }
 
 /// `$VIMMER_TTS` when it names an engine, else Kokoro (scenes that name a `say` voice still use
@@ -446,7 +434,6 @@ pub fn start_render(app: AppHandle, state: State<'_, RenderState>, args: StartAr
             output.clone(),
             remotion_dir.clone(),
         )?;
-        cfg.avatar.mode = avatar_mode(&args.options)?;
         cfg.seen = seen.clone();
         if let Some(dir) = &project {
             // A project's own files come first, as `vimmer <project>/timeline.json` does.

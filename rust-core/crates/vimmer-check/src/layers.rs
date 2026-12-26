@@ -632,9 +632,7 @@ pub fn check_assets(timeline: &VideoTimeline, public_dir: &Path) -> Vec<Finding>
     let starts = scene_starts_ms(timeline);
     for (si, scene) in timeline.scenes.iter().enumerate() {
         for (li, layer) in scene.layers.iter().enumerate() {
-            let Some(rel) = layer.content.asset() else {
-                continue;
-            };
+            for rel in layer.content.assets() {
             // Video layers are checked with the scene videos (video.rs).
             if is_url(rel) || matches!(layer.content, LayerContent::Video(_)) {
                 continue;
@@ -746,6 +744,7 @@ pub fn check_assets(timeline: &VideoTimeline, public_dir: &Path) -> Vec<Finding>
                     }
                 }
                 _ => {}
+            }
             }
         }
     }

@@ -16,6 +16,7 @@ export const KIND_LABEL: Record<LayerKind, string> = {
   counter: "Counter",
   bar_chart: "Chart",
   progress_ring: "Ring",
+  animation: "Animation",
 };
 
 export const kindLabel = (kind: string): string => KIND_LABEL[kind as LayerKind] ?? kind.replace(/_/g, " ");
@@ -39,6 +40,8 @@ export const layerPreview = (l: Layer): string => {
       return `${x.prefix ?? ""}${x.to ?? ""}${x.suffix ?? ""}`;
     case "bar_chart":
       return Array.isArray(x.bars) ? (x.bars as { label?: string }[]).map((b) => b.label ?? "").filter(Boolean).join(", ") : "";
+    case "animation":
+      return String(x.name ?? "").replace(/-/g, " ");
     case "progress_ring":
       return typeof x.value === "number" ? `${Math.round(x.value * 100)} %` : "";
     default:

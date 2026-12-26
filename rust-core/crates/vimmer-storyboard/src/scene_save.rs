@@ -344,11 +344,8 @@ pub fn prepare(timeline: &Value, scene_id: &str) -> Result<Prepared, String> {
         }
     }
     let o = scene.as_object_mut().ok_or("The scene is not an object.")?;
-    for k in ["master", "values", "overrides", "text_pages", "avatar_clip", "auto_subtitles"] {
+    for k in ["master", "values", "overrides", "text_pages", "auto_subtitles"] {
         o.remove(k);
-    }
-    if o.remove("avatar").is_some_and(|a| !a.is_null()) {
-        notes.push("The scene's presenter settings are not saved: the video it joins decides.".into());
     }
     if o.remove("audio").is_some_and(|a| !a.is_null()) {
         notes.push("The scene's own recording is not saved: a library scene is narrated, or not, where it is used.".into());
@@ -1604,7 +1601,7 @@ pub fn verify(timeline: &Value, project: &Path, scene_id: &str, t: &SceneTemplat
     let mut y = normalized(&b["scenes"][prepared.index + 1], timeline);
     for s in [&mut x, &mut y] {
         if let Some(o) = s.as_object_mut() {
-            for k in ["id", "master", "audio", "avatar", "avatar_clip", "auto_subtitles"] {
+            for k in ["id", "master", "audio", "auto_subtitles"] {
                 o.remove(k);
             }
             if let Some(n) = o.get_mut("narration").and_then(Value::as_object_mut) {

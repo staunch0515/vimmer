@@ -163,10 +163,6 @@ test("section summaries", () => {
 
   assert.equal(sum("layers", {}), "No layers");
   assert.equal(sum("layers", { layers: [{}, {}] as Scene["layers"] }), "2 layers");
-  assert.equal(sum("avatar", {}), "Not set");
-  assert.equal(sum("avatar", {}, { avatarDefault: true }), "Follows whole video");
-  assert.equal(sum("avatar", { avatar: { enabled: false } }), "Hidden in this scene");
-  assert.equal(sum("avatar", { avatar: { photo: "p.png", corner: "top_left" } }), "Custom photo · position top left");
 
   // Every section has a title and a default; the heavy ones start closed.
   for (const id of Object.keys(SECTION_TITLE) as SectionId[]) assert.equal(typeof SECTION_DEFAULT_OPEN[id], "boolean");

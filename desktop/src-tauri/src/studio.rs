@@ -673,18 +673,23 @@ impl Studio {
     /// A copy of the project (timeline, assets, source) without its renders.
     /// The copy goes into the projects root, also for a project opened from another folder.
     pub fn duplicate(&self, dir: &str) -> Result<ProjectSummary, String> {
+        let name = read_meta(&self.project(dir)?)?.name;
+        self.duplicate_as(dir, &format!("{name} copy"))
+    }
+
+    /// [`Studio::duplicate`] under a name (a number is added when it is taken).
+    pub fn duplicate_as(&self, dir: &str, name: &str) -> Result<ProjectSummary, String> {
         let dir = self.project(dir)?;
         let mut meta = read_meta(&dir)?;
         let root = self.root();
         fs::create_dir_all(&root).map_err(|e| format!("Could not create {}: {e}", root.display()))?;
         let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
-        let name = format!("{} copy", meta.name);
-        let target = unique_dir(&root, &sanitize_name(&name));
+        let target = unique_dir(&root, &sanitize_name(name));
         copy_dir(&dir, &target, &[RENDERS_DIR, crate::history::HISTORY_DIR]).map_err(|e| format!("Could not copy {}: {e}", dir.display()))?;
         fs::create_dir_all(target.join(RENDERS_DIR)).map_err(|e| e.to_string())?;
         let now = now_ms();
         meta.id = new_id();
-        meta.name = target.file_name().and_then(|n| n.to_str()).unwrap_or(&name).to_string();
+        meta.name = target.file_name().and_then(|n| n.to_str()).unwrap_or(name).to_string();
         meta.created_ms = now;
         meta.updated_ms = now;
         meta.renders.clear();

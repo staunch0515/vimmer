@@ -36,9 +36,8 @@ import {
 } from "./sceneOps";
 import { keepsDefault, routeKey, type Command } from "./shortcuts";
 import { RenderPanel } from "./components/RenderPanel";
-import { useAvatar } from "./components/AvatarFields";
-import { anySceneAvatar, avatarRenderWarning, overTextFix } from "./avatarUi";
 import { StudioLayout } from "./components/layout/StudioLayout";
+import { onAiOpen, type AiOpen } from "./aiLink";
 import { adviseLater, dramaApi } from "./studio/drama";
 import { looksLikeAzureVoice } from "./voices";
 import { DramaPage, type EditorPage } from "./studio/DramaPage";
@@ -98,7 +97,7 @@ import { SceneRecorder } from "./components/SceneRecorder";
 import { Teleprompter } from "./components/Teleprompter";
 import { AlignScenes } from "./components/AlignScenes";
 import "./studio/studio.css";
-import { ASSET_DRAG_TYPE, assetRefOf, type AssetDrag } from "./studio/AssetPanel";
+import { ASSET_DRAG_TYPE, assetRefOf, type AssetBoard, type AssetDrag } from "./studio/AssetPanel";
 import { errorText, tauriApi } from "./studio/api";
 import { SaveTemplateDialog } from "./studio/SaveTemplateDialog";
 import { SaveSceneDialog } from "./studio/SaveSceneDialog";
@@ -172,6 +171,8 @@ export const App = () => {
   // Studio projects (desktop app). The app starts on the projects screen; the browser editor and
   // a recovered draft go straight to the editor, as before. `project` is the open project, or
   // null for a plain timeline file (`path`) outside any project.
+  /** The project that is being opened: its files are read before the editor can show it. */
+  const [opening, setOpening] = useState<string | null>(null);
   const [screen, setScreen] = useState<"home" | "editor">(inTauri() && !draft ? "home" : "editor");
   const [project, setProject] = useState<ProjectSummary | null>(null);
   // A video made from a storyboard has three pages in the editor: its shots (DramaPage.tsx), the
@@ -314,7 +315,7 @@ export const App = () => {
     return () => off?.();
   }, []);
 
-  // Machine render options (chunk length, job counts, 必须带数字人) are remembered per project
+  // Machine render options (chunk length, job counts) are remembered per project
   // file in local storage. A file without remembered options (a new "Save as" target, a project
   // opened for the first time) keeps the current choices.
   const renderOptionsRef = useRef(renderOptions);
@@ -360,9 +361,7 @@ export const App = () => {
 
   // While the render panel is open, the check follows the timeline (and its settings).
   const renderEngine = engineInUse(settings, renderDefaults);
-  // The check also runs after 「检查是否挡住文字」 in the scene's 数字人 section.
-  const [avatarCheck, setAvatarCheck] = useState(false);
-  const wantedCheck = render.status === "setup" || avatarCheck ? checkKey(sentText) : null;
+  const wantedCheck = render.status === "setup" ? checkKey(sentText) : null;
   const [checkRun, setCheckRun] = useState(0);
   useEffect(() => {
     if (!wantedCheck || !inTauri()) return;
@@ -380,25 +379,6 @@ export const App = () => {
   }, [wantedCheck, checkRun, project?.dir]);
   const currentCheck: CheckView =
     check.status !== "idle" && check.key === wantedCheck ? check : { status: "running", key: wantedCheck ?? "" };
-
-  // 数字人讲解人: engine, clip status (after each edit) and the 「生成数字人」 job. A job started
-  // with 「先生成再渲染」 renders when it succeeds.
-  const afterGenerate = useRef<(() => void) | null>(null);
-  const avatar = useAvatar(
-    timeline,
-    sentText,
-    () => toPanelArgs(renderOptionsRef.current),
-    () => {
-      const next = afterGenerate.current;
-      afterGenerate.current = null;
-      next?.();
-    },
-  );
-  const avatarFindings = currentCheck.status === "done" ? currentCheck.report.findings : [];
-  const fixFinding = (f: CheckFinding) => {
-    const fix = overTextFix(f);
-    if (fix) dispatch({ type: "setSceneAvatar", index: fix.index, patch: { corner: fix.corner } });
-  };
 
   // The resolved timeline (resolve.ts): what the render will play, asked for ~150 ms after each
   // edit. Display time (the preview, the playhead `frame`, the ruler) is its time; editing still
@@ -784,7 +764,9 @@ export const App = () => {
     const t = parseTimeline(opened.timelineJson);
     const dir = opened.project.dir;
     // Known before the timeline loads, so the preview finds the project's files at once.
+    if (!again) setOpening(opened.project.name);
     const assets = await tauriApi.listAssets(dir, opened.timelineJson).catch(() => [] as AssetInfo[]);
+    setOpening(null);
     setOpenProject(dir, assets, () => setAssetsKey((k) => k + 1));
     dispatch({ type: "load", timeline: t });
     setDocKey((k) => k + 1);
@@ -861,6 +843,23 @@ export const App = () => {
     setPage(to);
     if (to === "sample") setSampleOpened(true);
   };
+
+  /** An AI app made or changed this project and wants the user to see it. */
+  const showForAi = useRef<(o: AiOpen) => Promise<void>>(null!);
+  showForAi.current = async ({ dir, page: to }) => {
+    if (projectRef.current?.dir === dir) setScreen("editor");
+    else await openProject(await tauriApi.openProject(dir));
+    // Once the project is there; not when the user is asked about the one before it.
+    window.setTimeout(() => {
+      if (projectRef.current?.dir === dir) void showDramaPage(to === "sample" ? "sample" : "drama", to === "sample").catch((e) => setError(errorText(e)));
+    }, 50);
+  };
+  useEffect(() => {
+    if (!inTauri()) return;
+    let off: (() => void) | undefined, closed = false;
+    void onAiOpen((o) => void showForAi.current(o).catch((e) => setError(errorText(e)))).then((u) => (closed ? u() : (off = u)));
+    return () => ((closed = true), off?.());
+  }, []);
 
   const onProjectAssets = (dir: string, assets: AssetInfo[]) => {
     setProjectFiles(dir, assets);
@@ -1074,7 +1073,7 @@ export const App = () => {
   };
 
   // From the render panel, after the options and the check.
-  const doStartRender = async (avatarOff = false) => {
+  const doStartRender = async () => {
     // A project renders into its own renders/ folder; a plain file asks where to save.
     const output = project ? null : await pickRenderOutput(`${baseName(path).replace(/\.json$/i, "") || "video"}.mp4`);
     if (!project && !output) return;
@@ -1087,8 +1086,8 @@ export const App = () => {
     if (gate.cancelled) return;
     setRender({ status: "running", stage: "Starting" });
     try {
-      if (project) await startProjectRender(project.dir, sentText, renderOptions, avatarOff, gate.allow);
-      else await startRender(sentText, output!, renderOptions, avatarOff, gate.allow);
+      if (project) await startProjectRender(project.dir, sentText, renderOptions, gate.allow);
+      else await startRender(sentText, output!, renderOptions, gate.allow);
     } catch (e) {
       setRender({ status: "failed", error: String(e) });
     }
@@ -1497,6 +1496,28 @@ export const App = () => {
     }
   };
 
+  /** The project's files, renders and versions, beside the storyboard (`board`) or the timeline. */
+  const projectSidebar = (board?: AssetBoard) =>
+    project && (
+      <ProjectSidebar
+        board={board}
+        project={project}
+        timelineJson={text}
+        sceneLabel={timeline.scenes[currentSceneIndex()]?.id ?? null}
+        onUseAsset={applyAsset}
+        onSpreadAsset={spreadAsset}
+        spreadCount={pickedScenes.length}
+        assetsKey={assetsKey}
+        rendersKey={rendersKey}
+        onProjectChanged={setProject}
+        onAssets={onProjectAssets}
+        onNameByIds={nameFilesByIds}
+        onAssetChanged={onAssetChanged}
+        onHome={() => (void autoSaveNow(), setScreen("home"))}
+        history={board ? undefined : { refreshKey: historyKey, dirty, autosave, onAutosave: changeAutosave, onRestore: restoreVersion }}
+      />
+    );
+
   return (
     <>
     <div className="studio" inert={screen === "home"}>
@@ -1536,20 +1557,6 @@ export const App = () => {
           setCheckRun((n) => n + 1);
         }}
         onFinding={onFinding}
-        onFix={fixFinding}
-        hasAvatar={anySceneAvatar(timeline)}
-        avatarWarning={avatarRenderWarning(timeline, avatar.status, renderOptions.requireAvatar)}
-        onGenerateThenRender={
-          avatar.env?.state === "ready"
-            ? () => {
-                afterGenerate.current = () => void doStartRender();
-                avatar.generate();
-                setRender({ status: "idle" });
-                setTab("brand");
-              }
-            : undefined
-        }
-        onRenderWithoutAvatar={() => void doStartRender(true)}
         onRender={() => void doStartRender()}
         onCancel={() => void cancelRender()}
         onReveal={(p) => void revealInFinder(p).catch((e) => setError(String(e)))}
@@ -1566,7 +1573,9 @@ export const App = () => {
           onBuilt={onDramaBuilt}
           onPage={showDramaPage}
           onReady={setDramaReady}
+          onOpen={(to) => void tauriApi.openProject(to).then(openProject).catch((e) => setError(errorText(e)))}
           onFiles={() => setAssetsKey((k) => k + 1)}
+          sidebar={projectSidebar}
           flush={dramaFlush}
           go={dramaGo}
           audioUrl={(path) => resolveAsset(path, assetRoot ? assetUrlFor(assetRoot) : null)}
@@ -1577,22 +1586,8 @@ export const App = () => {
         only={onSample}
         left={
           !inTauri() ? undefined : project ? (
-            <ProjectSidebar
-              project={project}
-              timelineJson={text}
-              sceneLabel={timeline.scenes[currentSceneIndex()]?.id ?? null}
-              onUseAsset={applyAsset}
-              onSpreadAsset={spreadAsset}
-              spreadCount={pickedScenes.length}
-              assetsKey={assetsKey}
-              rendersKey={rendersKey}
-              onProjectChanged={setProject}
-              onAssets={onProjectAssets}
-              onNameByIds={nameFilesByIds}
-              onAssetChanged={onAssetChanged}
-              onHome={() => (void autoSaveNow(), setScreen("home"))}
-              history={{ refreshKey: historyKey, dirty, autosave, onAutosave: changeAutosave, onRestore: restoreVersion }}
-            />
+            // One panel at a time: beside the storyboard it is that page's.
+            onDramaPage && dramaReady ? null : projectSidebar()
           ) : (
             <PlainFileSidebar fileName={docName} onHome={() => setScreen("home")} onMakeProject={() => void doSave(false)} />
           )
@@ -1656,7 +1651,6 @@ export const App = () => {
             playbackRate={rate}
             onFrame={onPlayerFrame}
             audioLengths={audioLengths}
-            avatarStatus={avatar.status}
             selectedLayer={selectedLayer}
             subtitlesSelected={state.selection.kind === "subtitle"}
             onMoveSubtitles={(box) => dispatch({ type: "setSubtitleBox", box })}
@@ -1730,7 +1724,6 @@ export const App = () => {
             audioUrl: (path) => resolveAsset(path, assetRoot ? assetUrlFor(assetRoot) : null),
           }}
           voice={voice}
-          avatar={{ av: avatar, findings: avatarFindings, onCheck: inTauri() ? () => setAvatarCheck(true) : undefined }}
           derived={derived}
         />
         </div>
@@ -1811,6 +1804,14 @@ export const App = () => {
         onSeekMs={(ms) => seek(msToFrames(ms, fps))}
         onClose={() => setPrompter(false)}
       />
+    )}
+    {opening !== null && (
+      <div className="opening-layer" role="status" data-opening>
+        <div className="opening-card">
+          <span className="spinner" aria-hidden />
+          <span>Opening “{opening}”…</span>
+        </div>
+      </div>
     )}
     {screen === "home" && (
       <div className="st-home-layer">

@@ -7,7 +7,7 @@
 //!   `chunk.start_frame`, ...) without the fields only the sound reads ([`pixel_view`]: sound
 //!   effects, scene audio, clip volumes; chunks render muted). The scheduler already makes chunk
 //!   props self-contained (`plan::chunk_props`): only the chunk's own scenes and the cues that
-//!   overlap it, plus what is the same for every chunk (brand, look, subtitle box, avatar
+//!   overlap it, plus what is the same for every chunk (brand, look, subtitle box,
 //!   settings);
 //! * the frame range, fps and resolution (also in the props; kept explicit) and the Remotion
 //!   command line without its paths ([`REMOTION_ARGS`], [`REMOTION_FLAGS`]: composition, `--muted`,
@@ -188,7 +188,7 @@ impl Manifest<'_> {
 /// The props as the pictures see them: the props file without what only the sound uses. Chunks
 /// render `--muted` and the soundtrack is mixed after joining (audio.rs), and the composition
 /// reads these fields only for `<Audio>` elements (remotion-renderer/src/compositions/Timeline.tsx;
-/// `ClipVideo`, video layers and the avatar are always muted):
+/// `ClipVideo` and video layers are always muted):
 ///
 /// * `scenes[].sfx`, `scenes[].audio` (narration or a recording), `scenes[].narration`;
 /// * `scenes[].video.volume` and `volume` of a `video` layer;

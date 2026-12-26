@@ -58,6 +58,8 @@ export const newLayer = (kind: LayerKind, scene: Scene, res: Resolution = { widt
           { label: "C", value: 90 },
         ],
       };
+    case "animation":
+      return { id, kind, name: "audience", x: 0, y: 0, width: 1, height: 1 };
     case "progress_ring":
       // A square box: 0.2 of the width is 0.356 of the height in 16:9 (0.2 × 1920 / 1080).
       return portrait

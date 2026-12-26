@@ -25,7 +25,7 @@ export const isAssetRef = (ref: string | null | undefined): boolean => {
 
 export const assetRef = (id: string): string => `${ASSET_SCHEME}${id}`;
 
-/** Where a reference is, for messages: the scene id (or Music, Voice-over, Avatar, Brand) and the field. */
+/** Where a reference is, for messages: the scene id (or Music, Voice-over, Brand) and the field. */
 export type MediaSite = { user: string; field: string };
 
 type Obj = Record<string, unknown>;
@@ -33,9 +33,9 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 /**
  * Calls `f(ref, site, set)` on every media field, in the Rust visitors' order: per scene its
- * image, audio source, video src, the src of its image / icon / video layers, its sound effects and
- * its avatar photo; then the music source, the voice-over clips, the avatar photo, the brand's
- * heading and body font files, its logo and its avatar photo. `set` writes a new value into the
+ * image, audio source, video src, the src of its image / icon / video layers and its sound
+ * effects; then the music source, the voice-over clips, the brand's
+ * heading and body font files and its logo. `set` writes a new value into the
  * (mutable) object given.
  */
 export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, set: (v: string) => void) => void): void => {
@@ -51,9 +51,12 @@ export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, se
       if (isObj(layer) && (layer.kind === "image" || layer.kind === "icon" || layer.kind === "video")) {
         visit(layer, "src", { user, field: `layer ${String(layer.id ?? "")} src` });
       }
+      if (isObj(layer) && layer.kind === "animation" && Array.isArray(layer.pictures)) {
+        const pics = layer.pictures as unknown[];
+        pics.forEach((p, k) => typeof p === "string" && p && f(p, { user, field: `layer ${String(layer.id ?? "")} src` }, (v) => (pics[k] = v)));
+      }
     }
     (Array.isArray(scene.sfx) ? scene.sfx : []).forEach((fx, k) => visit(fx, "src", { user, field: `sound effect ${k + 1} src` }));
-    visit(scene.avatar, "photo", { user, field: "avatar photo" });
   };
   // The picture and clip slots of each scene master (vimmer-dsl media_ref.rs `file_slots`).
   const components = isObj(t.components) ? t.components : null;
@@ -86,12 +89,10 @@ export const forEachMediaRef = (t: unknown, f: (ref: string, site: MediaSite, se
   });
   visit(t.music, "source", { user: "Music", field: "music source" });
   for (const clip of Array.isArray(t.voiceover) ? t.voiceover : []) visit(clip, "source", { user: "Voice-over", field: `voice-over clip ${isObj(clip) ? String(clip.id ?? "") : ""} source` });
-  visit(t.avatar, "photo", { user: "Avatar", field: "avatar photo" });
   if (isObj(t.brand)) {
     const fonts = t.brand.fonts;
     if (isObj(fonts)) for (const role of ["heading", "body"]) visit(fonts[role], "src", { user: "Brand", field: `brand ${role} font src` });
     visit(t.brand.logo, "src", { user: "Brand", field: "brand logo src" });
-    visit(t.brand.avatar, "photo", { user: "Brand", field: "brand avatar photo" });
   }
   // The components: every shared layer, every master's scene and its picture and clip examples.
   if (components) {

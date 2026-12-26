@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::layer::{
     clip_problems, is_hex_color, Layer, LayerContent, ShapeKind, MAX_ABS_NUMBER, MAX_AFFIX_CHARS,
-    MAX_BARS, MAX_BAR_LABEL_CHARS, MAX_DECIMALS, MAX_LAYERS, MAX_LAYER_KEYFRAMES,
+    MAX_ANIMATION_CUES, MAX_ANIMATION_PICTURES, MAX_ANIMATION_TEXTS, MAX_ANIMATION_TEXT_CHARS, MAX_BARS, MAX_BAR_LABEL_CHARS, MAX_DECIMALS, MAX_LAYERS, MAX_LAYER_KEYFRAMES,
     MAX_LAYER_TEXT_CHARS, MAX_LOWER_THIRD_SUBTITLE_CHARS, MAX_LOWER_THIRD_TITLE_CHARS,
     MAX_RING_LABEL_CHARS, MAX_TYPING_CPS, MAX_VIDEO_LAYERS,
 };
@@ -162,10 +162,6 @@ pub enum ValidationError {
     TooManySfx { scene: String, count: usize },
     #[error("voiceover clip `{clip}`: {message}")]
     BadVoiceover { clip: String, message: String },
-    #[error("avatar: {0}")]
-    BadAvatar(String),
-    #[error("scene `{scene}` avatar: {message}")]
-    BadSceneAvatar { scene: String, message: String },
     #[error("voiceover: {0}")]
     VoiceoverTrack(String),
     #[error("music beats: {0}")]
@@ -659,6 +655,27 @@ fn layer_problems(layer: &Layer, scene_ms: u64) -> Vec<String> {
             opt_color("color", &ch.color, &mut out);
             opt_color("label_color", &ch.label_color, &mut out);
         }
+        LayerContent::Animation(a) => {
+            // A name this version does not know draws nothing; the storyboard only writes known ones.
+            if a.name.is_empty() || !a.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                out.push(format!("name must be an animation of the catalogue, got `{}`", a.name));
+            }
+            if a.texts.len() > MAX_ANIMATION_TEXTS || a.texts.iter().any(|t| t.chars().count() > MAX_ANIMATION_TEXT_CHARS) {
+                out.push(format!("an animation has at most {MAX_ANIMATION_TEXTS} texts of at most {MAX_ANIMATION_TEXT_CHARS} characters"));
+            }
+            if a.pictures.len() > MAX_ANIMATION_PICTURES {
+                out.push(format!("an animation has at most {MAX_ANIMATION_PICTURES} pictures"));
+            }
+            for p in a.pictures.iter().filter(|p| !p.is_empty()) {
+                out.extend(asset_path_problem(p).map(|problem| format!("pictures: {problem}")));
+            }
+            if a.cues.len() > MAX_ANIMATION_CUES {
+                out.push(format!("an animation has at most {MAX_ANIMATION_CUES} cues"));
+            }
+            if a.cues.iter().flatten().any(|v| !v.is_finite() || *v < 0.0) || a.cues.windows(2).any(|w| w[1][0] <= w[0][0] || w[1][1] < w[0][1]) {
+                out.push("cues must be pairs of times that go up".to_string());
+            }
+        }
         LayerContent::ProgressRing(r) => {
             for (name, v) in [("value", r.value), ("from", r.from)] {
                 if !(v.is_finite() && (0.0..=1.0).contains(&v)) {
@@ -891,9 +908,6 @@ pub fn validate(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError>> {
         errors.extend(settings.problems().into_iter().map(ValidationError::BadSettings));
     }
     errors.extend(voiceover_problems(timeline));
-    if let Some(a) = &timeline.avatar {
-        errors.extend(a.problems().into_iter().map(ValidationError::BadAvatar));
-    }
     let result = if timeline.components.is_some() || timeline.scenes.iter().any(|s| s.template.is_some() || s.master.is_some()) {
         let mut expanded = timeline.clone();
         match crate::components::expand(&mut expanded) {
@@ -1009,16 +1023,6 @@ fn validate_expanded(timeline: &VideoTimeline) -> Result<(), Vec<ValidationError
         let has_image = scene.image.as_deref().is_some_and(|i| !i.trim().is_empty());
         if !has_text && !has_image && scene.video.is_none() && scene.layers.is_empty() {
             errors.push(ValidationError::EmptyScene(scene.id.clone()));
-        }
-        if let Some(a) = &scene.avatar {
-            errors.extend(
-                a.problems()
-                    .into_iter()
-                    .map(|message| ValidationError::BadSceneAvatar {
-                        scene: scene.id.clone(),
-                        message,
-                    }),
-            );
         }
         if let Some(look) = &scene.look {
             errors.extend(
@@ -1216,8 +1220,6 @@ mod tests {
             keyframes: vec![],
             layers: vec![],
             look: None,
-            avatar: None,
-            avatar_clip: None,
             auto_subtitles: None,
         }
     }
@@ -1237,7 +1239,6 @@ mod tests {
             subtitle_box: None,
             look: None,
             voiceover: vec![],
-            avatar: None,
             settings: None,
         }
     }
@@ -1313,7 +1314,6 @@ mod tests {
             subtitle_box: None,
             look: None,
             voiceover: vec![],
-            avatar: None,
             settings: None,
         };
         let errs = validate(&t).unwrap_err();
@@ -2236,21 +2236,5 @@ mod tests {
             .unwrap_err()
             .iter()
             .any(|e| e.to_string().starts_with("brand: text_layout.size 20 must be")));
-    }
-
-    #[test]
-    fn avatar_settings_are_validated() {
-        let mut t: VideoTimeline = serde_json::from_str(
-            r#"{"fps":30,"resolution":{"width":1920,"height":1080},"scenes":[{"id":"a","duration_ms":1000,"text":"Hi","avatar":{"photo":"../x.png"}}],"subtitles":[],"music":null,"avatar":{"photo":"me.gif","size":0.9}}"#,
-        )
-        .unwrap();
-        let errs = validate(&t).unwrap_err();
-        assert_eq!(errs.iter().filter(|e| matches!(e, ValidationError::BadAvatar(_))).count(), 2, "{errs:?}");
-        assert!(errs.iter().any(|e| matches!(e, ValidationError::BadSceneAvatar { scene, .. } if scene == "a")), "{errs:?}");
-        t.avatar = Some(crate::avatar::Avatar::with_photo("me.png"));
-        t.scenes[0].avatar = None;
-        assert!(validate(&t).is_ok());
-        t.brand = Some(crate::brand::Brand { avatar: Some(crate::avatar::Avatar::with_photo("")), ..Default::default() });
-        assert!(validate(&t).is_err());
     }
 }

@@ -1,5 +1,5 @@
-// The Scene tab: one scene's fields in collapsible sections — 画面, 文字, 声音, 时长与编排, 图层,
-// 数字人 — each with a one-line summary while closed (inspectorModel.ts `sectionSummary`) and its
+// The Scene tab: one scene's fields in collapsible sections — 画面, 文字, 声音, 时长与编排, 图层
+// — each with a one-line summary while closed (inspectorModel.ts `sectionSummary`) and its
 // rarely used fields behind 高级. Every field of the former single form is in one of them
 // (docs/P2-C-界面梳理-报告.md, field table).
 import { useEffect, useRef, useState, type Dispatch } from "react";
@@ -12,12 +12,10 @@ import { sectionSummary, type SectionId, type SummaryContext } from "../../inspe
 import { spanLabel, type TimeMap } from "../../timeMap";
 import { refName, refPath, useProjectFiles } from "../../studio/session";
 import { templateInfo } from "../../templates";
-import type { CheckFinding } from "../../renderOptions";
 import type { ListenProps } from "../ListenButton";
 import type { VoicePanelProps } from "../VoiceoverPanel";
 import { InstanceContent, MakeMaster } from "../ComponentControls";
 import { LayerPanel } from "../LayerPanel";
-import { SceneAvatarFields, type AvatarController } from "../AvatarFields";
 import { Empty } from "../fields";
 import { Section } from "./Section";
 import { PictureSection } from "./PictureSection";
@@ -36,7 +34,6 @@ export type SceneEditorProps = {
   timeMap?: TimeMap;
   listen?: ListenProps;
   voice?: VoicePanelProps;
-  avatar?: { av: AvatarController; findings: CheckFinding[]; onCheck?: () => void };
   /** "Save to my library…" (desktop app, a project open): opens the review for scene `index`. Missing: no button. */
   onSaveToLibrary?: (index: number) => void;
 };
@@ -76,7 +73,7 @@ const useSubTab = (selection: Selection): [SceneSubTab, (t: SceneSubTab) => void
 };
 
 export const SceneEditor = (props: SceneEditorProps) => {
-  const { timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, avatar, onSceneClip, timeMap, onSaveToLibrary } = props;
+  const { timeline, selection, playheadMs, dispatch, onSeekMs, listen, voice, onSceneClip, timeMap, onSaveToLibrary } = props;
   // Names of project files (named by id) in the summaries follow renames.
   useProjectFiles();
   const [sub, setSub] = useSubTab(selection);
@@ -104,7 +101,6 @@ export const SceneEditor = (props: SceneEditorProps) => {
     engine: listen?.engine,
     shownMs: span ? span.endMs - span.startMs : undefined,
     templateLabel: scene.template ? templateInfo(scene.template.name)?.label : undefined,
-    avatarDefault: Boolean(timeline.brand?.avatar?.photo),
   };
   const summary = (id: SectionId) => sectionSummary(id, scene, ctx);
   // Sections keep their open state across scenes; their content (高级 disclosures, recorder) starts
@@ -178,9 +174,6 @@ export const SceneEditor = (props: SceneEditorProps) => {
       </Section>
       <Section id="timing" summary={summary("timing")}>
         <TimingSection key={key} scene={scene} index={index} count={timeline.scenes.length} span={span} shown={shownLength} dispatch={dispatch} />
-      </Section>
-      <Section id="avatar" summary={summary("avatar")}>
-        <SceneAvatarFields timeline={timeline} index={index} dispatch={dispatch} findings={avatar?.findings ?? []} onCheck={avatar?.onCheck} />
       </Section>
       </>
       )}

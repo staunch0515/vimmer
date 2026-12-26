@@ -11,14 +11,11 @@ import { TextLayoutFields } from "./TextLayoutFields";
 import { withLayoutPart } from "../textLayout";
 import { LookFields } from "./LookFields";
 import { autoPreset } from "../../../src/motion/look";
-import { AvatarSection, type AvatarController } from "./AvatarFields";
 
 type Props = {
   timeline: VideoTimeline;
   selection: Selection;
   dispatch: Dispatch<Action>;
-  /** 数字人讲解人 (engine, status, job); missing: the section is left out. */
-  av?: AvatarController;
 };
 
 const COLORS: { key: keyof BrandColors; label: string; builtin: string; hint: string }[] = [
@@ -50,12 +47,10 @@ const compact = (b: Brand): Brand | null => {
   if (b.logo?.src) out.logo = b.logo;
   if (b.text_style && Object.keys(b.text_style).length) out.text_style = b.text_style;
   if (b.text_layout && Object.keys(b.text_layout).length) out.text_layout = b.text_layout;
-  // Set by the assistant or a loaded brand.json; edited in the 讲解人 section, kept here.
-  if (b.avatar?.photo) out.avatar = b.avatar;
   return Object.keys(out).length ? out : null;
 };
 
-export const BrandEditor = ({ timeline, dispatch, av }: Props) => {
+export const BrandEditor = ({ timeline, dispatch }: Props) => {
   const brand: Brand = timeline.brand ?? {};
   const [error, setError] = useState<string | null>(null);
   const set = (next: Brand) => dispatch({ type: "setBrand", brand: compact(next) });
@@ -89,12 +84,12 @@ export const BrandEditor = ({ timeline, dispatch, av }: Props) => {
       <div className="style-intro">
         <div className="style-intro-title">This video's style</div>
         <div className="dim">
-          The default look of every scene in this video: brand colors, fonts and logo, default text, look, and the narrator avatar. Saved in this project; a scene’s own settings (Scene tab) always take priority.
+          The default look of every scene in this video: brand colors, fonts and logo, default text and look. Saved in this project; a scene’s own settings (Scene tab) always take priority.
         </div>
       </div>
 
       <div className="style-group-title" data-style-group="brand">Brand kit</div>
-      <div className="dim">Colors, fonts and logo of every scene; an element's own color always wins. brand.json carries this page's brand kit, default text and avatar to another video.</div>
+      <div className="dim">Colors, fonts and logo of every scene; an element's own color always wins. brand.json carries this page's brand kit and default text to another video.</div>
       <div className="row">
         <button className="btn small" onClick={() => void load()} data-brand-load>Load brand.json</button>
         <button className="btn small" onClick={() => void save()} disabled={!timeline.brand}>Save brand.json</button>
@@ -212,14 +207,6 @@ export const BrandEditor = ({ timeline, dispatch, av }: Props) => {
         autoAs={autoPreset(timeline)}
         onChange={(look) => dispatch({ type: "setLook", look: look ?? null })}
       />
-
-      {av && (
-        <>
-          <div className="style-group-title" data-style-group="avatar">Narrator avatar · whole video</div>
-          <AvatarSection timeline={timeline} dispatch={dispatch} av={av} />
-        </>
-      )}
-
     </div>
   );
 };

@@ -1357,8 +1357,7 @@ fn error_scene(e: &ValidationError) -> Option<String> {
         | V::BadTextStyle { scene, .. }
         | V::BadSceneLook { scene, .. }
         | V::BadSfx { scene, .. }
-        | V::TooManySfx { scene, .. }
-        | V::BadSceneAvatar { scene, .. } => Some(scene.clone()),
+        | V::TooManySfx { scene, .. } => Some(scene.clone()),
         _ => None,
     }
 }

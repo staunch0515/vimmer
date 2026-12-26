@@ -65,14 +65,11 @@ pub enum MediaField {
     Layer { layer: String, kind: &'static str },
     /// The n-th (0-based) sound effect.
     Sfx { index: usize },
-    SceneAvatarPhoto,
     Music,
     Voiceover { clip: String },
-    AvatarPhoto,
     /// `heading` or `body`.
     BrandFont { role: &'static str },
     BrandLogo,
-    BrandAvatarPhoto,
 }
 
 /// Where a reference is: the scene (by id) for a scene's field, and the field.
@@ -86,7 +83,6 @@ pub struct MediaSite {
 pub const USER_MUSIC: &str = "Music";
 pub const USER_BRAND: &str = "Brand";
 pub const USER_VOICEOVER: &str = "Voice-over";
-pub const USER_AVATAR: &str = "Avatar";
 
 impl MediaSite {
     fn scene(scene: &str, field: MediaField) -> Self {
@@ -100,7 +96,7 @@ impl MediaSite {
         Self { scene: None, field }
     }
 
-    /// The scene id, else `Music`, `Voice-over`, `Avatar` or `Brand`.
+    /// The scene id, else `Music`, `Voice-over` or `Brand`.
     pub fn user(&self) -> &str {
         if let Some(scene) = &self.scene {
             return scene;
@@ -108,7 +104,6 @@ impl MediaSite {
         match self.field {
             MediaField::Music => USER_MUSIC,
             MediaField::Voiceover { .. } => USER_VOICEOVER,
-            MediaField::AvatarPhoto => USER_AVATAR,
             _ => USER_BRAND,
         }
     }
@@ -133,24 +128,20 @@ impl fmt::Display for MediaSite {
             MediaField::SceneVideo => write!(f, "video src"),
             MediaField::Layer { layer, .. } => write!(f, "layer `{layer}` src"),
             MediaField::Sfx { index } => write!(f, "sound effect {} src", index + 1),
-            MediaField::SceneAvatarPhoto => write!(f, "avatar photo"),
             MediaField::Music => write!(f, "music source"),
             MediaField::Voiceover { clip } => write!(f, "voice-over clip `{clip}` source"),
-            MediaField::AvatarPhoto => write!(f, "avatar photo"),
             MediaField::BrandFont { role } => write!(f, "brand {role} font src"),
             MediaField::BrandLogo => write!(f, "brand logo src"),
-            MediaField::BrandAvatarPhoto => write!(f, "brand avatar photo"),
         }
     }
 }
 
 /// Calls `f` on every media field of the timeline, in this order: per scene its image, audio,
-/// video, the `src` of its image / icon / video layers, its sound effects and its avatar photo;
-/// then the music, the voice-over clips, the avatar photo, the brand's heading and body font
-/// files, its logo and its avatar photo.
+/// video, the `src` of its image / icon / video layers, and its sound effects;
+/// then the music, the voice-over clips, the brand's heading and body font
+/// files and its logo.
 ///
-/// Not visited: `scene.avatar_clip.src` (written by the render, under the public dir, never by
-/// a user) and `music.pick` (a mood; the render turns it into a library path).
+/// Not visited: `music.pick` (a mood; the render turns it into a library path).
 pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&MediaSite, &mut String)) {
     let kinds = file_slots(timeline.components.as_ref());
     for scene in &mut timeline.scenes {
@@ -171,6 +162,7 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
                 LayerContent::Image(l) => f(&site, &mut l.src),
                 LayerContent::Icon(l) => f(&site, &mut l.src),
                 LayerContent::Video(l) => f(&site, &mut l.src),
+                LayerContent::Animation(l) => l.pictures.iter_mut().filter(|p| !p.is_empty()).for_each(|p| f(&site, p)),
                 LayerContent::Text(_)
                 | LayerContent::Shape(_)
                 | LayerContent::LowerThird(_)
@@ -181,9 +173,6 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
         }
         for (index, fx) in scene.sfx.iter_mut().enumerate() {
             f(&MediaSite::scene(&id, MediaField::Sfx { index }), &mut fx.src);
-        }
-        if let Some(photo) = scene.avatar.as_mut().and_then(|a| a.photo.as_mut()) {
-            f(&MediaSite::scene(&id, MediaField::SceneAvatarPhoto), photo);
         }
         // An instance's picture and clip values (its layers above already show them filled in).
         if let (Some(master), Some(values)) = (scene.master.as_deref(), scene.values.as_mut()) {
@@ -197,9 +186,6 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
         let site = MediaSite::top(MediaField::Voiceover { clip: clip.id.clone() });
         f(&site, &mut clip.source);
     }
-    if let Some(avatar) = &mut timeline.avatar {
-        f(&MediaSite::top(MediaField::AvatarPhoto), &mut avatar.photo);
-    }
     if let Some(brand) = &mut timeline.brand {
         for (role, font) in [("heading", &mut brand.fonts.heading), ("body", &mut brand.fonts.body)] {
             if let Some(src) = font.as_mut().and_then(|f| f.src.as_mut()) {
@@ -208,9 +194,6 @@ pub fn for_each_media_ref(timeline: &mut VideoTimeline, f: &mut dyn FnMut(&Media
         }
         if let Some(logo) = &mut brand.logo {
             f(&MediaSite::top(MediaField::BrandLogo), &mut logo.src);
-        }
-        if let Some(avatar) = &mut brand.avatar {
-            f(&MediaSite::top(MediaField::BrandAvatarPhoto), &mut avatar.photo);
         }
     }
     if let Some(components) = &mut timeline.components {
@@ -321,9 +304,20 @@ fn visit_layer_json(layer: &mut Value, scene: &str, f: &mut dyn FnMut(&MediaSite
         Some("image") => "image",
         Some("icon") => "icon",
         Some("video") => "video",
+        Some("animation") => "animation",
         _ => return,
     };
     let lid = layer.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    if kind == "animation" {
+        for p in layer.get_mut("pictures").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Value::String(s) = p {
+                if !s.is_empty() {
+                    f(&MediaSite::scene(scene, MediaField::Layer { layer: lid.clone(), kind }), s);
+                }
+            }
+        }
+        return;
+    }
     if let Some(Value::String(s)) = layer.get_mut("src") {
         f(&MediaSite::scene(scene, MediaField::Layer { layer: lid, kind }), s);
     }
@@ -349,7 +343,6 @@ fn visit_scene_json(scene: &mut Value, id: &str, f: &mut dyn FnMut(&MediaSite, &
             visit(fx.get_mut("src"), at(MediaField::Sfx { index }), f);
         }
     }
-    visit(scene.get_mut("avatar").and_then(|a| a.get_mut("photo")), at(MediaField::SceneAvatarPhoto), f);
 }
 
 /// Every media reference of the timeline with where it is, in [`for_each_media_ref`]'s order.
@@ -391,7 +384,6 @@ pub fn for_each_media_ref_json(timeline: &mut Value, f: &mut dyn FnMut(&MediaSit
             visit(clip.get_mut("source"), MediaSite::top(MediaField::Voiceover { clip: id }), f);
         }
     }
-    visit(timeline.get_mut("avatar").and_then(|a| a.get_mut("photo")), MediaSite::top(MediaField::AvatarPhoto), f);
     if let Some(brand) = timeline.get_mut("brand") {
         if let Some(fonts) = brand.get_mut("fonts") {
             for role in ["heading", "body"] {
@@ -403,7 +395,6 @@ pub fn for_each_media_ref_json(timeline: &mut Value, f: &mut dyn FnMut(&MediaSit
             }
         }
         visit(brand.get_mut("logo").and_then(|l| l.get_mut("src")), MediaSite::top(MediaField::BrandLogo), f);
-        visit(brand.get_mut("avatar").and_then(|a| a.get_mut("photo")), MediaSite::top(MediaField::BrandAvatarPhoto), f);
     }
     if let Some(components) = timeline.get_mut("components") {
         visit_components_json(components, f);

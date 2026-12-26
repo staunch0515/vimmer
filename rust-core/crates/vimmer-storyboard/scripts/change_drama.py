@@ -40,19 +40,13 @@ SCHEMA = wd._obj(
         "title": wd.TEXT,
         "mood": wd.TEXT,
         "narrator": {"type": "string", "enum": ["", "female", "male"]},
-        "characters": _CAST["characters"],
-        "props": _CAST["props"],
+        **wd.with_pictures(_CAST),
         "places": _CAST["places"],
         "shots": {"type": "array", "items": _with_id(_SHOT, after={"type": "string", "description": "the id of the shot it follows, \"start\", or \"\" to leave it where it is"})},
         "move": {"type": "array", "items": wd._obj({"id": ID, "after": {"type": "string"}})},
         "remove": {"type": "array", "items": ID},
     }
 )
-
-
-def rules(name):
-    with open(name, encoding="utf-8") as f:
-        return f.read().split("\n---\n", 1)[-1].strip() + "\n"
 
 
 def shown(d, files=()):
@@ -63,13 +57,21 @@ def shown(d, files=()):
     def one(s):
         known = ids.get(s.get("own"))
         hidden = ("screens", "key", "own", "phone", "from") if not known else ("screens", "key")
-        return {**{k: v for k, v in s.items() if k not in hidden}, **({"own": known} if known else {})}
+        pics = {"pics": [ids.get(p, "") for p in s["pics"]]} if any(s.get("pics") or []) else {}
+        see = {"see": ds.PRESENT} if ds.presents(s) else {}
+        return {**{k: v for k, v in s.items() if k not in (*hidden, "presenter")}, **see, **({"own": known} if known else {}), **pics}
 
-    out = {k: v for k, v in d.items() if k not in ("schema", "model", "shots")}
+    def pictured(x):
+        # One with a picture the AI was not told of says only that there is one.
+        return {**{k: v for k, v in x.items() if k not in ("image", "phone")}, **({"image": ids.get(x["image"], "the user's own picture"), **({"phone": True} if x.get("phone") else {})} if x.get("image") else {})}
+
+    out = {k: v for k, v in d.items() if k not in ("schema", "model", "shots", "same_voice", "avatar", "music")}
     sex = {"f": "female", "m": "male"}
     if d.get("narrator"):
         out["narrator"] = sex.get(d["narrator"][1:2], "female")
-    out["characters"] = [{**c, "voice": sex.get(str(c.get("voice"))[1:2], "female")} if c.get("voice") else c for c in d["characters"]]
+    out["characters"] = [pictured({**c, "voice": sex.get(str(c.get("voice"))[1:2], "female")} if c.get("voice") else c) for c in d["characters"]]
+    if d.get("props"):
+        out["props"] = [pictured(p) for p in d["props"]]
     out["shots"] = [{"number": n, **one(s)} for n, s in enumerate(d["shots"], 1)]
     return json.dumps(out, ensure_ascii=False)
 
@@ -109,7 +111,7 @@ def run(req, writer_prompt, change_prompt, client_factory=gs.make_client):
         params = {
             "model": req["model"],
             "max_tokens": MAX_TOKENS,
-            "system": [{"type": "text", "text": rules(writer_prompt) + "\n" + rules(change_prompt), "cache_control": {"type": "ephemeral"}}],
+            "system": [{"type": "text", "text": wd.rules(writer_prompt) + "\n" + wd.rules(change_prompt), "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": said}],
             "thinking": {"type": "adaptive"},
             "output_config": {"effort": req.get("effort") or "medium", "format": {"type": "json_schema", "schema": SCHEMA}},

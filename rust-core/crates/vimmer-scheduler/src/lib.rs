@@ -5,7 +5,6 @@
 
 pub mod align_scenes;
 pub mod audio;
-pub mod avatar;
 pub mod chunk_cache;
 pub mod control;
 pub mod duck;
@@ -23,7 +22,6 @@ pub mod video;
 pub mod wordsubs;
 
 pub use align_scenes::{align_to_voiceover, Alignment, SceneChange};
-pub use avatar::{AvatarConfig, AvatarMode, RunStatus as AvatarRunStatus};
 pub use control::{CancelHandle, Progress, ProgressFn, RenderContext};
 pub use measure::{
     measure as measure_timeline, recognize_speech, speech_key, BeatsStatus, FileProblem, MeasureEnv, MeasureMode,

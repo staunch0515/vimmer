@@ -47,7 +47,7 @@ def run(req, writer_prompt, advice_prompt, client_factory=gs.make_client):
     params = {
         "model": req["model"],
         "max_tokens": MAX_TOKENS,
-        "system": [{"type": "text", "text": cd.rules(writer_prompt) + "\n" + cd.rules(advice_prompt), "cache_control": {"type": "ephemeral"}}],
+        "system": [{"type": "text", "text": wd.rules(writer_prompt) + "\n" + wd.rules(advice_prompt), "cache_control": {"type": "ephemeral"}}],
         "messages": [{"role": "user", "content": message(req)}],
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": req.get("effort") or "medium", "format": {"type": "json_schema", "schema": SCHEMA}},

@@ -1056,7 +1056,6 @@ mod tests {
                         subtitle_box: None,
                         look: None,
                         voiceover: vec![],
-                        avatar: None,
                         settings: None,
                     };
                     validate(&t).unwrap_or_else(|e| panic!("{case}: {e:?}"));
@@ -1163,7 +1162,6 @@ mod tests {
                 subtitle_box: None,
                 look: None,
                 voiceover: vec![],
-                avatar: None,
                 settings: None,
             };
             validate(&t).unwrap_or_else(|e| panic!("{name}: {e:?}"));

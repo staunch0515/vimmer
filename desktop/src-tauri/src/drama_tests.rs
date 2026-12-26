@@ -1,6 +1,6 @@
 use super::*;
 
-fn helper_here() -> Option<LlmHelper> {
+pub(crate) fn helper_here() -> Option<LlmHelper> {
     let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].iter().map(PathBuf::from).find(|p| p.is_file())?;
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("vimmer-drama-helper-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
@@ -9,11 +9,11 @@ fn helper_here() -> Option<LlmHelper> {
     Some(h)
 }
 
-fn studio_in(dir: &Path) -> Studio {
+pub(crate) fn studio_in(dir: &Path) -> Studio {
     Studio { settings_file: dir.join("studio.json"), public_dir: dir.join("public"), ffmpeg: "ffmpeg".into(), home: dir.to_path_buf(), trash: Arc::new(|_: &Path| Ok(())) }
 }
 
-const SCRIPT: &str = r#"{"title":"小面馆","mood":"warm","characters":[{"id":"owner","name":"老板娘","look":"woman, 38"}],"places":[{"id":"shop","look":"noodle shop"}],
+pub(crate) const SCRIPT: &str = r#"{"title":"小面馆","mood":"warm","characters":[{"id":"owner","name":"老板娘","look":"woman, 38"}],"places":[{"id":"shop","look":"noodle shop"}],
 "shots":[{"seconds":5,"place":"shop","characters":["owner"],"picture":"at a table","action":"She sighs.","speaker":"owner","line":"没有客人。","sound":"","caption":"","cut":"cut"},
 {"seconds":4,"place":"shop","characters":["owner"],"picture":"at the door","action":"She smiles.","speaker":"","line":"","sound":"","caption":"第二天","cut":"fade"}]}"#;
 
@@ -150,6 +150,16 @@ fn drama_whole_way() {
     let args = |stage: &str, limit_usd: f64, again: Option<&str>| RunArgs { dir: String::new(), stage: stage.into(), limit_usd, again: again.map(String::from), only: vec![], check: false };
     let mut events = 0;
     for stage in ["cast", "pictures", "shots"] {
+        if stage == "shots" {
+            // The person keeps their voice on film.
+            let mut d = view(&h, &dir).unwrap()["drama"].clone();
+            d["same_voice"] = json!(true);
+            let v = take(&h, &dir, &d.to_string(), "zh", "kling").unwrap();
+            let voices = crate::drama_series::missing_voices(&v, &[]);
+            assert_eq!(voices.len(), 1);
+            std::fs::create_dir_all(dir.join("drama/voices")).unwrap();
+            std::fs::write(dir.join(format!("drama/voices/{}.wav", voices[0])), b"RIFF").unwrap();
+        }
         let price = view(&h, &dir).unwrap()["price"][stage].as_f64().unwrap();
         let end = run(&h, &dir, &args(stage, price, None), &[], "test", None, &mut |_| events += 1).unwrap();
         assert_eq!(end["ok"], json!(true), "{end}");
@@ -181,4 +191,13 @@ fn drama_whole_way() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("shot-2-3.mp4") && text.contains("\"volume\": 0.1"));
     println!("project: {} events: {events}", dir.display());
+}
+
+/// Puts a storyboard on this disk together, its free voices spoken first:
+/// `VIMMER_PROJECT=/a/project cargo test real_build -- --ignored`.
+#[test]
+#[ignore]
+fn real_build() {
+    let (Some(h), Ok(dir)) = (helper_here(), std::env::var("VIMMER_PROJECT")) else { return };
+    println!("edits kept: {}", build(&h, Path::new("ffmpeg"), Path::new(&dir)).unwrap());
 }

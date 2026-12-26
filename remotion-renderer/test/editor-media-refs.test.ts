@@ -49,16 +49,13 @@ const MAXIMAL = {
         { src: "f/07-pop.wav", at_ms: 0 },
         { src: "f/08-whoosh.wav", at_ms: 10 },
       ],
-      avatar: { photo: "f/09-scene-face.png" },
     },
   ],
   music: { source: "f/10-music.mp3" },
   voiceover: [{ id: "v1", source: "f/11-vo.wav", start_ms: 0 }],
-  avatar: { photo: "f/12-face.png" },
   brand: {
     fonts: { heading: { family: "H", src: "f/13-h.woff2" }, body: { family: "B", src: "f/14-b.ttf" } },
     logo: { src: "f/15-logo.png" },
-    avatar: { photo: "f/16-brand-face.jpg" },
   },
 };
 
@@ -74,14 +71,11 @@ test("every media field is visited, in the Rust visitors' order, with who uses i
     "a:f/06-clip.mp4",
     "a:f/07-pop.wav",
     "a:f/08-whoosh.wav",
-    "a:f/09-scene-face.png",
     "Music:f/10-music.mp3",
     "Voice-over:f/11-vo.wav",
-    "Avatar:f/12-face.png",
     "Brand:f/13-h.woff2",
     "Brand:f/14-b.ttf",
     "Brand:f/15-logo.png",
-    "Brand:f/16-brand-face.jpg",
   ]);
 });
 
