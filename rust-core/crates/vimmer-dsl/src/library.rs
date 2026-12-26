@@ -541,21 +541,28 @@ mod tests {
         let raw =
             include_str!("../../../../remotion-renderer/public/assets/music/library/library.json");
         let lib = MusicLibrary::parse(raw).unwrap();
-        assert_eq!(lib.tracks.len(), 12);
+        assert!(lib.tracks.len() > 50, "{}", lib.tracks.len());
         let real: Vec<&LibraryTrack> = lib.tracks.iter().filter(|t| !t.placeholder).collect();
-        assert_eq!(real.len(), 6);
+        assert_eq!(real.len(), lib.tracks.len() - 6);
         for t in &real {
             let c = t
                 .credit
                 .as_ref()
                 .unwrap_or_else(|| panic!("{} has no credit", t.id));
             assert_eq!(c.license, "CC0-1.0", "{}", t.id);
-            assert!(
-                c.page.starts_with("https://opengameart.org/content/"),
-                "{}",
-                t.id
-            );
+            let known = [
+                "https://opengameart.org/content/",
+                "https://archive.org/details/freepd",
+            ];
+            assert!(known.iter().any(|k| c.page.starts_with(k)), "{}", t.id);
             assert!(!c.artist.is_empty() && !c.title.is_empty(), "{}", t.id);
+        }
+        // The moods a storyboard can name: each has enough music that two videos differ.
+        for mood in [
+            "calm", "warm", "hopeful", "happy", "tense", "epic", "playful", "reflective",
+        ] {
+            let n = real.iter().filter(|t| t.has_mood(mood)).count();
+            assert!(n >= 4, "{mood}: {n}");
         }
         for mood in ["calm", "upbeat", "tense", "warm", "epic", "playful"] {
             assert!(lib.main_moods().contains(&mood.to_string()), "{mood}");

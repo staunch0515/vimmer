@@ -533,6 +533,11 @@ button.st-asset-group:hover { color: var(--text); }
 .st-drama-cast.props img, .st-drama-cast.props .st-drama-blank { aspect-ratio: 1; }
 .st-drama-cast.props [data-phone] img { aspect-ratio: 9 / 16; object-position: top; }
 .st-drama-cast figcaption input:not([type="checkbox"]) { width: 100%; }
+/* A select is as wide as its longest choice: it never leaves its card or panel. */
+.drama-page select { min-width: 0; max-width: 100%; }
+.st-drama-cast figcaption > * { max-width: 100%; }
+.st-drama-cast figcaption > .st-row:has(> select) { width: 100%; }
+.st-drama-cast figcaption > .st-row > select { flex: 1 1 100%; }
 .st-drama-step { margin: 0; font-size: 13px; }
 .st-drama-step + p { margin: 4px 0 0; }
 .st-drama-see { cursor: zoom-in; }
@@ -723,3 +728,11 @@ button.st-asset-group:hover { color: var(--text); }
 .sb-animations button[aria-pressed="true"] { color: var(--text); border-color: #fb7185; background: var(--accent-soft); }
 .sb-animations .sb-moves { height: auto; aspect-ratio: 16 / 9; }
 .sb-animations button > span { display: block; padding: 5px 8px 6px; }
+
+/* Vimmer's music in the storyboard's side panel (MusicList.tsx). */
+.st-music { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-music-songs { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.st-music-songs li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; min-height: 36px; box-sizing: border-box; }
+.st-music-songs li + li { border-top: 1px solid var(--border); }
+.st-music-songs li.used { background: var(--accent-soft); }
+.st-music-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }

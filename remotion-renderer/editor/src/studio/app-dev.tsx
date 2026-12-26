@@ -319,6 +319,7 @@ const handlers: Record<string, (a: Args) => unknown> = {
   import_assets: (a) => fake.importAssets(a.dir, a.sources),
   photo_library: () => fake.libraryPhotos(),
   photo_library_add: (a) => fake.addLibraryPhoto(a.dir, a.id),
+  music_library_add: (a) => fake.addLibrarySong(a.dir, a.id),
   stock_status: () => fake.stockStatus(),
   stock_search: (a) => fake.stockSearch(a.query as never),
   stock_import: (a) => fake.stockImport(a.dir, a.item as never),
@@ -437,7 +438,11 @@ const handlers: Record<string, (a: Args) => unknown> = {
   ai_link_pending: () => aiOpen.splice(0)[0] ?? null,
   ai_link_state: () => aiLink,
   ai_link_connect: (a) => (aiLink = { ...aiLink, apps: aiLink.apps.map((x) => (x.id === a.id ? { ...x, connected: a.on } : x)) }),
-  music_library: () => ({ ok: false, error: "The music library needs the desktop app." }),
+  // The real songs, straight from the dev server.
+  music_library: async () => {
+    const { tracks } = (await (await fetch("/assets/music/library/library.json")).json()) as { tracks: { file: string; moods: string[] }[] };
+    return { ok: true, moods: [...new Set(tracks.flatMap((t) => t.moods))], main_moods: [], missing: [], tracks: tracks.map((t) => ({ ...t, source: `assets/music/library/${t.file}` })) };
+  },
   music_pick: () => ({ ok: false, error: "The music library needs the desktop app." }),
   propose_edit: async (a) => {
     if (query.has("noAssistant") || !a.args.projectDir) return { ok: false, error: { kind: "helper", message: "The assistant needs the desktop app." } };

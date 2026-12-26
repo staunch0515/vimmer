@@ -5,7 +5,10 @@
       "id": "another-august",
       "file": "another-august.m4a",
       "title": "Another August",
-      "moods": ["calm", "reflective"],
+      "moods": [
+        "calm",
+        "reflective"
+      ],
       "energy": 0.2,
       "beat_offset_ms": 0,
       "duration_ms": 206564,
@@ -23,7 +26,11 @@
       "id": "bright-eyes",
       "file": "bright-eyes.m4a",
       "title": "Bright Eyes",
-      "moods": ["warm", "hopeful", "happy"],
+      "moods": [
+        "warm",
+        "hopeful",
+        "happy"
+      ],
       "energy": 0.45,
       "bpm": 130,
       "beat_offset_ms": 11,
@@ -42,7 +49,11 @@
       "id": "tension-theme",
       "file": "tension-theme.m4a",
       "title": "Tension Theme",
-      "moods": ["tense", "suspense", "dark"],
+      "moods": [
+        "tense",
+        "suspense",
+        "dark"
+      ],
       "energy": 0.5,
       "bpm": 120,
       "beat_offset_ms": 0,
@@ -61,7 +72,11 @@
       "id": "happy-clappy-loop",
       "file": "happy-clappy-loop.m4a",
       "title": "Happy Clappy Loop",
-      "moods": ["playful", "happy", "upbeat"],
+      "moods": [
+        "playful",
+        "happy",
+        "upbeat"
+      ],
       "energy": 0.6,
       "bpm": 110.09,
       "beat_offset_ms": 23,
@@ -80,7 +95,10 @@
       "id": "overdrive",
       "file": "overdrive.m4a",
       "title": "OverDrive [Final]",
-      "moods": ["upbeat", "energetic"],
+      "moods": [
+        "upbeat",
+        "energetic"
+      ],
       "energy": 0.8,
       "beat_offset_ms": 0,
       "duration_ms": 81230,
@@ -98,7 +116,11 @@
       "id": "ancient-legend",
       "file": "ancient-legend.m4a",
       "title": "The Ancient Legend",
-      "moods": ["epic", "dramatic", "inspiring"],
+      "moods": [
+        "epic",
+        "dramatic",
+        "inspiring"
+      ],
       "energy": 0.8,
       "beat_offset_ms": 0,
       "duration_ms": 183170,
@@ -113,10 +135,1096 @@
       "how_made": "scripts/make-music-library-real.sh from the original download (epic-the_ancient_legend_2.mp3): 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, AAC 128 kb/s; the 3.5 s of silence at the end cut to 0.5 s"
     },
     {
+      "id": "advertime",
+      "file": "advertime.m4a",
+      "title": "Advertime",
+      "moods": [
+        "happy",
+        "upbeat",
+        "hopeful"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Advertime",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "ukulele-song",
+      "file": "ukulele-song.m4a",
+      "title": "Ukulele Song",
+      "moods": [
+        "happy",
+        "upbeat",
+        "playful"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Ukulele Song",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "happy-whistling-ukulele",
+      "file": "happy-whistling-ukulele.m4a",
+      "title": "Happy Whistling Ukulele",
+      "moods": [
+        "happy",
+        "playful",
+        "upbeat"
+      ],
+      "energy": 0.6,
+      "bpm": 129.99,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Happy Whistling Ukulele",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "inspiration",
+      "file": "inspiration.m4a",
+      "title": "Inspiration",
+      "moods": [
+        "hopeful",
+        "inspiring",
+        "upbeat"
+      ],
+      "energy": 0.6,
+      "bpm": 120.0,
+      "beat_offset_ms": 239,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Inspiration",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "and-just-like-that",
+      "file": "and-just-like-that.m4a",
+      "title": "And Just Like That",
+      "moods": [
+        "playful",
+        "happy",
+        "upbeat"
+      ],
+      "energy": 0.65,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "And Just Like That",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "from-page-to-practice",
+      "file": "from-page-to-practice.m4a",
+      "title": "From Page to Practice",
+      "moods": [
+        "hopeful",
+        "inspiring",
+        "warm"
+      ],
+      "energy": 0.55,
+      "bpm": 80.01,
+      "beat_offset_ms": 13,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "From Page to Practice",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "inventing-flight",
+      "file": "inventing-flight.m4a",
+      "title": "Inventing Flight",
+      "moods": [
+        "hopeful",
+        "inspiring",
+        "upbeat"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Inventing Flight",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "funshine",
+      "file": "funshine.m4a",
+      "title": "Funshine",
+      "moods": [
+        "happy",
+        "playful",
+        "upbeat"
+      ],
+      "energy": 0.65,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Funshine",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "pickled-pink",
+      "file": "pickled-pink.m4a",
+      "title": "Pickled Pink",
+      "moods": [
+        "happy",
+        "warm",
+        "playful"
+      ],
+      "energy": 0.5,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Pickled Pink",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "city-sunshine",
+      "file": "city-sunshine.m4a",
+      "title": "City Sunshine",
+      "moods": [
+        "upbeat",
+        "happy",
+        "energetic"
+      ],
+      "energy": 0.7,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "City Sunshine",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "still-pickin",
+      "file": "still-pickin.m4a",
+      "title": "Still Pickin",
+      "moods": [
+        "upbeat",
+        "happy",
+        "energetic"
+      ],
+      "energy": 0.75,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Still Pickin",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "motions",
+      "file": "motions.m4a",
+      "title": "Motions",
+      "moods": [
+        "hopeful",
+        "inspiring",
+        "reflective"
+      ],
+      "energy": 0.45,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Motions",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "limit-70",
+      "file": "limit-70.m4a",
+      "title": "Limit 70",
+      "moods": [
+        "upbeat",
+        "energetic",
+        "cool"
+      ],
+      "energy": 0.7,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Limit 70",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "energizing",
+      "file": "energizing.m4a",
+      "title": "Energizing",
+      "moods": [
+        "hopeful",
+        "upbeat",
+        "energetic"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Energizing",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "adding-the-sun",
+      "file": "adding-the-sun.m4a",
+      "title": "Adding the Sun",
+      "moods": [
+        "upbeat",
+        "energetic",
+        "inspiring"
+      ],
+      "energy": 0.7,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Adding the Sun",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "arpent",
+      "file": "arpent.m4a",
+      "title": "Arpent",
+      "moods": [
+        "upbeat",
+        "inspiring",
+        "cool"
+      ],
+      "energy": 0.65,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Arpent",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "meditating-beat",
+      "file": "meditating-beat.m4a",
+      "title": "Meditating Beat",
+      "moods": [
+        "calm",
+        "cool",
+        "upbeat"
+      ],
+      "energy": 0.45,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Meditating Beat",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "goodnightmare",
+      "file": "goodnightmare.m4a",
+      "title": "Goodnightmare",
+      "moods": [
+        "cool",
+        "upbeat",
+        "energetic"
+      ],
+      "energy": 0.65,
+      "bpm": 130.0,
+      "beat_offset_ms": 239,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Goodnightmare",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "funky-energy-loop",
+      "file": "funky-energy-loop.m4a",
+      "title": "Funky Energy Loop",
+      "moods": [
+        "cool",
+        "upbeat",
+        "funky"
+      ],
+      "energy": 0.65,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Funky Energy Loop",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "hold-on-a-sec",
+      "file": "hold-on-a-sec.m4a",
+      "title": "Hold on a Sec",
+      "moods": [
+        "funky",
+        "cool",
+        "upbeat"
+      ],
+      "energy": 0.7,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Hold on a Sec",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "groovin",
+      "file": "groovin.m4a",
+      "title": "Groovin",
+      "moods": [
+        "funky",
+        "cool",
+        "jazzy"
+      ],
+      "energy": 0.65,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Brian Boyko, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Groovin",
+        "artist": "Brian Boyko",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "patron-saint-of-heists",
+      "file": "patron-saint-of-heists.m4a",
+      "title": "Patron Saint of Heists",
+      "moods": [
+        "cool",
+        "funky",
+        "jazzy"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Patron Saint of Heists",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "gotta-keep-on-movin",
+      "file": "gotta-keep-on-movin.m4a",
+      "title": "Gotta Keep On Movin",
+      "moods": [
+        "energetic",
+        "funky",
+        "upbeat"
+      ],
+      "energy": 0.8,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Gotta Keep On Movin",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "martini-sunset",
+      "file": "martini-sunset.m4a",
+      "title": "Martini Sunset",
+      "moods": [
+        "warm",
+        "jazzy",
+        "calm"
+      ],
+      "energy": 0.4,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Anonymous, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Martini Sunset",
+        "artist": "Anonymous",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "flutey-jazz",
+      "file": "flutey-jazz.m4a",
+      "title": "Flutey Jazz",
+      "moods": [
+        "jazzy",
+        "warm",
+        "calm"
+      ],
+      "energy": 0.4,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Flutey Jazz",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "study-and-relax",
+      "file": "study-and-relax.m4a",
+      "title": "Study and Relax",
+      "moods": [
+        "calm",
+        "warm",
+        "cool"
+      ],
+      "energy": 0.3,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Study and Relax",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "slice-of-life",
+      "file": "slice-of-life.m4a",
+      "title": "Slice of Life",
+      "moods": [
+        "warm",
+        "happy",
+        "playful"
+      ],
+      "energy": 0.45,
+      "bpm": 72.5,
+      "beat_offset_ms": 621,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Slice of Life",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "champ-de-tournesol",
+      "file": "champ-de-tournesol.m4a",
+      "title": "Champ de tournesol",
+      "moods": [
+        "warm",
+        "hopeful",
+        "romantic"
+      ],
+      "energy": 0.35,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Komiku, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Champ de tournesol",
+        "artist": "Komiku",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "la-citadelle",
+      "file": "la-citadelle.m4a",
+      "title": "La Citadelle",
+      "moods": [
+        "warm",
+        "inspiring",
+        "calm"
+      ],
+      "energy": 0.45,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Komiku, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "La Citadelle",
+        "artist": "Komiku",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "lovely-piano-song",
+      "file": "lovely-piano-song.m4a",
+      "title": "Lovely Piano Song",
+      "moods": [
+        "romantic",
+        "reflective",
+        "calm"
+      ],
+      "energy": 0.25,
+      "beat_offset_ms": 0,
+      "duration_ms": 95788,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Lovely Piano Song",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "nostalgic-piano",
+      "file": "nostalgic-piano.m4a",
+      "title": "Nostalgic Piano",
+      "moods": [
+        "reflective",
+        "romantic",
+        "calm"
+      ],
+      "energy": 0.2,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Nostalgic Piano",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "romantic-inspiration",
+      "file": "romantic-inspiration.m4a",
+      "title": "Romantic Inspiration",
+      "moods": [
+        "romantic",
+        "hopeful",
+        "inspiring"
+      ],
+      "energy": 0.45,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Romantic Inspiration",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "shining-stars",
+      "file": "shining-stars.m4a",
+      "title": "Shining Stars",
+      "moods": [
+        "reflective",
+        "warm",
+        "hopeful"
+      ],
+      "energy": 0.35,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Shining Stars",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "wisdom-in-the-sun",
+      "file": "wisdom-in-the-sun.m4a",
+      "title": "Wisdom in the Sun",
+      "moods": [
+        "calm",
+        "warm",
+        "reflective"
+      ],
+      "energy": 0.25,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Wisdom in the Sun",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "connecting-rainbows",
+      "file": "connecting-rainbows.m4a",
+      "title": "Connecting Rainbows",
+      "moods": [
+        "calm",
+        "reflective",
+        "warm"
+      ],
+      "energy": 0.25,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Connecting Rainbows",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "painting-room",
+      "file": "painting-room.m4a",
+      "title": "Painting Room",
+      "moods": [
+        "calm",
+        "reflective",
+        "warm"
+      ],
+      "energy": 0.25,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Painting Room",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "pond",
+      "file": "pond.m4a",
+      "title": "Pond",
+      "moods": [
+        "calm",
+        "hopeful",
+        "playful"
+      ],
+      "energy": 0.4,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Pond",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "spring-chicken",
+      "file": "spring-chicken.m4a",
+      "title": "Spring Chicken",
+      "moods": [
+        "playful",
+        "happy",
+        "funny"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Spring Chicken",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "going-bananas",
+      "file": "going-bananas.m4a",
+      "title": "Going Bananas",
+      "moods": [
+        "playful",
+        "happy",
+        "funny"
+      ],
+      "energy": 0.7,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Going Bananas",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "managing-mischief",
+      "file": "managing-mischief.m4a",
+      "title": "Managing Mischief",
+      "moods": [
+        "playful",
+        "funny"
+      ],
+      "energy": 0.5,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Bryan Teoh, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Managing Mischief",
+        "artist": "Bryan Teoh",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "barnville",
+      "file": "barnville.m4a",
+      "title": "Barnville",
+      "moods": [
+        "funny",
+        "playful"
+      ],
+      "energy": 0.55,
+      "bpm": 120.0,
+      "beat_offset_ms": 15,
+      "duration_ms": 101392,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Barnville",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "rush",
+      "file": "rush.m4a",
+      "title": "Rush",
+      "moods": [
+        "funny",
+        "energetic",
+        "playful"
+      ],
+      "energy": 0.8,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Rush",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "vintage-party",
+      "file": "vintage-party.m4a",
+      "title": "Vintage Party",
+      "moods": [
+        "happy",
+        "playful",
+        "funny"
+      ],
+      "energy": 0.65,
+      "bpm": 150.0,
+      "beat_offset_ms": 3,
+      "duration_ms": 74832,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Vintage Party",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "heroic-adventure",
+      "file": "heroic-adventure.m4a",
+      "title": "Heroic Adventure",
+      "moods": [
+        "epic",
+        "inspiring",
+        "hopeful"
+      ],
+      "energy": 0.85,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Heroic Adventure",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "kings-trailer",
+      "file": "kings-trailer.m4a",
+      "title": "Kings Trailer",
+      "moods": [
+        "epic",
+        "inspiring",
+        "dramatic"
+      ],
+      "energy": 0.9,
+      "beat_offset_ms": 0,
+      "duration_ms": 100000,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Kings Trailer",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "new-hero-in-town",
+      "file": "new-hero-in-town.m4a",
+      "title": "New Hero in Town",
+      "moods": [
+        "epic",
+        "dramatic"
+      ],
+      "energy": 0.85,
+      "beat_offset_ms": 0,
+      "duration_ms": 56175,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "New Hero in Town",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "the-drama",
+      "file": "the-drama.m4a",
+      "title": "The Drama",
+      "moods": [
+        "tense",
+        "dramatic",
+        "suspense"
+      ],
+      "energy": 0.5,
+      "beat_offset_ms": 0,
+      "duration_ms": 96778,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "The Drama",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "beginning-of-conflict",
+      "file": "beginning-of-conflict.m4a",
+      "title": "Beginning of Conflict",
+      "moods": [
+        "tense",
+        "suspense",
+        "dramatic"
+      ],
+      "energy": 0.55,
+      "beat_offset_ms": 0,
+      "duration_ms": 99013,
+      "loopable": false,
+      "license": "CC0-1.0, Rafael Krux, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Beginning of Conflict",
+        "artist": "Rafael Krux",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
+      "id": "gothamlicious",
+      "file": "gothamlicious.m4a",
+      "title": "Gothamlicious",
+      "moods": [
+        "tense",
+        "dark",
+        "dramatic"
+      ],
+      "energy": 0.6,
+      "beat_offset_ms": 0,
+      "duration_ms": 48002,
+      "loopable": false,
+      "license": "CC0-1.0, Kevin MacLeod, FreePD.com, https://archive.org/details/freepd",
+      "credit": {
+        "title": "Gothamlicious",
+        "artist": "Kevin MacLeod",
+        "page": "https://archive.org/details/freepd",
+        "license": "CC0-1.0"
+      },
+      "how_made": "scripts/make-music-library-freepd.py from the FreePD.com file: 44.1 kHz stereo, -18 LUFS, peaks limited to -3 dBFS, at most 100 s, AAC 128 kb/s"
+    },
+    {
       "id": "calm-drift",
       "file": "calm-drift.m4a",
       "title": "Calm Drift",
-      "moods": ["calm", "reflective", "ambient"],
+      "moods": [
+        "calm",
+        "reflective",
+        "ambient"
+      ],
       "energy": 0.15,
       "bpm": 75,
       "beat_offset_ms": 0,
@@ -130,7 +1238,11 @@
       "id": "warm-hearth",
       "file": "warm-hearth.m4a",
       "title": "Warm Hearth",
-      "moods": ["warm", "calm", "hopeful"],
+      "moods": [
+        "warm",
+        "calm",
+        "hopeful"
+      ],
       "energy": 0.35,
       "bpm": 80,
       "beat_offset_ms": 0,
@@ -144,7 +1256,11 @@
       "id": "tense-pulse",
       "file": "tense-pulse.m4a",
       "title": "Tense Pulse",
-      "moods": ["tense", "suspense", "dark"],
+      "moods": [
+        "tense",
+        "suspense",
+        "dark"
+      ],
       "energy": 0.55,
       "bpm": 90,
       "beat_offset_ms": 0,
@@ -158,7 +1274,11 @@
       "id": "playful-hop",
       "file": "playful-hop.m4a",
       "title": "Playful Hop",
-      "moods": ["playful", "upbeat", "happy"],
+      "moods": [
+        "playful",
+        "upbeat",
+        "happy"
+      ],
       "energy": 0.65,
       "bpm": 128,
       "beat_offset_ms": 0,
@@ -172,7 +1292,11 @@
       "id": "upbeat-sunny",
       "file": "upbeat-sunny.m4a",
       "title": "Upbeat Sunny",
-      "moods": ["upbeat", "happy", "energetic"],
+      "moods": [
+        "upbeat",
+        "happy",
+        "energetic"
+      ],
       "energy": 0.75,
       "bpm": 120,
       "beat_offset_ms": 0,
@@ -186,7 +1310,11 @@
       "id": "epic-rise",
       "file": "epic-rise.m4a",
       "title": "Epic Rise",
-      "moods": ["epic", "inspiring", "dramatic"],
+      "moods": [
+        "epic",
+        "inspiring",
+        "dramatic"
+      ],
       "energy": 0.9,
       "bpm": 100,
       "beat_offset_ms": 0,

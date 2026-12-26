@@ -872,6 +872,15 @@ export const createFakeApi = (options: FakeOptions = {}): StudioApi => {
       p.assets = [...p.assets, added];
       return { source: photo.thumb, path, id: added.id, reused: false };
     },
+    addLibrarySong: async (dir, id) => {
+      const p = find(dir);
+      const path = `assets/music/library/${id}.m4a`;
+      const existing = p.assets.find((a) => a.path === path);
+      if (existing) return { source: path, path, id: existing.id, reused: true };
+      const added = asset(path, 1_650_000, { file: `/${path}`, modifiedMs: Date.now() });
+      p.assets = [...p.assets, added];
+      return { source: path, path, id: added.id, reused: false };
+    },
     stockStatus: async () => ({ pexels: true, pixabay: true }),
     stockSearch: async (q) => fakeStock(q),
     stockImport: async (dir, item) => {

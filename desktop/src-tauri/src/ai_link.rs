@@ -57,7 +57,7 @@ fn animation(id: &str) -> Option<&'static Value> {
 
 /// The guide with the animations there are.
 pub fn guide() -> String {
-    let mut out = include_str!("ai_guide.md").to_string();
+    let mut out = include_str!("ai_guide.md").replace("{SONGS}", &crate::music::songs_told(&crate::assets::public_dir()));
     for a in animations() {
         let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
         let slots = |k: &str| a[k].as_array().into_iter().flatten().enumerate().map(|(n, x)| match x["max"].as_u64() {
@@ -95,7 +95,7 @@ pub fn tools() -> Value {
         tool("read_video", "Read a video", "A video's storyboard as it is now, its files, about how long it is, what is not recorded yet and what that costs.", json!({"video": video}), &["video"], true),
         tool("change_storyboard", "Change the storyboard", "Changes only what is named. A shot of `shots` needs its `id` and the fields that change. `undo_change` takes it back.", json!({"video": video, "title": {"type": "string"}, "narrator": {"type": "string"}, "mood": {"type": "string"}, "characters": characters, "shots": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}, "add": {"type": "array", "items": {"type": "object", "properties": {"after": {"type": "string", "description": "the id of the shot before it, \"\" for the beginning"}, "shot": shot}, "required": ["after", "shot"]}}, "remove": {"type": "array", "items": {"type": "string"}}, "order": {"type": "array", "items": {"type": "string"}, "description": "every shot's id in the new order"}}), &["video"], false),
         tool("undo_change", "Undo the last change", "Back to the storyboard before the last change.", json!({"video": video}), &["video"], false),
-        tool("set_music", "Choose the music", "The user's own song (its file); the cuts then fall on its beat. An empty `file` goes back to music by mood.", json!({"video": video, "file": {"type": "string"}}), &["video", "file"], false),
+        tool("set_music", "Choose the music", "A song of Vimmer's (`song`, an id from the guide) or the user's own (`file`); the cuts then fall on its beat. With neither, Vimmer chooses by mood again.", json!({"video": video, "song": {"type": "string"}, "file": {"type": "string"}}), &["video"], false),
         tool("ask_for_voices", "Ask the user for the studio voices", "Opens the video in Vimmer, where the user sees the price of recording its lines with studio voices and agrees or not. Waits for them. Nothing is paid by this call.", json!({"video": video}), &["video"], false),
         tool("check_voices", "Listen to the voices", "What is really heard in each recorded line, recognised on this computer, beside the line as written.", json!({"video": video}), &["video"], true),
         tool("make_video", "Make the film", "Puts the storyboard together and makes the video file, on this computer, free. Takes some minutes.", json!({"video": video}), &["video"], false),
@@ -851,7 +851,7 @@ fn run_tool(app: &AppHandle, tool: &str, args: &Value) -> Outcome {
             written(&dir)?;
             let h = crate::drama::helper()?;
             let now = crate::drama::view(&h, &dir)?["drama"].take();
-            let next = if tool == "set_music" { with_song(&studio, &dir, now, &word("file"))? } else { changed(&now, args, &files_of(&dir))? };
+            let next = if tool == "set_music" { with_song(&studio, &dir, now, &word("song"), &word("file"))? } else { changed(&now, args, &files_of(&dir))? };
             let v = crate::drama::take(&h, &dir, &next.to_string(), next["language"].as_str().unwrap_or("zh"), next["model"].as_str().unwrap_or("kling"))?;
             tell(&dir);
             Ok(say(&v, &dir))
@@ -919,13 +919,18 @@ fn run_tool(app: &AppHandle, tool: &str, args: &Value) -> Outcome {
     }
 }
 
-fn with_song(studio: &Studio, dir: &Path, mut d: Value, file: &str) -> Result<Value, String> {
-    if file.is_empty() {
+fn with_song(studio: &Studio, dir: &Path, mut d: Value, song: &str, file: &str) -> Result<Value, String> {
+    if song.is_empty() && file.is_empty() {
         d.as_object_mut().map(|o| o.remove("music"));
         return Ok(d);
     }
-    let got = studio.import_assets(&dir.display().to_string(), &[file.to_string()])?;
-    let song = &got.first().ok_or("The song could not be brought in.")?.path;
+    let project = dir.display().to_string();
+    let song = &if song.is_empty() {
+        studio.import_assets(&project, &[file.to_string()])?.into_iter().next().ok_or("The song could not be brought in.")?
+    } else {
+        crate::music::add_song(studio, &crate::assets::public_dir(), &project, song)?
+    }
+    .path;
     let b = vimmer_media::detect_beats_cached(&crate::prefs::ffmpeg(), &dir.join(song), &crate::assets::public_dir().join("generated/beats")).map_err(|e| format!("The song cannot be read: {e}"))?;
     // Without clear beats it only plays.
     let (bpm, first) = if b.confidence >= vimmer_media::LOW_CONFIDENCE && b.bpm > 0.0 { even_beat(b.bpm, b.beats_ms.get(b.downbeat..).unwrap_or_default()) } else { (0.0, 0.0) };

@@ -88,13 +88,6 @@ def told(d, files, folder, end):
     return [*head, {"type": "text", "text": text}]
 
 
-def again(message, more):
-    """The message with something added at its end."""
-    if isinstance(message, str):
-        return message + more
-    return [*message[:-1], {"type": "text", "text": message[-1]["text"] + more}]
-
-
 def run(req, writer_prompt, change_prompt, client_factory=gs.make_client):
     d, change = req.get("drama"), str(req.get("change") or "").strip()
     if not isinstance(d, dict) or not d.get("shots"):
@@ -130,7 +123,7 @@ def run(req, writer_prompt, change_prompt, client_factory=gs.make_client):
             return result
         except (ds.Problem, ValueError, TypeError, AttributeError, KeyError) as e:
             why = str(e) or type(e).__name__
-            said = again(said, f"\n\nYour last reply could not be used: {why} Reply again, complete and corrected. It was:\n{text}")
+            said = wd.again(said, f"\n\nYour last reply could not be used: {why} Reply again, complete and corrected. It was:\n{text}")
     raise gs.Failure("invalid", f"The change could not be used: {why}", spent, req["model"], None)
 
 

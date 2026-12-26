@@ -2,7 +2,8 @@
 """Ask the AI for a storyboard: a short video whose shots are filmed, drawn or text, spoken by the
 people in it or a narrator.
 
-Used by the desktop app (the box on its home screen). One run makes one request and prints one JSON object:
+Used by the desktop app (the box on its home screen). One run makes one request, a second one when
+the reply cannot be used, and prints one JSON object:
 
     {"ok": true, "reply_json": "{\"title\": ...}", "model": "...", "usage": {...}, ...}
     {"ok": false, "error": {"kind": "...", "message": "..."}, "usage": {...} | null, ...}
@@ -27,6 +28,7 @@ import base64
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Run with `python -I`, so the script directory is not on sys.path by default.
@@ -34,6 +36,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import drama_animate as da  # noqa: E402
+import drama_shots as ds  # noqa: E402
 import generate_storyboard as gs  # noqa: E402
 
 DEFAULT_PROMPT_FILE = os.path.join(HERE, "..", "prompts", "drama.md")
@@ -45,6 +48,9 @@ MAX_IMAGES = 90
 MAX_TOKENS = 16000
 # A whole script: up to 60 shots.
 MAX_TOKENS_FOLLOW = 48000
+# The app waits 900 seconds for both requests together; a second one needs at least this many.
+MAX_SECONDS = 880
+MIN_SECONDS_AGAIN = 90
 
 
 def _obj(props):
@@ -82,7 +88,7 @@ SCHEMA = _obj(
         "characters": {"type": "array", "items": _obj({"id": {"type": "string", "description": "short, lowercase English"}, "name": TEXT, "voice": VOICE, "about": {"type": "string", "description": "in one short sentence, in the dialogue's language, for the user to read"}, "look": TEXT})},
         "props": {"type": "array", "items": _obj({"id": {"type": "string", "description": "short, lowercase English"}, "name": TEXT, "about": {"type": "string", "description": "in one short sentence, in the dialogue's language, for the user to read"}, "look": TEXT})},
         "places": {"type": "array", "items": _obj({"id": {"type": "string", "description": "short, lowercase English"}, "look": TEXT})},
-        "shots": {"type": "array", "items": _obj(SHOT)},
+        "shots": {"type": "array", "minItems": 1, "items": _obj(SHOT)},
     }
 )
 
@@ -113,7 +119,7 @@ def schema(files):
     if not files:
         return SCHEMA
     about = {"type": "array", "items": _obj({"id": TEXT, "about": {"type": "string", "description": "what is seen in this file, in one short sentence, in the dialogue's language"}})}
-    return _obj({"files": about, **SCHEMA["properties"], **with_pictures(SCHEMA["properties"]), "shots": {"type": "array", "items": _obj(with_own(SHOT))}})
+    return _obj({"files": about, **SCHEMA["properties"], **with_pictures(SCHEMA["properties"]), "shots": {"type": "array", "minItems": 1, "items": _obj(with_own(SHOT))}})
 
 
 # What a style means to the writer; the names the user sees are the editor's (studio/styles.ts).
@@ -262,12 +268,49 @@ def rules(file):
         return f.read().split("\n---\n", 1)[-1].strip().replace("{ANIMATIONS}", da.told()) + "\n"
 
 
+def unusable(text, req):
+    """Why the storyboard in a reply cannot be used, or ""."""
+    try:
+        raw = json.loads(text)
+        shots = raw.get("shots") or []
+        if not shots:
+            return "The storyboard has no shots."
+        if len(shots) < 2 and not req.get("follow"):
+            return "The storyboard has only one shot."
+        # In a series people may come from the series, which this helper does not read.
+        if not req.get("series"):
+            model = next(m for m, x in ds.MODELS.items() if req["language"] in x["languages"])
+            ds.tidy(ds.named(raw, req.get("files")), req["language"], model)
+    except (ds.Problem, ValueError, TypeError, AttributeError, KeyError) as e:
+        return str(e) or type(e).__name__
+    return ""
+
+
+def again(message, more):
+    """The message with something added at its end."""
+    if isinstance(message, str):
+        return message + more
+    return [*message[:-1], {"type": "text", "text": message[-1]["text"] + more}]
+
+
 def run(req, prompt_file, client_factory=gs.make_client):
     gs.require_key()
-    system = rules(prompt_file)
-    message = gs.call_api(client_factory(float(req.get("timeout_secs") or 240)), request_params(req, system))
-    result = gs.interpret(message, req["model"])
-    result["reply_json"] = result.pop("storyboard_json")
+    params, began = request_params(req, rules(prompt_file)), time.monotonic()
+    limit, spent = float(req.get("timeout_secs") or 240), None
+    for attempt in range(2):
+        result = gs.interpret(gs.call_api(client_factory(limit), params), req["model"])
+        if spent:
+            result["usage"] = {k: v + (spent.get(k) or 0) if isinstance(v, (int, float)) else v for k, v in result["usage"].items()}
+        spent = result["usage"]
+        text = result.pop("storyboard_json")
+        why = unusable(text, req)
+        limit = min(limit, MAX_SECONDS - (time.monotonic() - began))
+        if not why or limit < MIN_SECONDS_AGAIN:
+            break
+        said = params["messages"][0]["content"]
+        params["messages"] = [{"role": "user", "content": again(said, f"\n\nYour last reply could not be used: {why} Reply again, complete and corrected, with all of its shots. It was:\n{text}")}]
+    # What still does not fit is said by the app, which checks it once more.
+    result["reply_json"] = text
     return result
 
 

@@ -712,6 +712,33 @@ class Asking(unittest.TestCase):
         with self.assertRaises(gs.Failure):
             cd.run({"drama": d, "change": "去掉朋友", "model": "claude-opus-5-5"}, wd.DEFAULT_PROMPT_FILE, str(HERE.parent.parent / "prompts/drama_change.md"), lambda t: None)
 
+    def test_a_storyboard_that_cannot_be_used_is_asked_again_once(self):
+        req = {"material": "x", "language": "zh", "seconds": 30, "model": "claude-opus-5-5"}
+        good, empty = script(), {**script(), "shots": []}
+        write = lambda **more: wd.run({**req, **more}, wd.DEFAULT_PROMPT_FILE, lambda t: None)
+        self.ai(good)
+        self.assertEqual((json.loads(write()["reply_json"]), len(self.sent)), (good, 1))
+        self.assertEqual(self.sent[0]["output_config"]["format"]["schema"]["properties"]["shots"]["minItems"], 1)
+        self.assertEqual(wd.schema([{}])["properties"]["shots"]["minItems"], 1)
+        # No shots, a single one, someone who does not exist: once more, with the reason.
+        ghost = {**good, "characters": []}
+        for bad, why in ((empty, "has no shots"), ({**good, "shots": good["shots"][:1]}, "only one shot"), (ghost, "does not exist")):
+            self.sent.clear()
+            self.ai(bad, good)
+            r = write()
+            self.assertEqual((json.loads(r["reply_json"]), r["usage"]["input_tokens"], len(self.sent)), (good, 2000, 2), why)
+            self.assertIn(why, self.sent[1]["messages"][0]["content"])
+        # Never a third time; the app says what is wrong.
+        self.sent.clear()
+        self.ai(empty, empty, good)
+        self.assertEqual((json.loads(write()["reply_json"])["shots"], len(self.sent)), ([], 2))
+        # A script of one shot is one; in a series people may come from the series.
+        self.sent.clear()
+        self.ai({**good, "shots": good["shots"][:1]}, ghost)
+        write(follow=True)
+        write(series={"name": "s"})
+        self.assertEqual(len(self.sent), 2)
+
     def test_a_look_says_what_is_wrong_and_how_to_draw_it(self):
         import check_drama as ck
 

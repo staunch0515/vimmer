@@ -40,5 +40,10 @@ Voices (studio, recorded for a small price after the user agrees; until then a f
 - en: `sm_david_en`, `sm_grant_en` (men), `sf_grace_en`, `sf_rachel_en` (women)
 - ja: `sm_takumi_ja`, `sm_kaito_ja` (men), `sf_haruka_ja`, `sf_nanami_ja` (women)
 
+## The music
+
+By itself Vimmer plays a song that fits `mood`. To choose one, call `set_music` with its `song` id; all are free to use in any ad. You cannot hear them: go by the words, offer the user two or three, and let them listen in Vimmer (Storyboard, Music, "Choose…"). `file` is for a song of the user's own.
+
+{SONGS}
 ## The animations
 

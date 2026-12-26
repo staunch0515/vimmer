@@ -189,17 +189,17 @@ impl Look {
 ///
 /// | moods | preset |
 /// |---|---|
-/// | warm, hopeful, romantic, nostalgic | warm |
+/// | warm, hopeful, romantic, nostalgic, jazzy | warm |
 /// | calm, reflective, ambient | vintage |
 /// | tense, suspense, dark, mysterious, sad | moody |
-/// | happy, playful, upbeat, energetic, fun | vivid |
+/// | happy, playful, upbeat, energetic, fun, funny, funky, cool | vivid |
 /// | epic, dramatic, inspiring, tech, corporate, futuristic | tech_blue |
 pub fn preset_for_mood(mood: &str) -> &'static str {
     match mood.trim().to_lowercase().as_str() {
-        "warm" | "hopeful" | "romantic" | "nostalgic" => "warm",
+        "warm" | "hopeful" | "romantic" | "nostalgic" | "jazzy" => "warm",
         "calm" | "reflective" | "ambient" => "vintage",
         "tense" | "suspense" | "dark" | "mysterious" | "sad" => "moody",
-        "happy" | "playful" | "upbeat" | "energetic" | "fun" => "vivid",
+        "happy" | "playful" | "upbeat" | "energetic" | "fun" | "funny" | "funky" | "cool" => "vivid",
         "epic" | "dramatic" | "inspiring" | "tech" | "corporate" | "futuristic" => "tech_blue",
         _ => "none",
     }

@@ -150,6 +150,7 @@ const ASSET_MS: &[(&str, u64)] = &[
     ("assets/music/library/calm-drift.m4a", 51_200),
     ("assets/music/library/epic-rise.m4a", 48_000),
     ("assets/music/library/happy-clappy-loop.m4a", 17_441),
+    ("assets/music/library/inspiration.m4a", 100_000),
     ("assets/music/library/overdrive.m4a", 81_231),
     ("assets/music/library/playful-hop.m4a", 45_000),
     ("assets/music/library/tense-pulse.m4a", 42_667),

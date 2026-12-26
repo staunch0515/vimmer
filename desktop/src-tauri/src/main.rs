@@ -105,6 +105,7 @@ fn main() {
             beats::detect_beats,
             music::music_library,
             music::music_pick,
+            music::music_library_add,
             narration::listen_narration,
             recording::save_recording,
             align::align_scenes,

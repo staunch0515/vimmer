@@ -14,6 +14,8 @@ export type LibraryTrack = {
   duration_ms: number | null;
   loopable: boolean;
   license: string;
+  /** Synthesized, plays only when no real song fits: not offered. */
+  placeholder?: boolean;
 };
 
 export type MusicLibrary = { moods: string[]; main_moods: string[]; tracks: LibraryTrack[]; missing: string[] };

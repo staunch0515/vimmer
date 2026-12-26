@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, TryLockError};
 use std::time::Duration;
 
 use crate::process::{run_limited, Limits};
@@ -329,7 +330,9 @@ impl KokoroSpeech {
 
     /// Synthesizes every item in one helper run, then converts each clip to 48 kHz stereo.
     /// `work_dir` holds the batch file. Returns the helper's warnings. The run is killed when
-    /// `limits` say so; a cancel returns [`MediaError::Cancelled`].
+    /// `limits` say so; a cancel returns [`MediaError::Cancelled`]. One run goes on at a time in
+    /// this process: the temporary files are named after the clips, and two runs often want the
+    /// same ones. A clip another run wrote meanwhile is not made again.
     pub fn synthesize_batch(
         &self,
         items: &[KokoroItem],
@@ -339,15 +342,36 @@ impl KokoroSpeech {
         if items.is_empty() {
             return Ok(Vec::new());
         }
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let there: Vec<bool> = items.iter().map(|i| i.out.is_file()).collect();
+        let _turn = loop {
+            match ONE_AT_A_TIME.try_lock() {
+                Ok(turn) => break turn,
+                Err(TryLockError::Poisoned(p)) => break p.into_inner(),
+                Err(TryLockError::WouldBlock) if (limits.cancelled)() => {
+                    return Err(MediaError::Cancelled)
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        let items: Vec<KokoroItem> = items
+            .iter()
+            .zip(there)
+            .filter(|(i, there)| *there || !i.out.is_file())
+            .map(|(i, _)| i.clone())
+            .collect();
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
         self.write_script()?;
         fs::create_dir_all(work_dir)?;
-        for item in items {
+        for item in &items {
             if let Some(dir) = item.out.parent() {
                 fs::create_dir_all(dir)?;
             }
         }
         let batch = work_dir.join("kokoro-batch.json");
-        fs::write(&batch, batch_json(items))?;
+        fs::write(&batch, batch_json(&items))?;
         let output = run_limited(self.command(&batch), limits);
         let _ = fs::remove_file(&batch);
         let output = output?;
@@ -365,7 +389,7 @@ impl KokoroSpeech {
             .collect();
 
         let convert_limits = limits.with_timeout(CONVERT_TIMEOUT);
-        for item in items {
+        for item in &items {
             let raw = item.raw_path();
             if !raw.is_file() {
                 return Err(MediaError::Speech(format!(
@@ -764,6 +788,32 @@ cp "$in" "$out"
         let seen = fs::read_to_string(dir.join("batch-seen.json")).unwrap();
         assert!(seen.contains("西安钟楼") && seen.contains("桜です"));
         assert!(!dir.join("work/kokoro-batch.json").exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_runs_for_the_same_clips_do_not_get_in_each_others_way() {
+        let dir = temp_dir("twice");
+        let slow = format!("echo x >> \"{}\"\nsleep 0.3\n{FAKE_PYTHON}", dir.join("runs").display());
+        let engine = fake_engine(&dir, &slow);
+        let items = [item(&dir, "你好", "a.wav"), item(&dir, "再见", "b.wav")];
+        std::thread::scope(|s| {
+            let runs: Vec<_> = (0..3)
+                .map(|n| {
+                    let (engine, items, work) = (&engine, &items, dir.join(format!("work-{n}")));
+                    s.spawn(move || engine.synthesize_batch(items, &work, &Limits::none()))
+                })
+                .collect();
+            for r in runs {
+                r.join().unwrap().unwrap();
+            }
+        });
+        for it in &items {
+            assert_eq!(fs::read(&it.out).unwrap(), b"RIFF");
+            assert!(!it.raw_path().exists());
+        }
+        // What the first run made is used by the others.
+        assert_eq!(fs::read_to_string(dir.join("runs")).unwrap().lines().count(), 1);
         let _ = fs::remove_dir_all(dir);
     }
 

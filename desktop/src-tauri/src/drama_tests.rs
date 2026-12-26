@@ -46,6 +46,24 @@ fn a_script_fills_the_empty_project_and_a_bad_one_changes_nothing() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// The AI names the user's files by id; the first check, in a folder of its own, knows them too.
+#[test]
+fn a_first_script_with_the_users_pictures_is_taken() {
+    let Some(h) = helper_here() else { return };
+    let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-own", std::process::id()));
+    let dir = PathBuf::from(new_project(&studio_in(&tmp), None, "portrait").unwrap().dir);
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/shop.jpg"), b"x").unwrap();
+    std::fs::write(dir.join("drama/files.json"), r#"[{"id":"file-1","file":"assets/shop.jpg","kind":"image","name":"shop.jpg","about":"","width":512,"height":512,"frames":[]}]"#).unwrap();
+    let mut script: Value = serde_json::from_str(SCRIPT).unwrap();
+    script["files"] = json!([{"id": "file-1", "about": "The shop."}]);
+    script["shots"].as_array_mut().unwrap().push(json!({"see": "own", "own": "file-1", "seconds": 3, "about": "The shop"}));
+    let v = create(&h, &dir, &tmp.join("work"), &script.to_string(), "zh", "kling", &json!({})).unwrap();
+    assert_eq!(v["drama"]["shots"][2]["own"], "assets/shop.jpg");
+    assert!(std::fs::read_to_string(dir.join("drama/files.json")).unwrap().contains("The shop."));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn a_timeline_saved_by_the_editor_is_read_by_paths() {
     let tmp = std::env::temp_dir().join(format!("vimmer-drama-{}-i", std::process::id()));

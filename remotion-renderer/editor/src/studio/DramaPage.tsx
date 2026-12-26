@@ -19,6 +19,7 @@ import { evenBeat, NARRATOR, adviseLater, animatedAs, asFilmed, canFilmAlone, ce
 import { keepItems, keepText } from "./draft";
 import { formatUsd } from "./format";
 import type { AssetInfo } from "./types";
+import { MusicList } from "./MusicList";
 import { PlanBox } from "./PlanBox";
 import { VersionsPage } from "./VersionsPage";
 import { VideoStrip, type Watching } from "./VideoStrip";
@@ -161,6 +162,8 @@ export const DramaPage = (p: Props) => {
   const [request, setRequest] = useState<PlanRequest | null>(null);
   /** The shot whose panel is open; the people instead of the shots; the project's files. */
   const [picked, setPicked] = useState<string | null>(null);
+  /** Vimmer's songs are listed under Music. */
+  const [songs, setSongs] = useState(false);
   const [tab, setTab] = useState<"shots" | "people" | "versions">("shots");
   const people = tab === "people";
   /** The project's files, as the panel on the left read them. */
@@ -708,8 +711,10 @@ export const DramaPage = (p: Props) => {
       </div>
     );
   };
-  const playSong = (file: string) =>
+  const playSong = (song: string | (() => Promise<string>)) =>
     attempt("open", async () => {
+      const file = typeof song === "string" ? song : await song();
+      if (typeof song !== "string") p.onFiles();
       // Without clear beats it only plays.
       const b = await detectBeats(file).catch(() => null);
       const sure = b && !("error" in b) && !b.low_confidence && b.bpm > 0;
@@ -1271,10 +1276,12 @@ export const DramaPage = (p: Props) => {
                 <div className="field" data-drama-music={draft.music?.file ?? ""}>
                   <span className="field-label">Music</span>
                   {draft.music ? <span className="small-text">{nameOfFile(draft.music.file)}{draft.music.bpm ? <span className="dim"> · {Math.round(draft.music.bpm)} beats a minute; animations change on the beat</span> : null}</span> : <span className="dim small-text">{`Vimmer plays one that fits (${draft.mood}).`}</span>}
-                  {!draft.music && <span className="dim small-text">Your own song: click it under Assets.</span>}
                   <div className="st-row">
+                    <button type="button" className="btn small" aria-expanded={songs} data-drama-songs onClick={() => setSongs(!songs)}>{songs ? "Close the list" : "Choose…"}</button>
                     {draft.music && <button type="button" className="btn small ghost" disabled={locked || dirty} onClick={() => { const { music: _m, ...rest } = board.drama; void save(rest); }}>Take it out</button>}
                   </div>
+                  {songs && <MusicList mood={draft.mood} now={draft.music?.file ?? null} locked={locked || dirty} audioUrl={p.audioUrl} onUse={(t) => void playSong(async () => (await api.addLibrarySong(dir, t.id)).path)} />}
+                  {(songs || !draft.music) && <span className="dim small-text">Your own song: click it under Assets.</span>}
                 </div>
                 <FalKey saved={hasKey} onSaved={setHasKey} />
                 {board.material && <details data-drama-source><summary className="dim">Your text</summary><p className="drama-material">{board.material}</p></details>}

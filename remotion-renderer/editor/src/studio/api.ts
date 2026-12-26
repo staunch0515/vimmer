@@ -142,6 +142,8 @@ export interface StudioApi {
   libraryPhotos(): Promise<LibraryPhoto[]>;
   /** Copies one of them into the project (as an import). */
   addLibraryPhoto(dir: string, id: string): Promise<ImportedAsset>;
+  /** Brings a song of Vimmer's music into the project. */
+  addLibrarySong(dir: string, id: string): Promise<ImportedAsset>;
   /** Which stock libraries have a key. */
   stockStatus(): Promise<StockStatus>;
   /** A page of stock results (cached for a day by the shell). */
@@ -293,6 +295,7 @@ export const tauriApi: StudioApi = {
   importAssets: (dir, sources) => invoke("import_assets", { dir, sources }),
   libraryPhotos: () => invoke("photo_library"),
   addLibraryPhoto: (dir, id) => invoke("photo_library_add", { dir, id }),
+  addLibrarySong: (dir, id) => invoke("music_library_add", { dir, id }),
   stockStatus: () => invoke("stock_status"),
   stockSearch: (query) => invoke("stock_search", { query }),
   stockImport: (dir, item) => invoke("stock_import", { dir, item }),

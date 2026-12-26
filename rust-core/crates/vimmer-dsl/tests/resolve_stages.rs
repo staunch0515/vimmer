@@ -70,6 +70,7 @@ const ASSET_MS: &[(&str, u64)] = &[
     ("assets/pad-loop.m4a", 8_000),
     ("assets/music/beat-120bpm.m4a", 20_000),
     ("assets/music/library/happy-clappy-loop.m4a", 17_441),
+    ("assets/music/library/inspiration.m4a", 100_000),
 ];
 
 /// `FAKE_FFPROBE`: clip lengths and whether they have sound.

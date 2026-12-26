@@ -151,6 +151,11 @@ pub fn create_in(h: &LlmHelper, dir: &Path, work: &Path, script: &str, language:
     let series = series.map(|s| s.to_string_lossy().into_owned());
     let of_series: Vec<&str> = series.iter().flat_map(|s| ["--series", s.as_str()]).collect();
     std::fs::create_dir_all(work).map_err(|e| format!("Could not make the folder {}: {e}", work.display()))?;
+    // Checked where nothing is yet, but with the list of the user's files: the script names them.
+    let files = dir.join("drama/files.json");
+    if files.is_file() {
+        std::fs::create_dir_all(work.join("drama")).and_then(|()| std::fs::copy(&files, work.join("drama/files.json"))).map_err(|e| format!("Could not read the list of your files: {e}"))?;
+    }
     let checked = ask(h, "take", work, &[&["--language", language, "--model", model], of_series.as_slice()].concat(), Some(script));
     let _ = std::fs::remove_dir_all(work);
     let title = checked?["drama"]["title"].as_str().unwrap_or(NEW_NAME).to_string();

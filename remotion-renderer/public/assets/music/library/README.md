@@ -4,8 +4,8 @@ Background music chosen by mood: a timeline says `"music": {"pick": {"mood": "ca
 render picks a track from this folder (see the main README, "Music library"). `library.json`
 lists the tracks; `vimmer music list` prints them.
 
-There are two kinds of tracks: six real tracks (CC0, from OpenGameArt) and six synthesized
-placeholders. A pick prefers real tracks: a placeholder plays only when no real track has the
+There are two kinds of tracks: real ones (all CC0: six from OpenGameArt, 49 from FreePD.com) and
+six synthesized placeholders. A pick prefers real tracks: a placeholder plays only when no real track has the
 mood (`ambient`) or every real one is excluded.
 
 ## Real tracks
@@ -103,6 +103,71 @@ twice in a row: the sample at the join is predicted from the two before it withi
 where the median prediction error elsewhere is 198, and the 2 ms high-frequency (above 6 kHz)
 window at the join is -52.6 dBFS against a median window of -47.6 dBFS; the next clap starts
 6 ms later.
+
+## Tracks from FreePD.com
+
+49 tracks, all CC0 1.0. FreePD.com closed in 2025; its pages, kept by
+<https://web.archive.org/web/20250106221458/https://freepd.com/upbeat.php>, say "This music is all
+licensed CC0 1.0 Universal Public Domain Dedication". The files are the copies in
+<https://archive.org/details/freepd>. Nobody has to be credited; the authors are named here and in
+`library.json` all the same.
+
+[`scripts/make-music-library-freepd.py`](../../../../scripts/make-music-library-freepd.py) makes
+them, from the list in `scripts/freepd-tracks.json`: -18 LUFS like the others, silence at the start
+cut, at most 100 s with a fade at the end. Moods and energy come from the description on each
+track's page, not from listening. A `bpm` is set only where every beat found lies on one even grid.
+
+| id | artist | moods | energy | bpm | length |
+| --- | --- | --- | --- | --- | --- |
+| `advertime` | Rafael Krux | happy, upbeat, hopeful | 0.60 | - | 100 s |
+| `ukulele-song` | Rafael Krux | happy, upbeat, playful | 0.60 | - | 100 s |
+| `happy-whistling-ukulele` | Rafael Krux | happy, playful, upbeat | 0.60 | 129.99 | 100 s |
+| `inspiration` | Rafael Krux | hopeful, inspiring, upbeat | 0.60 | 120.0 | 100 s |
+| `and-just-like-that` | Bryan Teoh | playful, happy, upbeat | 0.65 | - | 100 s |
+| `from-page-to-practice` | Bryan Teoh | hopeful, inspiring, warm | 0.55 | 80.01 | 100 s |
+| `inventing-flight` | Bryan Teoh | hopeful, inspiring, upbeat | 0.60 | - | 100 s |
+| `funshine` | Kevin MacLeod | happy, playful, upbeat | 0.65 | - | 100 s |
+| `pickled-pink` | Kevin MacLeod | happy, warm, playful | 0.50 | - | 100 s |
+| `city-sunshine` | Kevin MacLeod | upbeat, happy, energetic | 0.70 | - | 100 s |
+| `still-pickin` | Kevin MacLeod | upbeat, happy, energetic | 0.75 | - | 100 s |
+| `motions` | Rafael Krux | hopeful, inspiring, reflective | 0.45 | - | 100 s |
+| `limit-70` | Kevin MacLeod | upbeat, energetic, cool | 0.70 | - | 100 s |
+| `energizing` | Kevin MacLeod | hopeful, upbeat, energetic | 0.60 | - | 100 s |
+| `adding-the-sun` | Kevin MacLeod | upbeat, energetic, inspiring | 0.70 | - | 100 s |
+| `arpent` | Kevin MacLeod | upbeat, inspiring, cool | 0.65 | - | 100 s |
+| `meditating-beat` | Kevin MacLeod | calm, cool, upbeat | 0.45 | - | 100 s |
+| `goodnightmare` | Kevin MacLeod | cool, upbeat, energetic | 0.65 | 130.0 | 100 s |
+| `funky-energy-loop` | Kevin MacLeod | cool, upbeat, funky | 0.65 | - | 100 s |
+| `hold-on-a-sec` | Bryan Teoh | funky, cool, upbeat | 0.70 | - | 100 s |
+| `groovin` | Brian Boyko | funky, cool, jazzy | 0.65 | - | 100 s |
+| `patron-saint-of-heists` | Bryan Teoh | cool, funky, jazzy | 0.60 | - | 100 s |
+| `gotta-keep-on-movin` | Bryan Teoh | energetic, funky, upbeat | 0.80 | - | 100 s |
+| `martini-sunset` | Anonymous | warm, jazzy, calm | 0.40 | - | 100 s |
+| `flutey-jazz` | Kevin MacLeod | jazzy, warm, calm | 0.40 | - | 100 s |
+| `study-and-relax` | Kevin MacLeod | calm, warm, cool | 0.30 | - | 100 s |
+| `slice-of-life` | Bryan Teoh | warm, happy, playful | 0.45 | 72.5 | 100 s |
+| `champ-de-tournesol` | Komiku | warm, hopeful, romantic | 0.35 | - | 100 s |
+| `la-citadelle` | Komiku | warm, inspiring, calm | 0.45 | - | 100 s |
+| `lovely-piano-song` | Rafael Krux | romantic, reflective, calm | 0.25 | - | 96 s |
+| `nostalgic-piano` | Rafael Krux | reflective, romantic, calm | 0.20 | - | 100 s |
+| `romantic-inspiration` | Rafael Krux | romantic, hopeful, inspiring | 0.45 | - | 100 s |
+| `shining-stars` | Rafael Krux | reflective, warm, hopeful | 0.35 | - | 100 s |
+| `wisdom-in-the-sun` | Kevin MacLeod | calm, warm, reflective | 0.25 | - | 100 s |
+| `connecting-rainbows` | Kevin MacLeod | calm, reflective, warm | 0.25 | - | 100 s |
+| `painting-room` | Kevin MacLeod | calm, reflective, warm | 0.25 | - | 100 s |
+| `pond` | Rafael Krux | calm, hopeful, playful | 0.40 | - | 100 s |
+| `spring-chicken` | Bryan Teoh | playful, happy, funny | 0.60 | - | 100 s |
+| `going-bananas` | Bryan Teoh | playful, happy, funny | 0.70 | - | 100 s |
+| `managing-mischief` | Bryan Teoh | playful, funny | 0.50 | - | 100 s |
+| `barnville` | Rafael Krux | funny, playful | 0.55 | 120.0 | 101 s |
+| `rush` | Rafael Krux | funny, energetic, playful | 0.80 | - | 100 s |
+| `vintage-party` | Rafael Krux | happy, playful, funny | 0.65 | 150.0 | 75 s |
+| `heroic-adventure` | Rafael Krux | epic, inspiring, hopeful | 0.85 | - | 100 s |
+| `kings-trailer` | Rafael Krux | epic, inspiring, dramatic | 0.90 | - | 100 s |
+| `new-hero-in-town` | Kevin MacLeod | epic, dramatic | 0.85 | - | 56 s |
+| `the-drama` | Rafael Krux | tense, dramatic, suspense | 0.50 | - | 97 s |
+| `beginning-of-conflict` | Rafael Krux | tense, suspense, dramatic | 0.55 | - | 99 s |
+| `gothamlicious` | Kevin MacLeod | tense, dark, dramatic | 0.60 | - | 48 s |
 
 ## Placeholders
 

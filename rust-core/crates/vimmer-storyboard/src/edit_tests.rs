@@ -960,17 +960,24 @@ fn music_file_can_become_a_mood_pick_and_the_mood_can_change() {
     assert!(
         out.warnings
             .iter()
-            .any(|w| w.contains("the render will play `overdrive`")),
+            .any(|w| w.contains("the render will play `")),
         "{:?}",
         out.warnings
     );
+    let library = vimmer_dsl::MusicLibrary::load(&repo_public_dir()).unwrap().0;
+    let real_calm: Vec<&str> = library
+        .tracks
+        .iter()
+        .filter(|t| !t.placeholder && t.moods.iter().any(|m| m == "calm"))
+        .map(|t| t.id.as_str())
+        .collect();
     let out = ok_in_repo(
         &out.timeline,
         json!([{"op": "replace", "path": "/music/pick/mood", "value": "calm"},
-               {"op": "add", "path": "/music/pick/exclude", "value": ["another-august"]}]),
+               {"op": "add", "path": "/music/pick/exclude", "value": real_calm}]),
     )
     .unwrap();
-    // The only real calm track is excluded: the placeholder closest to energy 0.8 plays.
+    // Every real calm track is excluded: the placeholder closest to energy 0.8 plays.
     assert!(
         out.warnings.iter().any(|w| w.contains("`warm-hearth`")),
         "{:?}",

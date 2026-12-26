@@ -610,10 +610,10 @@ before (no extra elements or filters).
 
   | music mood | `auto` preset |
   |---|---|
-  | warm, hopeful, romantic, nostalgic | `warm` |
+  | warm, hopeful, romantic, nostalgic, jazzy | `warm` |
   | calm, reflective, ambient | `vintage` |
   | tense, suspense, dark, mysterious, sad | `moody` |
-  | happy, playful, upbeat, energetic, fun | `vivid` |
+  | happy, playful, upbeat, energetic, fun, funny, funky, cool | `vivid` |
   | epic, dramatic, inspiring, tech, corporate, futuristic | `tech_blue` |
   | anything else, or no mood | `none` |
 

@@ -32,10 +32,10 @@ export const effectiveLook = (defaultLook: Look | null | undefined, own: Look | 
 // ---- Mood -> preset (same table as `preset_for_mood` in look.rs, documented in the README)
 
 const MOOD_PRESETS: Record<string, GradePreset> = {
-  warm: "warm", hopeful: "warm", romantic: "warm", nostalgic: "warm",
+  warm: "warm", hopeful: "warm", romantic: "warm", nostalgic: "warm", jazzy: "warm",
   calm: "vintage", reflective: "vintage", ambient: "vintage",
   tense: "moody", suspense: "moody", dark: "moody", mysterious: "moody", sad: "moody",
-  happy: "vivid", playful: "vivid", upbeat: "vivid", energetic: "vivid", fun: "vivid",
+  happy: "vivid", playful: "vivid", upbeat: "vivid", energetic: "vivid", fun: "vivid", funny: "vivid", funky: "vivid", cool: "vivid",
   epic: "tech_blue", dramatic: "tech_blue", inspiring: "tech_blue", tech: "tech_blue", corporate: "tech_blue", futuristic: "tech_blue",
 };
 
