@@ -41,6 +41,7 @@ import { onAiOpen, type AiOpen } from "./aiLink";
 import { adviseLater, dramaApi } from "./studio/drama";
 import { looksLikeAzureVoice } from "./voices";
 import { DramaPage, type EditorPage } from "./studio/DramaPage";
+import type { Watching } from "./studio/VideoStrip";
 import {
   applyProgress,
   cancelRender,
@@ -175,14 +176,17 @@ export const App = () => {
   const [opening, setOpening] = useState<string | null>(null);
   const [screen, setScreen] = useState<"home" | "editor">(inTauri() && !draft ? "home" : "editor");
   const [project, setProject] = useState<ProjectSummary | null>(null);
-  // A video made from a storyboard has three pages in the editor: its shots (DramaPage.tsx), the
-  // sample (only the preview) and the timeline, both once there are shots (`dramaReady`).
+  // A video made from a storyboard has two pages in the editor: its shots (DramaPage.tsx) and the
+  // video, once there are shots (`dramaReady`): only watched, or with its timeline (Fine-tune).
   const [page, setPage] = useState<EditorPage>("timeline");
   const [dramaReady, setDramaReady] = useState(false);
   const dramaFlush = useRef<(() => Promise<boolean>) | null>(null);
   const dramaGo = useRef<((page: EditorPage) => void) | null>(null);
   const onDramaPage = !!project?.drama && page === "drama";
-  const onSample = !!project?.drama && page === "sample";
+  const watching = !!project?.drama && page === "video";
+  // Where the watched video has its strip of shots and the card of the shot that plays (DramaPage.tsx).
+  const [stripSlot, setStripSlot] = useState<HTMLElement | null>(null);
+  const [cardSlot, setCardSlot] = useState<HTMLElement | null>(null);
   const [assetsKey, setAssetsKey] = useState(0);
   const [rendersKey, setRendersKey] = useState(0);
   // Bumped when the open project's file list changes, so previews resolve the new files.
@@ -489,9 +493,9 @@ export const App = () => {
       playerRef.current?.play();
     }, 50);
   }, [playFromStart, resolved.current, resolved.pending, resolved.error]);
-  // Over the sample only Space works: nothing there is edited.
+  // While the video is watched only Space works: nothing there is edited.
   useEffect(() => {
-    if (!onSample || screen !== "editor") return;
+    if (!watching || screen !== "editor") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.defaultPrevented || (e.target instanceof HTMLElement && e.target.closest("button, input, textarea, select"))) return;
       e.preventDefault();
@@ -499,17 +503,17 @@ export const App = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onSample, screen]);
-  // The sample is opened to be heard: its voices are made at once, then it plays from the start.
+  }, [watching, screen]);
+  // The video is opened to be heard: its voices are made at once, then it plays from the start.
   // Paid voices, which only the timeline can give a scene, wait for the button.
-  const [sampleOpened, setSampleOpened] = useState(false);
+  const [videoOpened, setVideoOpened] = useState(false);
   useEffect(() => {
-    if (!sampleOpened || listenAll.busy || !(resolved.current || (resolved.pending === null && resolved.error))) return;
-    setSampleOpened(false);
+    if (!videoOpened || listenAll.busy || !(resolved.current || (resolved.pending === null && resolved.error))) return;
+    setVideoOpened(false);
     if (timeline.scenes.some((s) => looksLikeAzureVoice(s.narration?.voice))) return;
     if (narratable) void doListenAll();
     else setPlayFromStart(true);
-  }, [sampleOpened, listenAll.busy, resolved.current, resolved.pending, resolved.error]);
+  }, [videoOpened, listenAll.busy, resolved.current, resolved.pending, resolved.error]);
   const doListenAll = async () => {
     setListenAll({ busy: true, error: null, warnings: [] });
     const engine = renderEngine;
@@ -840,8 +844,9 @@ export const App = () => {
       await showProject(await tauriApi.openProject(dir), true);
       if (keptEdits) setEditNote({ text: "The changes are in. What you edited on the timeline is kept.", warn: false });
     }
+    // Back from Fine-tune it stays where it is.
+    if (to === "video" && (build || page !== "timeline")) setVideoOpened(true);
     setPage(to);
-    if (to === "sample") setSampleOpened(true);
   };
 
   /** An AI app made or changed this project and wants the user to see it. */
@@ -851,7 +856,7 @@ export const App = () => {
     else await openProject(await tauriApi.openProject(dir));
     // Once the project is there; not when the user is asked about the one before it.
     window.setTimeout(() => {
-      if (projectRef.current?.dir === dir) void showDramaPage(to === "sample" ? "sample" : "drama", to === "sample").catch((e) => setError(errorText(e)));
+      if (projectRef.current?.dir === dir) void showDramaPage(to === "video" ? "video" : "drama", to === "video").catch((e) => setError(errorText(e)));
     }, 50);
   };
   useEffect(() => {
@@ -1053,6 +1058,20 @@ export const App = () => {
     if (selection.kind === "voiceover") setTab("voice");
   };
 
+  /** The video as it plays, for the strip and the card around it. */
+  const watched = (): Watching => {
+    const at = sceneIndexAt(timeMap, frame);
+    const span = timeMap.spans[at];
+    return {
+      scenes: timeline.scenes.map((s, i) => ({ id: s.id, ms: timeMap.spans[i] ? timeMap.spans[i].endMs - timeMap.spans[i].startMs : s.duration_ms })),
+      at,
+      part: span ? Math.min(1, Math.max(0, (frameToMs(frame, fps) - span.startMs) / Math.max(1, span.endMs - span.startMs))) : 0,
+      onScene: (i) => timeMap.spans[i] && seek(timeMap.spans[i].startFrame),
+      strip: stripSlot,
+      card: cardSlot,
+    };
+  };
+
   const seek = (f: number) => {
     const clamped = Math.max(0, Math.min(f, timeMap.totalFrames - 1));
     playerRef.current?.seekTo(clamped);
@@ -1061,11 +1080,11 @@ export const App = () => {
 
   const doRender = async () => {
     if (!renderSupported()) {
-      setError("Rendering needs the desktop app.");
+      setError("Exporting needs the desktop app.");
       return;
     }
     if (blocking.length > 0) {
-      setError(`Fix ${blocking.length} issue${blocking.length > 1 ? "s" : ""} before rendering.`);
+      setError(`Fix ${blocking.length} issue${blocking.length > 1 ? "s" : ""} before exporting.`);
       return;
     }
     setError(null);
@@ -1478,7 +1497,7 @@ export const App = () => {
         return;
     }
   };
-  actions.current = { run: runCommand, covered: onDramaPage || onSample || prompter || leave !== null || talk !== null || (cut !== null && screen === "editor"), copyText, cutSelected, pasteText: (t) => void pasteText(t) };
+  actions.current = { run: runCommand, covered: onDramaPage || watching || prompter || leave !== null || talk !== null || (cut !== null && screen === "editor"), copyText, cutSelected, pasteText: (t) => void pasteText(t) };
 
   const onAssetDrag = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return;
@@ -1567,7 +1586,8 @@ export const App = () => {
           key={project.dir}
           dir={project.dir}
           page={page}
-          at={onSample ? timeline.scenes[currentSceneIndex()]?.id ?? null : null}
+          at={timeline.scenes[currentSceneIndex()]?.id ?? null}
+          watch={watching ? watched() : null}
           beforeWork={saveBeforeDrama}
           onWritten={onDramaWritten}
           onBuilt={onDramaBuilt}
@@ -1583,7 +1603,7 @@ export const App = () => {
       )}
       <StudioLayout
         hidden={onDramaPage}
-        only={onSample}
+        only={watching}
         left={
           !inTauri() ? undefined : project ? (
             // One panel at a time: beside the storyboard it is that page's.
@@ -1643,6 +1663,7 @@ export const App = () => {
         </div>
       )}
           </div>
+          <div className="stage-view">
           <Preview
             timeline={preview}
             durationInFrames={timeMap.totalFrames}
@@ -1651,8 +1672,8 @@ export const App = () => {
             playbackRate={rate}
             onFrame={onPlayerFrame}
             audioLengths={audioLengths}
-            selectedLayer={selectedLayer}
-            subtitlesSelected={state.selection.kind === "subtitle"}
+            selectedLayer={watching ? null : selectedLayer}
+            subtitlesSelected={!watching && state.selection.kind === "subtitle"}
             onMoveSubtitles={(box) => dispatch({ type: "setSubtitleBox", box })}
             onMoveLayer={(x, y) => {
               if (state.selection.kind !== "layer") return;
@@ -1660,10 +1681,12 @@ export const App = () => {
               dispatch({ type: "patchLayer", sceneIndex, index, patch: { x, y } });
             }}
           />
+          {watching && <div className="video-card-slot" ref={setCardSlot} />}
+          </div>
           <div className="stage-meta">
             <span className="mono">{timecode(frameToMs(frame, fps))}</span>
             <span className="dim mono" data-preview-total>/ <span className="approx" style={{ visibility: timeMap.estimated ? "visible" : "hidden" }}>≈</span>{timecode(timeMap.totalMs)}</span>
-            <span className="dim">frame {frame} of {timeMap.totalFrames}</span>
+            {watching ? <span className="dim">Shot {sceneIndexAt(timeMap, frame) + 1} of {timeline.scenes.length}</span> : <span className="dim">frame {frame} of {timeMap.totalFrames}</span>}
             {resolved.unavailable ? (
               <span className="dim resolve-note" data-resolve-note="unavailable" title={resolved.unavailable}>Previewing at the saved lengths (no timing resolution)</span>
             ) : resolved.error ? (
@@ -1674,10 +1697,12 @@ export const App = () => {
               <span className="dim resolve-note" data-resolve-note="pending">Updating timing…</span>
             ) : null}
             <span className="spacer" />
-            <ProxyToggle />
+            {!watching && <ProxyToggle />}
             <span className="dim" data-keys-hint>{forPlatform("Space play · S split · ⌘S save · ⌘Z undo · ")}<button className="linklike" onClick={() => setHelpOpen(true)} data-shortcuts-link>? Shortcuts</button></span>
           </div>
+          {watching && <div ref={setStripSlot} />}
           <NarrationBar
+            quiet={watching}
             counts={good ? speechCounts(good.json) : null}
             narratable={narratable}
             status={listenAll}

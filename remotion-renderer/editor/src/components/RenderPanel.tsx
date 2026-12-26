@@ -175,16 +175,16 @@ const RenderCache = () => {
   const bound = info ? (CACHE_BOUNDS.some((b) => b.value === info.maxBytes) ? String(info.maxBytes) : "custom") : "";
   return (
     <div className="field" data-render-cache>
-      <span className="field-label">Render cache</span>
+      <span className="field-label">Export cache</span>
       <span className="hint dim" data-render-cache-info>
-        {info ? cacheText(info) : "…"}. Unchanged segments are reused; after a failed or cancelled render, rendering again only fills in the remaining segments.
+        {info ? cacheText(info) : "…"}. Unchanged segments are reused; after a failed or cancelled export, exporting again only fills in the remaining segments.
       </span>
       <div className="row">
         <select
           value={bound}
           disabled={!info || busy}
           data-render-cache-max
-          aria-label="Render cache size"
+          aria-label="Export cache size"
           onChange={(e) => run(setRenderCacheMax(e.target.value === "custom" ? null : Number(e.target.value)))}
         >
           {info && bound === "custom" && <option value="custom">{sizeText(info.maxBytes)}</option>}
@@ -198,7 +198,7 @@ const RenderCache = () => {
           disabled={!info || busy || info.entries === 0}
           onClick={() => run(clearRenderCache(), (i) => `Cleared, freed ${sizeText(i.freedBytes ?? 0)}`)}
         >
-          Clear render cache
+          Clear export cache
         </button>
       </div>
       {note && <span className="hint" data-render-cache-note>{note}</span>}
@@ -290,7 +290,7 @@ const Setup = (p: Props) => {
   return (
     <>
       <div className="render-head">
-        <div className="render-title">Render</div>
+        <div className="render-title">Export the video</div>
         <span className="spacer" />
         <button className="btn small ghost" onClick={p.onDismiss} aria-label="Close">✕</button>
       </div>
@@ -299,7 +299,7 @@ const Setup = (p: Props) => {
         <div className="hint dim" data-settings-note>
           {p.settingsOffered
             ? "The engine and subtitle settings below come from what this computer remembered for this file; changing any of them writes them into the timeline (can be undone) and saves them with the project."
-            : "Engine, voice and subtitle settings are saved in the timeline, so another computer renders the same result; changes can be undone."}
+            : "Engine, voice and subtitle settings are saved in the timeline, so another computer makes the same video; changes can be undone."}
         </div>
         <label className="field">
           <span className="field-label">Voice engine</span>
@@ -312,7 +312,7 @@ const Setup = (p: Props) => {
               : v.engineSet
               ? `Set in this timeline (settings.tts.engine). This machine's default: ${d.tts}${d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}.`
               : `Not set in this timeline: this machine's default, ${d.tts}${d.ttsFromEnv ? " (from $VIMMER_TTS)" : ""}. Picking one writes it into the timeline.`}{" "}
-            When the engine cannot run here the render stops and says so; it never switches engines on its own.
+            When the engine cannot run here the export stops and says so; it never switches engines on its own.
           </span>
         </label>
 
@@ -348,7 +348,7 @@ const Setup = (p: Props) => {
           <summary>Advanced</summary>
           <div className="render-grid">
             <NumberField label="Chunk length (s)" value={o.chunkMs} placeholder={d.chunkMs} min={1000} scale={1000} onChange={(v) => set({ chunkMs: v })} />
-            <NumberField label="Render jobs" value={o.renderJobs} placeholder={d.renderJobs} min={1} onChange={(v) => set({ renderJobs: v })} />
+            <NumberField label="Export jobs" value={o.renderJobs} placeholder={d.renderJobs} min={1} onChange={(v) => set({ renderJobs: v })} />
             <NumberField label="Image jobs" value={o.preprocessJobs} placeholder={d.preprocessJobs} min={1} onChange={(v) => set({ preprocessJobs: v })} />
             <label className="field">
               <span className="field-label">Recognition language (timeline setting)</span>
@@ -365,9 +365,9 @@ const Setup = (p: Props) => {
         <span className="spacer" />
         <button className="btn small ghost" onClick={p.onDismiss}>Cancel</button>
         {blocked ? (
-          <button className="btn small danger" onClick={p.onRender}>Render anyway</button>
+          <button className="btn small danger" onClick={p.onRender}>Export anyway</button>
         ) : (
-          <button className="btn small primary" disabled={!ready} onClick={p.onRender}>Render…</button>
+          <button className="btn small primary" disabled={!ready} onClick={p.onRender}>Export…</button>
         )}
       </div>
     </>
@@ -409,13 +409,13 @@ const Review = ({ review, onRender, onDismiss }: { review: TimeReview; onRender:
           </table>
         )}
         <div className="render-stage dim">
-          Total length {(c.seen_total_ms / 1000).toFixed(2)} s → {(c.total_ms / 1000).toFixed(2)} s. Nothing was rendered; the preview now uses the new lengths.
+          Total length {(c.seen_total_ms / 1000).toFixed(2)} s → {(c.total_ms / 1000).toFixed(2)} s. Nothing was exported; the preview now uses the new lengths.
         </div>
       </div>
       <div className="render-foot">
         <span className="spacer" />
         <button className="btn small ghost" data-review-cancel onClick={() => { clearRenderOutcome(); onDismiss(); }}>Cancel</button>
-        <button className="btn small primary" data-review-accept onClick={() => { acceptNewTime(); onRender(); }}>Render with the new lengths</button>
+        <button className="btn small primary" data-review-accept onClick={() => { acceptNewTime(); onRender(); }}>Export with the new lengths</button>
       </div>
     </>
   );
@@ -436,7 +436,7 @@ export const RenderPanel = (props: Props) => {
       {view.status === "setup" && <Setup {...props} />}
       {view.status === "running" && (
         <>
-          <div className="render-title">Rendering</div>
+          <div className="render-title">Exporting</div>
           <div className="render-stage dim">
             {view.stage}
             {view.chunks && view.chunks.total > 0 ? ` · segment ${Math.min(view.chunks.done + 1, view.chunks.total)} of ${view.chunks.total}` : ""}
@@ -454,7 +454,7 @@ export const RenderPanel = (props: Props) => {
       )}
       {view.status === "done" && (
         <>
-          <div className="render-title ok">Render complete</div>
+          <div className="render-title ok">The video is ready</div>
           <div className="render-stage mono dim">{view.output}</div>
           {chunks?.finished && <div className="render-stage dim" data-render-chunks>{chunkLine(chunks.finished)}</div>}
           {outcome.kind === "adjusted" && <div className="render-stage" style={{ color: "var(--amber)" }} data-render-adjusted>{outcome.note}</div>}
@@ -467,7 +467,7 @@ export const RenderPanel = (props: Props) => {
       )}
       {view.status === "cancelled" && (
         <>
-          <div className="render-title">Render cancelled</div>
+          <div className="render-title">Export cancelled</div>
           {resume && <div className="render-stage dim" data-render-resume>{resume}</div>}
           <div className="render-foot">
             <span className="spacer" />
@@ -478,7 +478,7 @@ export const RenderPanel = (props: Props) => {
       {review && <Review review={review} onRender={props.onRender} onDismiss={onDismiss} />}
       {view.status === "failed" && !review && (
         <>
-          <div className="render-title bad">Render failed</div>
+          <div className="render-title bad">Export failed</div>
           <div className="render-stage">{view.error}</div>
           {resume && <div className="render-stage dim" data-render-resume>{resume}</div>}
           <div className="render-foot">

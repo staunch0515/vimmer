@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 
 export type AiApp = { id: "claude" | "chatgpt"; here: boolean; connected: boolean };
 export type AiLinkState = { apps: AiApp[]; settings: string; problem: string | null };
-export type AiOpen = { dir: string; page: "storyboard" | "sample" };
+export type AiOpen = { dir: string; page: "storyboard" | "video" };
 
 export const aiLinkState = () => invoke<AiLinkState>("ai_link_state");
 export const connectAi = (id: string, on: boolean) => invoke<AiLinkState>("ai_link_connect", { id, on });

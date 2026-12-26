@@ -1407,7 +1407,7 @@ Add `--debug` to `npm run build` for a faster, unoptimized bundle.
 The window loads the editor's `dist/` build; `index.html` keeps its font stylesheet
 non-blocking so the app still renders offline.
 
-**Render** (toolbar) opens the render panel in the corner. It holds the CLI's render options
+**Export…** (toolbar) opens the export panel in the corner. It holds the CLI's render options
 and runs the quality check before anything renders:
 
 | Panel option | CLI flag | Default |
@@ -1441,13 +1441,13 @@ values and written into the timeline on the first change.
 `vimmer-check` crate) on the timeline as edited and resolved, with the timeline's own settings,
 again after each edit. Each finding shows its severity, code, message, fix and JSON
 pointer; clicking one selects the scene, layer, keyframe, cue or music it points at and moves
-the playhead to it. Errors turn **Render…** into **Render anyway**; warnings and info do not
+the playhead to it. Errors turn **Export…** into **Export anyway**; warnings and info do not
 block. The check does not synthesize narration (`--synth`) and does not check a rendered file.
 For a Studio project the check stages the project's own files into
 `public/generated/project/` exactly as the render does (a project file wins over a public one),
 so it reads the files the render will use; findings still name them by the timeline's paths.
 
-**Render…** asks for the MP4 path. The card then shows the stage and a progress bar, with Cancel
+**Export…** asks for the MP4 path. The card then shows the stage and a progress bar, with Cancel
 while it runs and Show in Finder when it finishes. Rendering runs the same pipeline as the CLI, in the app's cache folder.
 Cancelling kills the Remotion and ffmpeg processes. Only one render runs at a time. The
 Remotion project is found next to the repository, so the app must run from the source
@@ -1465,10 +1465,10 @@ and Move to Trash. Deleting always moves to the macOS Trash (after a confirmatio
 removed for good. The project that is open in the editor cannot be renamed or deleted from Home.
 
 Opening a project shows it in the editor, with the project's sidebar on the left (**Assets** and
-**Renders**). **Projects** in the toolbar and **← Projects** in the sidebar go back to Home; the
+**Exports**). **Projects** in the toolbar and **← Projects** in the sidebar go back to Home; the
 editor keeps its document, and **← Back to editor** returns to it. In the desktop app a video is
 always a project: **New** (⌘N) opens the New project dialog, **Open** (⌘O) goes to Home, and
-**Save** (⌘S) saves into the project. **Export…** (⇧⌘S) writes a copy of the timeline as a JSON
+**Save** (⌘S) saves into the project. **Save a copy…** (⇧⌘S) writes a copy of the timeline as a JSON
 file elsewhere, with the project files it uses, and stays in the project. A document that is not
 a project yet (a draft from an earlier version) becomes one on its first Save: a draft asks for a
 name; a timeline file is saved and imported with the files it names. Opening another
@@ -1574,7 +1574,7 @@ outside the app is found again by its content. An id that cannot be resolved is 
 the scene, the field, the id and the last known path. From the command line:
 `vimmer assets scan [DIR]`, `vimmer assets to-ids|to-paths <timeline> [--project DIR] [--write]`.
 
-**Renders** (left sidebar, Renders tab). In a project, **Render…** does not ask for a path: the
+**Exports** (left sidebar, Exports tab). In a project, **Export…** does not ask for a path: the
 video goes to `renders/` and is added to the project's history with its time, options, size and
 length. The list plays a render in the app, shows it in Finder or deletes it (to the Trash).
 **Add video…** copies an MP4 you already have into the history.
@@ -1965,10 +1965,13 @@ video is a list of shots. For every shot two things are chosen, freely mixed in 
   that moves slowly, your own photo, clip or screenshot (also from the free photos), or text;
 - **who speaks**: a person of the story, the narrator, or nobody.
 
-The project has three pages, switched in the toolbar: **Storyboard** (`studio/DramaPage.tsx`,
+The project has two pages, switched in the toolbar: **Storyboard** (`studio/DramaPage.tsx`,
 `desktop/src-tauri/src/drama.rs`, `scripts/write_drama.py`, `scripts/drama_shots.py`,
 `scripts/change_drama.py`, `scripts/check_drama.py`, `prompts/drama*.md`; "drama" in the names is
-from its first version), **Sample** and **Timeline** (the usual editor). Projects made as a "short
+from its first version) and **Video**. Video plays the whole video, with the shot that plays beside
+it ("Change this shot" opens it on the storyboard), all shots under it (`studio/VideoStrip.tsx`) and
+**Export…**; **Fine-tune** there opens the usual editor with its timeline, **Done** closes it.
+Projects not made from a storyboard have only the editor. Projects made as a "short
 drama" before are such projects too: every shot of theirs is filmed.
 **What goes into the box** (`desktop/src-tauri/src/drama_material.rs`), chosen, dropped or pasted,
 mixed freely, at most 24: pictures (HEIC too, on a Mac), clips, tables (CSV, Excel, OpenDocument),
@@ -2005,7 +2008,7 @@ which only the narrator is heard, the point missing near the end, files of yours
    pictures. Words in double quotes in the look of a prop or a place are drawn as writing on it;
    without them pictures have none. One of them can be made again by itself, and some shots can be
    filmed first (`--only`).
-   **The sample** is the whole video from what is made by now: pictures in place of what is not
+   **Video** shows the whole video from what is made by now: pictures in place of what is not
    filmed yet, all lines in the free voices, subtitles. From it you film two shots to try, or all.
    It can be watched at any time, also before anything is drawn.
    **Changes in words**: "Say what to change" takes a wish ("shot 8 is too long", in any language), for all or for the open shot; the
@@ -2147,7 +2150,7 @@ and items, and the model is told to write from `min` to the most items, in order
 A finished project can become a template of the user's own, so a good video is made again with
 other words and pictures, by hand or by Claude, without writing JSON:
 
-- **Where:** **Save as template…** in the editor's toolbar (after Export…), and in a project's
+- **Where:** **Save as template…** in the editor's toolbar (after Save a copy…), and in a project's
   **⋯** menu on the projects screen (it opens the project first). What is on screen is saved first.
 - **Vimmer proposes, the user corrects.** `propose_template` (desktop `my_templates.rs`, library
   `vimmer-storyboard/src/template_save.rs`; local rules, nothing is sent) reads the project and
@@ -2446,7 +2449,7 @@ vimmer scene-template save ~/Documents/Vimmer/launch --scene feature-2 --out ~/D
 ### Plain timeline files
 
 The desktop app no longer opens a lone timeline JSON for editing: **Import timeline…** on Home
-makes a project from it, and **Export…** writes one from a project. The CLI still renders any
+makes a project from it, and **Save a copy…** writes one from a project. The CLI still renders any
 timeline file (`vimmer <timeline.json> -o out.mp4`), with its assets in
 `remotion-renderer/public/`. The browser build of the editor (no desktop shell, so no projects)
 keeps plain files: New, Open, Save and Save as work on a JSON file. Writes are atomic (temp file,
@@ -2553,7 +2556,7 @@ copies it instead of rendering it when everything that decides its pictures is t
   `500M`; `0` turns it off). The last line reads `rendered 7 chunk(s) (复用 6 块，渲染 1 块)`.
 - **Desktop app**: the progress line shows the reused chunks, the finished card shows
   "复用 N 块，渲染 M 块", and a cancelled or failed render says how many chunks were kept.
-  Render panel → Advanced → 渲染缓存 shows the size, sets the bound (off, 1–32 GB) and clears
+  Export panel → Advanced → 渲染缓存 shows the size, sets the bound (off, 1–32 GB) and clears
   the cache. Each entry of a project's render history records `options.chunkCache`.
 - `VIMMER_RENDER_CACHE_SALT=<anything>` makes every key different (for tests).
 
@@ -3606,5 +3609,5 @@ Loudness and clipping of `http(s)` assets are not checked.
 ## Not yet built
 
 - Studio: the browser editor cannot render (export JSON, then run the CLI); the desktop app
-  renders from its Render panel. Subtitle cues are not drag-movable on the timeline; edit them
+  renders from its Export panel. Subtitle cues are not drag-movable on the timeline; edit them
   in the inspector.

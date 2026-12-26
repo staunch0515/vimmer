@@ -309,7 +309,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
   const remove = (p: ProjectSummary) =>
     act(p.dir, async () => {
       const yes = await api.confirm(
-        forPlatform(`Move “${p.name}” to the Trash?\n\nIts timeline, assets and ${p.renders} render${p.renders === 1 ? "" : "s"} go with it. You can put it back from the Trash.`),
+        forPlatform(`Move “${p.name}” to the Trash?\n\nIts timeline, assets and ${p.renders} exported video${p.renders === 1 ? "" : "s"} go with it. You can put it back from the Trash.`),
         forPlatform("Move to Trash"),
       );
       if (yes) await api.trashProject(p.dir);
@@ -450,7 +450,7 @@ export const Home = ({ onOpen, startNew = 0, onStartedNew, onBack, currentDir, o
                       {ORIGIN_LABEL[p.origin] && <span className="st-tag">{ORIGIN_LABEL[p.origin]}</span>}
                       {p.renders > 0 && (
                         <span className="st-tag ok">
-                          {p.renders} render{p.renders === 1 ? "" : "s"}
+                          {p.renders} export{p.renders === 1 ? "" : "s"}
                         </span>
                       )}
                     </div>

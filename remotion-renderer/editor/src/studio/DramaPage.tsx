@@ -1,13 +1,14 @@
-// The Storyboard page of the editor, for a project made from one: beside the Sample and Timeline
-// pages, and the same page for a new video and for every later change. A text → shots, each filmed,
+// The Storyboard page of the editor, for a project made from one: beside its Video page
+// (watched, or fine-tuned on the timeline), and the same page for a new video and for every later change. A text → shots, each filmed,
 // drawn, words or the user's own, spoken by a person or a narrator (PlanBox.tsx, the AI) → people
-// and props → pictures → the sample, everything heard and seen before filming is paid for → filmed
+// and props → pictures → the video, everything heard and seen before filming is paid for → filmed
 // shots. The middle holds the shots, the side what is done with them or with the chosen one. Paid
 // work starts only from the plan and "Suggest the change" (the price stands beside the button) and
 // from the price question at the foot, whose sum is then the run's limit.
 import { Split, useMediaQuery } from "../components/layout/Split";
 import { NARROW_QUERY } from "../components/layout/StudioLayout";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MutableRefObject, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useOtherAi } from "../otherAi";
 import { errorText, useStudioApi } from "./api";
 import { ASSET_DRAG_TYPE, type AssetBoard, type AssetDrag } from "./AssetPanel";
@@ -20,15 +21,18 @@ import { formatUsd } from "./format";
 import type { AssetInfo } from "./types";
 import { PlanBox } from "./PlanBox";
 import { VersionsPage } from "./VersionsPage";
+import { VideoStrip, type Watching } from "./VideoStrip";
 import { VoiceSelect } from "./VoiceSelect";
 
 type Props = {
   dir: string;
   /** The page of the editor that is in front. This one goes on, unseen, behind the others; over the
-   *  sample it shows what filming costs. */
+   *  video it shows what is still to be made. */
   page: EditorPage;
-  /** The shot the sample is at. */
+  /** The scene the timeline is at. */
   at: string | null;
+  /** The video as it plays, while it is watched. */
+  watch: Watching | null;
   /** Saves the editor's own changes, before the AI writes or the timeline is made. */
   beforeWork: () => Promise<void>;
   /** The script was written: the project has its title now. */
@@ -52,7 +56,8 @@ type Props = {
   /** URL of a public-relative file (a voice's sample). */
   audioUrl: (path: string) => string;
 };
-export type EditorPage = "drama" | "sample" | "timeline";
+/** The storyboard, the video to watch, and the same video with its timeline (Fine-tune). */
+export type EditorPage = "drama" | "video" | "timeline";
 /** `usd`: the price; `spare`: what drawing wrong ones again may add to it. */
 type Ask = { stage: DramaStage; usd: number; spare: number; count: number; again?: string; only?: string[]; what: string };
 type Busy = "write" | "save" | "open" | "change";
@@ -436,7 +441,7 @@ export const DramaPage = (p: Props) => {
       // While something is made the files change under it: the last one is shown.
       const build = !running && (changed || !board.built);
       if (running && !board.timeline) {
-        setNotice("The first sample can be made when this run is finished.");
+        setNotice("There is something to watch when this run is finished.");
         return;
       }
       await attempt("open", async () => {
@@ -461,7 +466,7 @@ export const DramaPage = (p: Props) => {
   }, [p.page]);
 
   // The chosen shot is always seen in the list, however it was chosen: on the strip, with ‹ ›, from
-  // an advice or from the sample.
+  // an advice or from the video.
   useEffect(() => {
     const card = picked && p.page === "drama" && tab === "shots" ? document.querySelector<HTMLElement>(`.sb-cards [data-drama-shot="${CSS.escape(picked)}"]`) : null;
     const list = card?.closest<HTMLElement>(".drama-main");
@@ -1147,33 +1152,76 @@ export const DramaPage = (p: Props) => {
     </>
   );
 
-  const samplePage = (
-    <div className="sample-bar" role="status" data-sample-bar={waiting.length}>
+  /** Goes to a shot on the storyboard. */
+  const changeShot = (id: string) => (setTab("shots"), setPicked(id), void p.onPage("drama", false));
+  /** What is still to be made, over the video. Nothing when everything is there. */
+  const videoBar = (running || next) && (
+    <div className="video-bar" role="status" data-video-bar={waiting.length}>
       <span>
-        <b>{waiting.length ? "Sample" : "Everything is made"}</b>{" "}
+        <b>{running ? `${made} of ${board.items.length} made` : next!.stage !== "shots" ? "Not everything is made yet" : `${count(waiting.length, "shot")} ${waiting.length === 1 ? "is" : "are"} not filmed yet`}</b>{" "}
         <span className="dim">
           {running
-            ? `${made} of ${board.items.length} made. New shots come in by themselves.`
-            : next && next.stage !== "shots"
-              ? "Some pictures are still missing. Draw them on the storyboard first."
-              : waiting.length
-                ? `${count(waiting.length, "shot")} to be filmed ${waiting.length === 1 ? "is" : "are"} still a picture with a stand-in voice. See if the story works before you pay for filming.`
-                : "This is the whole video. Fine cuts, music and subtitles are on the Timeline."}
+            ? "What is finished comes in by itself."
+            : next!.stage !== "shots"
+              ? "What is missing is made on the storyboard."
+              : `${waiting.length === 1 ? "It shows" : "They show"} a still picture and a stand-in voice. See if the story works before you pay for filming.`}
         </span>
       </span>
       <span className="spacer" />
-      {p.at && draft.shots.some((s) => s.id === p.at) && <button type="button" className="btn" data-sample-change onClick={() => (setTab("shots"), setPicked(p.at), void p.onPage("drama", false))}>Change this shot</button>}
-      {!running && next?.stage === "shots" && choosable(board).length > 2 && <button type="button" className="btn" data-sample-two onClick={() => askFilm(choosable(board).slice(0, 2))}>Film 2 to try · {dollars(filmUsd(board, choosable(board).slice(0, 2)))}</button>}
-      {!running && next?.stage === "shots" && <button type="button" className="btn primary" data-sample-all onClick={() => askFilm(null)}>Film {waiting.length > 1 ? `all ${waiting.length}` : "it"} · {dollars(board.price.shots)}</button>}
-      {!running && next && next.stage !== "shots" && <button type="button" className="btn primary" onClick={() => void p.onPage("drama", false)}>Back to the storyboard</button>}
+      {!running && next!.stage === "shots" && choosable(board).length > 2 && <button type="button" className="btn" data-video-two onClick={() => askFilm(choosable(board).slice(0, 2))}>Film 2 to try · {dollars(filmUsd(board, choosable(board).slice(0, 2)))}</button>}
+      {!running && next!.stage === "shots" && <button type="button" className="btn" data-video-all onClick={() => askFilm(null)}>Film {waiting.length > 1 ? `all ${waiting.length}` : "it"} · {dollars(board.price.shots)}</button>}
+      {!running && next!.stage !== "shots" && <button type="button" className="btn" onClick={() => void p.onPage("drama", false)}>Back to the storyboard</button>}
     </div>
+  );
+  const tuneBar = (
+    <div className="video-bar tune" data-tune-bar>
+      <span><b>Fine-tune</b> <span className="dim">What you change here stays, also when you change the storyboard later.</span></span>
+      <span className="spacer" />
+      {p.at && draft.shots.some((s) => s.id === p.at) && <button type="button" className="btn" title="Opens it on the storyboard" onClick={() => changeShot(p.at!)} data-video-change>Change this shot</button>}
+      <button type="button" className="btn" data-tune-done onClick={() => goTo("video")}>Done</button>
+    </div>
+  );
+  const watch = p.watch;
+  const seen = watch && draft.shots.find((s) => s.id === watch.scenes[watch.at]?.id);
+  const videoParts = watch && (
+    <>
+      {watch.strip && createPortal(
+        <VideoStrip
+          watch={watch}
+          still={waiting.map((i) => i.id)}
+          version={[draft, board]}
+          face={(id) => {
+            const s = draft.shots.find((x) => x.id === id);
+            return s ? face(s) : null;
+          }}
+        >
+          <span className="dim small-text">Click a shot to go there.{waiting.length > 0 && " A yellow line: not filmed yet."}</span>
+          <span className="spacer" />
+          <button type="button" className="btn" title="Cuts, subtitles, music and everything else, on a timeline" data-fine-tune onClick={() => goTo("timeline")}>Fine-tune</button>
+        </VideoStrip>, watch.strip)}
+      {watch.card && watch.scenes[watch.at] && createPortal(
+        <div className="video-card" data-video-card={watch.scenes[watch.at].id}>
+          <div className="st-row"><b>Shot {watch.at + 1}</b><span className="spacer" /><span className="dim">{Math.round(watch.scenes[watch.at].ms / 100) / 10} s{seen && ` · ${tag(seen).text}`}</span></div>
+          {seen ? (
+            <>
+              <b>{speakerName(draft, seen)}</b>
+              {seen.line && <p>“{seen.line}”</p>}
+              {seen.about && <p className="dim">{seen.about}</p>}
+              <button type="button" className="btn" data-video-change onClick={() => changeShot(seen.id)}>Change this shot</button>
+              <span className="dim small-text">Opens it on the storyboard.</span>
+            </>
+          ) : <p className="dim">Made under Fine-tune. Change it there.</p>}
+        </div>, watch.card)}
+    </>
   );
 
   const storyboard: AssetBoard = { uses: (a) => usesOf(draft, board.items, a.path), actions: assetActions, onAssets: setAssets, version };
 
   return (
     <>
-      {p.page === "sample" && samplePage}
+      {p.page === "video" && videoBar}
+      {p.page === "timeline" && tuneBar}
+      {p.page === "video" && videoParts}
       <div className="drama-page" hidden={p.page !== "drama"} data-drama="board">
         <WithFiles files={p.page === "drama" ? p.sidebar(storyboard) : null}>
         <Sides>
@@ -1301,7 +1349,7 @@ export const DramaPage = (p: Props) => {
                       {next.label} · {dollars(next.usd)}
                     </button>
                   )}
-                  <button type="button" className={`btn${!next || next.stage === "shots" ? " primary" : ""}`} disabled={locked} data-drama-sample onClick={() => goTo("sample")}>{busy === "open" ? "Putting it together…" : waiting.length || next ? "Watch the sample" : "Watch the video"}</button>
+                  <button type="button" className={`btn${!next || next.stage === "shots" ? " primary" : ""}`} disabled={locked} data-drama-watch onClick={() => goTo("video")}>{busy === "open" ? "Putting it together…" : "Watch the video"}</button>
                 </div>
               </>
             )}

@@ -30,7 +30,7 @@ type Props = {
 };
 
 export const Toolbar = (p: Props) => {
-  // The timeline's own tools go while the storyboard or the sample is in front.
+  // The timeline's own tools go while the storyboard is in front or the video is only watched.
   const timeline = !p.page || p.page.shown === "timeline";
   const current = `${p.format.width}x${p.format.height}`;
   return (
@@ -49,7 +49,7 @@ export const Toolbar = (p: Props) => {
       <button className="btn ghost" onClick={p.onOpen} title={forPlatform(p.onHome ? "Open a project folder, also one outside the projects folder (⌘O)" : "Open (⌘O)")} data-open>Open</button>
       <button className="btn ghost" onClick={p.onSave} title={forPlatform(p.onHome ? "Save the project (⌘S)" : "Save (⌘S)")}>Save</button>
       {!timeline ? null : p.onHome ? (
-        <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Export a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)")} data-export>Export…</button>
+        <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Save a copy of the timeline as a JSON file, with the project files it uses (⇧⌘S)")} data-export>Save a copy…</button>
       ) : (
         <button className="btn ghost" onClick={p.onSaveAs} title={forPlatform("Save as (⇧⌘S)")}>Save as</button>
       )}
@@ -62,8 +62,7 @@ export const Toolbar = (p: Props) => {
       {p.page && (
         <div className="segmented" role="group" aria-label="Page" data-page={p.page.shown}>
           <button type="button" className={`seg${p.page.shown === "drama" ? " active" : ""}`} aria-pressed={p.page.shown === "drama"} onClick={() => p.page!.onShow("drama")} data-page-drama>Storyboard</button>
-          <button type="button" className={`seg${p.page.shown === "sample" ? " active" : ""}`} aria-pressed={p.page.shown === "sample"} disabled={!p.page.ready} title={p.page.ready ? "The whole video from what is made by now, with every voice" : "There are no shots yet"} onClick={() => p.page!.onShow("sample")} data-page-sample>Sample</button>
-          <button type="button" className={`seg${timeline ? " active" : ""}`} aria-pressed={timeline} disabled={!p.page.ready && !timeline} title={p.page.ready ? undefined : "There are no shots yet"} onClick={() => p.page!.onShow("timeline")} data-page-timeline>Timeline</button>
+          <button type="button" className={`seg${p.page.shown !== "drama" ? " active" : ""}`} aria-pressed={p.page.shown !== "drama"} disabled={!p.page.ready && !timeline} title={p.page.ready ? "The whole video from what is made by now, with every voice" : "There are no shots yet"} onClick={() => p.page!.onShow("video")} data-page-video>Video</button>
         </div>
       )}
       {timeline && <>
@@ -90,14 +89,18 @@ export const Toolbar = (p: Props) => {
       </span>
       <span className="spacer" />
       {timeline && <>
+      {(!p.page || p.problemCount > 0) && (
       <span className={`status ${p.problemCount ? "warn" : "ok"}`}>
         <span className="dot" />
-        {p.problemCount ? `${p.problemCount} issue${p.problemCount > 1 ? "s" : ""}` : "Ready to render"}
+        {p.problemCount ? `${p.problemCount} issue${p.problemCount > 1 ? "s" : ""}` : "Ready to export"}
       </span>
-      <button className="btn primary" onClick={p.onRender} disabled={p.rendering} title="Render to MP4">
-        {p.rendering ? "Rendering…" : "Render"}
-      </button>
+      )}
       </>}
+      {(!p.page || p.page.shown !== "drama") && (
+      <button className="btn primary" onClick={p.onRender} disabled={p.rendering} title="Make the video file (MP4)" data-render>
+        {p.rendering ? "Exporting…" : "Export…"}
+      </button>
+      )}
     </header>
   );
 };

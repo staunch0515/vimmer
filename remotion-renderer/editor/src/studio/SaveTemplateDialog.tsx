@@ -328,8 +328,8 @@ const TemplateSide = ({ view, review, onReview, timeline, assetRoot }: SideProps
       </p>
       <p className="dim st-savetpl-facts">
         {view.render
-          ? "The gallery picture and moving preview are made from your latest render."
-          : "The gallery shows the project’s picture. Render the project first to give the template a moving preview."}
+          ? "The gallery picture and moving preview are made from your latest exported video."
+          : "The gallery shows the project’s picture. Export the project first to give the template a moving preview."}
       </p>
       {p.notes.map((note) => (
         <div key={note} className="st-inline warn">{note}</div>

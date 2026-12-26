@@ -867,7 +867,7 @@ fn run_tool(app: &AppHandle, tool: &str, args: &Value) -> Outcome {
         "show_in_vimmer" => {
             let dir = the()?;
             written(&dir)?;
-            show(app, &dir, if word("page") == "video" { "sample" } else { "storyboard" });
+            show(app, &dir, if word("page") == "video" { "video" } else { "storyboard" });
             Ok(vec![text("It is open in Vimmer.")])
         }
         "ask_for_voices" => ask_for_voices(app, &the()?),

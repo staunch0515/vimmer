@@ -691,9 +691,27 @@ button.st-asset-group:hover { color: var(--text); }
 .sb-much .seg { flex: 1; padding: 5px 4px; }
 .sb-sum { font-size: 15px; }
 
-/* The sample: only the preview, with what filming costs over it. */
+/* The video of a storyboard, watched: the preview, the shot that plays beside it, all shots under it. */
 .studio-shell.only .split-pane.sized, .studio-shell.only .split-handle, .studio-shell.only [data-keys-hint] { display: none; }
-.sample-bar { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.video-bar { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.video-bar.tune { padding: 7px 16px; background: var(--accent-soft); }
+.stage-view { flex: 1; min-height: 0; display: flex; gap: 20px; }
+.stage-view > .canvas-slot { min-width: 0; }
+.video-card-slot { flex: none; width: 250px; overflow: auto; }
+.video-card { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); }
+.video-card p { margin: 0; overflow-wrap: anywhere; }
+.video-under { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 10px 0 6px; }
+.video-strip { position: relative; display: flex; height: 58px; }
+.video-strip button { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; border-inline: 1px solid var(--canvas); border-radius: 6px; overflow: hidden; background: var(--hover); cursor: pointer; }
+.video-strip button:hover { filter: brightness(1.2); }
+.video-strip button.on, .video-strip button:focus-visible { box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
+.video-strip img, .video-strip video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.video-strip button { container-type: inline-size; }
+.video-strip .sb-words { padding: 2px; } .video-strip .sb-words span { display: none; }
+.video-strip .sb-blank { padding: 0; font-size: 0; }
+.video-strip i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--amber); }
+.video-head { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; z-index: 2; }
+@media (max-width: 900px) { .video-card-slot { width: 170px; } }
 
 /* The animations of a storyboard: moving in the open shot, still in the list and the choice. */
 .sb-moves { width: 100%; height: 100%; overflow: hidden; pointer-events: none; }

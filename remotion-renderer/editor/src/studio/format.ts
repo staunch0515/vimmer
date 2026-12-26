@@ -17,7 +17,7 @@ export const importSummary = (got: ImportedProject): { text: string; problem: bo
   }
   if (got.missing.length) {
     lines.push(
-      `Missing ${files(got.missing.length)} (the render will fail without them):`,
+      `Missing ${files(got.missing.length)} (the export will fail without them):`,
       list(got.missing),
       `Put them at the same path inside ${got.project.dir}, or import them again.`,
     );

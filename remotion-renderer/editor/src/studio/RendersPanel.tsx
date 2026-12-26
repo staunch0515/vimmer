@@ -66,8 +66,8 @@ export const RendersPanel = ({ dir, refreshKey = 0, onProjectChanged }: Props) =
         r.missing
           ? "Remove this entry from the history? Its file is already gone."
           : inProject
-            ? `Move this render (${formatBytes(r.bytes)}) to the Trash?`
-            : `Remove this render from the history? The file stays at ${r.path}.`,
+            ? `Move this video (${formatBytes(r.bytes)}) to the Trash?`
+            : `Remove this video from the history? The file stays at ${r.path}.`,
         r.missing || !inProject ? "Remove" : "Move to Trash",
       );
       if (!yes) return;
@@ -88,7 +88,7 @@ export const RendersPanel = ({ dir, refreshKey = 0, onProjectChanged }: Props) =
   return (
     <div className="st-renders">
       <div className="st-panel-head">
-        <span className="section-label">Renders</span>
+        <span className="section-label">Exports</span>
         <span className="dim">{renders ? renders.length : ""}</span>
         <span className="spacer" />
         <button className="btn small" disabled={busy} onClick={() => void addExisting()} title="Copy a video you already have into this project's history">
@@ -105,8 +105,8 @@ export const RendersPanel = ({ dir, refreshKey = 0, onProjectChanged }: Props) =
           <p className="dim st-pad">Loading…</p>
         ) : renders.length === 0 ? (
           <div className="st-drop-hint">
-            <p>No renders yet</p>
-            <p className="dim">Videos you render from this project are kept here, newest first.</p>
+            <p>No exported videos yet</p>
+            <p className="dim">Videos you export from this project are kept here, newest first.</p>
           </div>
         ) : (
           <ul className="st-render-list">
@@ -116,7 +116,7 @@ export const RendersPanel = ({ dir, refreshKey = 0, onProjectChanged }: Props) =
                   className="st-render-play"
                   disabled={r.missing}
                   onClick={() => setPlaying(r)}
-                  aria-label={`Play the render of ${clock(r.finishedMs)}`}
+                  aria-label={`Play the video of ${clock(r.finishedMs)}`}
                   title={r.missing ? "The file is no longer there" : "Play"}
                 >
                   ▶
@@ -148,7 +148,7 @@ export const RendersPanel = ({ dir, refreshKey = 0, onProjectChanged }: Props) =
       </div>
 
       {playing && (
-        <Modal title={`Render of ${clock(playing.finishedMs)}`} onClose={() => setPlaying(null)} wide>
+        <Modal title={`Exported ${clock(playing.finishedMs)}`} onClose={() => setPlaying(null)} wide>
           <video className="st-player" src={api.fileUrl(playing.path, playing.finishedMs)} controls autoPlay />
           <div className="st-modal-foot">
             <span className="dim mono">

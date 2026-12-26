@@ -291,7 +291,7 @@ const Fields = ({ view, review, onReview }: { view: SceneSaveView; review: Scene
             {n}
           </p>
         ))}
-      <p className="dim st-savescene-small">{view.render ? "Its picture and moving preview are cut from your latest render." : "Its picture is drawn from the scene. Render the video first to give it a moving preview too."}</p>
+      <p className="dim st-savescene-small">{view.render ? "Its picture and moving preview are cut from your latest exported video." : "Its picture is drawn from the scene. Export the video first to give it a moving preview too."}</p>
     </section>
   );
 };

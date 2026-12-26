@@ -18,7 +18,7 @@ type Props = {
   spreadCount?: number;
   /** Bumped when project files changed outside the sidebar. */
   assetsKey?: number;
-  /** Bumped when a render finished; also switches to the Renders tab. */
+  /** Bumped when a render finished; also switches to the Exports tab. */
   rendersKey?: number;
   onProjectChanged?: (project: ProjectSummary) => void;
   /** Leaves the editor for the Home screen. */
@@ -58,7 +58,7 @@ export const ProjectSidebar = ({ board, project, timelineJson, sceneLabel, onUse
           Assets
         </button>
         <button role="tab" aria-selected={tab === "renders"} className={`tab${tab === "renders" ? " active" : ""}`} onClick={() => setTab("renders")}>
-          Renders{project.renders > 0 ? ` ${project.renders}` : ""}
+          Exports{project.renders > 0 ? ` ${project.renders}` : ""}
         </button>
         {history && (
           <button role="tab" aria-selected={tab === "history"} className={`tab${tab === "history" ? " active" : ""}`} onClick={() => setTab("history")} data-history-tab>
@@ -98,8 +98,8 @@ export const PlainFileSidebar = ({ fileName, onHome, onMakeProject }: PlainProps
     </div>
     <div className="st-plain">
       <div className="section-label">Not a project yet</div>
-      <p className="dim">This video is not saved as a project. Until it is, its images, audio and clips are read from the app's shared folder and it has no render history.</p>
-      <p className="dim">{forPlatform("Save (⌘S) makes it a project: a folder that keeps its timeline, media and renders together.")}</p>
+      <p className="dim">This video is not saved as a project. Until it is, its images, audio and clips are read from the app's shared folder and it has no exported videos.</p>
+      <p className="dim">{forPlatform("Save (⌘S) makes it a project: a folder that keeps its timeline, media and exported videos together.")}</p>
       <button className="btn small" disabled={!onMakeProject} onClick={onMakeProject} data-make-project>
         Save as a project…
       </button>

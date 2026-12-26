@@ -190,7 +190,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               {!isWindows && <option value="say">say (macOS system voices)</option>}
             </select>
             <span className="dim small-text">
-              Once chosen, it is written into newly created or generated projects (the timeline's settings.tts.engine) and can then be changed per project in the Render panel. Existing projects are not affected.
+              Once chosen, it is written into newly created or generated projects (the timeline's settings.tts.engine) and can then be changed per project in the Export panel. Existing projects are not affected.
             </span>
           </label>
           <label className="check">
@@ -200,7 +200,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               data-pref="backgroundNarration"
               onChange={(e) => set({ backgroundNarration: e.target.checked })}
             />
-            <span>Synthesize narration in the background (starts after you stop editing; the preview and render use the same audio)</span>
+            <span>Synthesize narration in the background (starts after you stop editing; the preview and the exported video use the same audio)</span>
           </label>
         </section>
 
@@ -257,8 +257,8 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
         </section>
 
         <section className="prefs-group" data-prefs-group="render">
-          <div className="prefs-title">Render defaults</div>
-          <p className="dim small-text">Items left on Default in the Render panel use the values here; values changed in the panel for a specific file still take priority.</p>
+          <div className="prefs-title">Export defaults</div>
+          <p className="dim small-text">Items left on Default in the Export panel use the values here; values changed in the panel for a specific file still take priority.</p>
           <div className="prefs-3">
             <label className="field">
               <span className="field-label">Chunk length <span className="suffix">s</span></span>
@@ -269,7 +269,7 @@ export const PreferencesDialog = ({ onClose }: { onClose: () => void }) => {
               <input type="number" min={1} max={32} step={1} data-pref="imageJobs" value={numText(draft.imageJobs)} placeholder={`${r.builtinImageJobs}(default)`} onChange={(e) => num("imageJobs", e.target.value)} />
             </label>
             <label className="field">
-              <span className="field-label">Render jobs in parallel</span>
+              <span className="field-label">Export jobs in parallel</span>
               <input type="number" min={1} max={32} step={1} data-pref="renderJobs" value={numText(draft.renderJobs)} placeholder={`${r.builtinRenderJobs}(default)`} onChange={(e) => num("renderJobs", e.target.value)} />
             </label>
           </div>
