@@ -4,9 +4,17 @@
 # Start it from the Actions tab (Run workflow), or push a tag like v0.2.0. The app carries its
 # runtime (desktop/scripts/stage-runtime.mjs): templates, recipes, the scene library, the Remotion
 # renderer with its headless browser, and Node from nodejs.org; build.rs compiles the text
-# recognition helper of "Import a video…" with the runner's Xcode. It is not signed or notarized
-# yet, so a Mac that downloads it asks once (right-click › Open, or System Settings › Privacy &
-# Security › Open Anyway).
+# recognition helper of "Import a video…" with the runner's Xcode.
+#
+# With these repository secrets (Settings › Secrets and variables › Actions) the app is signed with
+# the Developer ID certificate and notarized by Apple, so a Mac opens it without a warning:
+#   APPLE_CERTIFICATE_P12       the "Developer ID Application" certificate with its private key,
+#                               exported from Keychain Access as .p12, in base64
+#   APPLE_CERTIFICATE_PASSWORD  the password given to that .p12
+#   APPLE_ID                    the Apple Account of the developer membership
+#   APPLE_APP_PASSWORD          an app-specific password of it (account.apple.com)
+# Without them a run started by hand makes a test build (ad-hoc signature, "-test-build" in the
+# download's name) that other Macs refuse at first; a version tag fails instead.
 name: Mac installer
 
 on:
@@ -18,7 +26,10 @@ jobs:
   mac:
     # Apple silicon (arm64).
     runs-on: macos-latest
-    timeout-minutes: 90
+    # Apple's notary service answers within minutes, now and then much later.
+    timeout-minutes: 150
+    env:
+      TEAM_ID: 2RP8DUVS6U
     steps:
       - uses: actions/checkout@v4
 
@@ -45,16 +56,88 @@ jobs:
         working-directory: desktop
         run: npm ci --no-audit --no-fund
 
+      # The certificate goes into a keychain of its own, thrown away with the runner.
+      - name: Get the signing certificate
+        id: signing
+        env:
+          P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          missing=
+          [ -n "$P12" ] || missing="$missing APPLE_CERTIFICATE_P12"
+          [ -n "$P12_PASSWORD" ] || missing="$missing APPLE_CERTIFICATE_PASSWORD"
+          [ -n "$APPLE_ID" ] || missing="$missing APPLE_ID"
+          [ -n "$APP_PASSWORD" ] || missing="$missing APPLE_APP_PASSWORD"
+          if [ -n "$missing" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::a release must be signed; missing secrets:$missing"
+              exit 1
+            fi
+            echo "::warning::a test build, not signed for other Macs; missing secrets:$missing"
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "suffix=-test-build" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 20)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -t 14400 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n "s/.*\"\(Developer ID Application: .*($TEAM_ID)\)\"$/\1/p" | head -1)"
+          if [ -z "$identity" ]; then
+            echo "::error::the certificate is not a valid Developer ID Application certificate of team $TEAM_ID"
+            exit 1
+          fi
+          xcrun notarytool store-credentials vimmer-notary --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --password "$APP_PASSWORD" --team-id "$TEAM_ID"
+          # Tauri notarizes the app when it finds these (set only here: empty ones count as given).
+          {
+            echo "APPLE_SIGNING_IDENTITY=$identity"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APP_PASSWORD"
+            echo "APPLE_TEAM_ID=$TEAM_ID"
+          } >> "$GITHUB_ENV"
+          echo "keychain=$keychain" >> "$GITHUB_OUTPUT"
+
       # `npm run build` builds the editor, stages the runtime, compiles the app and makes the
       # installer (tauri.bundle.json). CI=true (set by GitHub) makes Tauri skip the Finder
-      # window styling of the .dmg, which needs a logged-in desktop.
+      # window styling of the .dmg, which needs a logged-in desktop. Between compiling and
+      # bundling, sign-runtime.mjs signs the programs the app carries; Tauri signs the app and the
+      # .dmg, and with the APPLE_ variables has the app notarized.
       - name: Build the installer
         working-directory: desktop
         run: npm run build -- --bundles dmg
 
+      - name: Check that the app's programs run
+        run: desktop/scripts/check-mac-app.sh desktop/src-tauri/target/release/bundle/dmg/*.dmg
+
+      # Tauri notarizes the app inside; the .dmg gets its own answer from Apple, as it is what
+      # people download and open first.
+      - name: Notarize the installer
+        if: steps.signing.outputs.keychain
+        env:
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          dmg="$(ls desktop/src-tauri/target/release/bundle/dmg/*.dmg)"
+          answer="$(xcrun notarytool submit "$dmg" --keychain-profile vimmer-notary --keychain "$KEYCHAIN" --wait --output-format json)"
+          echo "$answer"
+          if [ "$(jq -r .status <<< "$answer")" != Accepted ]; then
+            xcrun notarytool log "$(jq -r .id <<< "$answer")" --keychain-profile vimmer-notary --keychain "$KEYCHAIN"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: vimmer-studio-mac
+          name: vimmer-studio-mac${{ steps.signing.outputs.suffix }}
           path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
           # A .dmg is already compressed.
