@@ -1404,6 +1404,13 @@ npm run build    # production bundle (.app and .dmg under src-tauri/target/relea
 ```
 
 Add `--debug` to `npm run build` for a faster, unoptimized bundle.
+
+The installer other people download is made by the **Mac installer** workflow
+(`.github/workflows/desktop-mac.yml`), which signs it with the Developer ID certificate and has
+Apple notarize it; the file's first lines list the four repository secrets it needs. Without them it
+makes a test build. New programs or libraries in `runtime/` are signed by themselves
+(`desktop/scripts/sign-runtime.mjs`).
+
 The window loads the editor's `dist/` build; `index.html` keeps its font stylesheet
 non-blocking so the app still renders offline.
 
