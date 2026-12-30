@@ -13,12 +13,17 @@
 #   APPLE_CERTIFICATE_PASSWORD  the password given to that .p12
 #   APPLE_ID                    the Apple Account of the developer membership
 #   APPLE_APP_PASSWORD          an app-specific password of it (account.apple.com)
-# Without them a run started by hand makes a test build (ad-hoc signature, "-test-build" in the
+# Without them, or with "test build" ticked, a run started by hand makes a test build (ad-hoc signature, "-test-build" in the
 # download's name) that other Macs refuse at first; a version tag fails instead.
 name: Mac installer
 
 on:
   workflow_dispatch:
+    inputs:
+      test_build:
+        description: A test build, without the certificate (other Macs refuse it at first)
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -64,18 +69,19 @@ jobs:
           P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          TEST_BUILD: ${{ inputs.test_build }}
         run: |
           missing=
           [ -n "$P12" ] || missing="$missing APPLE_CERTIFICATE_P12"
           [ -n "$P12_PASSWORD" ] || missing="$missing APPLE_CERTIFICATE_PASSWORD"
           [ -n "$APPLE_ID" ] || missing="$missing APPLE_ID"
           [ -n "$APP_PASSWORD" ] || missing="$missing APPLE_APP_PASSWORD"
-          if [ -n "$missing" ]; then
+          if [ -n "$missing" ] || [ "$TEST_BUILD" = true ]; then
             if [ "$GITHUB_REF_TYPE" = tag ]; then
               echo "::error::a release must be signed; missing secrets:$missing"
               exit 1
             fi
-            echo "::warning::a test build, not signed for other Macs; missing secrets:$missing"
+            echo "::warning::a test build, not signed for other Macs; ${missing:+missing secrets:$missing}"
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
             echo "suffix=-test-build" >> "$GITHUB_OUTPUT"
             exit 0
@@ -86,7 +92,10 @@ jobs:
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -t 14400 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign || {
+            echo "::error::APPLE_CERTIFICATE_P12 does not open with APPLE_CERTIFICATE_PASSWORD (security's own message is above)"
+            exit 1
+          }
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
