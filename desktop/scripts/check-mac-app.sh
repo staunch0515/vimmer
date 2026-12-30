@@ -5,7 +5,7 @@
 set -euo pipefail
 mount="$(mktemp -d)"
 out="$(mktemp -d)"
-trap 'hdiutil detach -quiet "$mount" || true; rm -rf "$out"' EXIT
+trap 'hdiutil detach -quiet -force "$mount" || true; rm -rf "$out"' EXIT
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$1"
 app="$mount/Vimmer Studio.app"
 runtime="$app/Contents/Resources/runtime"
@@ -25,8 +25,11 @@ for tool in ffmpeg ffprobe; do
   echo "ok: $tool"
 done
 
-browser="$(find "$runtime/renderer/node_modules/.remotion" -type f -name chrome-headless-shell | head -1)"
-"$browser" --no-sandbox --disable-gpu --user-data-dir="$out/profile" --dump-dom \
-  'data:text/html,<body><script>let n=0;for(let i=0;i<1e7;i++)n+=i%7;document.body.textContent="ran:"+(n>0)</script>' >"$out/dom" 2>"$out/log" || { cat "$out/log"; exit 1; }
-grep -q "ran:true" "$out/dom" || { cat "$out/dom" "$out/log"; exit 1; }
-echo "ok: the headless browser"
+# A short render, started the way the app starts one: Remotion's bundler, headless browser,
+# compositor and ffmpeg. From a copy, as the installer is read-only. `alarm` ends a render that hangs.
+cp -R "$runtime/renderer" "$out/renderer"
+(cd "$out/renderer" && perl -e 'alarm shift; exec @ARGV or die' 240 \
+  "$node" node_modules/@remotion/cli/remotion-cli.js render src/index.ts Timeline "$out/check.mp4" --frames=0-9 --muted) >"$out/log" 2>&1 \
+  || { echo "the render failed or hung:"; tail -60 "$out/log"; exit 1; }
+[ -s "$out/check.mp4" ]
+echo "ok: a render (bundler, headless browser, compositor, ffmpeg)"

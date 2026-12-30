@@ -116,6 +116,7 @@ jobs:
         run: npm run build -- --bundles dmg
 
       - name: Check that the app's programs run
+        timeout-minutes: 10
         run: desktop/scripts/check-mac-app.sh desktop/src-tauri/target/release/bundle/dmg/*.dmg
 
       # Tauri notarizes the app inside; the .dmg gets its own answer from Apple, as it is what
